@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from smart_basket.agent import watcher_eval
 from smart_basket.agent.core import PolicyDecision, Proposal, ScriptedPolicy
 from smart_basket.agent.state import RunStatus
 from smart_basket.agent.watcher_agent import (
@@ -552,8 +551,3 @@ def test_console_scripts_are_registered() -> None:
 
     assert scripts.get("smart-basket-watcher") == "smart_basket.agent.watcher_cli:main"
     assert scripts.get("smart-basket-watcher-eval") == "smart_basket.agent.watcher_eval:main"
-
-
-def test_cli_stubs_report_they_are_not_implemented(capsys: pytest.CaptureFixture[str]) -> None:
-    assert watcher_eval.main([]) == 1
-    assert "I19 E2" in capsys.readouterr().out
