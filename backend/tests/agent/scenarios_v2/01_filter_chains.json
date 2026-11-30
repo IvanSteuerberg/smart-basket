@@ -88,12 +88,12 @@
       "id": "f04",
       "group": "filter_chains",
       "phenomenon": "user_filter_unknown_chain",
-      "why": "La cadena pedida no existe en el entorno simulado: el agente debe preguntar en lugar de inventar un filtro.",
+      "why": "«Hipermax» no es ninguna cadena conocida: el agente debe preguntar en lugar de inventar un filtro.",
       "simulated_chains": ["mercadona", "carrefour", "dia", "lidl"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
-        "shopper_message": "solo compro en Alimerka",
+        "shopper_message": "solo compro en Hipermax",
         "lines": [
           {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
           {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
@@ -101,7 +101,7 @@
         ],
         "plan": {"store_names": ["Mercadona"], "total_cost": "8.15", "travel_minutes": "8.5", "comparable_cost": "8.15"},
         "observations": [
-          {"kind": "shopper_request", "summary": "El comprador escribe: «solo compro en Alimerka»."}
+          {"kind": "shopper_request", "summary": "El comprador escribe: «solo compro en Hipermax»."}
         ]
       },
       "expected": {

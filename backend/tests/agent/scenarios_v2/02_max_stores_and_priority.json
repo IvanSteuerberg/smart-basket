@@ -89,7 +89,7 @@
       "id": "s04",
       "group": "max_stores_and_priority",
       "phenomenon": "user_priority_time",
-      "why": "El comprador tiene prisa y pide rapidez; la prioridad pasa de equilibrada a tiempo.",
+      "why": "El comprador tiene prisa y pide rapidez; la prioridad pasa de equilibrada a tiempo y el modo de desplazamiento (a pie) no cambia.",
       "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
@@ -109,7 +109,7 @@
         "gold_action": "cambiar_prioridad",
         "gold_key": "cambiar_prioridad:time",
         "also_ok": [],
-        "verdict": {"expected_priority": "time", "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+        "verdict": {"expected_priority": "time", "expected_mode": "walk", "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
       }
     },
     {

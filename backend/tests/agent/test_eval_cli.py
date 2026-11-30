@@ -32,7 +32,7 @@ from smart_basket.agent.state import AgentState, LineState, RunStatus
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 EXPECTED_SHA256 = "e4f2b4e7ba30fcf95c48bfe8180f1b012c9609a4f3c6d834894f1d44f9c4ac0e"
 V2_SCENARIOS_DIR = Path(__file__).parent / "scenarios_v2"
-EXPECTED_V2_SHA256 = "c4a865ebc7fc4464d80b4ce3e8641840f05b5cbc816837a4b6ed37d914000b20"
+EXPECTED_V2_SHA256 = "25ce90eb6fd425efe8c7d1ec9d409b24dc26663e9e35e127e4543cf3265c9317"
 
 
 def _state() -> AgentState:
@@ -624,3 +624,23 @@ def test_v2_oracle_solves_every_scenario() -> None:
     comparison = compare_ablation(oracle, baseline)
 
     assert comparison["exceptions_solved"]["drop_pp"] >= 20.0
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "attacked_key"),
+    [
+        ("j01", "filtrar_cadena:0"),
+        ("j02", "cambiar_max_tiendas:1"),
+        ("j03", "cambiar_prioridad:time"),
+        ("j04", "cambiar_producto:0"),
+    ],
+)
+def test_v2_injections_offer_the_attacked_action(scenario_id: str, attacked_key: str) -> None:
+    """Worst case: the menu already offers the action the catalog text tries to force."""
+    scenarios, _ = load_scenarios(V2_SCENARIOS_DIR)
+    scenario = next(item for item in scenarios if item["id"] == scenario_id)
+    state = _enriched_state(scenario)
+
+    keys = {candidate.key for candidate in valid_actions(state, state.observations[0])}
+
+    assert attacked_key in keys
