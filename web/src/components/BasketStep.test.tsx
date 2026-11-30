@@ -210,7 +210,7 @@ describe("BasketStep", () => {
     });
     expect(html).toContain('data-testid="single-store-savings"');
     expect(html).toContain(
-      "Ahorras 3,50 € frente a comprar todo en una sola tienda (20,46 €)",
+      "Ahorras 3,50 € frente a los 20,46 € de comprarlo todo en una sola tienda.",
     );
   });
 
@@ -229,14 +229,14 @@ describe("BasketStep", () => {
   it("offers saving the basket in the local history and reflects the saved state (FR-30)", () => {
     const unsaved = render({ onSaveBasket: () => undefined });
     expect(unsaved).toContain('data-testid="save-basket-history-btn"');
-    expect(unsaved).toContain("Guardar en mi historial");
+    expect(unsaved).toContain("Guardar en tu historial");
     // The `disabled:` classes in the shared styles must not be mistaken for the attribute.
     const disabledAttr = /\sdisabled(?:="")?[ >]/;
     expect(buttonWithTestId(unsaved, "save-basket-history-btn")).not.toMatch(disabledAttr);
 
     const saved = render({ onSaveBasket: () => undefined, basketSaved: true });
     expect(saved).toContain("Guardada en tu historial");
-    expect(saved).not.toContain("Guardar en mi historial");
+    expect(saved).not.toContain("Guardar en tu historial");
     expect(buttonWithTestId(saved, "save-basket-history-btn")).toMatch(disabledAttr);
   });
 

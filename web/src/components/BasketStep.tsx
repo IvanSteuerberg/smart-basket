@@ -229,8 +229,8 @@ export function BasketStep({
           className="min-w-0 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)]"
         >
           <p className="min-w-0 text-[0.9375rem] font-semibold">
-            Ahorras {formatEuro(singleStoreSavings)} frente a comprar todo en una sola tienda (
-            {formatEuro(referenceCost)}).
+            Ahorras {formatEuro(singleStoreSavings)} frente a los {formatEuro(referenceCost)} de
+            comprarlo todo en una sola tienda.
           </p>
         </div>
       )}
@@ -242,9 +242,13 @@ export function BasketStep({
           onClick={onSaveBasket}
           disabled={basketSaved}
           data-testid="save-basket-history-btn"
-          className={basketSaved ? `${BUTTON} self-start` : `${PRIMARY} self-start`}
+          className={
+            basketSaved
+              ? "inline-flex min-h-11 items-center justify-center self-start rounded-xl border border-[var(--savings-fg)]/35 bg-[var(--savings-bg)] px-4 text-[0.9375rem] font-semibold text-[var(--savings-fg)]"
+              : `${PRIMARY} self-start`
+          }
         >
-          {basketSaved ? "Guardada en tu historial" : "Guardar en mi historial"}
+          {basketSaved ? "Guardada en tu historial" : "Guardar en tu historial"}
         </button>
       )}
 

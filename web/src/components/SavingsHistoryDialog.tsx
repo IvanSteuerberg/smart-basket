@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { formatDateTime, formatEuro } from "../format";
 import { summarizeSavingsHistory, type AcceptedBasket } from "../savingsHistory";
 import { useModalDialog } from "./SavedListsDialog";
@@ -10,7 +10,7 @@ const DANGER =
 
 export const SAVINGS_HISTORY_TITLE = "Historial de ahorro";
 export const SAVINGS_HISTORY_EMPTY =
-  "Todavía no has guardado ninguna compra. Calcula una cesta y pulsa «Guardar en mi historial» para seguir tu ahorro acumulado.";
+  "Todavía no has guardado ninguna compra. Calcula una cesta y pulsa «Guardar en tu historial» para seguir tu ahorro acumulado.";
 
 /** The chains of a basket without repeating one that appears in two stores. */
 function chainNames(basket: AcceptedBasket): string {
@@ -65,6 +65,10 @@ export function SavingsHistoryDialog({
 }: SavingsHistoryDialogProps) {
   const dialog = useModalDialog(open, onClose);
   const titleId = useId();
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  useEffect(() => {
+    if (!open || baskets.length === 0) setConfirmingClear(false);
+  }, [open, baskets.length]);
   const summary = summarizeSavingsHistory(baskets);
   const newestFirst = [...baskets].sort((a, b) => b.accepted_at.localeCompare(a.accepted_at));
 
@@ -133,14 +137,37 @@ export function SavingsHistoryDialog({
             <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[0.9375rem] font-bold">Compras guardadas</h3>
-                <button
-                  type="button"
-                  onClick={onClear}
-                  data-testid="savings-history-clear"
-                  className={`${DANGER} px-3 text-[0.8125rem]`}
-                >
-                  Vaciar historial
-                </button>
+                {confirmingClear ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmingClear(false);
+                        onClear();
+                      }}
+                      data-testid="savings-history-clear-confirm"
+                      className={`${DANGER} px-3 text-[0.8125rem]`}
+                    >
+                      Confirmar vaciado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingClear(false)}
+                      className={`${BUTTON} px-3 text-[0.8125rem]`}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingClear(true)}
+                    data-testid="savings-history-clear"
+                    className={`${DANGER} px-3 text-[0.8125rem]`}
+                  >
+                    Vaciar historial
+                  </button>
+                )}
               </div>
               <ol className="flex flex-col divide-y divide-[var(--border-subtle)]">
                 {newestFirst.map((basket) => (

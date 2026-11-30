@@ -199,8 +199,8 @@ ORDER BY c.name, f.brand_type, f.base_unit;
             {
                 "name": "Productos canónicos en 4 o más cadenas",
                 "description": (
-                    "Productos canónicos presentes en cuatro o más cadenas, con precio por "
-                    "unidad mínimo, medio y máximo entre cadenas (FR-31)."
+                    "Productos canónicos presentes en cuatro o más cadenas: precio por unidad "
+                    "mínimo en la cadena más barata, medio y mínimo de la cadena más cara (FR-31)."
                 ),
                 "display": "table",
                 "size_x": 9,
@@ -215,7 +215,7 @@ SELECT
     COUNT(DISTINCT chain_id) AS cadenas,
     ROUND(MIN(min_price_per_unit), 4) AS precio_min_ud,
     ROUND(AVG(mean_price_per_unit), 4) AS precio_medio_ud,
-    ROUND(MAX(min_price_per_unit), 4) AS precio_max_ud
+    ROUND(MAX(min_price_per_unit), 4) AS precio_max_cadena_ud
 FROM bi.v_price_current_canonical
 GROUP BY canonical_id, canonical_name, variant_key, base_unit
 HAVING COUNT(DISTINCT chain_id) >= 4
@@ -271,11 +271,12 @@ ORDER BY c.name, promociones DESC;
                 "sql": """
 SELECT
     COUNT(*) AS recomendaciones,
+    COUNT(savings) AS con_referencia,
     ROUND(AVG(total_cost), 2) AS gasto_medio,
     ROUND(AVG(savings), 2) AS ahorro_medio,
     ROUND(SUM(savings), 2) AS ahorro_acumulado,
     ROUND(
-        100.0 * SUM(CASE WHEN savings > 0 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0),
+        100.0 * SUM(CASE WHEN savings > 0 THEN 1 ELSE 0 END) / NULLIF(COUNT(savings), 0),
         2
     ) AS pct_con_ahorro,
     ROUND(AVG(minutes), 2) AS minutos_medios
