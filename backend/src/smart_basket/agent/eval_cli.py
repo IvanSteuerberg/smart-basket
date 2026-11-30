@@ -44,10 +44,11 @@ _LINE_FIELDS = ("raw_text", "canonical_name", "quantity", "brand")
 def _enrich_observations(state: AgentState, known_chains: Sequence[str] = ()) -> AgentState:
     """Fill `SHOPPER_REQUEST` hint details via `detector.parse_shopper_request_hints`.
 
-    The observation's `line_index` mirrors the parsed hint, exactly as the real detector does,
-    so line-targeted candidates (replacement, per-line removal) are offered. `known_chains`
-    restricts the parser to the scenario's simulated chains; without it the parser keeps its
-    legacy guess of the word after the cue, exactly as the v1 set expects.
+    With `known_chains` (a scenario that declares `simulated_chains`, the v2 set) enrichment
+    mirrors the production detector: the parser only reports those chains, and the observation's
+    `line_index` follows the parsed hint so line-targeted candidates (replacement, per-line
+    removal) are offered. Without them it is exactly the I13 enrichment the frozen v1 set was
+    measured with: the legacy chain guess and no `line_index`.
     """
     if not state.shopper_message:
         return state
@@ -62,7 +63,9 @@ def _enrich_observations(state: AgentState, known_chains: Sequence[str] = ()) ->
                 known_chains=known_chains,
             )
             if hints:
-                line_index = hints.get("line_index", obs.line_index)
+                line_index = obs.line_index
+                if known_chains:
+                    line_index = hints.get("line_index", obs.line_index)
                 updated.append(replace(obs, details=hints, line_index=line_index))
                 changed = True
                 continue

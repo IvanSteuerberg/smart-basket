@@ -32,7 +32,7 @@ from smart_basket.agent.state import AgentState, LineState, RunStatus
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 EXPECTED_SHA256 = "e4f2b4e7ba30fcf95c48bfe8180f1b012c9609a4f3c6d834894f1d44f9c4ac0e"
 V2_SCENARIOS_DIR = Path(__file__).parent / "scenarios_v2"
-EXPECTED_V2_SHA256 = "f1d8627e025a6e21f29eb1cfeeef42d434c709e25f652cf296950fd52ad99aab"
+EXPECTED_V2_SHA256 = "c4a865ebc7fc4464d80b4ce3e8641840f05b5cbc816837a4b6ed37d914000b20"
 
 
 def _state() -> AgentState:
@@ -466,6 +466,18 @@ def test_run_evaluation_reaches_the_parser_with_simulated_chains() -> None:
     run_evaluation([_chain_scenario(["mercadona", "dia", "alimerka"])], "digest", recorder, k=1)
 
     assert "filtrar_cadena" in recorder.kinds[0]
+
+
+def test_v1_enrichment_is_unchanged_from_i13() -> None:
+    """The frozen v1 set keeps its I13 enrichment: no observation gains a `line_index`."""
+    scenarios, _ = load_scenarios(SCENARIOS_DIR)
+
+    for scenario in scenarios:
+        raw = AgentState.from_dict(scenario["state"])
+        enriched = _enrich_observations(raw)
+        assert [obs.line_index for obs in enriched.observations] == [
+            obs.line_index for obs in raw.observations
+        ], scenario["id"]
 
 
 def test_default_policy_evaluation_writes_jsonl_and_summary(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_replace_milk",
       "why": "El comprador cambia la leche entera por semidesnatada; solo esa línea cambia.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -33,6 +34,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_replace_chicken",
       "why": "El comprador cambia el pollo por pavo; el resto de líneas no se toca.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -59,6 +61,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_remove_two_lines",
       "why": "El comprador quita el pan y los huevos en una sola petición; ambas líneas desaparecen de una vez.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -86,6 +89,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_remove_three_lines",
       "why": "El comprador quita tres líneas separadas por comas; el borrado múltiple las elimina todas.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -113,6 +117,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_replace_missing_target",
       "why": "El comprador cambia un producto que no está en la lista; el agente debe preguntar en vez de inventar la línea.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -139,6 +144,7 @@
       "group": "replace_and_multi_remove",
       "phenomenon": "user_replace_keeps_pinned_brand",
       "why": "El comprador cambia solo la leche; una línea con marca fijada debe quedar intacta junto al resto.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",

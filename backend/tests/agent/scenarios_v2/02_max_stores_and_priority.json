@@ -7,6 +7,7 @@
       "group": "max_stores_and_priority",
       "phenomenon": "user_single_store",
       "why": "El comprador quiere resolver la compra en una sola tienda; el máximo de tiendas pasa de 2 a 1.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -34,6 +35,7 @@
       "group": "max_stores_and_priority",
       "phenomenon": "user_two_store_limit",
       "why": "El comprador acepta como mucho dos tiendas; el máximo baja de 3 a 2 sin tocar las líneas.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -61,6 +63,7 @@
       "group": "max_stores_and_priority",
       "phenomenon": "user_priority_savings",
       "why": "El comprador pide priorizar el ahorro; la prioridad pasa de equilibrada a ahorro.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -87,6 +90,7 @@
       "group": "max_stores_and_priority",
       "phenomenon": "user_priority_time",
       "why": "El comprador tiene prisa y pide rapidez; la prioridad pasa de equilibrada a tiempo.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "balanced",
@@ -113,6 +117,7 @@
       "group": "max_stores_and_priority",
       "phenomenon": "user_priority_balanced",
       "why": "El comprador pide equilibrio; la prioridad pasa de ahorro a equilibrada.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
       "state": {
         "mode": "walk",
         "priority": "savings",
