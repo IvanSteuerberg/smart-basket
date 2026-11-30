@@ -20,7 +20,7 @@ from typing import Any, Literal
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from smart_basket.brands import Brands, matches_brand
+from smart_basket.brands import Brands, brands_for, matches_brand
 from smart_basket.optimizer.models import BaseUnit, Line, LinePreferences, Product, Unit
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
@@ -133,38 +133,160 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
     )
 
 
+class _RowIndex:
+    """Fetched product rows indexed by ancestor category, canonical and product id.
+
+    Each list keeps the fetch order (product id, zone id), so a line sees the same rows in the
+    same order as a scan of the whole list would give.
+    """
+
+    __slots__ = ("by_ancestor", "by_canonical", "by_product")
+
+    def __init__(self, rows: Iterable[Mapping[str, Any]]) -> None:
+        by_ancestor: dict[int, list[Mapping[str, Any]]] = {}
+        by_canonical: dict[int, list[Mapping[str, Any]]] = {}
+        by_product: dict[int, list[Mapping[str, Any]]] = {}
+        for row in rows:
+            by_product.setdefault(row["product_id"], []).append(row)
+            canonical = row["canonical_id"]
+            if canonical is None:
+                continue
+            by_canonical.setdefault(canonical, []).append(row)
+            for ancestor in row["ancestor_ids"] or []:
+                by_ancestor.setdefault(ancestor, []).append(row)
+        self.by_ancestor = {key: tuple(value) for key, value in by_ancestor.items()}
+        self.by_canonical = {key: tuple(value) for key, value in by_canonical.items()}
+        self.by_product = {key: tuple(value) for key, value in by_product.items()}
+
+
+def _canonical_of(item: Item, header: Mapping[str, Any]) -> int | None:
+    """Canonical product a concrete line may swap for, or None when it buys its own product.
+
+    Products of an exact-only leaf are never swapped for another one of the canonical product.
+    """
+    if item.accept == "equivalent" and not header["exact_only"]:
+        return header["canonical_id"]
+    return None
+
+
 def build_catalog(
     session: Session,
     items: Sequence[Item],
     categories: Mapping[str, CategoryInfo],
     zone_ids: set[int],
+    *,
+    brands: Brands | None = None,
+    prefetched_rows: Sequence[Mapping[str, Any]] | None = None,
+    prefetched_headers: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> tuple[CatalogEntry, ...]:
-    """Resolve every item against the priced products of the candidate zones."""
-    brands = Brands(session)
-    rows = _product_rows(session, zone_ids)
+    """Resolve every item against the priced products of the candidate zones.
+
+    `prefetched_rows` / `prefetched_headers` come from `fetch_catalog_rows` /
+    `load_product_headers` when the caller already holds them, to skip the queries.
+    """
+    if brands is None:
+        brands = brands_for(session)
+    headers = (
+        prefetched_headers
+        if prefetched_headers is not None
+        else load_product_headers(session, _requested_product_ids(items))
+    )
+    rows = (
+        prefetched_rows
+        if prefetched_rows is not None
+        else fetch_catalog_rows(session, items, categories, zone_ids, headers=headers)
+    )
+    index = _RowIndex(rows)
     return tuple(
         _entry(
-            index,
+            position,
             item,
             categories.get(item.category_key) if item.category_key else None,
-            rows,
+            index,
             brands,
-            session,
+            headers,
         )
-        for index, item in enumerate(items)
+        for position, item in enumerate(items)
     )
+
+
+def _requested_product_ids(items: Sequence[Item]) -> list[int]:
+    return sorted({item.product_id for item in items if item.product_id is not None})
+
+
+def load_product_headers(
+    session: Session, product_ids: Iterable[int]
+) -> dict[int, Mapping[str, Any]]:
+    """Size and canonical of the active products, in one query; UnknownProduct if one is missing."""
+    ids = sorted(set(product_ids))
+    if not ids:
+        return {}
+    rows = session.execute(
+        text(
+            "select p.id, p.canonical_id, p.base_quantity, p.base_unit, p.pack_count, "
+            "coalesce(c.exact_only, false) as exact_only "
+            "from chain_product p "
+            "left join canonical_product cp on cp.id = p.canonical_id "
+            "left join category c on c.id = cp.category_id "
+            "where p.id = any(:ids) and p.is_active"
+        ),
+        {"ids": ids},
+    ).mappings()
+    headers = {row["id"]: row for row in rows}
+    if len(headers) != len(ids):
+        raise UnknownProduct
+    return headers
+
+
+def fetch_catalog_rows(
+    session: Session,
+    items: Sequence[Item],
+    categories: Mapping[str, CategoryInfo],
+    zone_ids: set[int],
+    *,
+    headers: Mapping[int, Mapping[str, Any]] | None = None,
+    include_exact_canonicals: bool = False,
+) -> list[Mapping[str, Any]]:
+    """Only the product rows the items can use: their categories, canonicals and products.
+
+    A generic line needs the products under its category; an equivalent concrete line, those of
+    its canonical product; any concrete line, its own product. With `include_exact_canonicals`
+    the canonical products of exact lines are fetched too, for callers that look for
+    equivalents of the chosen products.
+    """
+    if not zone_ids:
+        return []
+    if headers is None:
+        headers = load_product_headers(session, _requested_product_ids(items))
+    category_ids: set[int] = set()
+    canonical_ids: set[int] = set()
+    product_ids: set[int] = set()
+    for item in items:
+        if item.product_id is not None:
+            header = headers[item.product_id]
+            product_ids.add(item.product_id)
+            canonical = header["canonical_id"]
+            if canonical is not None and (
+                include_exact_canonicals or _canonical_of(item, header) is not None
+            ):
+                canonical_ids.add(canonical)
+        elif item.category_key and (category := categories.get(item.category_key)):
+            category_ids.add(category.category_id)
+    if not (category_ids or canonical_ids or product_ids):
+        return []
+    return _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
 
 
 def _entry(
     index: int,
     item: Item,
     category: CategoryInfo | None,
-    rows: Sequence[Mapping[str, Any]],
+    rows: _RowIndex,
     brands: Brands,
-    session: Session,
+    headers: Mapping[int, Mapping[str, Any]],
 ) -> CatalogEntry:
     if item.product_id is not None:
-        return _concrete_entry(index, item, rows, brands, session)
+        return _concrete_entry(index, item, rows, brands, headers[item.product_id])
     if category is None:
         return CatalogEntry(index, item.text, None, {}, {}, {}, {}, {}, item.accept == "exact")
     return _generic_entry(index, item, category, rows, brands)
@@ -174,15 +296,11 @@ def _generic_entry(
     index: int,
     item: Item,
     category: CategoryInfo,
-    rows: Sequence[Mapping[str, Any]],
+    rows: _RowIndex,
     brands: Brands,
 ) -> CatalogEntry:
     # Products without a canonical product are never candidates of a generic line.
-    item_rows = [
-        row
-        for row in rows
-        if row["canonical_id"] is not None and category.category_id in (row["ancestor_ids"] or [])
-    ]
+    item_rows = list(rows.by_ancestor.get(category.category_id, ()))
     requested = _requested_variants(item)
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)
@@ -232,20 +350,15 @@ def _generic_entry(
 def _concrete_entry(
     index: int,
     item: Item,
-    rows: Sequence[Mapping[str, Any]],
+    rows: _RowIndex,
     brands: Brands,
-    session: Session,
+    header: Mapping[str, Any],
 ) -> CatalogEntry:
-    header = _product_header(session, item.product_id)
-    if header is None:
-        raise UnknownProduct
-    # Products of an exact-only leaf are never swapped for another one of the canonical product.
-    equivalent = item.accept == "equivalent" and not header["exact_only"]
-    canonical = header["canonical_id"] if equivalent else None
+    canonical = _canonical_of(item, header)
     if canonical is not None:
-        item_rows = [row for row in rows if row["canonical_id"] == canonical]
+        item_rows = rows.by_canonical.get(canonical, [])
     else:
-        item_rows = [row for row in rows if row["product_id"] == item.product_id]
+        item_rows = rows.by_product.get(item.product_id, [])
     canonical_id = -(index + 1)
     chosen = _candidates(item_rows, item, brands, header["base_unit"], canonical_id)
     quantity, unit = _concrete_quantity(item, header)
@@ -275,25 +388,6 @@ def _concrete_entry(
         images,
         item.accept == "exact" and not header["exact_only"],
         header["exact_only"],
-    )
-
-
-def _product_header(session: Session, product_id: int) -> Mapping[str, Any] | None:
-    """Size and canonical of an active product, or None when the id does not exist."""
-    return (
-        session.execute(
-            text(
-                "select p.id, p.canonical_id, p.base_quantity, p.base_unit, p.pack_count, "
-                "coalesce(c.exact_only, false) as exact_only "
-                "from chain_product p "
-                "left join canonical_product cp on cp.id = p.canonical_id "
-                "left join category c on c.id = cp.category_id "
-                "where p.id = :id and p.is_active"
-            ),
-            {"id": product_id},
-        )
-        .mappings()
-        .first()
     )
 
 
@@ -362,36 +456,71 @@ def _candidates(
     return chosen
 
 
-def _product_rows(session: Session, zone_ids: set[int]) -> list[Mapping[str, Any]]:
-    """Active products with a current price in each zone, with their canonical category."""
-    if not zone_ids:
+def _product_rows(
+    session: Session,
+    zone_ids: set[int],
+    category_ids: set[int],
+    canonical_ids: set[int],
+    product_ids: set[int],
+) -> list[Mapping[str, Any]]:
+    """Active products with a current price in each zone, with their canonical category.
+
+    Only the products under `category_ids` (descendants through the closure), of the
+    `canonical_ids` or with one of the `product_ids`.
+    """
+    if not zone_ids or not (category_ids or canonical_ids or product_ids):
         return []
     return list(
         session.execute(
             text(
                 """
-                select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
-                       cp.base_quantity, cp.base_unit, cp.pack_count,
-                       cp.canonical_id, canon.variant_key,
-                       pc.zone_id, pc.price,
-                       array(
-                           select ancestor_id from category_closure
-                           where descendant_id =
-                               coalesce(canon.category_id, cc.category_id)
-                       ) as ancestor_ids
-                from chain_product cp
-                left join canonical_product canon on canon.id = cp.canonical_id
-                left join chain_category cc on cc.id = cp.chain_category_id
-                join chain_product_zone cpz
-                  on cpz.chain_product_id = cp.id and cpz.is_available
-                join price_current pc
-                  on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
-                where cp.is_active
-                  and cpz.zone_id in :zones
-                order by cp.id, pc.zone_id
+                with wanted as (
+                    select descendant_id from category_closure
+                    where ancestor_id = any(cast(:category_ids as bigint[]))
+                ),
+                matched as (
+                    select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
+                           cp.base_quantity, cp.base_unit, cp.pack_count,
+                           cp.canonical_id, canon.variant_key,
+                           coalesce(canon.category_id, cc.category_id) as category_id,
+                           pc.zone_id, pc.price
+                    from chain_product cp
+                    left join canonical_product canon on canon.id = cp.canonical_id
+                    left join chain_category cc on cc.id = cp.chain_category_id
+                    join chain_product_zone cpz
+                      on cpz.chain_product_id = cp.id and cpz.is_available
+                    join price_current pc
+                      on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
+                    where cp.is_active
+                      and cpz.zone_id in :zones
+                      and (
+                          coalesce(canon.category_id, cc.category_id)
+                              in (select descendant_id from wanted)
+                          or cp.canonical_id = any(cast(:canonical_ids as bigint[]))
+                          or cp.id = any(cast(:product_ids as bigint[]))
+                      )
+                ),
+                ancestors as (
+                    select descendant_id, array_agg(ancestor_id) as ancestor_ids
+                    from category_closure
+                    where descendant_id in (select category_id from matched)
+                    group by descendant_id
+                )
+                select m.product_id, m.chain_id, m.name, m.image_url,
+                       m.base_quantity, m.base_unit, m.pack_count,
+                       m.canonical_id, m.variant_key, m.zone_id, m.price,
+                       coalesce(anc.ancestor_ids, '{}') as ancestor_ids
+                from matched m
+                left join ancestors anc on anc.descendant_id = m.category_id
+                order by m.product_id, m.zone_id
                 """
             ).bindparams(bindparam("zones", expanding=True)),
-            {"zones": sorted(zone_ids)},
+            {
+                "zones": sorted(zone_ids),
+                "category_ids": sorted(category_ids),
+                "canonical_ids": sorted(canonical_ids),
+                "product_ids": sorted(product_ids),
+            },
         ).mappings()
     )
 
