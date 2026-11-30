@@ -89,6 +89,13 @@ where anomaly_kind = :anomaly_kind and chain_id = :chain_id
 returning id
 """
 
+_RESOLVE_OPEN_KEY = """
+update price_anomaly set status = 'resolved', resolved_at = now()
+where anomaly_kind = :anomaly_kind and chain_id = :chain_id
+    and coalesce(product_id, 0) = coalesce(:product_id, 0)
+    and status = 'open'
+"""
+
 _FIND_DISMISSED = """
 select id from price_anomaly
 where anomaly_kind = :anomaly_kind and chain_id = :chain_id
@@ -422,14 +429,19 @@ def _persist_anomaly(
 
 
 def _persist_dismissed(session: Session, params: dict[str, Any]) -> tuple[UUID, str]:
-    """Handle the false positive path, which the open-only dedupe index does not cover."""
+    """Handle the false positive path, which the open-only dedupe index does not cover.
+
+    A key keeps at most one dismissed row: when one already exists, it is refreshed and any open
+    row of the same key (opened by an earlier, different judgement) is resolved in its favour.
+    """
+    dismissed_id = session.execute(text(_FIND_DISMISSED), params).scalar_one_or_none()
+    if dismissed_id is not None:
+        session.execute(text(_RESOLVE_OPEN_KEY), params)
+        session.execute(text(_REFRESH_DISMISSED), {**params, "id": dismissed_id})
+        return dismissed_id, "refreshed"
     open_id = session.execute(text(_DISMISS_OPEN), params).scalar_one_or_none()
     if open_id is not None:
         return open_id, "refreshed"
-    dismissed_id = session.execute(text(_FIND_DISMISSED), params).scalar_one_or_none()
-    if dismissed_id is not None:
-        session.execute(text(_REFRESH_DISMISSED), {**params, "id": dismissed_id})
-        return dismissed_id, "refreshed"
     new_id = session.execute(text(_INSERT_DISMISSED), params).scalar_one()
     return new_id, "written"
 

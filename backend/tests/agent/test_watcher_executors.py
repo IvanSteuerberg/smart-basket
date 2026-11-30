@@ -335,6 +335,38 @@ def test_an_open_anomaly_becomes_dismissed_and_stays_single(world):
     assert (repeated["written"], repeated["refreshed"]) == (0, 1)
 
 
+def test_a_false_positive_after_a_new_open_row_keeps_a_single_dismissed_row(world):
+    observation = _observation(world, kind=WatcherObservationKind.SHRINKFLATION)
+    _run(world, ["marcar_falso_positivo"], [observation])
+    _run(world, ["registrar_alerta"], [observation])
+
+    again = _run(world, ["marcar_falso_positivo"], [observation])
+
+    rows = world.session.execute(
+        text("select status, resolved_at from price_anomaly order by status")
+    ).all()
+    assert [row.status for row in rows] == ["dismissed", "resolved"]
+    assert rows[1].resolved_at is not None
+    assert (again["written"], again["refreshed"]) == (0, 1)
+
+
+def test_a_failing_detector_aborts_the_run_without_resolving(world, monkeypatch):
+    observation = _observation(world, kind=WatcherObservationKind.PRICE_SPIKE)
+    _run(world, ["registrar_alerta"], [observation])
+
+    def broken(*args: Any, **kwargs: Any) -> list[Any]:
+        raise RuntimeError("detector failed")
+
+    monkeypatch.setattr(watcher_executors, "collect_watcher_observations", broken)
+    with pytest.raises(RuntimeError):
+        run_watcher_agent(
+            world.session, policy=ScriptedPolicy(["registrar_alerta"]), settings=_settings()
+        )
+
+    statuses = world.session.execute(text("select status from price_anomaly")).scalars().all()
+    assert statuses == ["open"]
+
+
 def test_auto_resolution_closes_only_the_missing_open_anomaly(world, monkeypatch):
     settings = _settings(watcher_max_observations=10)
     spike = _observation(world, kind=WatcherObservationKind.PRICE_SPIKE, product=0)
