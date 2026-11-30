@@ -7,7 +7,7 @@ arrives (iteration 12); every price, quantity and total is a `Decimal` outside t
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -39,7 +39,9 @@ from smart_basket.recommender.catalog import (
     CategoryInfo,
     Item,
     build_catalog,
+    fetch_catalog_rows,
     load_categories,
+    load_product_headers,
 )
 from smart_basket.recommender.explanation import cents, decimal_text, explain
 from smart_basket.routing.base import (
@@ -139,6 +141,11 @@ class RecommendationResponse(BaseModel):
     engine_version: str
     stores: list[StoreResponse]
     total_cost: str
+    #: Cost of buying the covered lines at one single store (FR-17); None when no single store
+    #: covers at least the same lines as the basket.
+    reference_cost: str | None = None
+    #: What the split saves against `reference_cost`, never negative (FR-29); None with it.
+    savings: str | None = None
     minutes: str
     missing: list[MissingResponse]
     flex_savings: FlexSavings | None = None
@@ -205,7 +212,28 @@ def recommend_with_basket(
     )
     if not candidates:
         raise NoCandidateStores
-    entries = build_catalog(session, query.items, categories, {c.zone_id for c in candidates})
+    zone_ids = {c.zone_id for c in candidates}
+    # The catalog rows are fetched once: the exact lines' canonicals are included so the flex
+    # savings (which accept equivalents of the chosen products) can reuse the same rows.
+    headers = load_product_headers(
+        session, sorted({item.product_id for item in query.items if item.product_id is not None})
+    )
+    prefetched_rows = fetch_catalog_rows(
+        session,
+        query.items,
+        categories,
+        zone_ids,
+        headers=headers,
+        include_exact_canonicals=True,
+    )
+    entries = build_catalog(
+        session,
+        query.items,
+        categories,
+        zone_ids,
+        prefetched_rows=prefetched_rows,
+        prefetched_headers=headers,
+    )
     lines = tuple(entry.line for entry in entries if entry.line is not None)
 
     travel = None
@@ -224,10 +252,22 @@ def recommend_with_basket(
     else:
         basket = _nothing_to_buy(query)
     flex_savings = (
-        _flex_savings(session, query, entries, categories, candidates, travel, today, basket)
+        _flex_savings(
+            session,
+            query,
+            entries,
+            categories,
+            candidates,
+            travel,
+            today,
+            basket,
+            prefetched_rows=prefetched_rows,
+            prefetched_headers=headers,
+        )
         if travel is not None
         else None
     )
+    reference_cost, savings = _reference_savings(query, entries, candidates, travel, today, basket)
     route = _route(routing, query, candidates, basket)
     stores_by_id = {c.store_id: c for c in candidates}
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
@@ -258,6 +298,8 @@ def recommend_with_basket(
             for sp in basket.stores
         ],
         total_cost=_money(basket.total_cost) if basket.stores else "0",
+        reference_cost=_money(reference_cost) if reference_cost is not None else None,
+        savings=_money(savings) if savings is not None else None,
         minutes=_quantity(basket.minutes) if basket.stores else "0",
         missing=[_missing_line(line, stores_by_id, texts) for line in missing],
         flex_savings=flex_savings,
@@ -266,8 +308,63 @@ def recommend_with_basket(
         degraded=query.degraded,
     )
     if persist:
-        _persist(session, recommendation_id, query, basket, data_as_of, response)
+        _persist(
+            session,
+            recommendation_id,
+            query,
+            basket,
+            data_as_of,
+            response,
+            reference_cost=reference_cost,
+            savings=savings,
+        )
     return response, basket
+
+
+def _reference_savings(
+    query: RecommendationQuery,
+    entries: tuple[CatalogEntry, ...],
+    candidates: list[CandidateStore],
+    travel: TravelTimes | None,
+    today: date,
+    basket: BasketResult,
+) -> tuple[Decimal | None, Decimal | None]:
+    """Cost of the cheapest single store covering the basket's exact bought lines and the saving.
+
+    FR-17 compares the basket with "buying the whole list at the cheapest single nearby store":
+    we optimize only over the exact line set covered by `basket`, reusing the same candidate
+    stores (already filtered by `query.chains`), catalog rows and travel times (no extra DB or
+    Valhalla calls). `required_chains` is intentionally omitted because a single store cannot
+    satisfy a multi-chain pick. When no single store covers every bought line of `basket`, both
+    figures are None so savings are never overstated by comparing different coverages.
+    """
+    if not basket.stores or travel is None:
+        return None, None
+    bought_ids = {line.line_id for store in basket.stores for line in store.lines}
+    if not bought_ids:
+        return None, None
+    bought_entries = tuple(
+        entry for entry in entries if entry.line is not None and entry.line.line_id in bought_ids
+    )
+    try:
+        request = BasketRequest(
+            lines=tuple(entry.line for entry in bought_entries if entry.line is not None),
+            stores=_stores(candidates, bought_entries),
+            travel_times=travel,
+            shopping_date=today,
+            max_stores=1,
+            lambda_per_minute=Decimal(0),
+            return_to_origin=query.return_to_origin,
+        )
+        reference = optimize(request)
+    except ValueError as exc:
+        raise BasketCalculationError(str(exc)) from exc
+    if not reference.stores or reference.missing:
+        return None, None
+    reference_cost = cents(reference.total_cost)
+    basket_cost = cents(basket.total_cost)
+    savings = max(Decimal("0.00"), reference_cost - basket_cost)
+    return reference_cost, savings
 
 
 def _reject_vague_lines(query: RecommendationQuery, categories: Mapping[str, CategoryInfo]) -> None:
@@ -298,6 +395,9 @@ def _flex_savings(
     travel: TravelTimes,
     today: date,
     basket: BasketResult,
+    *,
+    prefetched_rows: Sequence[Mapping[str, Any]] | None = None,
+    prefetched_headers: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> FlexSavings | None:
     """What the exact lines would save if their equivalent products were accepted."""
     exact = {entry.item_index for entry in entries if entry.exact}
@@ -308,7 +408,12 @@ def _flex_savings(
         for item, entry in zip(query.items, entries, strict=True)
     )
     flexible_entries = build_catalog(
-        session, flexible_items, categories, {c.zone_id for c in candidates}
+        session,
+        flexible_items,
+        categories,
+        {c.zone_id for c in candidates},
+        prefetched_rows=prefetched_rows,
+        prefetched_headers=prefetched_headers,
     )
     flexible = _optimize(query, flexible_entries, candidates, travel, today, max_alternatives=0)
     total = basket.total_cost - flexible.total_cost
@@ -546,6 +651,9 @@ def _persist(
     basket: BasketResult,
     data_as_of: datetime,
     response: RecommendationResponse,
+    *,
+    reference_cost: Decimal | None = None,
+    savings: Decimal | None = None,
 ) -> None:
     """Store the recommendation and its items anonymously (rounded origin, NFR-06)."""
     # The exact origin is never stored: the request keeps the rounded cell and the result
@@ -561,8 +669,9 @@ def _persist(
         text(
             "insert into recommendation (id, data_as_of, engine_version, origin_cell, "
             "travel_mode, priority_mode, max_stores, lambda, request, result, total_cost, "
-            "minutes) values (:id, :data_as_of, :engine, :cell, :mode, :priority, :max_stores, "
-            ":lambda, cast(:request as jsonb), cast(:result as jsonb), :total, :minutes)"
+            "reference_cost, savings, minutes) values (:id, :data_as_of, :engine, :cell, :mode, "
+            ":priority, :max_stores, :lambda, cast(:request as jsonb), cast(:result as jsonb), "
+            ":total, :reference_cost, :savings, :minutes)"
         ),
         {
             "id": recommendation_id,
@@ -575,7 +684,9 @@ def _persist(
             "lambda": basket.lambda_per_minute,
             "request": json.dumps(request_body, ensure_ascii=False),
             "result": json.dumps(result_body, ensure_ascii=False),
-            "total": basket.total_cost,
+            "total": cents(basket.total_cost),
+            "reference_cost": reference_cost,
+            "savings": savings,
             "minutes": basket.minutes,
         },
     )
