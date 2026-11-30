@@ -268,15 +268,15 @@ SELECT
     category_name AS seccion,
     product_name AS producto,
     anomaly_kind AS tipo,
-    previous_price AS valor_anterior,
-    current_price AS valor_actual,
+    COALESCE(previous_price, baseline_value) AS valor_anterior,
+    COALESCE(current_price, observed_value) AS valor_actual,
     delta_pct AS cambio_pct,
     CASE
         WHEN peer_chains_moved IS NOT NULL AND peer_chains_checked IS NOT NULL
         THEN peer_chains_moved || '/' || peer_chains_checked
     END AS cadenas_corroboran
 FROM bi.v_market_event
-WHERE detected_date >= current_date - INTERVAL '30 days'
+WHERE detected_date >= (now() AT TIME ZONE 'Europe/Madrid')::date - 30
   AND anomaly_kind <> 'shrinkflation'
 ORDER BY detected_date DESC, canonical_name, product_name;
 """.strip(),

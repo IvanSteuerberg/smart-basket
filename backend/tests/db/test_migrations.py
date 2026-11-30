@@ -700,8 +700,19 @@ def test_market_event_view_exposes_confirmed_events(engine):
             canonical=None,
             kind="unit_price_outlier",
             evidence=json.dumps(
-                {"previous_price": "n/a", "peer_chains_moved": "many", "peer_chains_checked": "5"}
+                {
+                    "previous_price": "n/a",
+                    "peer_chains_moved": "many",
+                    "peer_chains_checked": "5",
+                    "current_price": "-1",
+                }
             ),
+        )
+        overflow = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="price_drop",
+            evidence=json.dumps({"peer_chains_moved": "99999999999", "peer_chains_checked": "-3"}),
         )
         # Excluded from the view: a data error and a dismissed market event.
         insert(product=None, canonical=None, kind="ingest_drop", classification="data_error")
@@ -719,7 +730,7 @@ def test_market_event_view_exposes_confirmed_events(engine):
             )
         }
 
-        assert set(rows) == {spike, shrinkflation, non_numeric}
+        assert set(rows) == {spike, shrinkflation, non_numeric, overflow}
         assert rows[spike].status == "open"
         assert rows[spike].chain_code == "demo"
         assert rows[spike].product_name == "Leche semi 1 l"
@@ -744,9 +755,11 @@ def test_market_event_view_exposes_confirmed_events(engine):
         assert rows[non_numeric].previous_price is None
         assert rows[non_numeric].peer_chains_moved is None
         assert rows[non_numeric].peer_chains_checked == 5
+        assert rows[overflow].peer_chains_moved is None
+        assert rows[overflow].peer_chains_checked is None
 
         c.execute(text("set local role bi_reader"))
-        assert scalar(c, "select count(*) from bi.v_market_event") == 3
+        assert scalar(c, "select count(*) from bi.v_market_event") == 4
         c.rollback()
 
 

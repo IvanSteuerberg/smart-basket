@@ -139,9 +139,9 @@ select
     case when (a.evidence_json ->> 'current_net_content') ~ '^-?[0-9]+(\.[0-9]+)?$'
         then (a.evidence_json ->> 'current_net_content')::numeric end as current_net_content,
     a.evidence_json ->> 'base_unit' as base_unit,
-    case when (a.evidence_json ->> 'peer_chains_moved') ~ '^-?[0-9]+$'
+    case when (a.evidence_json ->> 'peer_chains_moved') ~ '^[0-9]{1,9}$'
         then (a.evidence_json ->> 'peer_chains_moved')::integer end as peer_chains_moved,
-    case when (a.evidence_json ->> 'peer_chains_checked') ~ '^-?[0-9]+$'
+    case when (a.evidence_json ->> 'peer_chains_checked') ~ '^[0-9]{1,9}$'
         then (a.evidence_json ->> 'peer_chains_checked')::integer end as peer_chains_checked
 from public.price_anomaly a
 join public.chain on chain.id = a.chain_id
