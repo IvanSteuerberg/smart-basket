@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from importlib.metadata import entry_points
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -558,5 +559,10 @@ def test_cli_stubs_report_they_are_not_implemented(capsys: pytest.CaptureFixture
     assert watcher_cli.main([]) == 1
     assert "I19 E1" in capsys.readouterr().out
 
-    assert watcher_eval.main([]) == 1
-    assert "I19 E2" in capsys.readouterr().out
+    assert (
+        watcher_eval.main(
+            ["--scenarios-dir", str(Path(__file__).parent / "watcher_scenarios"), "--k", "1"]
+        )
+        == 0
+    )
+    assert "sha256" in capsys.readouterr().out
