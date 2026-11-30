@@ -60,6 +60,16 @@ function SearchIcon() {
   );
 }
 
+function HistoryIcon() {
+  return (
+    <svg {...ICON_PROPS}>
+      <path d="M3 12a9 9 0 1 0 2.6-6.4" />
+      <path d="M3 4v5h5" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
 export const THEME_TO_DARK_LABEL = "Cambiar a modo oscuro";
 export const THEME_TO_LIGHT_LABEL = "Cambiar a modo claro";
 
@@ -72,15 +82,21 @@ export interface HeaderActionsProps {
   onToggleTheme: () => void;
   onOpenPreferences: () => void;
   onOpenCart: () => void;
+  /** Opens the local savings history (FR-30); the button is hidden when absent. */
+  onOpenHistory?: () => void;
+  /** Number of baskets in the local savings history, shown as a discreet badge. */
+  savedBasketsCount?: number;
 }
 
-/** Theme quick toggle, settings and the list button (no hooks, so it can be tested alone). */
+/** Theme quick toggle, settings, savings history and the list button (no hooks, so it can be tested alone). */
 export function HeaderActions({
   resolvedTheme,
   cartCount,
   onToggleTheme,
   onOpenPreferences,
   onOpenCart,
+  onOpenHistory,
+  savedBasketsCount = 0,
 }: HeaderActionsProps) {
   const dark = resolvedTheme === "dark";
   return (
@@ -101,6 +117,30 @@ export function HeaderActions({
         <SlidersIcon />
         <span className="sr-only sm:not-sr-only">Ajustes</span>
       </button>
+      {onOpenHistory && (
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          data-testid="open-savings-history-btn"
+          aria-label={
+            savedBasketsCount > 0
+              ? `Historial de ahorro (${savedBasketsCount})`
+              : "Historial de ahorro"
+          }
+          className={`${CONTROL} relative min-w-11 px-3`}
+        >
+          <HistoryIcon />
+          <span className="sr-only sm:not-sr-only">Historial</span>
+          {savedBasketsCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="inline-grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-[var(--accent-primary)] px-1 text-[0.6875rem] font-bold tabular-nums text-[var(--accent-on-primary)]"
+            >
+              {savedBasketsCount}
+            </span>
+          )}
+        </button>
+      )}
       <button
         type="button"
         onClick={onOpenCart}
@@ -123,15 +163,19 @@ export interface SiteHeaderProps {
   onSearch: (query: string) => void;
   onOpenCart: () => void;
   onOpenPreferences: () => void;
+  onOpenHistory?: () => void;
+  savedBasketsCount?: number;
 }
 
-/** Wordmark, catalog search, theme toggle, settings and the list button, shared by every page. */
+/** Wordmark, catalog search, theme toggle, settings, savings history and the list button. */
 export function SiteHeader({
   cartCount,
   query,
   onSearch,
   onOpenCart,
   onOpenPreferences,
+  onOpenHistory,
+  savedBasketsCount = 0,
 }: SiteHeaderProps) {
   const [value, setValue] = useState(query);
   const { resolved, toggle } = useTheme();
@@ -186,6 +230,8 @@ export function SiteHeader({
           onToggleTheme={toggle}
           onOpenPreferences={onOpenPreferences}
           onOpenCart={onOpenCart}
+          onOpenHistory={onOpenHistory}
+          savedBasketsCount={savedBasketsCount}
         />
       </div>
     </header>

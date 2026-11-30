@@ -318,6 +318,10 @@ export interface Recommendation {
   degraded: boolean;
   /** What the basket would save with every "exact" line as "equivalent"; null when nothing. */
   flex_savings: FlexSavings | null;
+  /** Cost of the cheapest single-store basket for the same list (FR-17/FR-29); null when absent. */
+  reference_cost?: Decimal | null;
+  /** Amount saved against that single-store basket (FR-17/FR-29); null when absent. */
+  savings?: Decimal | null;
 }
 
 export interface FlexSavings {
