@@ -26,8 +26,11 @@ from typing import Any
 
 DASHBOARD_TITLE = "Agente Recomendador (ADR 0022)"
 DASHBOARD_DESCRIPTION = (
-    "Telemetría del agente recomendador sobre bi.v_agent_run y bi.v_agent_step "
-    "(acciones, confianza, latencia, modo degradado/fallback y ablación)."
+    "Telemetría de los tres agentes del sistema sobre el esquema bi: el recomendador "
+    "(bi.v_agent_run y bi.v_agent_step: acciones, confianza, latencia, modo degradado/fallback "
+    "y ablación), el catalogador (bi.v_catalog_leaf_proposal y bi.v_catalog_agent_summary) y el "
+    "vigilante de precios (bi.v_price_anomaly y bi.v_watcher_summary: anomalías, ejecuciones, "
+    "latencia y tasa de escalado)."
 )
 
 CARDS: list[dict[str, Any]] = [
@@ -176,6 +179,59 @@ GROUP BY lp.status
 ORDER BY propuestas DESC;
 """.strip(),
     },
+    {
+        "name": "Agente Vigilante — Anomalías por tipo y clasificación",
+        "description": (
+            "Anomalías del vigilante de precios por tipo (anomaly_kind) y clasificación "
+            "(classification), con el número de abiertas (bi.v_price_anomaly)."
+        ),
+        "display": "bar",
+        "size_x": 9,
+        "size_y": 6,
+        "row": 23,
+        "col": 0,
+        "sql": """
+SELECT
+    anomaly_kind AS tipo,
+    classification AS clasificacion,
+    COUNT(*) AS anomalias,
+    SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS abiertas
+FROM bi.v_price_anomaly
+GROUP BY anomaly_kind, classification
+ORDER BY anomalias DESC;
+""".strip(),
+    },
+    {
+        "name": "Agente Vigilante — Ejecuciones, latencia y tasa de escalado",
+        "description": (
+            "Ejecuciones del vigilante más recientes primero: estado, política, modelo, pasos, "
+            "latencia, anomalías por clasificación y tasa de escalado (bi.v_watcher_summary)."
+        ),
+        "display": "table",
+        "size_x": 9,
+        "size_y": 6,
+        "row": 23,
+        "col": 9,
+        "sql": """
+SELECT
+    run_id AS ejecucion,
+    status AS estado,
+    policy_name AS politica,
+    COALESCE(model_name, 'sin modelo') AS modelo,
+    steps_count AS pasos,
+    total_latency_ms AS latencia_ms,
+    anomalies_count AS anomalias,
+    market_event_count AS eventos_mercado,
+    data_error_count AS errores_datos,
+    false_positive_count AS falsos_positivos,
+    needs_review_count AS revision,
+    escalation_rate AS tasa_escalado,
+    created_at AS inicio,
+    finished_at AS fin
+FROM bi.v_watcher_summary
+ORDER BY created_at DESC;
+""".strip(),
+    },
 ]
 
 
@@ -301,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the dashboard and 6 SQL card definitions without calling Metabase.",
+        help="Print the dashboard and 8 SQL card definitions without calling Metabase.",
     )
     args = parser.parse_args(argv)
 
