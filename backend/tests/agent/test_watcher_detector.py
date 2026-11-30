@@ -1004,3 +1004,378 @@ def test_collect_deduplicates_orders_filters_and_truncates(session):
 
 def test_collect_returns_nothing_for_an_empty_catalog(session):
     assert collect_watcher_observations(session, settings()) == []
+
+
+# -- review corrections -------------------------------------------------------------------
+
+
+def test_price_jump_counts_every_active_peer_even_outside_the_peer_window(session):
+    dia = chain(session, "dia")
+    carrefour = chain(session, "carrefour")
+    lidl = chain(session, "lidl")
+    z_dia = zone(session, dia)
+    z_carrefour = zone(session, carrefour)
+    z_lidl = zone(session, lidl)
+    cat = category(session, "jump_all_peers", "Arroz")
+    can = canonical(session, cat, "Arroz redondo", "kg")
+
+    target = product(session, dia, can, "target", "Arroz redondo 1 kg", "1", "kg")
+    history(
+        session,
+        target,
+        z_dia,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, target, z_dia, "11.60", "11.6000")
+
+    # eight stable peers whose current price predates the seven-day peer window
+    old = NOW - timedelta(days=10)
+    for index, (chain_id, zone_id) in enumerate(((carrefour, z_carrefour), (lidl, z_lidl)) * 4):
+        peer = product(session, chain_id, can, f"stable-{index}", "Arroz redondo 1 kg", "1", "kg")
+        price(session, peer, zone_id, "3.00", "3.0000", valid_from=old)
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+    by_product = {observation.product_id: observation for observation in observations}
+    assert set(by_product) == {target}
+    details = by_product[target].details
+    assert details["peer_count"] == 8
+    assert details["peer_median_price"] == "3.00"
+    assert_decimal_details(details)
+
+
+def test_price_jumps_ignore_inactive_products(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    cat = category(session, "jump_inactive", "Despensa")
+    can = canonical(session, cat, "Café molido", "kg")
+
+    retired = product(session, dia, can, "retired", "Café molido 1 kg", "1", "kg", active=False)
+    history(
+        session,
+        retired,
+        z,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, retired, z, "11.60", "11.6000")
+
+    assert detect_price_jumps(session, settings(), now=NOW) == []
+
+
+def test_drop_from_a_promotion_starting_that_day_has_no_previous_promo(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    cat = category(session, "jump_promo_day", "Café")
+    can = canonical(session, cat, "Café molido", "kg")
+
+    target = product(session, dia, can, "drop", "Café molido 1 kg", "1", "kg")
+    history(
+        session,
+        target,
+        z,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, target, z, "0.30", "0.3000")
+
+    # the applied promotion starts the day of the change, so it does not overlap the previous
+    # closed-open price period that ended the hour before
+    promotion_id = scalar(
+        session,
+        "insert into promotion (chain_id, kind, promo_price, reference_price, applied_in_price, "
+        "source, valid) values (:chain, 'promo_price', 4.00, 9.99, true, 'web', "
+        "daterange(:day, :day + 1, '[)')) returning id",
+        chain=dia,
+        day=NOW.date(),
+    )
+    run(
+        session,
+        "insert into promotion_target (promotion_id, canonical_id) values (:promo, :canonical)",
+        promo=promotion_id,
+        canonical=can,
+    )
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+    assert len(observations) == 1
+    assert "previous_was_promo" not in observations[0].details
+
+
+def test_price_jump_needs_a_recent_contiguous_previous_period(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    cat = category(session, "jump_stale_prev", "Café")
+    can = canonical(session, cat, "Café molido", "kg")
+
+    target = product(session, dia, can, "target", "Café molido 1 kg", "1", "kg")
+    # the product was out of stock for months: its old price is not "yesterday's"
+    history(
+        session,
+        target,
+        z,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=120),
+        NOW - timedelta(days=90),
+    )
+    price(session, target, z, "11.60", "11.6000")
+
+    assert detect_price_jumps(session, settings(), now=NOW) == []
+
+
+def test_flyer_on_a_parent_category_reaches_a_spike_in_a_child_category(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    parent = scalar(
+        session,
+        "insert into category (key, name, level) values ('beverages', 'Bebidas', 1) returning id",
+    )
+    child = scalar(
+        session,
+        "insert into category (key, name, level, parent_id) "
+        "values ('coffee', 'Café', 2, :parent) returning id",
+        parent=parent,
+    )
+    run(
+        session,
+        "insert into category_closure (ancestor_id, descendant_id, depth) "
+        "values (:parent, :parent, 0), (:parent, :child, 1), (:child, :child, 0)",
+        parent=parent,
+        child=child,
+    )
+    can = canonical(session, child, "Café molido", "kg")
+
+    target = product(session, dia, can, "target", "Café molido 1 kg", "1", "kg")
+    history(
+        session,
+        target,
+        z,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, target, z, "11.60", "11.6000")
+
+    flyer = scalar(
+        session,
+        "insert into promotion (chain_id, kind, percent, source, raw_text, valid) "
+        "values (:chain, 'percent_off', 10, 'flyer', 'Folleto: café', "
+        "daterange(:day, :day + 1, '[)')) returning id",
+        chain=dia,
+        day=NOW.date(),
+    )
+    run(
+        session,
+        "insert into promotion_target (promotion_id, category_id) values (:promo, :category)",
+        promo=flyer,
+        category=parent,
+    )
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+    assert len(observations) == 1
+    assert observations[0].details["flyer_evidence"] == "Folleto: café"
+
+
+# -- unit price outliers (review corrections) ---------------------------------------------
+
+
+def test_unit_outlier_ignores_zero_price_per_unit_in_the_group_but_reports_it(session):
+    dia = chain(session, "dia")
+    carrefour = chain(session, "carrefour")
+    lidl = chain(session, "lidl")
+    eroski = chain(session, "eroski")
+    z_dia = zone(session, dia)
+    z_carrefour = zone(session, carrefour)
+    z_lidl = zone(session, lidl)
+    z_eroski = zone(session, eroski)
+    cat = category(session, "unit_zero", "Aceite")
+    can = canonical(session, cat, "Aceite de oliva", "l")
+
+    target = product(session, dia, can, "zero", "Aceite de oliva 1 l", "1", "l")
+    price(session, target, z_dia, "5.00", "0.0000")
+    for code, chain_id, zone_id, ppu in (
+        ("peer1", carrefour, z_carrefour, "2.0000"),
+        ("peer2", lidl, z_lidl, "4.0000"),
+        ("peer3", eroski, z_eroski, "6.0000"),
+    ):
+        peer = product(session, chain_id, can, code, "Aceite de oliva 1 l", "1", "l")
+        price(session, peer, zone_id, ppu, ppu)
+
+    observations = detect_unit_price_outliers(session, settings())
+    target_observations = [
+        observation for observation in observations if observation.product_id == target
+    ]
+    assert len(target_observations) == 1
+    observation = target_observations[0]
+    assert observation.observed_value == Decimal("0.0000")
+    assert observation.baseline_value == Decimal("4")
+    assert observation.details["peer_count"] == 2
+    assert_decimal_details(observation.details)
+
+
+def test_unit_segment_lexicon_splits_punctuation_and_keeps_small_median_precision(session):
+    ids = _chains(session)
+    target = _unit_group(
+        session,
+        ids,
+        cat_key="unit_eco_small",
+        canonical_name="Aceite de oliva",
+        unit="l",
+        target_name="Aceite (eco) 1 l",
+        target_ppu="0.0500",
+        peer_name="Aceite (eco) 1 l",
+        peer_ppu="0.0040",
+    )
+
+    observations = detect_unit_price_outliers(session, settings())
+    target_observations = [
+        observation for observation in observations if observation.product_id == target
+    ]
+    assert len(target_observations) == 1
+    details = target_observations[0].details
+    assert details["segment_marker"] == "ecológico"
+    assert details["segment_median"] == "0.0040"
+    assert_decimal_details(details)
+
+
+# -- promotions (review corrections) ------------------------------------------------------
+
+
+def test_promo_anomalies_keep_the_most_severe_promotion_per_product(session):
+    lidl = chain(session, "lidl")
+    cat = category(session, "promo_severity", "Yogur")
+    can = canonical(session, cat, "Yogur natural", "kg")
+    target = product(session, lidl, can, "target", "Yogur natural pack 4", "1", "kg")
+
+    def add(promo: str, reference: str) -> None:
+        promo_id = scalar(
+            session,
+            "insert into promotion (chain_id, kind, promo_price, reference_price, source, valid) "
+            "values (:chain, 'promo_price', :promo, :reference, 'web', "
+            "daterange(:day, :day + 1, '[)')) returning id",
+            chain=lidl,
+            promo=Decimal(promo),
+            reference=Decimal(reference),
+            day=NOW.date(),
+        )
+        run(
+            session,
+            "insert into promotion_target (promotion_id, chain_product_id) "
+            "values (:promo, :product)",
+            promo=promo_id,
+            product=target,
+        )
+
+    add("5.00", "6.00")  # normal discount, lower id
+    add("2.49", "2.49")  # impossible promotion, higher id
+
+    observations = detect_promo_anomalies(session, settings(), now=NOW)
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.product_id == target
+    assert observation.observed_value == Decimal("2.49")
+    assert observation.baseline_value == Decimal("2.49")
+    assert observation.details["discount_pct"] == "0.00"
+    assert_decimal_details(observation.details)
+
+
+# -- ingest drops (review corrections) ----------------------------------------------------
+
+
+def test_ingest_ignores_a_running_run_when_choosing_the_latest(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(hours=3),
+        finished=NOW - timedelta(hours=2, minutes=50),
+        products_seen=1000,
+    )
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(hours=2),
+        finished=NOW - timedelta(hours=1, minutes=50),
+        products_seen=900,
+    )
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(hours=1),
+        products_seen=5,
+        status="running",
+    )
+
+    assert detect_ingest_drops(session, settings(), now=NOW) == []
+
+
+def test_ingest_reports_a_zone_without_a_previous_succeeded_run(session):
+    carrefour = chain(session, "carrefour")
+    lidl = chain(session, "lidl")
+    z_carrefour = zone(session, carrefour)
+    z_lidl = zone(session, lidl)
+
+    ingest(
+        session,
+        carrefour,
+        z_carrefour,
+        started=NOW - timedelta(hours=1),
+        products_seen=300,
+        status="failed",
+    )
+    ingest(
+        session,
+        lidl,
+        z_lidl,
+        started=NOW - timedelta(hours=60),
+        finished=NOW - timedelta(hours=59),
+        products_seen=400,
+    )
+
+    observations = detect_ingest_drops(session, settings(), now=NOW)
+    by_chain = {observation.chain_code: observation for observation in observations}
+    assert set(by_chain) == {"carrefour", "lidl"}
+
+    failed = by_chain["carrefour"]
+    assert failed.observed_value == Decimal(300)
+    assert failed.baseline_value is None
+    assert failed.delta_pct is None
+    assert failed.summary == (
+        "Productos activos de carrefour: 300 (sin ingesta previa correcta); "
+        "última ingesta failed hace 0 h."
+    )
+    assert failed.details == {
+        "current_active_products": 300,
+        "last_ingest_status": "failed",
+        "hours_since_last_ingest": 0,
+    }
+    assert_decimal_details(failed.details)
+
+    stale = by_chain["lidl"]
+    assert stale.summary == (
+        "Productos activos de lidl: 400 (sin ingesta previa correcta); "
+        "última ingesta succeeded hace 59 h."
+    )
+
+
+# -- error propagation --------------------------------------------------------------------
+
+
+def test_collect_propagates_query_errors():
+    class BrokenSession:
+        def execute(self, *_args, **_kwargs):
+            raise RuntimeError("database unavailable")
+
+    with pytest.raises(RuntimeError):
+        collect_watcher_observations(BrokenSession(), settings())
