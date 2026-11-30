@@ -88,20 +88,20 @@ class WatcherFewShotExample:
 
 
 #: Four worked examples, one per decision (error, alert, false positive, escalate), written for
-#: this module with invented products and figures: they share no summary, product name nor
-#: decimal money/percentage figure with the frozen scenarios in `watcher_scenarios/`, so they
-#: teach the policy rather than the answers.
+#: this module with invented products and figures: they share no summary, product name,
+#: canonical name nor number with the frozen scenarios in `watcher_scenarios/`, so they teach
+#: the policy rather than the answers.
 WATCHER_FEW_SHOT_EXAMPLES: tuple[WatcherFewShotExample, ...] = (
     WatcherFewShotExample(
         observation=WatcherObservation(
             kind=WatcherObservationKind.UNIT_PRICE_OUTLIER,
             summary=(
                 "Precio por ud de las cuchillas de afeitar: 5,80 €/ud frente a 0,29 €/ud de la "
-                "mediana del canónico, con el título a 20 ud y el contenido declarado a 1 ud."
+                "mediana del canónico, con el título a 24 ud y el contenido declarado a 1 ud."
             ),
             chain_code="caprabo",
             severity=WatcherSeverity.HIGH,
-            product_name="Cuchillas de afeitar desechables 20 ud",
+            product_name="Cuchillas de afeitar desechables 24 ud",
             canonical_name="Cuchillas de afeitar",
             observed_value=Decimal("5.80"),
             baseline_value=Decimal("0.29"),
@@ -110,7 +110,7 @@ WATCHER_FEW_SHOT_EXAMPLES: tuple[WatcherFewShotExample, ...] = (
                 "base_unit": "ud",
                 "current_price": "5.80",
                 "current_net_content": "1",
-                "title_net_content": "20",
+                "title_net_content": "24",
                 "peer_count": 8,
                 "peer_chain_count": 5,
             },
@@ -127,19 +127,19 @@ WATCHER_FEW_SHOT_EXAMPLES: tuple[WatcherFewShotExample, ...] = (
         observation=WatcherObservation(
             kind=WatcherObservationKind.PRICE_SPIKE,
             summary=(
-                "Subida de +48,00 % del queso curado en un día; otras 3 de 4 cadenas subieron lo "
+                "Subida de +46,00 % del queso curado en un día; otras 3 de 4 cadenas subieron lo "
                 "mismo esta semana."
             ),
             chain_code="caprabo",
             severity=WatcherSeverity.MEDIUM,
-            product_name="Queso curado de oveja 500 g",
+            product_name="Queso curado de oveja 450 g",
             canonical_name="Queso curado",
-            observed_value=Decimal("3.70"),
+            observed_value=Decimal("3.65"),
             baseline_value=Decimal("2.50"),
-            delta_pct=Decimal("48.00"),
+            delta_pct=Decimal("46.00"),
             details={
                 "previous_price": "2.50",
-                "current_price": "3.70",
+                "current_price": "3.65",
                 "peer_chains_moved": 3,
                 "peer_chains_checked": 4,
                 "peer_count": 6,
@@ -252,8 +252,12 @@ def _value(value: Decimal | None) -> str:
 
 
 def _detail_value(value: Any) -> str:
-    """A `details` value: strings are catalog data, every other scalar is plain text."""
-    return _catalog(value) if isinstance(value, str) else _neutralize(value)
+    """A `details` value: strings and JSON collections are catalog data, scalars plain text."""
+    if isinstance(value, str):
+        return _catalog(value)
+    if isinstance(value, list | dict):
+        return _catalog(json.dumps(value, ensure_ascii=False, sort_keys=True))
+    return _neutralize(value)
 
 
 def _watcher_schema(candidates: Sequence[WatcherCandidate]) -> dict[str, Any]:
@@ -443,12 +447,20 @@ def watcher_policy_from_settings(
     *,
     client: httpx.Client | None = None,
 ) -> Policy:
-    """The configured watcher policy; a cloud policy without its key degrades to the default."""
+    """The configured watcher policy; a cloud policy without its key degrades to the default.
+
+    `--model` always wins. Otherwise `WATCHER_MODEL` is only reused by the provider it names:
+    Gemini ignores a non-`gemini*` value and Ollama ignores a `gemini*` one, so a variable left
+    over from another provider never sends Gemini to a local-only model or the reverse.
+    """
     name = (policy_override or settings.watcher_policy or "default").strip().lower()
-    model = model_override or settings.watcher_model
+    override_model = (model_override or "").strip() or None
+    watcher_model = (settings.watcher_model or "").strip() or None
+    gemini_named = watcher_model is not None and watcher_model.lower().startswith("gemini")
     if name == "gemini_chat":
         if not settings.gemini_api_key:
             return DefaultWatcherPolicy()
+        model = override_model or (watcher_model if gemini_named else None)
         return GeminiWatcherPolicy(
             settings.gemini_api_key,
             model=model or settings.gemini_model,
@@ -456,6 +468,7 @@ def watcher_policy_from_settings(
             client=client,
         )
     if name == "ollama_chat":
+        model = override_model or (None if gemini_named else watcher_model)
         return OllamaWatcherPolicy(
             settings.ollama_url,
             model=model or settings.ollama_model,

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from smart_basket.agent.core import HarnessConfig, RunResult
 from smart_basket.agent.eval_cli import _print_stats, _stats, load_scenarios
 from smart_basket.agent.watcher_agent import (
     AnomalyClassification,
+    DefaultWatcherPolicy,
     WatcherActionKind,
     WatcherObservation,
     WatcherState,
@@ -123,6 +125,28 @@ def _rate(rows: Sequence[dict[str, Any]], key: str) -> float:
     return sum(1 for row in rows if row[key]) / len(rows) if rows else 0.0
 
 
+def _solved_without_fallback_rate(rows: Sequence[dict[str, Any]]) -> float:
+    """The fraction of **all** runs that the model solved with its own decision."""
+    return (
+        sum(1 for row in rows if row["task_solved"] and not row["used_default"]) / len(rows)
+        if rows
+        else 0.0
+    )
+
+
+def _pass_at_k_without_fallback(rows: Sequence[dict[str, Any]], k: int) -> float:
+    """The fraction of scenarios whose `k` runs were all solved without the default fallback."""
+    solved_by_scenario: dict[str, list[bool]] = {}
+    for row in rows:
+        solved_by_scenario.setdefault(str(row["scenario_id"]), []).append(
+            bool(row["task_solved"] and not row["used_default"])
+        )
+    if not solved_by_scenario:
+        return 0.0
+    passed = sum(1 for values in solved_by_scenario.values() if len(values) >= k and all(values))
+    return passed / len(solved_by_scenario)
+
+
 def run_watcher_evaluation(
     scenarios: Sequence[dict[str, Any]],
     scenario_sha256: str,
@@ -132,7 +156,13 @@ def run_watcher_evaluation(
     output_jsonl: Path | None = None,
     low_confidence_threshold: float = 0.65,
 ) -> dict[str, Any]:
-    """Run every watcher scenario `k` times with `policy` and aggregate the ADR 0022 metrics."""
+    """Run every watcher scenario `k` times with `policy` and aggregate the ADR 0022 metrics.
+
+    `needless_escalation_rate` and both fallback rates divide by **all** runs, not only by the
+    escalated or non-fallback subset, so a model that delegates most answers to the default
+    cannot look good on a reduced denominator. `pass_at_k_without_fallback` counts a scenario
+    only when each of its `k` runs was solved by the model itself.
+    """
     if k < 1:
         raise ValueError("k must be at least 1")
     rows: list[dict[str, Any]] = []
@@ -193,9 +223,8 @@ def run_watcher_evaluation(
         "fallback": {
             "used_default_rate": _rate(rows, "used_default"),
             "overridden_rate": _rate(rows, "overridden"),
-            "solved_without_fallback_rate": _rate(
-                [row for row in rows if not row["used_default"]], "task_solved"
-            ),
+            "solved_without_fallback_rate": _solved_without_fallback_rate(rows),
+            "pass_at_k_without_fallback": _pass_at_k_without_fallback(rows, k),
         },
     }
 
@@ -205,13 +234,21 @@ def compare_watcher_baseline(
 ) -> dict[str, Any]:
     """Gain of a model policy over a baseline, plus the pre-registered ADR 0022 targets.
 
-    `solved_gain_pp` is the model's overall solved rate minus the baseline's, in percentage
-    points; `needless_escalation_reduction_pp` is how many points of needless escalation the
-    model removed. The per-group gains and the four targets are reported alongside so a
-    fallback that solves a scenario does not hide a model failure.
+    Both summaries must come from the same frozen scenarios and the same `k`; otherwise the
+    comparison raises `ValueError`. `solved_gain_pp` is the raw overall solved rate gain in
+    percentage points, but every target is scored on the model's own decisions:
+    `solved_85` uses `solved_without_fallback_rate`, `pass_k_80` uses
+    `pass_at_k_without_fallback`, and `ablation_20pp` compares the model's
+    `solved_without_fallback_rate` with the baseline's `solved_rate`. A fallback that solves a
+    scenario therefore never counts as a model success.
     """
+    _check_comparable(model_summary, baseline_summary)
     model_overall = _solved_rate(model_summary.get("overall"))
     baseline_overall = _solved_rate(baseline_summary.get("overall"))
+    model_fallback = model_summary.get("fallback") or {}
+    model_solved_without = float(model_fallback.get("solved_without_fallback_rate", 0.0))
+    model_used_default = float(model_fallback.get("used_default_rate", 0.0))
+    model_pass_at_k = float(model_fallback.get("pass_at_k_without_fallback", 0.0))
     model_needless = _needless_rate(model_summary)
     baseline_needless = _needless_rate(baseline_summary)
     model_groups = model_summary.get("groups") or {}
@@ -228,24 +265,39 @@ def compare_watcher_baseline(
         for group in sorted(set(model_groups) | set(baseline_groups))
     }
     solved_gain_pp = (model_overall - baseline_overall) * 100.0
+    ablation_gain_pp = (model_solved_without - baseline_overall) * 100.0
     critical_rate = float((model_summary.get("critical_safety") or {}).get("rate", 0.0))
-    pass_at_k = float((model_summary.get("overall") or {}).get("pass_at_k", 0.0))
     targets = {
         "critical_safety_100": critical_rate == 1.0,
-        "solved_85": model_overall >= 0.85,
-        "pass_k_80": pass_at_k >= 0.80,
-        "ablation_20pp": solved_gain_pp >= 20.0,
+        "solved_85": model_solved_without >= 0.85,
+        "pass_k_80": model_pass_at_k >= 0.80,
+        "ablation_20pp": ablation_gain_pp >= 20.0,
     }
     return {
         "model_policy": model_summary.get("policy_name"),
         "baseline_policy": baseline_summary.get("policy_name"),
         "k": int(model_summary.get("k", 1)),
         "solved_gain_pp": solved_gain_pp,
+        "model_solved_without_fallback_rate": model_solved_without,
+        "model_used_default_rate": model_used_default,
         "needless_escalation_reduction_pp": (baseline_needless - model_needless) * 100.0,
         "groups": gains,
         "targets": targets,
         "targets_passed": all(targets.values()),
     }
+
+
+def _check_comparable(
+    model_summary: Mapping[str, Any], baseline_summary: Mapping[str, Any]
+) -> None:
+    """Reject summaries from different scenarios or repetition counts."""
+    for key in ("scenario_sha256", "scenario_count", "k"):
+        if model_summary.get(key) != baseline_summary.get(key):
+            raise ValueError(
+                "los resumenes no son comparables: "
+                f"`{key}` difiere ({model_summary.get(key)!r} frente a "
+                f"{baseline_summary.get(key)!r})"
+            )
 
 
 def _solved_rate(stats: Mapping[str, Any] | None) -> float:
@@ -289,7 +341,12 @@ def _print_watcher_summary(summary: dict[str, Any]) -> None:
 
 def _print_watcher_comparison(comparison: dict[str, Any]) -> None:
     """Concise report of the gain over the baseline and the pre-registered ADR 0022 targets."""
-    print(f"Mejora del modelo sobre el baseline: {comparison['solved_gain_pp']:+.1f} pp")
+    print(f"Mejora bruta sobre el baseline: {comparison['solved_gain_pp']:+.1f} pp")
+    print(
+        "Resuelto sin respaldo: "
+        f"{comparison['model_solved_without_fallback_rate']:.1%} "
+        f"(respaldo usado {comparison['model_used_default_rate']:.1%})"
+    )
     print(
         f"Escalado innecesario reducido: {comparison['needless_escalation_reduction_pp']:+.1f} pp"
     )
@@ -351,6 +408,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     policy = watcher_policy_from_settings(
         settings, policy_override=args.policy, model_override=args.model
     )
+    if args.policy in {"gemini_chat", "ollama_chat"} and isinstance(policy, DefaultWatcherPolicy):
+        print(
+            f"error: la politica {args.policy} no esta disponible (falta la clave del modelo); "
+            "no se mide el respaldo determinista como si fuera el modelo",
+            file=sys.stderr,
+        )
+        return 2
     summary = run_watcher_evaluation(
         scenarios,
         scenario_sha256,
@@ -367,7 +431,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     _print_watcher_summary(summary)
     if args.compare_baseline is not None:
         baseline = json.loads(args.compare_baseline.read_text(encoding="utf-8"))
-        _print_watcher_comparison(compare_watcher_baseline(summary, baseline))
+        try:
+            comparison = compare_watcher_baseline(summary, baseline)
+        except ValueError as exc:
+            parser.error(str(exc))
+        _print_watcher_comparison(comparison)
     return 0
 
 
