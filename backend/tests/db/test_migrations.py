@@ -110,6 +110,8 @@ def test_upgrade_creates_both_schemas(conn):
         "bi.v_agent_step",
         "bi.v_catalog_leaf_proposal",
         "bi.v_catalog_agent_summary",
+        "bi.v_ingest_run",
+        "bi.v_price_current_canonical",
     ]:
         assert name in tables, name
     exts = set(conn.execute(text("select extname from pg_extension")).scalars())
@@ -288,7 +290,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -337,7 +339,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -351,7 +353,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -363,7 +365,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -375,7 +377,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -390,7 +392,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -413,7 +415,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -484,10 +486,52 @@ def test_bi_catalog_agent_views_downgrade_and_upgrade(engine):
         assert set(c.execute(text(views_sql)).scalars()) == set()
         assert scalar(c, "select version_num from alembic_version") == "0010"
 
-    command.upgrade(cfg, "0011")
+    command.upgrade(cfg, "0012")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == expected
+        assert scalar(c, "select version_num from alembic_version") == "0012"
+
+
+def test_bi_ingest_and_perf_indexes_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+    views_sql = (
+        "select table_name from information_schema.views where table_schema = 'bi' "
+        "and table_name in ('v_ingest_run', 'v_price_current_canonical')"
+    )
+    expected_views = {"v_ingest_run", "v_price_current_canonical"}
+    index_sql = (
+        "select indexname from pg_indexes where schemaname = 'public' "
+        "and indexname in ('chain_product_zone_zone_avail_idx', "
+        "'price_current_zone_product_idx')"
+    )
+    expected_indexes = {
+        "chain_product_zone_zone_avail_idx",
+        "price_current_zone_product_idx",
+    }
+    # The previous test leaves the database at 0012, where these views exist.
+    command.upgrade(cfg, "head")
+
+    with engine.connect() as c:
+        assert set(c.execute(text(views_sql)).scalars()) == expected_views
+        assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
+        c.execute(text("set local role bi_reader"))
+        assert scalar(c, "select count(*) from bi.v_ingest_run") == 0
+        assert scalar(c, "select count(*) from bi.v_price_current_canonical") == 0
+        with pytest.raises(DBAPIError, match="permission denied"), c.begin_nested():
+            c.execute(text("select count(*) from public.ingest_run"))
+        c.rollback()
+
+    command.downgrade(cfg, "0011")
+    with engine.connect() as c:
+        assert set(c.execute(text(views_sql)).scalars()) == set()
+        assert set(c.execute(text(index_sql)).scalars()) == set()
         assert scalar(c, "select version_num from alembic_version") == "0011"
+
+    command.upgrade(cfg, "0012")
+    with engine.connect() as c:
+        assert set(c.execute(text(views_sql)).scalars()) == expected_views
+        assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
+        assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
 def test_downgrade_and_upgrade_again(engine):
@@ -498,4 +542,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0011"
+        assert scalar(c, "select version_num from alembic_version") == "0012"
