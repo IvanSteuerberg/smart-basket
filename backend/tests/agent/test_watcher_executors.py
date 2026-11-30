@@ -399,7 +399,7 @@ def test_auto_resolution_closes_only_the_missing_open_anomaly(world, monkeypatch
     assert rows["price_spike"].status == "open"
 
 
-def test_passing_observations_or_a_full_limit_resolves_nothing(world, monkeypatch):
+def test_passing_observations_resolves_nothing(world):
     settings = _settings(watcher_max_observations=10)
     spike = _observation(world, kind=WatcherObservationKind.PRICE_SPIKE, product=0)
     drop = _observation(world, kind=WatcherObservationKind.PRICE_DROP, product=1)
@@ -414,20 +414,44 @@ def test_passing_observations_or_a_full_limit_resolves_nothing(world, monkeypatc
         == 0
     )
 
-    # A sweep that comes back full (len == limit) is truncated, so nothing is resolved either.
-    monkeypatch.setattr(watcher_executors, "collect_watcher_observations", lambda *a, **k: [spike])
-    truncated = run_watcher_agent(
+
+def test_a_full_sweep_classifies_the_limit_and_resolves_against_every_detected_key(
+    world, monkeypatch
+):
+    settings = _settings(watcher_max_observations=2)
+    spike = _observation(world, kind=WatcherObservationKind.PRICE_SPIKE, product=0)
+    drop = _observation(world, kind=WatcherObservationKind.PRICE_DROP, product=1)
+    beyond = _observation(world, kind=WatcherObservationKind.PROMO_ANOMALY, product=0)
+    gone = _observation(world, kind=WatcherObservationKind.SHRINKFLATION, product=1)
+    _run(world, ["registrar_alerta", "registrar_alerta"], [beyond, gone], settings=settings)
+
+    # The sweep detects three anomalies but the harness only classifies the first two.
+    monkeypatch.setattr(
+        watcher_executors,
+        "collect_watcher_observations",
+        lambda *a, **k: [spike, drop, beyond],
+    )
+    summary = run_watcher_agent(
         world.session,
-        policy=ScriptedPolicy(["registrar_alerta"]),
-        settings=_settings(watcher_max_observations=1),
+        policy=ScriptedPolicy(["registrar_alerta", "registrar_alerta"]),
+        settings=settings,
     )
-    assert truncated["resolved"] == 0
-    assert (
-        world.session.execute(
-            text("select count(*) from price_anomaly where status = 'resolved'")
-        ).scalar_one()
-        == 0
-    )
+
+    assert summary["detected"] == 3
+    assert summary["observations"] == 2
+    assert summary["written"] == 2
+    rows = {
+        row.anomaly_kind: row
+        for row in world.session.execute(
+            text("select anomaly_kind, status from price_anomaly")
+        ).all()
+    }
+    # Still detected counts as still firing, classified or not.
+    assert rows["promo_anomaly"].status == "open"
+    assert rows["price_spike"].status == "open"
+    assert rows["price_drop"].status == "open"
+    # Its key disappeared from the sweep.
+    assert rows["shrinkflation"].status == "resolved"
 
 
 def test_auto_resolution_respects_the_chain_filter(world, monkeypatch):
@@ -501,6 +525,7 @@ def test_a_real_run_records_the_trace_and_joins_confidence_and_model(world):
 
     run = trace.get_run(world.session, summary["run_id"])
     assert run.agent_name == WATCHER_AGENT_NAME
+    assert run.model_name == "fake-model"
     assert len(run.steps) == 1
     assert run.steps[0].chosen_action == WatcherActionKind.REGISTRAR_ALERTA.value
     assert run.steps[0].confidence == pytest.approx(0.9)
@@ -555,3 +580,71 @@ def test_bi_summary_counts_and_escalation_rate(world):
         {"run": review_only["run_id"]},
     ).one()
     assert float(row.escalation_rate) == pytest.approx(1.0)
+
+
+def test_bi_summary_counts_stay_with_the_run_that_produced_the_steps(world):
+    observation = _observation(world, kind=WatcherObservationKind.PRICE_SPIKE, product=0)
+    first = _run(world, ["registrar_alerta"], [observation])
+    query = text(
+        "select anomalies_count, market_event_count, needs_review_count, escalation_rate "
+        "from bi.v_watcher_summary where run_id = :run"
+    )
+    before = world.session.execute(query, {"run": first["run_id"]}).one()
+    assert before.anomalies_count == 1
+    assert before.market_event_count == 1
+
+    # The second sweep refreshes the same open row and moves its `run_id` to the new run.
+    second = _run(world, ["escalar_revision"], [observation])
+    after = world.session.execute(query, {"run": first["run_id"]}).one()
+    assert after.anomalies_count == 1
+    assert after.market_event_count == 1
+    assert after.needs_review_count == 0
+    assert float(after.escalation_rate) == pytest.approx(0.0)
+
+    second_row = world.session.execute(query, {"run": second["run_id"]}).one()
+    assert second_row.anomalies_count == 1
+    assert second_row.market_event_count == 0
+    assert second_row.needs_review_count == 1
+
+
+def test_a_rule_decided_anomaly_keeps_no_model_name(world):
+    bypassable = _observation(
+        world, kind=WatcherObservationKind.INGEST_DROP, severity=WatcherSeverity.CRITICAL
+    )
+    forbidden = PolicyDecision(
+        action_key=WatcherActionKind.MARCAR_FALSO_POSITIVO.value,
+        confidence=0.9,
+        model_name="fake-model",
+    )
+    summary = run_watcher_agent(
+        world.session,
+        policy=ScriptedPolicy(
+            [
+                PolicyDecision(
+                    action_key=WatcherActionKind.REGISTRAR_ALERTA.value,
+                    confidence=0.9,
+                    model_name="fake-model",
+                ),
+                forbidden,
+                forbidden,
+                forbidden,
+            ]
+        ),
+        settings=_settings(),
+        observations=[
+            _observation(world, kind=WatcherObservationKind.PRICE_SPIKE, product=0),
+            bypassable,
+        ],
+    )
+
+    rows = {
+        row.anomaly_kind: row
+        for row in world.session.execute(
+            text("select anomaly_kind, classification, model_name from price_anomaly")
+        ).all()
+    }
+    # The model classified the price spike; the rules overrode the forbidden dismissal.
+    assert rows["price_spike"].model_name == "fake-model"
+    assert rows["ingest_drop"].classification == "market_event"
+    assert rows["ingest_drop"].model_name is None
+    assert trace.get_run(world.session, summary["run_id"]).model_name == "fake-model"

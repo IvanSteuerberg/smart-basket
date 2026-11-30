@@ -96,6 +96,7 @@ def update_run(
     steps_count: int | None = None,
     total_latency_ms: int | None = None,
     finished_at: datetime | None = None,
+    model_name: str | None = None,
 ) -> None:
     """Update the given fields of a run and always refresh `updated_at`."""
     assignments = ["updated_at = now()"]
@@ -106,6 +107,9 @@ def update_run(
     if status is not None:
         assignments.append("status = :status")
         params["status"] = status
+    if model_name is not None:
+        assignments.append("model_name = :model_name")
+        params["model_name"] = model_name
     if steps_count is not None:
         assignments.append("steps_count = :steps_count")
         params["steps_count"] = steps_count

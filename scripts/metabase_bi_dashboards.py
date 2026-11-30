@@ -251,11 +251,12 @@ ORDER BY c.name, promociones DESC;
             {
                 "name": "Eventos de mercado confirmados por el vigilante",
                 "description": (
-                    "Últimos 30 días de eventos de mercado confirmados por el vigilante "
-                    "(bi.v_market_event), sin la reduflación (tiene su tarjeta) ni las "
-                    "incidencias de ingesta: fecha, cadena, sección, producto, tipo, valor "
-                    "anterior y actual, cambio porcentual y cadenas corroborantes "
-                    "(movidas/total comprobadas)."
+                    "Últimos 30 días de subidas, bajadas y promociones confirmadas por el "
+                    "vigilante (bi.v_market_event), sin la reduflación (tiene su tarjeta), "
+                    "sin las incidencias de ingesta ni los atípicos de precio por unidad "
+                    "(un mediano por kg frente a un precio de paquete no se compara): fecha, "
+                    "cadena, sección, producto, tipo, valor anterior y actual, cambio "
+                    "porcentual y cadenas corroborantes (movidas/total comprobadas)."
                 ),
                 "display": "table",
                 "size_x": 18,
@@ -278,7 +279,7 @@ SELECT
     END AS cadenas_corroboran
 FROM bi.v_market_event
 WHERE detected_date >= (now() AT TIME ZONE 'Europe/Madrid')::date - 30
-  AND anomaly_kind NOT IN ('shrinkflation', 'ingest_drop')
+  AND anomaly_kind IN ('price_spike', 'price_drop', 'promo_anomaly')
 ORDER BY detected_date DESC, canonical_name, product_name;
 """.strip(),
             },

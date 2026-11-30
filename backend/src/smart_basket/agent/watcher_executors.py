@@ -4,10 +4,14 @@ Contract fixed in Ola 0, used by the worker job (E3):
 
 `run_watcher_agent(session, *, policy=None, settings=None, chain_code=None, dry_run=False,
 limit=None, observations=None)` returns a dict with the keys `run_id` (UUID or None on dry run),
-`observations`, `written`, `refreshed`, `resolved`, `by_classification` (dict of classification
-to count), `steps`, `status`, `stopped_reason`, `policy_name`, `model_name` and `dry_run`.
+`observations` (anomalies classified), `detected` (anomalies the sweep found), `written`,
+`refreshed`, `resolved`, `by_classification` (dict of classification to count), `steps`,
+`status`, `stopped_reason`, `policy_name`, `model_name` and `dry_run`.
 `policy=None` resolves the policy with `watcher_policy_from_settings(settings)`;
-`observations=None` collects them with `collect_watcher_observations`.
+`observations=None` collects them with `collect_watcher_observations`. When it collects, it
+sweeps the whole catalog, classifies the first `limit` observations and resolves every open
+anomaly the full sweep no longer fires; observations passed in are classified as given and
+never resolve anything.
 """
 
 from __future__ import annotations
@@ -242,22 +246,26 @@ def run_watcher_agent(
     A dry run uses the simulated executors and writes neither `agent_run` nor `price_anomaly`.
     A real run stores its trace in `agent_run`/`agent_step`, upserts one row per record (open
     anomalies deduplicated by kind, chain and product; false positives handled explicitly),
-    joins the `confidence` and `model_name` of the trace step afterwards and, only on a full
-    sweep, resolves every open anomaly the sweep no longer fires. The caller owns the
-    transaction and commits.
+    joins the `confidence` and `model_name` of the trace step afterwards and, on a collected
+    sweep, resolves every open anomaly the full catalog no longer fires, even when only the
+    first `limit` observations were classified. The caller owns the transaction and commits.
     """
     active_settings = settings if settings is not None else get_settings()
     chosen_policy = policy if policy is not None else watcher_policy_from_settings(active_settings)
     effective_limit = limit if limit is not None else active_settings.watcher_max_observations
     collected_here = observations is None
     if observations is None:
-        collected = list(
+        full = list(
             collect_watcher_observations(
-                session, active_settings, chain_code=chain_code, limit=effective_limit
+                session, active_settings, chain_code=chain_code, limit=None
             )
         )
+        collected = full[: max(effective_limit, 0)]
+        detected = len(full)
     else:
         collected = list(observations)
+        full = collected
+        detected = len(collected)
 
     state = WatcherState(observations=tuple(collected))
     per_step_ms = 1_000 if isinstance(chosen_policy, DefaultWatcherPolicy) else 10_000
@@ -274,6 +282,7 @@ def run_watcher_agent(
         return _summary(
             result=result,
             observations=len(collected),
+            detected=detected,
             run_id=None,
             written=0,
             refreshed=0,
@@ -291,15 +300,17 @@ def run_watcher_agent(
     executors = build_db_watcher_executors(session, run_id=run_id, policy_name=chosen_policy.name)
     result = harness.run(state, chosen_policy, executors)
     _persist_trace(session, run_id, result)
+    trace.update_run(session, run_id, model_name=result.model_name)
     _join_trace_to_anomalies(session, executors.tracker.anomaly_ids, result)
 
     resolved = 0
-    if collected_here and len(collected) < effective_limit:
-        resolved = _resolve_missing_anomalies(session, collected, chain_code=chain_code)
+    if collected_here:
+        resolved = _resolve_missing_anomalies(session, full, chain_code=chain_code)
 
     return _summary(
         result=result,
         observations=len(collected),
+        detected=detected,
         run_id=run_id,
         written=executors.tracker.written,
         refreshed=executors.tracker.refreshed,
@@ -313,6 +324,7 @@ def _summary(
     *,
     result: Any,
     observations: int,
+    detected: int,
     run_id: UUID | None,
     written: int,
     refreshed: int,
@@ -324,6 +336,7 @@ def _summary(
     return {
         "run_id": run_id,
         "observations": observations,
+        "detected": detected,
         "written": written,
         "refreshed": refreshed,
         "resolved": resolved,
@@ -340,7 +353,11 @@ def _summary(
 
 
 def _join_trace_to_anomalies(session: Session, anomaly_ids: dict[int, UUID], result: Any) -> None:
-    """Copy the confidence and the model of each trace step onto its anomaly row."""
+    """Copy the confidence and the model of each trace step onto its anomaly row.
+
+    A step the rules decided on the model's behalf (`used_default`) got no model answer, so its
+    anomaly keeps `model_name` NULL instead of attributing the decision to the model.
+    """
     for step in result.steps:
         anomaly_id = anomaly_ids.get(step.step_number)
         if anomaly_id is None:
@@ -352,7 +369,7 @@ def _join_trace_to_anomalies(session: Session, anomaly_ids: dict[int, UUID], res
             ),
             {
                 "confidence": _clamp_confidence(step.confidence),
-                "model_name": result.model_name,
+                "model_name": None if step.used_default else result.model_name,
                 "id": anomaly_id,
             },
         )

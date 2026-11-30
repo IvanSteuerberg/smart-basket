@@ -44,6 +44,16 @@ _SEVERITY_ORDER: dict[WatcherSeverity, int] = {
     WatcherSeverity.CRITICAL: 3,
 }
 
+#: Collection order by phenomenon: market events go before the bulk catalog outliers.
+_KIND_ORDER: dict[WatcherObservationKind, int] = {
+    WatcherObservationKind.INGEST_DROP: 0,
+    WatcherObservationKind.PROMO_ANOMALY: 1,
+    WatcherObservationKind.PRICE_SPIKE: 2,
+    WatcherObservationKind.PRICE_DROP: 3,
+    WatcherObservationKind.SHRINKFLATION: 4,
+    WatcherObservationKind.UNIT_PRICE_OUTLIER: 5,
+}
+
 #: Small lexicon of legitimate price segments, checked in this order on the folded name.
 _SEGMENT_LEXICON: tuple[tuple[str, frozenset[str]], ...] = (
     ("ecológico", frozenset({"ecologico", "eco", "bio", "organico"})),
@@ -358,7 +368,7 @@ def detect_ingest_drops(
                 },
             )
         else:
-            previous = int(previous_raw)
+            previous = int(_decimal(previous_raw).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             if previous <= 0:
                 continue
             change = (Decimal(current) - Decimal(previous)) / Decimal(previous) * 100
@@ -415,7 +425,10 @@ def collect_watcher_observations(
     chain_code: str | None = None,
     limit: int | None = None,
 ) -> list[WatcherObservation]:
-    """All current observations, deduplicated and ordered by severity then size of the change."""
+    """All current observations, deduplicated and ordered by kind, then severity and change.
+
+    `limit=None` returns the whole sweep; a limit truncates it to the first `limit` items.
+    """
     active = settings or get_settings()
     now = datetime.now(UTC)
     collected: list[WatcherObservation] = []
@@ -442,8 +455,9 @@ def collect_watcher_observations(
             deduped[key] = observation
 
     ordered = sorted(deduped.values(), key=_observation_order)
-    cap = active.watcher_max_observations if limit is None else limit
-    return ordered[: max(cap, 0)]
+    if limit is None:
+        return ordered
+    return ordered[: max(limit, 0)]
 
 
 # -- SQL ----------------------------------------------------------------------------------
@@ -729,8 +743,7 @@ with latest as (
 ),
 prev as (
     select distinct on (l.chain_id, l.zone_id)
-           l.chain_id, l.zone_id, p.started_at as previous_started_at,
-           p.products_seen as previous_products_seen
+           l.chain_id, l.zone_id, p.started_at as previous_started_at
     from latest l
     join ingest_run p
       on p.chain_id = l.chain_id
@@ -739,12 +752,32 @@ prev as (
      and p.started_at < l.started_at
     order by l.chain_id, l.zone_id, p.started_at desc, p.id desc
 ),
+prev_median as (
+    select l.chain_id, l.zone_id,
+           percentile_cont(0.5) within group (order by p.products_seen)
+               as previous_products_seen
+    from latest l
+    join lateral (
+        select p.products_seen
+        from ingest_run p
+        where p.chain_id = l.chain_id
+          and p.zone_id is not distinct from l.zone_id
+          and p.kind = 'catalog' and p.status = 'succeeded'
+          and p.products_seen > 0
+          and p.started_at < l.started_at
+        order by p.started_at desc, p.id desc
+        limit 5
+    ) p on true
+    group by l.chain_id, l.zone_id
+),
 runs as (
     select l.*, c.code as chain_code, l.products_seen as current_active_products,
            l.status as last_ingest_status, p.previous_started_at,
-           p.previous_products_seen as previous_active_products
+           m.previous_products_seen as previous_active_products
     from latest l
     left join prev p on p.chain_id = l.chain_id and p.zone_id is not distinct from l.zone_id
+    left join prev_median m on m.chain_id = l.chain_id
+        and m.zone_id is not distinct from l.zone_id
     join chain c on c.id = l.chain_id
 ),
 removed as (
@@ -1017,8 +1050,11 @@ def _ingest_rank(observation: WatcherObservation) -> tuple[int, Decimal, int]:
     )
 
 
-def _observation_order(observation: WatcherObservation) -> tuple[int, Decimal, str, int, int]:
+def _observation_order(
+    observation: WatcherObservation,
+) -> tuple[int, int, Decimal, str, int, int]:
     return (
+        _KIND_ORDER[observation.kind],
         -_severity_rank(observation.severity),
         -abs(observation.delta_pct or Decimal(0)),
         observation.kind.value,

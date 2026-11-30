@@ -935,6 +935,41 @@ def test_ingest_drop_by_failure_and_by_staleness(session):
     )
 
 
+def test_ingest_baseline_is_the_median_and_ignores_a_tiny_test_run(session):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    for hours in (8, 7, 6, 5, 4):
+        ingest(
+            session,
+            dia,
+            z,
+            started=NOW - timedelta(hours=hours),
+            products_seen=1000,
+        )
+    # A 12-second test run with 43 products sits right before the real ingestion.
+    ingest(session, dia, z, started=NOW - timedelta(hours=3), products_seen=43)
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(hours=2),
+        finished=NOW - timedelta(hours=1),
+        products_seen=700,
+    )
+
+    observations = detect_ingest_drops(session, settings(), now=NOW)
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.severity is WatcherSeverity.HIGH
+    assert observation.observed_value == Decimal(700)
+    assert observation.baseline_value == Decimal(1000)
+    assert observation.delta_pct == Decimal("-30.00")
+    assert observation.summary == (
+        "Productos activos de dia: 1000 → 700 (-30,00 %); última ingesta succeeded hace 1 h."
+    )
+    assert observation.details["previous_active_products"] == 1000
+
+
 # -- collection ---------------------------------------------------------------------------
 
 
@@ -994,10 +1029,13 @@ def test_collect_deduplicates_orders_filters_and_truncates(session):
     assert observations[0].kind is WatcherObservationKind.INGEST_DROP
     assert observations[0].severity is WatcherSeverity.CRITICAL
 
-    severities = [_rank(observation.severity) for observation in observations]
-    assert severities == sorted(severities, reverse=True)
+    assert [observation.kind for observation in observations] == [
+        WatcherObservationKind.INGEST_DROP,
+        WatcherObservationKind.PRICE_SPIKE,
+        WatcherObservationKind.PRICE_DROP,
+    ]
     for previous, current in itertools.pairwise(observations):
-        if previous.severity is current.severity:
+        if previous.kind is current.kind and previous.severity is current.severity:
             assert abs(previous.delta_pct or 0) >= abs(current.delta_pct or 0)
 
     assert len(collect_watcher_observations(session, settings(), limit=2)) == 2
@@ -1005,6 +1043,46 @@ def test_collect_deduplicates_orders_filters_and_truncates(session):
     carrefour = collect_watcher_observations(session, settings(), chain_code="carrefour")
     assert carrefour
     assert {observation.chain_code for observation in carrefour} == {"carrefour"}
+
+
+def test_collect_orders_market_kinds_before_higher_severity_catalog_outliers(session):
+    ids = _chains(session)
+    outlier = _unit_group(
+        session,
+        ids,
+        cat_key="order_outlier",
+        canonical_name="Aceite de oliva",
+        unit="l",
+        target_name="Aceite de oliva 1 l",
+        target_ppu="10.0000",
+        peer_name="Aceite de oliva 1 l",
+        peer_ppu="1.0000",
+    )
+    cat = category(session, "order_spike", "Café")
+    can = canonical(session, cat, "Café molido", "kg")
+    spike = product(session, ids["dia"], can, "order-spike", "Café 1 kg", "1", "kg")
+    history(
+        session,
+        spike,
+        ids["z_dia"],
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, spike, ids["z_dia"], "11.60", "11.6000")
+
+    observations = collect_watcher_observations(session, settings())
+    kinds = [observation.kind for observation in observations]
+    spike_observation = observations[kinds.index(WatcherObservationKind.PRICE_SPIKE)]
+    outlier_observation = observations[kinds.index(WatcherObservationKind.UNIT_PRICE_OUTLIER)]
+    assert spike_observation.product_id == spike
+    assert outlier_observation.product_id == outlier
+    # The catalog outlier is the louder one; the market event still goes first.
+    assert _rank(outlier_observation.severity) > _rank(spike_observation.severity)
+    assert kinds.index(WatcherObservationKind.PRICE_SPIKE) < kinds.index(
+        WatcherObservationKind.UNIT_PRICE_OUTLIER
+    )
 
 
 def test_collect_returns_nothing_for_an_empty_catalog(session):
