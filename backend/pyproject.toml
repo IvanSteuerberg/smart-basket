@@ -28,6 +28,8 @@ smart-basket-stores = "smart_basket.stores.__main__:main"
 smart-basket-match = "smart_basket.matching.__main__:main"
 smart-basket-agent-eval = "smart_basket.agent.eval_cli:main"
 smart-basket-catalog-agent = "smart_basket.agent.catalog_cli:main"
+smart-basket-watcher = "smart_basket.agent.watcher_cli:main"
+smart-basket-watcher-eval = "smart_basket.agent.watcher_eval:main"
 smart-basket-bi = "smart_basket.bi.__main__:main"
 
 [dependency-groups]
