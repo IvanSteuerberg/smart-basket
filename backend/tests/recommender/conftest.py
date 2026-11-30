@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.app import create_app
 from smart_basket.api.recommendations import get_routing_engine, get_today
+from smart_basket.brands import default_cache as default_brand_cache
 from smart_basket.db import get_session
 from smart_basket.db.migrate import alembic_config
 from smart_basket.optimizer import TravelTimes
@@ -91,6 +92,7 @@ def engine():
 @pytest.fixture
 def world(engine) -> Iterator[World]:
     with engine.connect() as connection:
+        default_brand_cache.reset()
         transaction = connection.begin()
         ids = _seed(connection)
         session = Session(bind=connection)
@@ -107,6 +109,7 @@ def world(engine) -> Iterator[World]:
         app.dependency_overrides.clear()
         session.close()
         transaction.rollback()
+        default_brand_cache.reset()
 
 
 def scalar(connection: Connection, sql: str, **params):
