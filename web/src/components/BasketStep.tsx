@@ -103,6 +103,10 @@ export interface BasketStepProps {
   onApplyAlternative?: (message: string) => void;
   /** Optional interactive controls (e.g. E9 question answers / change request). */
   agentSlot?: ReactNode;
+  /** Whether this recommendation is already in the local savings history (FR-30). */
+  basketSaved?: boolean;
+  /** Saves this recommendation in the local savings history (FR-30). */
+  onSaveBasket?: () => void;
   onBack: () => void;
   onNewList: () => void;
   onApplyAnyBrand: () => void;
@@ -126,6 +130,8 @@ export function BasketStep({
   onToggleWithoutAgent,
   onApplyAlternative,
   agentSlot,
+  basketSaved = false,
+  onSaveBasket,
   onBack,
   onNewList,
   onApplyAnyBrand,
@@ -166,6 +172,12 @@ export function BasketStep({
   const storesLabel = stores.length === 1 ? "1 tienda" : `${stores.length} tiendas`;
   const travelText =
     minutesText === "" ? storesLabel : `${storesLabel} · ${minutesText} min de trayecto`;
+
+  // FR-17/FR-29: what this plan saves against buying everything in the cheapest single store.
+  const referenceCost = parseDecimal(recommendation.reference_cost);
+  const singleStoreSavings = parseDecimal(recommendation.savings);
+  const showSingleStoreSavings =
+    Number.isFinite(referenceCost) && Number.isFinite(singleStoreSavings) && singleStoreSavings > 0;
 
   return (
     <section aria-label="Tu plan de compra" className="flex min-w-0 flex-col gap-4">
@@ -208,6 +220,36 @@ export function BasketStep({
             Aplicar a toda la lista
           </button>
         </div>
+      )}
+
+      {/* Savings against the cheapest single-store basket (FR-17/FR-29). */}
+      {showSingleStoreSavings && (
+        <div
+          data-testid="single-store-savings"
+          className="min-w-0 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)]"
+        >
+          <p className="min-w-0 text-[0.9375rem] font-semibold">
+            Ahorras {formatEuro(singleStoreSavings)} frente a los {formatEuro(referenceCost)} de
+            comprarlo todo en una sola tienda.
+          </p>
+        </div>
+      )}
+
+      {/* Local savings history (FR-30). */}
+      {onSaveBasket && recommendation.stores.length > 0 && (
+        <button
+          type="button"
+          onClick={onSaveBasket}
+          disabled={basketSaved}
+          data-testid="save-basket-history-btn"
+          className={
+            basketSaved
+              ? "inline-flex min-h-11 items-center justify-center self-start rounded-xl border border-[var(--savings-fg)]/35 bg-[var(--savings-bg)] px-4 text-[0.9375rem] font-semibold text-[var(--savings-fg)]"
+              : `${PRIMARY} self-start`
+          }
+        >
+          {basketSaved ? "Guardada en tu historial" : "Guardar en tu historial"}
+        </button>
       )}
 
       {/* Agent alternatives, follow-up controls and the decision trace */}

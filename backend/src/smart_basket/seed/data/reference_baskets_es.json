@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "baskets": [
+    {
+      "code": "leon_basica",
+      "name": "Cesta básica semanal de León",
+      "items": [
+        {"category_key": "leche", "variant_key": "", "quantity": 6, "weight": 1},
+        {"category_key": "mantequilla", "variant_key": "", "quantity": 0.25, "weight": 1},
+        {
+          "category_key": "aceite_oliva_virgen_extra",
+          "variant_key": "",
+          "quantity": 1,
+          "weight": 1
+        },
+        {"category_key": "aceite_girasol", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "pan_molde", "variant_key": "", "quantity": 0.45, "weight": 1},
+        {"category_key": "arroz", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "espaguetis", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "macarrones", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "pollo_pechuga", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "yogur_natural", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "platano", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "manzana", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "naranja", "variant_key": "", "quantity": 2, "weight": 1},
+        {"category_key": "tomate", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "patata", "variant_key": "", "quantity": 2, "weight": 1},
+        {"category_key": "cebolla", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "cafe_molido", "variant_key": "", "quantity": 0.25, "weight": 1},
+        {"category_key": "atun", "variant_key": "", "quantity": 0.24, "weight": 1},
+        {"category_key": "tomate_frito", "variant_key": "", "quantity": 0.4, "weight": 1},
+        {"category_key": "azucar", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "harina", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "agua_sin_gas", "variant_key": "", "quantity": 9, "weight": 1},
+        {"category_key": "lentejas", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "queso_rallado", "variant_key": "", "quantity": 0.2, "weight": 1},
+        {"category_key": "gel_ducha", "variant_key": "", "quantity": 0.75, "weight": 1}
+      ]
+    },
+    {
+      "code": "leon_despensa",
+      "name": "Cesta despensa y hogar de León",
+      "items": [
+        {
+          "category_key": "aceite_oliva_virgen_extra",
+          "variant_key": "",
+          "quantity": 1,
+          "weight": 1
+        },
+        {"category_key": "arroz", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "espaguetis", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "macarrones", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "cafe_molido", "variant_key": "", "quantity": 0.25, "weight": 1},
+        {"category_key": "atun", "variant_key": "", "quantity": 0.24, "weight": 1},
+        {"category_key": "tomate_frito", "variant_key": "", "quantity": 0.4, "weight": 1},
+        {"category_key": "azucar", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "harina", "variant_key": "", "quantity": 1, "weight": 1},
+        {"category_key": "lentejas", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "garbanzos", "variant_key": "", "quantity": 0.5, "weight": 1},
+        {"category_key": "aceite_girasol", "variant_key": "", "quantity": 1, "weight": 1}
+      ]
+    }
+  ]
+}

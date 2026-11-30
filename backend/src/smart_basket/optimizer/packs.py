@@ -219,6 +219,34 @@ def _combinations(
     yield from walk(0, max_distinct, 0, 0, ())
 
 
+def _prune_dominated(priced: list[_Priced], max_distinct: int) -> list[_Priced]:
+    """Drop unpromoted products that another one of the same size beats on price.
+
+    A product without promotions costs linearly, so a pack of the same size that is strictly
+    cheaper replaces it in any mix with the same total and a lower cost. Among the cheapest
+    equals only `max_distinct` (lowest product ids) can appear in a mix, which keeps the
+    tie-break by product id intact. Promoted products are never pruned.
+    """
+    cheapest: dict[int, int] = {}
+    for item in priced:
+        if not item._promos:
+            cost = item.cost(1)
+            if item.size not in cheapest or cost < cheapest[item.size]:
+                cheapest[item.size] = cost
+    kept_equal: dict[int, int] = {}
+    kept: list[_Priced] = []
+    for item in sorted(priced, key=lambda p: p.product.product_id):
+        if not item._promos:
+            if item.cost(1) > cheapest[item.size]:
+                continue
+            count = kept_equal.get(item.size, 0)
+            if count >= max_distinct:
+                continue
+            kept_equal[item.size] = count + 1
+        kept.append(item)
+    return kept
+
+
 def _cover(
     store: Store,
     base: BaseUnit,
@@ -229,6 +257,7 @@ def _cover(
     target = _milli(requested)
     lo = int((config.band_min * target).to_integral_value(rounding=ROUND_CEILING))
     hi = int((config.band_max * target).to_integral_value(rounding=ROUND_FLOOR))
+    priced = _prune_dominated(priced, config.max_distinct_products)
     candidates = list(_combinations(priced, lo, hi, config.max_distinct_products))
     if not candidates:
         return None

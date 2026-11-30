@@ -1,4 +1,4 @@
-"""Worker jobs. Ingestion and matching run; the BI refresh is a placeholder until its delivery."""
+"""Worker jobs: ingestion, matching, the BI refresh and the partition upkeep."""
 
 import logging
 from datetime import date
@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from smart_basket import stores
 from smart_basket.agent.catalog_executors import run_catalog_agent
+from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.ingestion.__main__ import ADAPTERS
@@ -106,8 +107,16 @@ def match_products() -> None:
 
 
 def refresh_bi() -> None:
-    """Placeholder: recompute the recent window of the `bi` facts (decision 0007, point 9)."""
-    log.info("refresh_bi: BI refresh not implemented yet, nothing to do")
+    """Sync the BI dimensions and recompute the last 3 days of facts (decision 0007, point 9).
+
+    A failure is logged and swallowed so the other jobs keep running (NFR-09).
+    """
+    try:
+        with session_scope() as session:
+            report = bi_facts.refresh_bi(session, days=3)
+        log.info("refresh_bi: %s", report.facts)
+    except Exception:
+        log.exception("refresh_bi failed")
 
 
 def ensure_price_history_partitions(today: date | None = None) -> None:

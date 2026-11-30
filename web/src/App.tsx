@@ -89,9 +89,17 @@ import { ListStep, type ListNotice } from "./components/ListStep";
 import { type RouteOptions } from "./components/OriginStep";
 import { PreferencesDialog } from "./components/PreferencesDialog";
 import { ProductPage } from "./components/ProductPage";
+import { SavingsHistoryDialog } from "./components/SavingsHistoryDialog";
 import { SiteHeader } from "./components/SiteHeader";
+import {
+  clearAcceptedBaskets,
+  loadAcceptedBaskets,
+  removeAcceptedBasket,
+  saveAcceptedBasket,
+  type AcceptedBasket,
+} from "./savingsHistory";
 
-type Overlay = "preferences" | "cart";
+type Overlay = "preferences" | "cart" | "history";
 
 /** Identity of a screen for scroll bookkeeping: catalog URLs keep their filters. */
 function routeKey(route: Route): string {
@@ -299,6 +307,10 @@ export default function App() {
   const [interpretError, setInterpretError] = useState<string | null>(null);
 
   const [lists, setLists] = useState<SavedList[]>(() => loadLists());
+  // Baskets the shopper accepted, kept in this browser (FR-30).
+  const [acceptedBaskets, setAcceptedBaskets] = useState<AcceptedBasket[]>(() =>
+    loadAcceptedBaskets(),
+  );
 
   const [origin, setOrigin] = useState<StoredOrigin | null>(() => loadOrigin());
   const [options, setOptions] = useState<RouteOptions>(() => loadOptions());
@@ -1011,6 +1023,25 @@ export default function App() {
 
   const displayedRecommendation = agentRun?.recommendation ?? recommendation;
 
+  const currentBasketSaved =
+    displayedRecommendation !== null &&
+    acceptedBaskets.some(
+      (basket) => basket.recommendation_id === String(displayedRecommendation.id),
+    );
+
+  function handleSaveBasket() {
+    if (!displayedRecommendation) return;
+    setAcceptedBaskets(saveAcceptedBasket(displayedRecommendation));
+  }
+
+  function handleRemoveAcceptedBasket(recommendationId: string) {
+    setAcceptedBaskets(removeAcceptedBasket(recommendationId));
+  }
+
+  function handleClearAcceptedBaskets() {
+    setAcceptedBaskets(clearAcceptedBaskets());
+  }
+
   // On the catalog the URL owns the query; on Home and other routes the search bar resets cleanly.
   const headerQuery = route.name === "catalog" ? route.filters.q : "";
 
@@ -1088,6 +1119,8 @@ export default function App() {
               onRequestChange={handleRequestAgentChange}
             />
           }
+          basketSaved={currentBasketSaved}
+          onSaveBasket={handleSaveBasket}
           onBack={() => goTo(LIST_HASH)}
           onNewList={handleNewList}
           onApplyAnyBrand={handleApplyAnyBrand}
@@ -1107,6 +1140,8 @@ export default function App() {
         onSearch={handleSearch}
         onOpenCart={() => openOverlay("cart")}
         onOpenPreferences={() => openOverlay("preferences")}
+        onOpenHistory={() => openOverlay("history")}
+        savedBasketsCount={acceptedBaskets.length}
       />
 
       <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
@@ -1178,6 +1213,14 @@ export default function App() {
         onToggleDietaryRule={handleToggleDietaryRule}
         onExportProfile={handleExportProfile}
         onImportProfile={handleImportProfile}
+      />
+
+      <SavingsHistoryDialog
+        open={overlay === "history"}
+        onClose={closeOverlay}
+        baskets={acceptedBaskets}
+        onRemove={handleRemoveAcceptedBasket}
+        onClear={handleClearAcceptedBaskets}
       />
 
       <CartDrawer

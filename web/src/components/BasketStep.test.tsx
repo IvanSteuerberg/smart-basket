@@ -112,6 +112,15 @@ const BANNED_PATTERNS: [string, RegExp][] = [
   ["spaced en dash", / – /],
 ];
 
+/** The opening tag of the button carrying a given `data-testid`, if any. */
+function buttonWithTestId(html: string, testId: string): string {
+  return (
+    (html.match(/<button[^>]*>/g) ?? []).find((button) =>
+      button.includes(`data-testid="${testId}"`),
+    ) ?? ""
+  );
+}
+
 describe("BasketStep", () => {
   it("is titled «Tu plan de compra» with a big tabular total (M1)", () => {
     const html = render();
@@ -193,6 +202,52 @@ describe("BasketStep", () => {
     });
     expect(withBrand).not.toContain("· Hacendado");
     expect(withBrand).toContain("· Pascual");
+  });
+
+  it("summarizes the savings against buying everything in one store (FR-17/FR-29)", () => {
+    const html = render({
+      recommendation: sampleRecommendation({ reference_cost: "20.46", savings: "3.50" }),
+    });
+    expect(html).toContain('data-testid="single-store-savings"');
+    expect(html).toContain(
+      "Ahorras 3,50 € frente a los 20,46 € de comprarlo todo en una sola tienda.",
+    );
+  });
+
+  it("hides the single-store summary without positive savings or a reference cost", () => {
+    const cases: Partial<Recommendation>[] = [
+      { savings: "0.00", reference_cost: "16.96" },
+      { savings: null, reference_cost: null },
+      { savings: "3.50", reference_cost: null },
+    ];
+    for (const overrides of cases) {
+      const html = render({ recommendation: sampleRecommendation(overrides) });
+      expect(html).not.toContain('data-testid="single-store-savings"');
+    }
+  });
+
+  it("offers saving the basket in the local history and reflects the saved state (FR-30)", () => {
+    const unsaved = render({ onSaveBasket: () => undefined });
+    expect(unsaved).toContain('data-testid="save-basket-history-btn"');
+    expect(unsaved).toContain("Guardar en tu historial");
+    // The `disabled:` classes in the shared styles must not be mistaken for the attribute.
+    const disabledAttr = /\sdisabled(?:="")?[ >]/;
+    expect(buttonWithTestId(unsaved, "save-basket-history-btn")).not.toMatch(disabledAttr);
+
+    const saved = render({ onSaveBasket: () => undefined, basketSaved: true });
+    expect(saved).toContain("Guardada en tu historial");
+    expect(saved).not.toContain("Guardar en tu historial");
+    expect(buttonWithTestId(saved, "save-basket-history-btn")).toMatch(disabledAttr);
+  });
+
+  it("does not offer the history save without a handler or without stores", () => {
+    expect(render()).not.toContain('data-testid="save-basket-history-btn"');
+
+    const empty = render({
+      onSaveBasket: () => undefined,
+      recommendation: sampleRecommendation({ stores: [] }),
+    });
+    expect(empty).not.toContain('data-testid="save-basket-history-btn"');
   });
 
   it.each(BANNED_PATTERNS)("never uses %s", (_name, pattern) => {
