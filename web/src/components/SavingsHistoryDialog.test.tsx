@@ -1,11 +1,45 @@
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AcceptedBasket } from "../savingsHistory";
 import {
+  ClearHistoryActions,
   SAVINGS_HISTORY_EMPTY,
   SavingsHistoryDialog,
   type SavingsHistoryDialogProps,
 } from "./SavingsHistoryDialog";
+
+interface TestElementProps {
+  children?: ReactNode;
+  "data-testid"?: string;
+  onClick?: () => void;
+}
+
+/** Walks a returned element tree (no DOM needed) until the element with that test id. */
+function findElement(
+  node: ReactNode,
+  testId: string,
+): ReactElement<TestElementProps> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, testId);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (node !== null && typeof node === "object" && "props" in node) {
+    const element = node as ReactElement<TestElementProps>;
+    if (element.props["data-testid"] === testId) return element;
+    return findElement(element.props.children, testId);
+  }
+  return undefined;
+}
+
+function clickTestId(tree: ReactNode, testId: string): void {
+  const element = findElement(tree, testId);
+  expect(element, `missing element with data-testid="${testId}"`).toBeDefined();
+  element!.props.onClick!();
+}
 
 function basket(overrides: Partial<AcceptedBasket> = {}): AcceptedBasket {
   return {
@@ -33,6 +67,88 @@ function render(overrides: Partial<SavingsHistoryDialogProps> = {}): string {
     />,
   );
 }
+
+describe("ClearHistoryActions", () => {
+  function renderActions(confirming: boolean): string {
+    return renderToStaticMarkup(
+      <ClearHistoryActions
+        confirming={confirming}
+        onAsk={() => undefined}
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+  }
+
+  it("asks before confirming, without showing the confirmation controls", () => {
+    const html = renderActions(false);
+    expect(html).toContain('data-testid="savings-history-clear"');
+    expect(html).toContain("Vaciar historial");
+    expect(html).not.toContain("savings-history-clear-confirm");
+    expect(html).not.toContain("savings-history-clear-cancel");
+    expect(html).not.toContain("Cancelar");
+  });
+
+  it("shows the confirmation and cancel controls instead of the ask button", () => {
+    const html = renderActions(true);
+    expect(html).toContain('data-testid="savings-history-clear-confirm"');
+    expect(html).toContain("Confirmar vaciado");
+    expect(html).toContain('data-testid="savings-history-clear-cancel"');
+    expect(html).toContain("Cancelar");
+    expect(html).not.toContain('data-testid="savings-history-clear"');
+  });
+
+  it("asks to confirm from the first button", () => {
+    const onAsk = vi.fn();
+    const tree = ClearHistoryActions({
+      confirming: false,
+      onAsk,
+      onConfirm: vi.fn(),
+      onCancel: vi.fn(),
+    });
+
+    clickTestId(tree, "savings-history-clear");
+    expect(onAsk).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms without canceling", () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    const tree = ClearHistoryActions({
+      confirming: true,
+      onAsk: vi.fn(),
+      onConfirm,
+      onCancel,
+    });
+
+    clickTestId(tree, "savings-history-clear-confirm");
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels without clearing the history", () => {
+    const onCancel = vi.fn();
+    const onClear = vi.fn();
+    const tree = ClearHistoryActions({
+      confirming: true,
+      onAsk: vi.fn(),
+      onConfirm: onClear,
+      onCancel,
+    });
+
+    clickTestId(tree, "savings-history-clear-cancel");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("keeps every control at least 44px tall", () => {
+    for (const confirming of [false, true]) {
+      const buttons = renderActions(confirming).match(/<button[^>]*>/g) ?? [];
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) expect(button).toContain("min-h-11");
+    }
+  });
+});
 
 describe("SavingsHistoryDialog", () => {
   it("is a native dialog labelled by its heading, without redundant ARIA", () => {
