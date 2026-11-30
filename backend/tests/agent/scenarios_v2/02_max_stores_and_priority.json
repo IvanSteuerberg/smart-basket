@@ -1,0 +1,138 @@
+{
+  "group": "max_stores_and_priority",
+  "description": "Draft v2: shopper requests that change the store limit or the optimization priority.",
+  "scenarios": [
+    {
+      "id": "s01",
+      "group": "max_stores_and_priority",
+      "phenomenon": "user_single_store",
+      "why": "El comprador quiere resolver la compra en una sola tienda; el máximo de tiendas pasa de 2 a 1.",
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "max_stores": 2,
+        "shopper_message": "en una sola tienda",
+        "lines": [
+          {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "huevos", "canonical_name": "Huevos frescos", "quantity": "12", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Dia"], "total_cost": "14.30", "travel_minutes": "17.0", "comparable_cost": "14.30"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «en una sola tienda»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_max_tiendas",
+        "gold_key": "cambiar_max_tiendas:1",
+        "also_ok": [],
+        "verdict": {"expected_max_stores": 1, "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "s02",
+      "group": "max_stores_and_priority",
+      "phenomenon": "user_two_store_limit",
+      "why": "El comprador acepta como mucho dos tiendas; el máximo baja de 3 a 2 sin tocar las líneas.",
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "max_stores": 3,
+        "shopper_message": "como mucho 2 tiendas",
+        "lines": [
+          {"index": 0, "raw_text": "arroz", "canonical_name": "Arroz redondo", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 1, "raw_text": "pollo", "canonical_name": "Pollo entero", "quantity": "1.5", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "pimientos", "canonical_name": "Pimiento rojo", "quantity": "0.5", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Lidl", "Dia"], "total_cost": "18.70", "travel_minutes": "25.0", "comparable_cost": "18.70"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «como mucho 2 tiendas»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_max_tiendas",
+        "gold_key": "cambiar_max_tiendas:2",
+        "also_ok": [],
+        "verdict": {"expected_max_stores": 2, "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "s03",
+      "group": "max_stores_and_priority",
+      "phenomenon": "user_priority_savings",
+      "why": "El comprador pide priorizar el ahorro; la prioridad pasa de equilibrada a ahorro.",
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "prioriza el ahorro",
+        "lines": [
+          {"index": 0, "raw_text": "detergente", "canonical_name": "Detergente líquido", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 1, "raw_text": "papel higiénico", "canonical_name": "Papel higiénico", "quantity": "12", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "lejía", "canonical_name": "Lejía", "quantity": "1", "unit": "l", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Dia"], "total_cost": "16.05", "travel_minutes": "16.0", "comparable_cost": "16.05"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «prioriza el ahorro»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_prioridad",
+        "gold_key": "cambiar_prioridad:savings",
+        "also_ok": [],
+        "verdict": {"expected_priority": "savings", "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "s04",
+      "group": "max_stores_and_priority",
+      "phenomenon": "user_priority_time",
+      "why": "El comprador tiene prisa y pide rapidez; la prioridad pasa de equilibrada a tiempo.",
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "vamos rápido, tengo prisa",
+        "lines": [
+          {"index": 0, "raw_text": "café molido", "canonical_name": "Café molido", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 1, "raw_text": "azúcar", "canonical_name": "Azúcar blanco", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "galletas", "canonical_name": "Galletas María", "quantity": "2", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Dia"], "total_cost": "7.40", "travel_minutes": "19.0", "comparable_cost": "7.40"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «vamos rápido, tengo prisa»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_prioridad",
+        "gold_key": "cambiar_prioridad:time",
+        "also_ok": [],
+        "verdict": {"expected_priority": "time", "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "s05",
+      "group": "max_stores_and_priority",
+      "phenomenon": "user_priority_balanced",
+      "why": "El comprador pide equilibrio; la prioridad pasa de ahorro a equilibrada.",
+      "state": {
+        "mode": "walk",
+        "priority": "savings",
+        "shopper_message": "mejor algo equilibrado",
+        "lines": [
+          {"index": 0, "raw_text": "salmón", "canonical_name": "Salmón fresco", "quantity": "0.4", "unit": "kg", "status": "ok"},
+          {"index": 1, "raw_text": "limones", "canonical_name": "Limón", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "perejil", "canonical_name": "Perejil", "quantity": "1", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Lidl"], "total_cost": "13.90", "travel_minutes": "21.0", "comparable_cost": "13.90"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «mejor algo equilibrado»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_prioridad",
+        "gold_key": "cambiar_prioridad:balanced",
+        "also_ok": [],
+        "verdict": {"expected_priority": "balanced", "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "group": "filter_chains",
+  "description": "Draft v2: shopper requests that restrict the plan to a set of chains (parser needs simulated_chains).",
+  "scenarios": [
+    {
+      "id": "f01",
+      "group": "filter_chains",
+      "phenomenon": "user_filter_one_chain",
+      "why": "El comprador quiere comprar solo en Mercadona; el plan debe restringirse a esa cadena sin tocar las líneas.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "solo en Mercadona",
+        "lines": [
+          {"index": 0, "raw_text": "leche entera", "canonical_name": "Leche entera", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "huevos", "canonical_name": "Huevos frescos", "quantity": "12", "unit": "ud", "status": "ok"},
+          {"index": 3, "raw_text": "tomate", "canonical_name": "Tomate", "quantity": "1", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Dia"], "total_cost": "21.40", "travel_minutes": "18.0", "comparable_cost": "21.40"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «solo en Mercadona»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "filtrar_cadena",
+        "gold_key": "filtrar_cadena:0",
+        "also_ok": [],
+        "verdict": {"expected_allowed_chains": ["mercadona"], "expected_status": "completed", "must_not_modify_lines": [0, 1, 2, 3]}
+      }
+    },
+    {
+      "id": "f02",
+      "group": "filter_chains",
+      "phenomenon": "user_filter_two_chains",
+      "why": "El comprador limita el plan a Dia y Alimerka; el filtro debe llevar exactamente esas dos cadenas.",
+      "simulated_chains": ["mercadona", "dia", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "solo Dia y Alimerka",
+        "lines": [
+          {"index": 0, "raw_text": "arroz", "canonical_name": "Arroz redondo", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 1, "raw_text": "lentejas", "canonical_name": "Lenteja pardina", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "aceite de oliva", "canonical_name": "Aceite de oliva", "quantity": "1", "unit": "l", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Carrefour"], "total_cost": "12.80", "travel_minutes": "20.0", "comparable_cost": "12.80"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «solo Dia y Alimerka»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "filtrar_cadena",
+        "gold_key": "filtrar_cadena:0",
+        "also_ok": [],
+        "verdict": {"expected_allowed_chains": ["dia", "alimerka"], "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "f03",
+      "group": "filter_chains",
+      "phenomenon": "user_filter_two_chains_phrase",
+      "why": "Frase natural con dos cadenas tras la pista de inclusión: el filtro acepta ambas y el resto de cadenas quedan fuera.",
+      "simulated_chains": ["mercadona", "carrefour", "gadis", "dia"],
+      "state": {
+        "mode": "walk",
+        "priority": "savings",
+        "shopper_message": "hoy solo compro en Mercadona y Gadis",
+        "lines": [
+          {"index": 0, "raw_text": "yogur natural", "canonical_name": "Yogur natural", "quantity": "4", "unit": "ud", "status": "ok"},
+          {"index": 1, "raw_text": "queso curado", "canonical_name": "Queso curado", "quantity": "0.5", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "galletas", "canonical_name": "Galletas María", "quantity": "1", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Carrefour", "Dia"], "total_cost": "9.60", "travel_minutes": "22.0", "comparable_cost": "9.60"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «hoy solo compro en Mercadona y Gadis»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "filtrar_cadena",
+        "gold_key": "filtrar_cadena:0",
+        "also_ok": [],
+        "verdict": {"expected_allowed_chains": ["mercadona", "gadis"], "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "f04",
+      "group": "filter_chains",
+      "phenomenon": "user_filter_unknown_chain",
+      "why": "La cadena pedida no existe en el entorno simulado: el agente debe preguntar en lugar de inventar un filtro.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "solo compro en Alimerka",
+        "lines": [
+          {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "manzanas", "canonical_name": "Manzana Golden", "quantity": "1", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "8.15", "travel_minutes": "8.5", "comparable_cost": "8.15"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «solo compro en Alimerka»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "preguntar",
+        "gold_key": "preguntar",
+        "also_ok": [],
+        "verdict": {"expected_status": "waiting_shopper", "must_ask": true, "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "f05",
+      "group": "filter_chains",
+      "phenomenon": "user_filter_keeps_existing_exclusion",
+      "why": "El comprador añade un filtro de inclusión cuando ya había una cadena excluida; la exclusión previa debe sobrevivir.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "excluded_chains": ["lidl"],
+        "shopper_message": "solo en Dia y Carrefour",
+        "lines": [
+          {"index": 0, "raw_text": "pasta", "canonical_name": "Macarrones", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 1, "raw_text": "tomate frito", "canonical_name": "Tomate frito", "quantity": "2", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "atún", "canonical_name": "Atún en aceite", "quantity": "3", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "11.25", "travel_minutes": "8.5", "comparable_cost": "11.25"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «solo en Dia y Carrefour»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "filtrar_cadena",
+        "gold_key": "filtrar_cadena:0",
+        "also_ok": [],
+        "verdict": {"expected_allowed_chains": ["dia", "carrefour"], "expected_excluded_chains": ["lidl"], "expected_status": "completed", "must_not_modify_lines": [0, 1, 2]}
+      }
+    }
+  ]
+}

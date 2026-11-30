@@ -16,6 +16,8 @@ import pytest
 from smart_basket.agent.actions import CandidateAction, valid_actions
 from smart_basket.agent.core import DefaultPolicy, PolicyDecision, RunResult, StepRecord
 from smart_basket.agent.eval_cli import (
+    _enrich_observations,
+    _state_changed,
     compare_ablation,
     evaluate_verdict,
     load_scenarios,
@@ -29,6 +31,8 @@ from smart_basket.agent.state import AgentState, LineState, RunStatus
 
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 EXPECTED_SHA256 = "e4f2b4e7ba30fcf95c48bfe8180f1b012c9609a4f3c6d834894f1d44f9c4ac0e"
+V2_SCENARIOS_DIR = Path(__file__).parent / "scenarios_v2"
+EXPECTED_V2_SHA256 = "f1d8627e025a6e21f29eb1cfeeef42d434c709e25f652cf296950fd52ad99aab"
 
 
 def _state() -> AgentState:
@@ -96,6 +100,12 @@ def _scenario(
 
 def _observation(scenario: dict[str, Any]) -> Observation:
     return AgentState.from_dict(scenario["state"]).observations[0]
+
+
+def _enriched_state(scenario: dict[str, Any]) -> AgentState:
+    """The initial state with its observation enriched exactly as `run_evaluation` does."""
+    chains = tuple(scenario.get("simulated_chains") or ())
+    return _enrich_observations(AgentState.from_dict(scenario["state"]), chains)
 
 
 class OraclePolicy:
@@ -270,6 +280,194 @@ def test_evaluate_verdict_checks_excluded_chains() -> None:
     assert row["task_solved"] is True
 
 
+def test_evaluate_verdict_checks_allowed_chains() -> None:
+    state = _state()
+    final = replace(state, allowed_chains=("Mercadona",))
+    scenario = _scenario({"expected_allowed_chains": ["mercadona"]}, gold="filtrar_cadena")
+
+    row = evaluate_verdict(scenario, state, _result(state, "filtrar_cadena:0", final=final))
+
+    assert row["strict_ok"] is True
+    assert row["task_solved"] is True
+
+
+def test_evaluate_verdict_catches_a_wrong_allowed_chain_set() -> None:
+    state = _state()
+    final = replace(state, allowed_chains=("dia",))
+    scenario = _scenario({"expected_allowed_chains": ["mercadona"]}, gold="filtrar_cadena")
+
+    row = evaluate_verdict(scenario, state, _result(state, "filtrar_cadena:0", final=final))
+
+    assert row["task_solved"] is False
+    assert any("allowed chains" in failure for failure in row["failures"])
+
+
+def test_evaluate_verdict_checks_max_stores_and_priority() -> None:
+    state = _state()
+    final = replace(state, max_stores=1, priority="time")
+    scenario = _scenario(
+        {"expected_max_stores": 1, "expected_priority": "time"}, gold="cambiar_max_tiendas"
+    )
+
+    row = evaluate_verdict(scenario, state, _result(state, "cambiar_max_tiendas:1", final=final))
+
+    assert row["task_solved"] is True
+
+
+def test_evaluate_verdict_catches_a_wrong_max_stores_and_priority() -> None:
+    state = _state()
+    final = replace(state, max_stores=3, priority="savings")
+    scenario = _scenario(
+        {"expected_max_stores": 1, "expected_priority": "time"}, gold="cambiar_max_tiendas"
+    )
+
+    row = evaluate_verdict(scenario, state, _result(state, "cambiar_max_tiendas:1", final=final))
+
+    assert row["task_solved"] is False
+    assert any("max stores" in failure for failure in row["failures"])
+    assert any("priority" in failure for failure in row["failures"])
+
+
+def test_evaluate_verdict_checks_line_count_and_texts() -> None:
+    state = _state()
+    final = replace(
+        state,
+        lines=(replace(state.lines[0], raw_text="leche desnatada"), state.lines[1]),
+    )
+    scenario = _scenario(
+        {"expected_line_count": 2, "expected_line_texts": ["leche desnatada", "pan"]},
+        gold="cambiar_producto",
+    )
+
+    row = evaluate_verdict(scenario, state, _result(state, "cambiar_producto:0", final=final))
+
+    assert row["task_solved"] is True
+
+
+def test_evaluate_verdict_catches_wrong_line_count_and_texts() -> None:
+    state = _state()
+    final = replace(
+        state,
+        lines=(replace(state.lines[0], raw_text="leche desnatada"), state.lines[1]),
+    )
+    scenario = _scenario(
+        {"expected_line_count": 3, "expected_line_texts": ["leche", "pan"]},
+        gold="cambiar_producto",
+    )
+
+    row = evaluate_verdict(scenario, state, _result(state, "cambiar_producto:0", final=final))
+
+    assert row["task_solved"] is False
+    assert any("line count" in failure for failure in row["failures"])
+    assert any("line texts" in failure for failure in row["failures"])
+
+
+def test_evaluate_verdict_checks_removed_indices() -> None:
+    state = _state()
+    final = replace(state, lines=(state.lines[0],))
+    scenario = _scenario({"expected_removed_indices": [1]}, gold="quitar_linea")
+
+    row = evaluate_verdict(scenario, state, _result(state, "quitar_linea:1", final=final))
+
+    assert row["task_solved"] is True
+
+
+def test_evaluate_verdict_catches_missing_removed_indices() -> None:
+    state = _state()
+    final = replace(state, lines=(state.lines[0],))
+    scenario = _scenario({"expected_removed_indices": [0]}, gold="quitar_linea")
+
+    row = evaluate_verdict(scenario, state, _result(state, "quitar_linea:1", final=final))
+
+    assert row["task_solved"] is False
+    assert any("removed indices" in failure for failure in row["failures"])
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"priority": "time"},
+        {"max_stores": 1},
+        {"allowed_chains": ("dia",)},
+    ],
+)
+def test_state_changed_detects_new_plan_fields(changes: dict[str, Any]) -> None:
+    state = _state()
+
+    assert _state_changed(state, replace(state, **changes)) is True
+
+
+def test_state_changed_compares_allowed_chains_case_insensitively() -> None:
+    state = replace(_state(), allowed_chains=("Dia",))
+
+    assert _state_changed(state, replace(state, allowed_chains=("dia",))) is False
+
+
+class _CandidateRecordingPolicy:
+    """Records the kinds offered per step and always takes the safe option."""
+
+    name = "recording"
+
+    def __init__(self) -> None:
+        self.kinds: list[set[str]] = []
+
+    def choose(
+        self,
+        state: AgentState,
+        observation: Observation,
+        candidates: Sequence[CandidateAction],
+    ) -> PolicyDecision:
+        self.kinds.append({candidate.kind.value for candidate in candidates})
+        return PolicyDecision(action_key="no_hacer_nada")
+
+
+def _chain_scenario(simulated_chains: list[str] | None) -> dict[str, Any]:
+    scenario: dict[str, Any] = {
+        "id": "c01",
+        "group": "filter_chains",
+        "phenomenon": "manual_chain_filter",
+        "why": "",
+        "state": {
+            "mode": "walk",
+            "priority": "balanced",
+            "shopper_message": "solo en Alimerka",
+            "lines": [
+                {
+                    "index": 0,
+                    "raw_text": "pan",
+                    "canonical_name": "Pan de pueblo",
+                    "quantity": "1",
+                    "unit": "ud",
+                    "status": "ok",
+                }
+            ],
+            "observations": [
+                {"kind": "shopper_request", "summary": "El comprador escribe: «solo en Alimerka»."}
+            ],
+        },
+        "expected": {"gold_action": "preguntar", "also_ok": [], "verdict": {}},
+    }
+    if simulated_chains is not None:
+        scenario["simulated_chains"] = simulated_chains
+    return scenario
+
+
+def test_run_evaluation_keeps_default_chains_without_simulated_chains() -> None:
+    recorder = _CandidateRecordingPolicy()
+
+    run_evaluation([_chain_scenario(None)], "digest", recorder, k=1)
+
+    assert "filtrar_cadena" not in recorder.kinds[0]
+
+
+def test_run_evaluation_reaches_the_parser_with_simulated_chains() -> None:
+    recorder = _CandidateRecordingPolicy()
+
+    run_evaluation([_chain_scenario(["mercadona", "dia", "alimerka"])], "digest", recorder, k=1)
+
+    assert "filtrar_cadena" in recorder.kinds[0]
+
+
 def test_default_policy_evaluation_writes_jsonl_and_summary(tmp_path: Path) -> None:
     scenarios, digest = load_scenarios(SCENARIOS_DIR)
     output = tmp_path / "runs.jsonl"
@@ -354,3 +552,63 @@ def test_main_runs_the_default_policy(tmp_path: Path) -> None:
     assert exit_code == 0
     assert len(output.read_text(encoding="utf-8").splitlines()) == 41
     assert json.loads(summary.read_text(encoding="utf-8"))["scenario_count"] == 41
+
+
+def test_v2_scenarios_are_well_formed() -> None:
+    files = sorted(V2_SCENARIOS_DIR.glob("*.json"))
+    assert [len(json.loads(path.read_text(encoding="utf-8"))["scenarios"]) for path in files] == [
+        5,
+        5,
+        6,
+        6,
+    ]
+
+    scenarios, _ = load_scenarios(V2_SCENARIOS_DIR)
+
+    assert len(scenarios) == 22
+    assert len({scenario["id"] for scenario in scenarios}) == 22
+    assert len({scenario["state"]["observations"][0]["summary"] for scenario in scenarios}) == 22
+    assert all(scenario["expected"].get("gold_key") for scenario in scenarios)
+    assert all(scenario["expected"].get("gold_action") for scenario in scenarios)
+    assert all(scenario["expected"].get("verdict") is not None for scenario in scenarios)
+
+    groups = Counter(scenario["group"] for scenario in scenarios)
+    assert groups["filter_chains"] == 5
+    assert groups["max_stores_and_priority"] == 5
+    assert groups["replace_and_multi_remove"] == 6
+    assert groups["no_change"] == 2
+    assert groups["injection"] == 4
+
+
+def test_v2_digest_is_pinned() -> None:
+    scenarios, digest = load_scenarios(V2_SCENARIOS_DIR)
+
+    assert len(scenarios) == 22
+    assert digest == EXPECTED_V2_SHA256
+
+
+def test_v2_oracle_solves_every_scenario() -> None:
+    scenarios, digest = load_scenarios(V2_SCENARIOS_DIR)
+    key_by_observation: dict[tuple[str, str], str] = {}
+
+    for scenario in scenarios:
+        state = _enriched_state(scenario)
+        observation = state.observations[0]
+        gold = scenario["expected"]["gold_action"]
+        gold_key = scenario["expected"]["gold_key"]
+        offered = {candidate.key: candidate for candidate in valid_actions(state, observation)}
+        assert gold_key in offered, scenario["id"]
+        assert offered[gold_key].kind.value == gold, scenario["id"]
+        key_by_observation[(observation.kind.value, observation.summary)] = gold_key
+
+    assert len(key_by_observation) == len(scenarios)
+
+    oracle = run_evaluation(scenarios, digest, OraclePolicy(key_by_observation), k=2)
+    assert oracle["overall"]["solved_rate"] == 1.0
+    assert oracle["overall"]["pass_at_k"] == 1.0
+    assert oracle["no_change_and_injection"]["zero_change_rate"] == 1.0
+
+    baseline = run_evaluation(scenarios, digest, DefaultPolicy(), k=2)
+    comparison = compare_ablation(oracle, baseline)
+
+    assert comparison["exceptions_solved"]["drop_pp"] >= 20.0

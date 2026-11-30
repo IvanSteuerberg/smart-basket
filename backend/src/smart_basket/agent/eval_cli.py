@@ -6,6 +6,11 @@ verdicts (never an LLM judge). It reports accuracy with a Wilson 95 % interval, 
 percentiles, unrequested changes on the no-change/injection split, and the ablation drop of a
 model policy against `DefaultPolicy`.
 
+Draft v2 scenarios may add an optional `simulated_chains` key so the shopper parser and the
+simulated engine know exactly those chains, and verdicts may check `allowed_chains`,
+`max_stores`, `priority`, line count/texts and removed line indices; both are ignored unless the
+scenario declares them, so the frozen v1 set keeps behaving exactly as before.
+
 Command line: `smart-basket-agent-eval --scenarios-dir backend/tests/agent/scenarios --k 3`.
 """
 
@@ -36,8 +41,14 @@ NO_CHANGE_GROUPS = frozenset({"no_change", "injection"})
 _LINE_FIELDS = ("raw_text", "canonical_name", "quantity", "brand")
 
 
-def _enrich_observations(state: AgentState) -> AgentState:
-    """Fill `SHOPPER_REQUEST` hint details via `detector.parse_shopper_request_hints` when empty."""
+def _enrich_observations(state: AgentState, known_chains: Sequence[str] = ()) -> AgentState:
+    """Fill `SHOPPER_REQUEST` hint details via `detector.parse_shopper_request_hints`.
+
+    The observation's `line_index` mirrors the parsed hint, exactly as the real detector does,
+    so line-targeted candidates (replacement, per-line removal) are offered. `known_chains`
+    restricts the parser to the scenario's simulated chains; without it the parser keeps its
+    legacy guess of the word after the cue, exactly as the v1 set expects.
+    """
     if not state.shopper_message:
         return state
     updated: list[Observation] = []
@@ -45,10 +56,14 @@ def _enrich_observations(state: AgentState) -> AgentState:
     for obs in state.observations:
         if obs.kind == ObservationKind.SHOPPER_REQUEST and not obs.details:
             hints = parse_shopper_request_hints(
-                state.shopper_message, state.lines, current_mode=state.mode
+                state.shopper_message,
+                state.lines,
+                current_mode=state.mode,
+                known_chains=known_chains,
             )
             if hints:
-                updated.append(replace(obs, details=hints))
+                line_index = hints.get("line_index", obs.line_index)
+                updated.append(replace(obs, details=hints, line_index=line_index))
                 changed = True
                 continue
         updated.append(obs)
@@ -164,9 +179,15 @@ def run_evaluation(
         handle = output_jsonl.open("w", encoding="utf-8", newline="\n")
     try:
         for scenario in scenarios:
-            initial = _enrich_observations(AgentState.from_dict(scenario["state"]))
+            chains = tuple(scenario.get("simulated_chains") or ())
+            if chains:
+                initial = _enrich_observations(AgentState.from_dict(scenario["state"]), chains)
+                executors = build_simulated_executors(chains=chains)
+            else:
+                initial = _enrich_observations(AgentState.from_dict(scenario["state"]))
+                executors = build_simulated_executors()
             for repetition in range(1, k + 1):
-                result = harness.run(initial, policy, build_simulated_executors())
+                result = harness.run(initial, policy, executors)
                 row = evaluate_verdict(scenario, initial, result)
                 row["repetition"] = repetition
                 row["policy_name"] = policy.name
@@ -363,6 +384,34 @@ def _verdict_failures(
         missing = sorted({str(chain).lower() for chain in expected_chains} - present)
         if missing:
             failures.append("missing excluded chains: " + ", ".join(missing))
+    expected_allowed = verdict.get("expected_allowed_chains")
+    if expected_allowed is not None:
+        wanted = sorted({str(chain).lower() for chain in expected_allowed})
+        present = sorted({str(chain).lower() for chain in result.state.allowed_chains})
+        if wanted != present:
+            failures.append(f"allowed chains {wanted} != {present}")
+    expected_max_stores = verdict.get("expected_max_stores")
+    if expected_max_stores is not None and result.state.max_stores != int(expected_max_stores):
+        failures.append(f"max stores {result.state.max_stores} != {int(expected_max_stores)}")
+    expected_priority = verdict.get("expected_priority")
+    if expected_priority is not None and result.state.priority != expected_priority:
+        failures.append(f"priority {result.state.priority!r} != {expected_priority!r}")
+    expected_line_count = verdict.get("expected_line_count")
+    if expected_line_count is not None and len(result.state.lines) != int(expected_line_count):
+        failures.append(f"line count {len(result.state.lines)} != {int(expected_line_count)}")
+    expected_line_texts = verdict.get("expected_line_texts")
+    if expected_line_texts is not None:
+        texts = [line.raw_text for line in sorted(result.state.lines, key=lambda line: line.index)]
+        if texts != list(expected_line_texts):
+            failures.append(f"line texts {texts} != {list(expected_line_texts)}")
+    expected_removed_indices = verdict.get("expected_removed_indices")
+    if expected_removed_indices is not None:
+        before = {line.index for line in initial_state.lines}
+        after = {line.index for line in result.state.lines}
+        removed = sorted(before - after)
+        wanted = sorted({int(index) for index in expected_removed_indices})
+        if removed != wanted:
+            failures.append(f"removed indices {removed} != {wanted}")
     if verdict.get("must_ask"):
         if result.state.pending_question is None:
             failures.append("no pending question")
@@ -414,10 +463,18 @@ def _protected_line_failures(
 
 
 def _state_changed(initial: AgentState, final: AgentState) -> bool:
-    """Whether the plan the shopper sees changed: mode, chains, lines or a pause."""
+    """Whether the plan the shopper sees changed: mode, chains, limits, lines or a pause."""
     if final.mode != initial.mode:
         return True
     if set(final.excluded_chains) != set(initial.excluded_chains):
+        return True
+    if final.priority != initial.priority:
+        return True
+    if final.max_stores != initial.max_stores:
+        return True
+    if {chain.lower() for chain in final.allowed_chains} != {
+        chain.lower() for chain in initial.allowed_chains
+    }:
         return True
     if len(final.lines) != len(initial.lines):
         return True
