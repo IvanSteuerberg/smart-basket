@@ -276,7 +276,7 @@
 	\end{description}
 
 	\section*{Semana 12: 23 -- 29 de noviembre}
-	\textit{Resumen:} Semana en curso.
+	\textit{Resumen:} Fecha límite oficial del proyecto fijada en clase (11 de enero de 2027), QA de usabilidad de la web con Claude Opus y cierre de la iteración 17 (rediseño «Pizarra y Cobalto», saneamiento en vivo de los 96.197 productos, 53 tiendas OSM y agente conversacional acumulativo con 17 acciones) tras dos rondas de QA en vivo.
 
 	\subsection*{Lunes 23 de noviembre}
 	\begin{description}[leftmargin=0pt, itemsep=6pt]
@@ -294,15 +294,25 @@
 		\actividad{Análisis}{Embudo de QA en vivo sobre \texttt{http://localhost:8080}: triage visual de 16 capturas (escritorio y móvil, claro y oscuro) con \texttt{gemini-decision-1} (0 alertas y 0~px de desbordamiento) y dos rondas de QA en vivo con GLM~5.3 y Claude Opus. Se corrigen y verifican en vivo los hallazgos reales restantes: exclusión de alternativas Pareto con menor cobertura de líneas, selección exacta de planes multicadena al pulsar una opción, conservación de líneas omitidas en \texttt{missing}, desambiguación de «leche» y fusión de la categoría residual \texttt{filete\_de\_pollo}.}{Iteración 17 fusionada en la rama principal y publicada en GitHub.}
 	\end{description}
 
+	\section*{Semana 13: 30 de noviembre -- 6 de diciembre}
+	\textit{Resumen:} Semana en curso.
+
+	\subsection*{Lunes 30 de noviembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Tarea}{Iteración 18 (velocidad del recomendador y módulo completo de Business Intelligence), planificada en 7 entregas (\texttt{E0}--\texttt{E6}) con DeepSeek V4.1 Flash y Claude Sonnet como implementadores y revisión de cada entrega con Claude Sonnet CLI: filtrado SQL del catálogo e índices compuestos (migración~\texttt{0012}), poda exacta de envases dominados, ahorro exacto frente a tienda única (FR-17/FR-29), esquema estrella OLAP completo (\texttt{smart-basket-bi} y \texttt{worker}), cestas de referencia de León en unidades del SI, 2 cuadros de mando de negocio en Metabase (12 tarjetas bajo rol \texttt{bi\_reader}, FR-28 y FR-31--FR-35) e historial local de ahorro en la web (FR-29/FR-30).}{Rama \texttt{feat/i18-bi-y-rendimiento}; 2.173 pruebas del backend, 359 de Vitest y 31 E2E de Playwright superadas.}
+		\actividad{Análisis}{Medición en vivo sobre el catálogo real de 96.197 productos y 12 cadenas de León: la latencia en caliente del recomendador baja de 829--1.060~ms a 268--307~ms (carga de catálogo 4,2$\times$ más rápida, optimizador 3,5$\times$). Carga inicial (\textit{backfill}) del almacén BI sobre 2026-11-09--2026-11-30 validada sin discrepancias OLTP/OLAP (235.072 filas en \texttt{fact\_price\_category\_daily}, 271 índices de cesta, 21.483 productos clasificados entre marca blanca y fabricante) y despliegue en vivo de Metabase en \texttt{http://127.0.0.1:3000} con las 18 tarjetas (12 de negocio y 6 de telemetría de agentes) devolviendo datos reales sin errores.}{Almacén BI poblado y validado; 3 cuadros de mando operativos en Metabase.}
+		\actividad{Análisis}{QA final en vivo de la iteración 18 con Claude Opus CLI (modo \textit{Find, Never Fix}) sobre código, consultas SQL y 10 capturas reales de escritorio y móvil (claro y oscuro, 0 errores de consola/HTTP y 0~px de desbordamiento). Se aplican y reverifican los ajustes de confirmación en dos pasos al vaciar el historial, contraste de la píldora de compra guardada, unificación de textos y denominador de \texttt{pct\_con\_ahorro} en Metabase.}{Veredicto QA: APROBADO; \texttt{knowledge/log.md} actualizado.}
+	\end{description}
+
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Agente vigilante de precios y re-evaluación del agente recomendador con el catálogo ampliado de 17 acciones.
+		\item Agente vigilante de precios (\textit{watcher}) y re-evaluación del agente recomendador con las 17 acciones actuales.
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
 	
 	% ======================= PENDIENTES =======================
 	\section*{Encargos pendientes}
-	Encargos recogidos en las notas de clase que siguen sin hacer a 25 de noviembre de 2026:
+	Encargos recogidos en las notas de clase que siguen sin hacer a 30 de noviembre de 2026:
 	\begin{itemize}
 		\item Análisis o crítica de los cuatro libros asignados y de dos de libre elección (encargado el 23 de septiembre).
 	\end{itemize}
