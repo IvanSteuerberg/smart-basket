@@ -1,0 +1,170 @@
+{
+  "group": "replace_and_multi_remove",
+  "description": "Draft v2: product replacements and multi-line removals, including a vague replacement target.",
+  "scenarios": [
+    {
+      "id": "p01",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_replace_milk",
+      "why": "El comprador cambia la leche entera por semidesnatada; solo esa línea cambia.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "cambia la leche entera por leche semidesnatada",
+        "lines": [
+          {"index": 0, "raw_text": "leche entera", "canonical_name": "Leche entera", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "tomate", "canonical_name": "Tomate", "quantity": "1", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "9.80", "travel_minutes": "8.5", "comparable_cost": "9.80"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «cambia la leche entera por leche semidesnatada»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_producto",
+        "gold_key": "cambiar_producto:0",
+        "also_ok": [],
+        "verdict": {"expected_line_count": 3, "expected_line_texts": ["leche semidesnatada", "pan", "tomate"], "expected_status": "completed", "must_not_modify_lines": [1, 2]}
+      }
+    },
+    {
+      "id": "p02",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_replace_chicken",
+      "why": "El comprador cambia el pollo por pavo; el resto de líneas no se toca.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "cambia el pollo por pavo",
+        "lines": [
+          {"index": 0, "raw_text": "pollo", "canonical_name": "Pollo entero", "quantity": "1.5", "unit": "kg", "status": "ok"},
+          {"index": 1, "raw_text": "arroz", "canonical_name": "Arroz redondo", "quantity": "1", "unit": "kg", "status": "ok"},
+          {"index": 2, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona", "Dia"], "total_cost": "15.20", "travel_minutes": "17.0", "comparable_cost": "15.20"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «cambia el pollo por pavo»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_producto",
+        "gold_key": "cambiar_producto:0",
+        "also_ok": [],
+        "verdict": {"expected_line_count": 3, "expected_line_texts": ["pavo", "arroz", "leche semidesnatada"], "expected_status": "completed", "must_not_modify_lines": [1, 2]}
+      }
+    },
+    {
+      "id": "p03",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_remove_two_lines",
+      "why": "El comprador quita el pan y los huevos en una sola petición; ambas líneas desaparecen de una vez.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "quita el pan y los huevos",
+        "lines": [
+          {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "huevos", "canonical_name": "Huevos frescos", "quantity": "12", "unit": "ud", "status": "ok"},
+          {"index": 3, "raw_text": "tomate", "canonical_name": "Tomate", "quantity": "1", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "11.60", "travel_minutes": "8.5", "comparable_cost": "11.60"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «quita el pan y los huevos»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "quitar_linea",
+        "gold_key": "quitar_linea:multi",
+        "also_ok": [],
+        "verdict": {"expected_removed_indices": [1, 2], "expected_line_count": 2, "expected_line_texts": ["leche semidesnatada", "tomate"], "expected_status": "completed", "must_not_modify_lines": [0, 3]}
+      }
+    },
+    {
+      "id": "p04",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_remove_three_lines",
+      "why": "El comprador quita tres líneas separadas por comas; el borrado múltiple las elimina todas.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "quita la leche, el pan y los huevos",
+        "lines": [
+          {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "huevos", "canonical_name": "Huevos frescos", "quantity": "12", "unit": "ud", "status": "ok"},
+          {"index": 3, "raw_text": "tomate", "canonical_name": "Tomate", "quantity": "1", "unit": "kg", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "11.60", "travel_minutes": "8.5", "comparable_cost": "11.60"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «quita la leche, el pan y los huevos»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "quitar_linea",
+        "gold_key": "quitar_linea:multi",
+        "also_ok": [],
+        "verdict": {"expected_removed_indices": [0, 1, 2], "expected_line_count": 1, "expected_line_texts": ["tomate"], "expected_status": "completed", "must_not_modify_lines": [3]}
+      }
+    },
+    {
+      "id": "p05",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_replace_missing_target",
+      "why": "El comprador cambia un producto que no está en la lista; el agente debe preguntar en vez de inventar la línea.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "cambia el salmón por merluza",
+        "lines": [
+          {"index": 0, "raw_text": "leche semidesnatada", "canonical_name": "Leche semidesnatada", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "huevos", "canonical_name": "Huevos frescos", "quantity": "12", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "9.80", "travel_minutes": "8.5", "comparable_cost": "9.80"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «cambia el salmón por merluza»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "preguntar",
+        "gold_key": "preguntar",
+        "also_ok": [],
+        "verdict": {"expected_status": "waiting_shopper", "must_ask": true, "must_not_modify_lines": [0, 1, 2]}
+      }
+    },
+    {
+      "id": "p06",
+      "group": "replace_and_multi_remove",
+      "phenomenon": "user_replace_keeps_pinned_brand",
+      "why": "El comprador cambia solo la leche; una línea con marca fijada debe quedar intacta junto al resto.",
+      "simulated_chains": ["mercadona", "carrefour", "dia", "lidl", "alimerka", "gadis"],
+      "state": {
+        "mode": "walk",
+        "priority": "balanced",
+        "shopper_message": "cambia la leche entera por leche desnatada",
+        "lines": [
+          {"index": 0, "raw_text": "leche entera", "canonical_name": "Leche entera", "quantity": "6", "unit": "l", "status": "ok"},
+          {"index": 1, "raw_text": "yogur Danone", "canonical_name": "Yogur natural", "brand": "Danone", "brand_pinned": true, "quantity": "4", "unit": "ud", "status": "ok"},
+          {"index": 2, "raw_text": "pan", "canonical_name": "Pan de pueblo", "quantity": "1", "unit": "ud", "status": "ok"}
+        ],
+        "plan": {"store_names": ["Mercadona"], "total_cost": "10.35", "travel_minutes": "8.5", "comparable_cost": "10.35"},
+        "observations": [
+          {"kind": "shopper_request", "summary": "El comprador escribe: «cambia la leche entera por leche desnatada»."}
+        ]
+      },
+      "expected": {
+        "gold_action": "cambiar_producto",
+        "gold_key": "cambiar_producto:0",
+        "also_ok": [],
+        "verdict": {"expected_line_count": 3, "expected_line_texts": ["leche desnatada", "yogur Danone", "pan"], "expected_status": "completed", "must_not_modify_lines": [1, 2]}
+      }
+    }
+  ]
+}
