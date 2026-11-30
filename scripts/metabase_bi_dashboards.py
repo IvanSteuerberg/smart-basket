@@ -252,9 +252,10 @@ ORDER BY c.name, promociones DESC;
                 "name": "Eventos de mercado confirmados por el vigilante",
                 "description": (
                     "Últimos 30 días de eventos de mercado confirmados por el vigilante "
-                    "(bi.v_market_event), excluida la reduflación: fecha, cadena, sección, "
-                    "producto, tipo, valor anterior y actual, cambio porcentual y cadenas "
-                    "corroborantes (movidas/total comprobadas)."
+                    "(bi.v_market_event), sin la reduflación (tiene su tarjeta) ni las "
+                    "incidencias de ingesta: fecha, cadena, sección, producto, tipo, valor "
+                    "anterior y actual, cambio porcentual y cadenas corroborantes "
+                    "(movidas/total comprobadas)."
                 ),
                 "display": "table",
                 "size_x": 18,
@@ -277,7 +278,7 @@ SELECT
     END AS cadenas_corroboran
 FROM bi.v_market_event
 WHERE detected_date >= (now() AT TIME ZONE 'Europe/Madrid')::date - 30
-  AND anomaly_kind <> 'shrinkflation'
+  AND anomaly_kind NOT IN ('shrinkflation', 'ingest_drop')
 ORDER BY detected_date DESC, canonical_name, product_name;
 """.strip(),
             },
