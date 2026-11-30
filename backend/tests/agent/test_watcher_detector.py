@@ -535,6 +535,11 @@ def test_unit_price_outlier_flags_the_ratio_and_ignores_the_one_below_the_thresh
     assert observation.details["peer_chain_count"] == 3
     assert_decimal_details(observation.details)
 
+    only_dia = detect_unit_price_outliers(session, settings(), chain_code="dia")
+    assert [item.product_id for item in only_dia] == [outlier]
+    assert only_dia[0].baseline_value == Decimal("2")
+    assert detect_unit_price_outliers(session, settings(), chain_code="carrefour") == []
+
 
 def test_unit_price_outlier_segment_markers(session):
     ids = _chains(session)
@@ -1216,7 +1221,7 @@ def test_unit_outlier_ignores_zero_price_per_unit_in_the_group_but_reports_it(se
     observation = target_observations[0]
     assert observation.observed_value == Decimal("0.0000")
     assert observation.baseline_value == Decimal("4")
-    assert observation.details["peer_count"] == 2
+    assert observation.details["peer_count"] == 3
     assert_decimal_details(observation.details)
 
 

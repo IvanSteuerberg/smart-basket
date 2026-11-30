@@ -16,6 +16,7 @@ import re
 import statistics
 import unicodedata
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -122,12 +123,8 @@ def detect_unit_price_outliers(
 ) -> list[WatcherObservation]:
     """Active products priced far from the median of their canonical and base unit."""
     del now
-    rows = list(
-        session.execute(
-            text(_UNIT_OUTLIERS_SQL),
-            {"chain_code": chain_code},
-        ).mappings()
-    )
+    # The median and the peers span every chain; `chain_code` only filters the reported products.
+    rows = list(session.execute(text(_UNIT_OUTLIERS_SQL)).mappings())
     high = _decimal(settings.watcher_unit_outlier_high)
     low = _decimal(settings.watcher_unit_outlier_low)
     groups: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
@@ -139,6 +136,8 @@ def detect_unit_price_outliers(
         brands = [item["brand_id"] for item in members if item["brand_id"] is not None]
         markers = [_segment_marker(item, members, brands) for item in members]
         for item, marker in zip(members, markers, strict=True):
+            if chain_code is not None and item["chain_code"] != chain_code:
+                continue
             median = _dec(item["median_ppu"])
             price_per_unit = _dec(item["price_per_unit"])
             if median is None or median <= 0 or price_per_unit is None:
@@ -152,7 +151,7 @@ def detect_unit_price_outliers(
                 if ratio > Decimal("8") or ratio < Decimal("0.12")
                 else WatcherSeverity.MEDIUM
             )
-            peer_count = max(int(item["group_size"]) - 1, 0)
+            peer_count = _unit_peer_count(item)
             observations.append(
                 WatcherObservation(
                     kind=WatcherObservationKind.UNIT_PRICE_OUTLIER,
@@ -599,7 +598,6 @@ candidates as (
     join current_price on current_price.product_id = cp.id
     left join brand b on b.id = cp.brand_id
     where cp.is_active and cp.base_unit is not null
-      and (cast(:chain_code as text) is null or c.code = :chain_code)
 ),
 grouped as (
     select canonical_id, base_unit, count(*) as group_size,
@@ -829,6 +827,13 @@ def _jump_details(row: Any) -> dict[str, Any]:
     return details
 
 
+def _unit_peer_count(item: Mapping[str, Any]) -> int:
+    """Other products in the group: the product itself only counts in it when its ppu is > 0."""
+    own = _dec(item["price_per_unit"])
+    in_group = 1 if own is not None and own > 0 else 0
+    return max(int(item["group_size"]) - in_group, 0)
+
+
 def _unit_details(
     item: dict[str, Any],
     members: list[dict[str, Any]],
@@ -838,7 +843,7 @@ def _unit_details(
     details: dict[str, Any] = {
         "base_unit": item["base_unit"],
         "current_price": _price(item["price"]),
-        "peer_count": max(int(item["group_size"]) - 1, 0),
+        "peer_count": _unit_peer_count(item),
         "peer_chain_count": int(item["group_chains"]),
     }
     net_content = _net_content(item)
