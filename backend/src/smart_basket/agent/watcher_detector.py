@@ -1,16 +1,411 @@
-"""Deterministic SQL detector of the price watcher (ADR 0022, iteration 19). Implemented in E1a.
+"""Deterministic SQL detector of the price watcher (ADR 0022, iteration 19 E1a).
 
-Contract fixed in Ola 0: the detector reads the catalog and price tables and returns typed
-`WatcherObservation`s; it never writes. `details` carry the evidence keys used by the frozen
-scenarios in `backend/tests/agent/watcher_scenarios/` (amounts as decimal strings).
+The detector reads the catalog and price tables and returns typed `WatcherObservation`s; it
+never writes. Each detector is one set-based statement (CTEs, window functions,
+`percentile_cont`) over the live catalog, so it scales to the ~96 000 active products without
+per-product queries. `details` carry the evidence keys the frozen scenarios in
+`backend/tests/agent/watcher_scenarios/` use; amounts are decimal strings, counts are `int`,
+flags are `bool` and every missing value is omitted instead of stored as `None`.
+
+The module is read-only: it only calls `session.execute(text(sql), params).mappings()`.
 """
 
 from __future__ import annotations
 
+import re
+import statistics
+import unicodedata
+from collections import defaultdict
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.agent.watcher_agent import WatcherObservation
-from smart_basket.config import Settings
+from smart_basket.agent.watcher_agent import (
+    WatcherObservation,
+    WatcherObservationKind,
+    WatcherSeverity,
+)
+from smart_basket.config import Settings, get_settings
+from smart_basket.ingestion.dia import parse_dia_size
+
+#: Decimal step of money.
+_CENT = Decimal("0.01")
+#: Decimal step the implied contents are rounded to before comparing.
+_MILLI = Decimal("0.001")
+
+_SEVERITY_ORDER: dict[WatcherSeverity, int] = {
+    WatcherSeverity.LOW: 0,
+    WatcherSeverity.MEDIUM: 1,
+    WatcherSeverity.HIGH: 2,
+    WatcherSeverity.CRITICAL: 3,
+}
+
+#: Small lexicon of legitimate price segments, checked in this order on the folded name.
+_SEGMENT_LEXICON: tuple[tuple[str, frozenset[str]], ...] = (
+    ("ecológico", frozenset({"ecologico", "eco", "bio", "organico"})),
+    ("ibérico de bellota", frozenset({"bellota"})),
+    ("cápsulas", frozenset({"capsula", "capsulas"})),
+)
+_BULK_MARKER = "formato 5 kg o más"
+_BRAND_MARKER = "misma marca"
+
+
+# -- public detectors ---------------------------------------------------------------------
+
+
+def detect_price_jumps(
+    session: Session,
+    settings: Settings,
+    *,
+    chain_code: str | None = None,
+    now: datetime | None = None,
+) -> list[WatcherObservation]:
+    """Day-over-day spikes and drops per active product, keeping the worst zone of each kind."""
+    now = now or datetime.now(UTC)
+    window_start = now - timedelta(days=settings.watcher_peer_window_days)
+    rows = session.execute(
+        text(_PRICE_JUMPS_SQL),
+        {
+            "window_start": window_start,
+            "spike_pct": _decimal(settings.watcher_price_spike_pct),
+            "drop_pct": _decimal(settings.watcher_price_drop_pct),
+            "peer_move_pct": _decimal(settings.watcher_peer_move_pct),
+            "now_date": now.date(),
+            "chain_code": chain_code,
+        },
+    ).mappings()
+    observations: list[WatcherObservation] = []
+    for row in rows:
+        kind = WatcherObservationKind(row["kind"])
+        observed = _dec(row["price"])
+        baseline = _dec(row["previous_price"])
+        if observed is None or baseline is None or baseline <= 0:
+            continue
+        delta = _delta_pct(observed, baseline)
+        details = _jump_details(row)
+        severity = _severity_jump(kind, delta)
+        direction = "Subida" if kind is WatcherObservationKind.PRICE_SPIKE else "Bajada"
+        observations.append(
+            WatcherObservation(
+                kind=kind,
+                summary=(
+                    f"{direction} de {_fmt_pct(delta)} del producto {row['product_id']} en "
+                    f"{row['chain_code']} en un día "
+                    f"({_eur(baseline)} → {_eur(observed)})."
+                ),
+                chain_code=row["chain_code"],
+                severity=severity,
+                chain_id=row["chain_id"],
+                zone_id=row["zone_id"],
+                product_id=row["product_id"],
+                canonical_id=row["canonical_id"],
+                product_name=row["product_name"],
+                canonical_name=row["canonical_name"],
+                observed_value=observed,
+                baseline_value=baseline,
+                delta_pct=delta,
+                details=details,
+            )
+        )
+    return observations
+
+
+def detect_unit_price_outliers(
+    session: Session,
+    settings: Settings,
+    *,
+    chain_code: str | None = None,
+    now: datetime | None = None,
+) -> list[WatcherObservation]:
+    """Active products priced far from the median of their canonical and base unit."""
+    del now
+    # The median and the peers span every chain; `chain_code` only filters the reported products.
+    rows = list(session.execute(text(_UNIT_OUTLIERS_SQL)).mappings())
+    high = _decimal(settings.watcher_unit_outlier_high)
+    low = _decimal(settings.watcher_unit_outlier_low)
+    groups: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        groups[(row["canonical_id"], row["base_unit"])].append(dict(row))
+
+    observations: list[WatcherObservation] = []
+    for members in groups.values():
+        brands = [item["brand_id"] for item in members if item["brand_id"] is not None]
+        markers = [_segment_marker(item, members, brands) for item in members]
+        for item, marker in zip(members, markers, strict=True):
+            if chain_code is not None and item["chain_code"] != chain_code:
+                continue
+            median = _dec(item["median_ppu"])
+            price_per_unit = _dec(item["price_per_unit"])
+            if median is None or median <= 0 or price_per_unit is None:
+                continue
+            ratio = price_per_unit / median
+            if low <= ratio <= high:
+                continue
+            details = _unit_details(item, members, markers, marker)
+            severity = (
+                WatcherSeverity.HIGH
+                if ratio > Decimal("8") or ratio < Decimal("0.12")
+                else WatcherSeverity.MEDIUM
+            )
+            peer_count = _unit_peer_count(item)
+            observations.append(
+                WatcherObservation(
+                    kind=WatcherObservationKind.UNIT_PRICE_OUTLIER,
+                    summary=(
+                        f"Precio por {item['base_unit']} del producto {item['product_id']} en "
+                        f"{item['chain_code']}: {_eur(price_per_unit)}/{item['base_unit']}, "
+                        f"{_ratio(ratio).replace('.', ',')} veces la mediana de su canónico "
+                        f"({_eur(median)}/{item['base_unit']}, {peer_count} productos)."
+                    ),
+                    chain_code=item["chain_code"],
+                    severity=severity,
+                    chain_id=item["chain_id"],
+                    zone_id=item["zone_id"],
+                    product_id=item["product_id"],
+                    canonical_id=item["canonical_id"],
+                    product_name=item["product_name"],
+                    canonical_name=item["canonical_name"],
+                    observed_value=price_per_unit,
+                    baseline_value=median,
+                    delta_pct=_delta_pct(price_per_unit, median),
+                    details=details,
+                )
+            )
+    return observations
+
+
+def detect_shrinkflation(
+    session: Session,
+    settings: Settings,
+    *,
+    chain_code: str | None = None,
+    now: datetime | None = None,
+) -> list[WatcherObservation]:
+    """Net content that falls while the price does not, from `price / price_per_unit`."""
+    del now
+    rows = session.execute(
+        text(_SHRINKFLATION_SQL),
+        {
+            "min_drop_pct": _decimal(settings.watcher_shrinkflation_min_drop_pct),
+            "chain_code": chain_code,
+        },
+    ).mappings()
+    observations: list[WatcherObservation] = []
+    for row in rows:
+        previous = _dec(row["previous_net_content"])
+        current = _dec(row["current_net_content"])
+        if previous is None or current is None or previous <= 0:
+            continue
+        delta = _delta_pct(current, previous)
+        details: dict[str, Any] = {
+            "previous_net_content": _content(previous),
+            "current_net_content": _content(current),
+            "previous_price": _price(row["previous_price"]),
+            "current_price": _price(row["price"]),
+        }
+        title = _title_net_content(row["product_name"], row["base_unit"])
+        if title is not None:
+            details["title_net_content"] = _content(title)
+        if row["base_unit"] is not None:
+            details["base_unit"] = row["base_unit"]
+        observations.append(
+            WatcherObservation(
+                kind=WatcherObservationKind.SHRINKFLATION,
+                summary=(
+                    f"Contenido neto del producto {row['product_id']} en {row['chain_code']} de "
+                    f"{_content(previous)} {row['base_unit']} a {_content(current)} "
+                    f"{row['base_unit']} con precio {_eur(row['previous_price'])} → "
+                    f"{_eur(row['price'])}."
+                ),
+                chain_code=row["chain_code"],
+                severity=WatcherSeverity.MEDIUM,
+                chain_id=row["chain_id"],
+                zone_id=row["zone_id"],
+                product_id=row["product_id"],
+                canonical_id=row["canonical_id"],
+                product_name=row["product_name"],
+                canonical_name=row["canonical_name"],
+                observed_value=current,
+                baseline_value=previous,
+                delta_pct=delta,
+                details=details,
+            )
+        )
+    return observations
+
+
+def detect_promo_anomalies(
+    session: Session,
+    settings: Settings,
+    *,
+    chain_code: str | None = None,
+    now: datetime | None = None,
+) -> list[WatcherObservation]:
+    """Promotions that are impossible or implausibly deep, valid the day of the sweep."""
+    now = now or datetime.now(UTC)
+    rows = session.execute(
+        text(_PROMO_ANOMALIES_SQL),
+        {
+            "now_date": now.date(),
+            "chain_code": chain_code,
+            "max_discount": _decimal(settings.watcher_promo_max_discount_pct),
+        },
+    ).mappings()
+    max_discount = _decimal(settings.watcher_promo_max_discount_pct)
+    observations: list[WatcherObservation] = []
+    for row in rows:
+        promo = _dec(row["promo_price"])
+        regular = _dec(row["reference_price"])
+        if promo is None or regular is None or regular <= 0:
+            continue
+        discount = (regular - promo) / regular * 100
+        impossible = promo >= regular
+        if not impossible and discount <= max_discount:
+            continue
+        delta = _delta_pct(promo, regular)
+        details: dict[str, Any] = {
+            "promo_price": _price(promo),
+            "regular_price": _price(regular),
+            "discount_pct": _ratio(discount),
+        }
+        if row["peer_count"] is not None:
+            details["peer_count"] = int(row["peer_count"])
+        if row["min_peer_price"] is not None:
+            details["min_peer_price"] = _price(row["min_peer_price"])
+        if row["source"] == "flyer":
+            evidence = row["raw_text"] or row["source_ref"]
+            if evidence:
+                details["flyer_evidence"] = str(evidence)
+        observations.append(
+            WatcherObservation(
+                kind=WatcherObservationKind.PROMO_ANOMALY,
+                summary=(
+                    f"Promoción del producto {row['product_id']} en {row['chain_code']}: oferta "
+                    f"{_eur(promo)} frente a precio habitual {_eur(regular)} ({_fmt_pct(delta)})."
+                ),
+                chain_code=row["chain_code"],
+                severity=WatcherSeverity.HIGH,
+                chain_id=row["chain_id"],
+                product_id=row["product_id"],
+                canonical_id=row["canonical_id"],
+                product_name=row["product_name"],
+                canonical_name=row["canonical_name"],
+                observed_value=promo,
+                baseline_value=regular,
+                delta_pct=delta,
+                details=details,
+            )
+        )
+    return observations
+
+
+def detect_ingest_drops(
+    session: Session,
+    settings: Settings,
+    *,
+    chain_code: str | None = None,
+    now: datetime | None = None,
+) -> list[WatcherObservation]:
+    """Catalog ingest runs that shrank, failed or went stale, keeping the worst zone per chain."""
+    now = now or datetime.now(UTC)
+    rows = list(
+        session.execute(
+            text(_INGEST_DROPS_SQL),
+            {
+                "now": now,
+                "chain_code": chain_code,
+            },
+        ).mappings()
+    )
+    max_drop = _decimal(settings.watcher_ingest_drop_pct)
+    stale_hours = int(settings.watcher_ingest_stale_hours)
+
+    worst: dict[int, WatcherObservation] = {}
+    for row in rows:
+        current = int(row["current_active_products"])
+        status = str(row["last_ingest_status"])
+        hours = int(row["hours_since_last_ingest"])
+        previous_raw = row["previous_active_products"]
+        if previous_raw is None:
+            failed = status == "failed"
+            stale = hours > stale_hours
+            if not (failed or stale):
+                continue
+            severity = WatcherSeverity.CRITICAL if hours > 72 else WatcherSeverity.HIGH
+            observation = WatcherObservation(
+                kind=WatcherObservationKind.INGEST_DROP,
+                summary=(
+                    f"Productos activos de {row['chain_code']}: {current} "
+                    f"(sin ingesta previa correcta); última ingesta {status} hace {hours} h."
+                ),
+                chain_code=row["chain_code"],
+                severity=severity,
+                chain_id=row["chain_id"],
+                zone_id=row["zone_id"],
+                product_id=None,
+                canonical_id=None,
+                observed_value=Decimal(current),
+                baseline_value=None,
+                delta_pct=None,
+                details={
+                    "current_active_products": current,
+                    "last_ingest_status": status,
+                    "hours_since_last_ingest": hours,
+                },
+            )
+        else:
+            previous = int(previous_raw)
+            if previous <= 0:
+                continue
+            change = (Decimal(current) - Decimal(previous)) / Decimal(previous) * 100
+            dropped = change < 0 and -change > max_drop
+            failed = status == "failed"
+            stale = hours > stale_hours
+            if not (dropped or failed or stale):
+                continue
+            severity = (
+                WatcherSeverity.CRITICAL
+                if (-change > 40 if change < 0 else False) or hours > 72
+                else WatcherSeverity.HIGH
+            )
+            details: dict[str, Any] = {
+                "previous_active_products": previous,
+                "current_active_products": current,
+                "last_ingest_status": status,
+                "hours_since_last_ingest": hours,
+            }
+            if current < previous and row["removed_category"] is not None:
+                details["removed_products_top_category"] = str(row["removed_category"])
+                if row["removed_share"] is not None:
+                    details["removed_products_top_category_share"] = _ratio(row["removed_share"])
+                if row["category_still_listed"] is not None:
+                    details["category_still_listed"] = bool(row["category_still_listed"])
+            observation = WatcherObservation(
+                kind=WatcherObservationKind.INGEST_DROP,
+                summary=(
+                    f"Productos activos de {row['chain_code']}: {previous} → {current} "
+                    f"({_fmt_pct(change)}); última ingesta {status} hace {hours} h."
+                ),
+                chain_code=row["chain_code"],
+                severity=severity,
+                chain_id=row["chain_id"],
+                zone_id=row["zone_id"],
+                product_id=None,
+                canonical_id=None,
+                observed_value=Decimal(current),
+                baseline_value=Decimal(previous),
+                delta_pct=_quantize(change),
+                details=details,
+            )
+        chain_id = int(row["chain_id"])
+        current_worst = worst.get(chain_id)
+        if current_worst is None or _ingest_rank(observation) > _ingest_rank(current_worst):
+            worst[chain_id] = observation
+    return list(worst.values())
 
 
 def collect_watcher_observations(
@@ -20,9 +415,613 @@ def collect_watcher_observations(
     chain_code: str | None = None,
     limit: int | None = None,
 ) -> list[WatcherObservation]:
-    """All current observations, ordered by severity (critical first) and deduplicated.
+    """All current observations, deduplicated and ordered by severity then size of the change."""
+    active = settings or get_settings()
+    now = datetime.now(UTC)
+    collected: list[WatcherObservation] = []
+    for detector in (
+        detect_price_jumps,
+        detect_unit_price_outliers,
+        detect_shrinkflation,
+        detect_promo_anomalies,
+        detect_ingest_drops,
+    ):
+        collected.extend(detector(session, active, chain_code=chain_code, now=now))
 
-    Stub until E1a: returns no observations.
-    """
-    del session, settings, chain_code, limit
-    return []
+    deduped: dict[tuple[str, int, int], WatcherObservation] = {}
+    for observation in collected:
+        key = (
+            observation.kind.value,
+            observation.chain_id or 0,
+            observation.product_id or 0,
+        )
+        current = deduped.get(key)
+        if current is None or _severity_rank(observation.severity) > _severity_rank(
+            current.severity
+        ):
+            deduped[key] = observation
+
+    ordered = sorted(deduped.values(), key=_observation_order)
+    cap = active.watcher_max_observations if limit is None else limit
+    return ordered[: max(cap, 0)]
+
+
+# -- SQL ----------------------------------------------------------------------------------
+
+_PRICE_JUMPS_SQL = """
+with cur_all as (
+    select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
+           pc.valid_from
+    from price_current pc
+    where pc.valid_from >= :window_start
+),
+prev_all as (
+    select c.product_id, c.zone_id, h.price as previous_price,
+           h.price_per_unit as previous_ppu, h.valid_from as previous_from,
+           h.valid_to as previous_to
+    from cur_all c
+    cross join lateral (
+        select h.price, h.price_per_unit, h.valid_from, h.valid_to
+        from price_history h
+        where h.chain_product_id = c.product_id
+          and h.zone_id = c.zone_id
+          and h.valid_from < c.valid_from
+          and h.valid_from >= c.valid_from - interval '90 days'
+          and h.valid_to >= c.valid_from - interval '2 days'
+        order by h.valid_from desc
+        limit 1
+    ) h
+),
+moves_all as (
+    select c.product_id, c.zone_id, c.price, c.price_per_unit, c.valid_from,
+           p.previous_price, p.previous_ppu, p.previous_from, p.previous_to,
+           c.price / nullif(p.previous_price, 0) - 1 as change
+    from cur_all c
+    join prev_all p on p.product_id = c.product_id and p.zone_id = c.zone_id
+    where p.previous_price > 0
+),
+peer_moves as (
+    select cp.canonical_id, cp.chain_id,
+           bool_or(m.change * 100 >= :peer_move_pct) as moved_up,
+           bool_or(m.change * 100 <= -:peer_move_pct) as moved_down
+    from moves_all m
+    join chain_product cp on cp.id = m.product_id and cp.is_active
+    where cp.canonical_id is not null
+    group by cp.canonical_id, cp.chain_id
+),
+peer_price as (
+    select distinct on (cp.canonical_id, cp.id)
+           cp.canonical_id, cp.id as product_id, pc.price
+    from chain_product cp
+    join price_current pc on pc.chain_product_id = cp.id
+    where cp.is_active and cp.canonical_id is not null
+    order by cp.canonical_id, cp.id, pc.price, pc.zone_id
+),
+picked as (
+    select distinct on (kind, product_id) *
+    from (
+        select m.*,
+               case when m.change * 100 >= :spike_pct then 'price_spike'
+                    when m.change * 100 <= -:drop_pct then 'price_drop' end as kind
+        from moves_all m
+    ) classified
+    where kind is not null
+    order by kind, product_id, abs(change) desc, zone_id
+),
+enriched as (
+    select p.*, cp.chain_id, c.code as chain_code, cp.name as product_name, cp.brand_id,
+           cp.base_unit, cp.canonical_id, can.name as canonical_name,
+           can.category_id as canonical_category_id
+    from picked p
+    join chain_product cp on cp.id = p.product_id and cp.is_active
+    join chain c on c.id = cp.chain_id
+    left join canonical_product can on can.id = cp.canonical_id
+    where (cast(:chain_code as text) is null or c.code = :chain_code)
+)
+select e.*,
+       ps.checked as peer_chains_checked,
+       ps.moved as peer_chains_moved,
+       peers.peer_count,
+       case when peers.peer_count >= 3 then peers.peer_median end as peer_median_price,
+       fly.evidence as flyer_evidence,
+       promo.regular_price_before_promo
+from enriched e
+left join lateral (
+    select case when e.canonical_id is null then null
+                else count(*) filter (where pm.chain_id <> e.chain_id) end as checked,
+           case when e.canonical_id is null then null
+                else count(*) filter (
+                    where pm.chain_id <> e.chain_id
+                      and case when e.kind = 'price_spike' then pm.moved_up else pm.moved_down end
+                ) end as moved
+    from peer_moves pm
+    where pm.canonical_id = e.canonical_id
+) ps on true
+left join lateral (
+    select case when e.canonical_id is null then null else count(*) end as peer_count,
+           (percentile_cont(0.5) within group (order by pp.price))::numeric as peer_median
+    from peer_price pp
+    where pp.canonical_id = e.canonical_id and pp.product_id <> e.product_id
+) peers on true
+left join lateral (
+    select coalesce(nullif(p.raw_text, ''), p.source_ref) as evidence
+    from promotion p
+    join promotion_target t on t.promotion_id = p.id
+    where p.source = 'flyer' and p.valid @> :now_date and p.chain_id = e.chain_id
+      and (t.chain_product_id = e.product_id
+           or t.canonical_id = e.canonical_id
+           or (t.category_id is not null and exists (
+               select 1 from category_closure cc
+               where cc.ancestor_id = t.category_id
+                 and cc.descendant_id = e.canonical_category_id))
+           or (e.brand_id is not null and t.brand_id = e.brand_id))
+    order by p.id
+    limit 1
+) fly on true
+left join lateral (
+    select p.reference_price as regular_price_before_promo
+    from promotion p
+    join promotion_target t on t.promotion_id = p.id
+    where p.applied_in_price and p.reference_price is not null and p.chain_id = e.chain_id
+      and lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
+                            at time zone 'Europe/Madrid')::date
+      and upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date
+      and (t.chain_product_id = e.product_id
+           or t.canonical_id = e.canonical_id
+           or (t.category_id is not null and exists (
+               select 1 from category_closure cc
+               where cc.ancestor_id = t.category_id
+                 and cc.descendant_id = e.canonical_category_id))
+           or (e.brand_id is not null and t.brand_id = e.brand_id))
+    order by p.id
+    limit 1
+) promo on true
+order by e.kind, e.product_id
+"""
+
+_UNIT_OUTLIERS_SQL = """
+with current_price as (
+    select distinct on (pc.chain_product_id)
+           pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit, pc.valid_from
+    from price_current pc
+    where pc.price_per_unit is not null
+    order by pc.chain_product_id, pc.valid_from desc
+),
+candidates as (
+    select cp.id as product_id, cp.chain_id, c.code as chain_code, cp.canonical_id,
+           can.name as canonical_name, cp.base_unit, cp.name as product_name, cp.brand_id,
+           b.is_private_label, cp.base_quantity, cp.pack_count,
+           current_price.zone_id, current_price.price, current_price.price_per_unit
+    from chain_product cp
+    join canonical_product can on can.id = cp.canonical_id
+    join chain c on c.id = cp.chain_id
+    join current_price on current_price.product_id = cp.id
+    left join brand b on b.id = cp.brand_id
+    where cp.is_active and cp.base_unit is not null
+),
+grouped as (
+    select canonical_id, base_unit, count(*) as group_size,
+           count(distinct chain_id) as group_chains,
+           (percentile_cont(0.5) within group (order by price_per_unit))::numeric as median_ppu
+    from candidates
+    where price_per_unit > 0
+    group by canonical_id, base_unit
+)
+select c.*, g.group_size, g.group_chains, g.median_ppu
+from candidates c
+join grouped g on g.canonical_id = c.canonical_id and g.base_unit = c.base_unit
+where g.group_size >= 3 and g.group_chains >= 2
+order by c.canonical_id, c.base_unit, c.product_id
+"""
+
+_SHRINKFLATION_SQL = """
+with cur as (
+    select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
+           pc.valid_from
+    from price_current pc
+    join chain_product cp on cp.id = pc.chain_product_id and cp.is_active
+    join chain c on c.id = cp.chain_id
+    where pc.price_per_unit > 0
+      and (cast(:chain_code as text) is null or c.code = :chain_code)
+),
+prev as (
+    select c.product_id, c.zone_id, h.price as previous_price, h.price_per_unit as previous_ppu
+    from cur c
+    cross join lateral (
+        select h.price, h.price_per_unit
+        from price_history h
+        where h.chain_product_id = c.product_id
+          and h.zone_id = c.zone_id
+          and h.valid_from < c.valid_from
+          and h.valid_from >= c.valid_from - interval '90 days'
+          and h.valid_to >= c.valid_from - interval '2 days'
+        order by h.valid_from desc
+        limit 1
+    ) h
+),
+content as (
+    select c.*, p.previous_price, p.previous_ppu,
+           round(p.previous_price / nullif(p.previous_ppu, 0), 3) as previous_net_content,
+           round(c.price / nullif(c.price_per_unit, 0), 3) as current_net_content
+    from cur c
+    join prev p on p.product_id = c.product_id and p.zone_id = c.zone_id
+    where p.previous_ppu > 0
+),
+shrinking as (
+    select *,
+           (current_net_content / nullif(previous_net_content, 0) - 1) * 100 as content_pct
+    from content
+    where previous_net_content > 0 and current_net_content > 0
+      and current_net_content <= previous_net_content * (1 - :min_drop_pct / 100)
+      and price >= previous_price
+),
+picked as (
+    select distinct on (product_id) *
+    from shrinking
+    order by product_id, content_pct asc, zone_id
+)
+select p.*, cp.chain_id, c.code as chain_code, cp.name as product_name, cp.base_unit,
+       cp.canonical_id, can.name as canonical_name
+from picked p
+join chain_product cp on cp.id = p.product_id
+join chain c on c.id = cp.chain_id
+left join canonical_product can on can.id = cp.canonical_id
+order by p.product_id
+"""
+
+_PROMO_ANOMALIES_SQL = """
+with promo as (
+    select p.id as promotion_id, p.chain_id, c.code as chain_code, p.promo_price,
+           p.reference_price, p.source, p.raw_text, p.source_ref,
+           t.chain_product_id as product_id,
+           (p.promo_price >= p.reference_price) as impossible,
+           (p.reference_price - p.promo_price) / p.reference_price * 100 as discount_pct
+    from promotion p
+    join chain c on c.id = p.chain_id
+    join promotion_target t on t.promotion_id = p.id
+    where p.valid @> :now_date
+      and p.promo_price is not null and p.reference_price is not null
+      and p.reference_price > 0
+      and t.chain_product_id is not null
+      and (cast(:chain_code as text) is null or c.code = :chain_code)
+),
+anomalous as (
+    select *
+    from promo
+    where impossible or discount_pct > :max_discount
+),
+picked as (
+    select distinct on (product_id) *
+    from anomalous
+    order by product_id, impossible desc, discount_pct desc, promotion_id
+)
+select p.*, cp.name as product_name, cp.canonical_id, can.name as canonical_name,
+       peers.peer_count, peers.min_peer_price
+from picked p
+join chain_product cp on cp.id = p.product_id
+left join canonical_product can on can.id = cp.canonical_id
+left join lateral (
+    select case when cp.canonical_id is null then null else count(*) end as peer_count,
+           min(pp.price) as min_peer_price
+    from (
+        select distinct on (pc.chain_product_id) pc.chain_product_id, pc.price
+        from price_current pc
+        join chain_product other on other.id = pc.chain_product_id and other.is_active
+        where other.canonical_id = cp.canonical_id
+          and pc.chain_product_id <> cp.id
+        order by pc.chain_product_id, pc.valid_from desc
+    ) pp
+) peers on true
+order by p.product_id
+"""
+
+_INGEST_DROPS_SQL = """
+with latest as (
+    select distinct on (ir.chain_id, ir.zone_id)
+           ir.id, ir.chain_id, ir.zone_id, ir.started_at, ir.finished_at, ir.status,
+           ir.products_seen
+    from ingest_run ir
+    join chain c on c.id = ir.chain_id
+    where ir.kind = 'catalog'
+      and ir.status <> 'running'
+      and (cast(:chain_code as text) is null or c.code = :chain_code)
+    order by ir.chain_id, ir.zone_id, ir.started_at desc, ir.id desc
+),
+prev as (
+    select distinct on (l.chain_id, l.zone_id)
+           l.chain_id, l.zone_id, p.started_at as previous_started_at,
+           p.products_seen as previous_products_seen
+    from latest l
+    join ingest_run p
+      on p.chain_id = l.chain_id
+     and p.zone_id is not distinct from l.zone_id
+     and p.kind = 'catalog' and p.status = 'succeeded'
+     and p.started_at < l.started_at
+    order by l.chain_id, l.zone_id, p.started_at desc, p.id desc
+),
+runs as (
+    select l.*, c.code as chain_code, l.products_seen as current_active_products,
+           l.status as last_ingest_status, p.previous_started_at,
+           p.previous_products_seen as previous_active_products
+    from latest l
+    left join prev p on p.chain_id = l.chain_id and p.zone_id is not distinct from l.zone_id
+    join chain c on c.id = l.chain_id
+),
+removed as (
+    select r.chain_id, r.zone_id, cp.id as product_id, can.category_id
+    from runs r
+    join chain_product cp
+      on cp.chain_id = r.chain_id
+     and cp.last_seen >= r.previous_started_at and cp.last_seen < r.started_at
+    left join canonical_product can on can.id = cp.canonical_id
+),
+cat_counts as (
+    select chain_id, zone_id, category_id, count(*) as removed_count,
+           sum(count(*)) over (partition by chain_id, zone_id) as removed_total
+    from removed
+    where category_id is not null
+    group by chain_id, zone_id, category_id
+),
+top as (
+    select distinct on (chain_id, zone_id)
+           chain_id, zone_id, category_id, removed_count, removed_total
+    from cat_counts
+    order by chain_id, zone_id, removed_count desc, category_id
+)
+select r.*, top.category_id as removed_category_id, cat.name as removed_category,
+       case when top.removed_total > 0
+            then top.removed_count::numeric / top.removed_total end as removed_share,
+       case when top.category_id is not null then exists (
+           select 1
+           from chain_product seen
+           join canonical_product seen_can on seen_can.id = seen.canonical_id
+           join category_closure cc
+             on cc.ancestor_id = top.category_id and cc.descendant_id = seen_can.category_id
+           where seen.chain_id = r.chain_id
+             and seen.last_seen >= r.started_at
+       ) end as category_still_listed,
+       floor(extract(epoch from (:now - coalesce(r.finished_at, r.started_at))) / 3600)::int
+           as hours_since_last_ingest
+from runs r
+left join top on top.chain_id = r.chain_id and top.zone_id is not distinct from r.zone_id
+left join category cat on cat.id = top.category_id
+order by r.chain_id, r.zone_id
+"""
+
+
+# -- row shaping --------------------------------------------------------------------------
+
+
+def _jump_details(row: Any) -> dict[str, Any]:
+    details: dict[str, Any] = {
+        "previous_price": _price(row["previous_price"]),
+        "current_price": _price(row["price"]),
+    }
+    if row["peer_chains_checked"] is not None:
+        details["peer_chains_checked"] = int(row["peer_chains_checked"])
+    if row["peer_chains_moved"] is not None:
+        details["peer_chains_moved"] = int(row["peer_chains_moved"])
+    if row["peer_count"] is not None:
+        details["peer_count"] = int(row["peer_count"])
+    if row["peer_median_price"] is not None:
+        details["peer_median_price"] = _price(row["peer_median_price"])
+    if row["flyer_evidence"] is not None:
+        details["flyer_evidence"] = str(row["flyer_evidence"])
+    if row["regular_price_before_promo"] is not None:
+        details["previous_was_promo"] = True
+        details["regular_price_before_promo"] = _price(row["regular_price_before_promo"])
+    previous_content = _implied_content(row["previous_price"], row["previous_ppu"])
+    current_content = _implied_content(row["price"], row["price_per_unit"])
+    if (
+        previous_content is not None
+        and current_content is not None
+        and _quantize(previous_content, _MILLI) != _quantize(current_content, _MILLI)
+    ):
+        details["previous_net_content"] = _content(previous_content)
+        details["current_net_content"] = _content(current_content)
+        title = _title_net_content(row["product_name"], row["base_unit"])
+        if title is not None:
+            details["title_net_content"] = _content(title)
+        if row["base_unit"] is not None:
+            details["base_unit"] = row["base_unit"]
+    return details
+
+
+def _unit_peer_count(item: Mapping[str, Any]) -> int:
+    """Other products in the group: the product itself only counts in it when its ppu is > 0."""
+    own = _dec(item["price_per_unit"])
+    in_group = 1 if own is not None and own > 0 else 0
+    return max(int(item["group_size"]) - in_group, 0)
+
+
+def _unit_details(
+    item: dict[str, Any],
+    members: list[dict[str, Any]],
+    markers: list[str | None],
+    marker: str | None,
+) -> dict[str, Any]:
+    details: dict[str, Any] = {
+        "base_unit": item["base_unit"],
+        "current_price": _price(item["price"]),
+        "peer_count": _unit_peer_count(item),
+        "peer_chain_count": int(item["group_chains"]),
+    }
+    net_content = _net_content(item)
+    if net_content is not None:
+        details["current_net_content"] = _content(net_content)
+    title = _title_net_content(item["product_name"], item["base_unit"])
+    if title is not None:
+        details["title_net_content"] = _content(title)
+    if marker is not None:
+        peers = _segment_peers(item, members, markers, marker)
+        details["segment_marker"] = marker
+        details["segment_peer_count"] = len(peers)
+        if len(peers) >= 2:
+            prices = [
+                price
+                for peer in peers
+                if (price := _dec(peer["price_per_unit"])) is not None and price > 0
+            ]
+            if prices:
+                median = _median(prices)
+                step = Decimal("0.0001") if median < _CENT else _CENT
+                details["segment_median"] = _price(median, step)
+    return details
+
+
+def _segment_peers(
+    item: dict[str, Any],
+    members: list[dict[str, Any]],
+    markers: list[str | None],
+    marker: str,
+) -> list[dict[str, Any]]:
+    peers: list[dict[str, Any]] = []
+    for peer, peer_marker in zip(members, markers, strict=True):
+        if peer["product_id"] == item["product_id"]:
+            continue
+        if peer_marker != marker:
+            continue
+        if marker == _BRAND_MARKER and peer["brand_id"] != item["brand_id"]:
+            continue
+        peers.append(peer)
+    return peers
+
+
+def _segment_marker(
+    item: dict[str, Any], members: list[dict[str, Any]], brands: list[int]
+) -> str | None:
+    """The legitimate segment that explains a high unit price, if any, in fixed priority."""
+    tokens = set(re.findall(r"[a-z0-9]+", _fold(item["product_name"])))
+    for label, keywords in _SEGMENT_LEXICON:
+        if tokens & keywords:
+            return label
+    net_content = _net_content(item)
+    if item["base_unit"] in ("kg", "l") and net_content is not None and net_content >= 5:
+        return _BULK_MARKER
+    brand_id = item["brand_id"]
+    if brand_id is not None and not item["is_private_label"] and brands.count(brand_id) >= 2:
+        return _BRAND_MARKER
+    return None
+
+
+# -- formatting helpers -------------------------------------------------------------------
+
+
+def _dec(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value))
+    except ArithmeticError, TypeError, ValueError:
+        return None
+
+
+def _decimal(value: Any) -> Decimal:
+    return Decimal(str(value))
+
+
+def _quantize(value: Decimal, step: Decimal = _CENT) -> Decimal:
+    return value.quantize(step, rounding=ROUND_HALF_UP)
+
+
+def _price(value: Any, step: Decimal = _CENT) -> str | None:
+    number = _dec(value)
+    if number is None:
+        return None
+    return format(_quantize(number, step), "f")
+
+
+def _ratio(value: Any) -> str:
+    return format(_quantize(_decimal(value), _CENT), "f")
+
+
+def _content(value: Any) -> str:
+    number = _quantize(_decimal(value), Decimal("0.0001"))
+    rendered = format(number, "f")
+    if "." in rendered:
+        rendered = rendered.rstrip("0").rstrip(".")
+    return rendered or "0"
+
+
+def _eur(value: Any, step: Decimal = _CENT) -> str:
+    number = _quantize(_decimal(value), step)
+    return format(number, "f").replace(".", ",") + " €"
+
+
+def _fmt_pct(value: Any) -> str:
+    number = _quantize(_decimal(value), _CENT)
+    sign = "+" if number >= 0 else "-"
+    return f"{sign}{format(abs(number), '.2f').replace('.', ',')} %"
+
+
+def _delta_pct(observed: Any, baseline: Any) -> Decimal | None:
+    observed_number = _dec(observed)
+    baseline_number = _dec(baseline)
+    if observed_number is None or baseline_number is None or baseline_number == 0:
+        return None
+    return _quantize((observed_number / baseline_number - 1) * 100)
+
+
+def _implied_content(price: Any, price_per_unit: Any) -> Decimal | None:
+    total = _dec(price)
+    unit = _dec(price_per_unit)
+    if total is None or unit is None or unit <= 0:
+        return None
+    return total / unit
+
+
+def _net_content(item: dict[str, Any]) -> Decimal | None:
+    quantity = _dec(item["base_quantity"])
+    pack = item["pack_count"]
+    if quantity is None or pack is None:
+        return None
+    return quantity * int(pack)
+
+
+def _title_net_content(name: str | None, base_unit: str | None) -> Decimal | None:
+    if not name or base_unit is None:
+        return None
+    quantity, unit, pack = parse_dia_size(name)
+    if quantity is None or unit != base_unit:
+        return None
+    return quantity * pack
+
+
+def _median(values: list[Decimal]) -> Decimal:
+    result = statistics.median(sorted(values))
+    return result if isinstance(result, Decimal) else Decimal(str(result))
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def _severity_rank(severity: WatcherSeverity) -> int:
+    return _SEVERITY_ORDER[severity]
+
+
+def _severity_jump(kind: WatcherObservationKind, delta: Decimal) -> WatcherSeverity:
+    if kind is WatcherObservationKind.PRICE_SPIKE:
+        return WatcherSeverity.HIGH if delta >= 80 else WatcherSeverity.MEDIUM
+    return WatcherSeverity.HIGH if delta <= -70 else WatcherSeverity.LOW
+
+
+def _ingest_rank(observation: WatcherObservation) -> tuple[int, Decimal, int]:
+    return (
+        _severity_rank(observation.severity),
+        abs(observation.delta_pct or Decimal(0)),
+        observation.zone_id or 0,
+    )
+
+
+def _observation_order(observation: WatcherObservation) -> tuple[int, Decimal, str, int, int]:
+    return (
+        -_severity_rank(observation.severity),
+        -abs(observation.delta_pct or Decimal(0)),
+        observation.kind.value,
+        observation.chain_id or 0,
+        observation.product_id or 0,
+    )

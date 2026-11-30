@@ -127,12 +127,17 @@ class WatcherObservation:
 
     `product_name`, `canonical_name` and every string inside `details` are **untrusted catalog
     text**: they travel only in candidate `args` and the anomaly evidence, never in a key or in
-    a policy decision. Optional `details` keys (all optional, Decimal-like values as strings):
-    `previous_price`, `current_price`, `previous_net_content`, `current_net_content`,
-    `base_unit`, `peer_count` (int, products of the same canonical/base unit), `peer_chain_count`
-    (int), `promo_price`, `regular_price`, `discount_pct`, `previous_active_products` (int),
-    `current_active_products` (int), `hours_since_last_ingest` (number), `last_ingest_status`,
-    `flyer_evidence` (str, e.g. the promotion label the chain published), `format_note` (str).
+    a policy decision. Optional `details` keys (all optional; amounts as decimal strings, counts
+    as int, flags as bool, labels as str): `previous_price`, `current_price`,
+    `previous_net_content`, `current_net_content`, `title_net_content`, `base_unit`, `peer_count`
+    (int, other products of the same canonical/base unit), `peer_median_price`, `peer_chain_count`
+    (int), `peer_chains_checked` (int), `peer_chains_moved` (int), `flyer_evidence` (str),
+    `previous_was_promo` (bool), `regular_price_before_promo`, `promo_price`, `regular_price`,
+    `discount_pct`, `min_peer_price`, `previous_active_products` (int),
+    `current_active_products` (int), `last_ingest_status`, `hours_since_last_ingest` (int),
+    `removed_products_top_category`, `removed_products_top_category_share`,
+    `category_still_listed` (bool), `segment_marker`, `segment_peer_count` (int),
+    `segment_median`.
     """
 
     kind: WatcherObservationKind
