@@ -113,10 +113,51 @@ group by
     run.created_at,
     run.finished_at;
 
-grant select on bi.v_price_anomaly, bi.v_watcher_summary to bi_reader;
+create view bi.v_market_event as
+select
+    a.id,
+    a.anomaly_kind,
+    a.detected_at,
+    (a.detected_at at time zone 'Europe/Madrid')::date as detected_date,
+    a.status,
+    chain.code as chain_code,
+    chain.name as chain_name,
+    a.product_id,
+    product.name as product_name,
+    canonical.name as canonical_name,
+    coalesce(canonical_category.name, chain_category.name) as category_name,
+    a.observed_value,
+    a.baseline_value,
+    a.delta_pct,
+    a.summary,
+    case when (a.evidence_json ->> 'previous_price') ~ '^-?[0-9]+(\.[0-9]+)?$'
+        then (a.evidence_json ->> 'previous_price')::numeric end as previous_price,
+    case when (a.evidence_json ->> 'current_price') ~ '^-?[0-9]+(\.[0-9]+)?$'
+        then (a.evidence_json ->> 'current_price')::numeric end as current_price,
+    case when (a.evidence_json ->> 'previous_net_content') ~ '^-?[0-9]+(\.[0-9]+)?$'
+        then (a.evidence_json ->> 'previous_net_content')::numeric end as previous_net_content,
+    case when (a.evidence_json ->> 'current_net_content') ~ '^-?[0-9]+(\.[0-9]+)?$'
+        then (a.evidence_json ->> 'current_net_content')::numeric end as current_net_content,
+    a.evidence_json ->> 'base_unit' as base_unit,
+    case when (a.evidence_json ->> 'peer_chains_moved') ~ '^-?[0-9]+$'
+        then (a.evidence_json ->> 'peer_chains_moved')::integer end as peer_chains_moved,
+    case when (a.evidence_json ->> 'peer_chains_checked') ~ '^-?[0-9]+$'
+        then (a.evidence_json ->> 'peer_chains_checked')::integer end as peer_chains_checked
+from public.price_anomaly a
+join public.chain on chain.id = a.chain_id
+left join public.chain_product product on product.id = a.product_id
+left join public.chain_category cc on cc.id = product.chain_category_id
+left join public.category chain_category on chain_category.id = cc.category_id
+left join public.canonical_product canonical on canonical.id = a.canonical_id
+left join public.category canonical_category on canonical_category.id = canonical.category_id
+where a.classification = 'market_event'
+  and a.status in ('open', 'resolved');
+
+grant select on bi.v_price_anomaly, bi.v_watcher_summary, bi.v_market_event to bi_reader;
 """
 
 DOWNGRADE = r"""
+drop view if exists bi.v_market_event;
 drop view if exists bi.v_watcher_summary;
 drop view if exists bi.v_price_anomaly;
 drop table if exists price_anomaly;

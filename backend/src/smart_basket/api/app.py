@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from smart_basket import __version__
 from smart_basket.api.agent import router as agent_router
+from smart_basket.api.anomalies import router as anomalies_router
 from smart_basket.api.canonicals import router as canonicals_router
 from smart_basket.api.catalog import router as catalog_router
 from smart_basket.api.chains import router as chains_router
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(chains_router, prefix="/api")
     app.include_router(recommendations_router, prefix="/api")
     app.include_router(agent_router, prefix="/api")
+    app.include_router(anomalies_router, prefix="/api")
     return app
 
 

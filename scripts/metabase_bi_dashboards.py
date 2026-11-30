@@ -248,6 +248,71 @@ GROUP BY c.name, pk.name_es
 ORDER BY c.name, promociones DESC;
 """.strip(),
             },
+            {
+                "name": "Eventos de mercado confirmados por el vigilante",
+                "description": (
+                    "Últimos 30 días de eventos de mercado confirmados por el vigilante "
+                    "(bi.v_market_event), excluida la reduflación: fecha, cadena, sección, "
+                    "producto, tipo, valor anterior y actual, cambio porcentual y cadenas "
+                    "corroborantes (movidas/total comprobadas)."
+                ),
+                "display": "table",
+                "size_x": 18,
+                "size_y": 7,
+                "row": 32,
+                "col": 0,
+                "sql": """
+SELECT
+    detected_date AS fecha,
+    chain_name AS cadena,
+    category_name AS seccion,
+    product_name AS producto,
+    anomaly_kind AS tipo,
+    previous_price AS valor_anterior,
+    current_price AS valor_actual,
+    delta_pct AS cambio_pct,
+    CASE
+        WHEN peer_chains_moved IS NOT NULL AND peer_chains_checked IS NOT NULL
+        THEN peer_chains_moved || '/' || peer_chains_checked
+    END AS cadenas_corroboran
+FROM bi.v_market_event
+WHERE detected_date >= current_date - INTERVAL '30 days'
+  AND anomaly_kind <> 'shrinkflation'
+ORDER BY detected_date DESC, canonical_name, product_name;
+""".strip(),
+            },
+            {
+                "name": "Reduflación detectada",
+                "description": (
+                    "Eventos de reduflación confirmados (bi.v_market_event): producto, cadena, "
+                    "contenido anterior y actual con unidad, precio anterior y actual y la "
+                    "subida implícita del precio por unidad en porcentaje."
+                ),
+                "display": "table",
+                "size_x": 18,
+                "size_y": 7,
+                "row": 39,
+                "col": 0,
+                "sql": """
+SELECT
+    detected_date AS fecha,
+    product_name AS producto,
+    chain_name AS cadena,
+    previous_net_content AS contenido_anterior,
+    current_net_content AS contenido_actual,
+    base_unit AS unidad,
+    previous_price AS precio_anterior,
+    current_price AS precio_actual,
+    ROUND(
+        ((current_price / NULLIF(current_net_content, 0))
+            / NULLIF(previous_price / NULLIF(previous_net_content, 0), 0) - 1) * 100,
+        2
+    ) AS subida_precio_unidad_pct
+FROM bi.v_market_event
+WHERE anomaly_kind = 'shrinkflation'
+ORDER BY detected_date DESC, product_name;
+""".strip(),
+            },
         ],
     },
     {
@@ -261,7 +326,9 @@ ORDER BY c.name, promociones DESC;
                 "name": "Resumen de ahorro en recomendaciones",
                 "description": (
                     "Total de recomendaciones, gasto medio, ahorro medio y acumulado, "
-                    "porcentaje con ahorro y minutos medios (FR-29/FR-35)."
+                    "porcentaje con ahorro y minutos medios (FR-29/FR-35). 'con_referencia' "
+                    "cuenta las recomendaciones que tenían una referencia de una sola tienda "
+                    "para calcular el ahorro."
                 ),
                 "display": "table",
                 "size_x": 18,

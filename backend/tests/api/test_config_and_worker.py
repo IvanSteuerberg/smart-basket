@@ -21,6 +21,7 @@ def test_worker_schedules_the_placeholder_jobs():
     assert ids == {
         "ingest_catalogs",
         "match_products",
+        "watch_prices",
         "refresh_bi",
         "ensure_price_history_partitions",
         "import_stores",

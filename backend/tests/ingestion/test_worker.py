@@ -208,3 +208,36 @@ def test_the_catalog_agent_step_survives_a_provider_error(monkeypatch, caplog):
 
     messages = [record.getMessage() for record in caplog.records]
     assert any(message.startswith("catalog agent step skipped") for message in messages)
+
+
+def test_the_watcher_job_runs_the_agent_with_the_settings(monkeypatch):
+    settings = Settings(_env_file=None)
+    session = object()
+    monkeypatch.setattr(jobs, "get_settings", lambda: settings)
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
+    calls = []
+
+    def fake_run(scope, *, settings=None):
+        calls.append((scope, settings))
+        return {"observations": 2, "written": 1, "refreshed": 0, "resolved": 0}
+
+    monkeypatch.setattr(jobs, "run_watcher_agent", fake_run)
+
+    jobs.watch_prices()
+
+    assert calls == [(session, settings)]
+
+
+def test_the_watcher_job_swallows_errors(monkeypatch, caplog):
+    monkeypatch.setattr(jobs, "get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+
+    def fail(scope, *, settings=None):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(jobs, "run_watcher_agent", fail)
+    with caplog.at_level(logging.ERROR, logger=jobs.log.name):
+        jobs.watch_prices()
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(message.startswith("watch_prices failed") for message in messages)

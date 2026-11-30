@@ -5,8 +5,10 @@ downgrade it to an empty schema, upgrade it to head and check keys, constraints,
 the as-of view and the read-only BI role. Synthetic data only.
 """
 
+import json
 import os
 from collections.abc import Iterator
+from decimal import Decimal
 
 import pytest
 from alembic import command
@@ -553,9 +555,9 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
     }
     views_sql = (
         "select table_name from information_schema.views where table_schema = 'bi' "
-        "and table_name in ('v_price_anomaly', 'v_watcher_summary')"
+        "and table_name in ('v_price_anomaly', 'v_watcher_summary', 'v_market_event')"
     )
-    expected_views = {"v_price_anomaly", "v_watcher_summary"}
+    expected_views = {"v_price_anomaly", "v_watcher_summary", "v_market_event"}
     insert_sql = (
         "insert into price_anomaly (chain_id, product_id, anomaly_kind, classification, "
         "severity, summary, policy_name) "
@@ -602,6 +604,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         c.execute(text("set local role bi_reader"))
         assert scalar(c, "select count(*) from bi.v_price_anomaly") > 0
         assert scalar(c, "select count(*) from bi.v_watcher_summary") == 0
+        assert scalar(c, "select count(*) from bi.v_market_event") == 0
         with pytest.raises(DBAPIError, match="permission denied"), c.begin_nested():
             c.execute(text("select count(*) from public.price_anomaly"))
         c.rollback()
@@ -619,6 +622,132 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
         assert scalar(c, "select version_num from alembic_version") == "0013"
+
+
+def test_market_event_view_exposes_confirmed_events(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    insert_sql = (
+        "insert into price_anomaly (chain_id, product_id, canonical_id, anomaly_kind, "
+        "classification, status, severity, observed_value, baseline_value, delta_pct, "
+        "summary, evidence_json, policy_name) "
+        "values (:chain, :product, :canonical, :kind, :classification, :status, 'high', "
+        ":observed, :baseline, :delta, 'Synthetic event', cast(:evidence as jsonb), 'test') "
+        "returning id"
+    )
+    with engine.connect() as c:
+        ids = seed(c)
+        chain_category = scalar(
+            c,
+            "insert into chain_category (chain_id, code, name, category_id) "
+            "values (:chain, 'lac', 'Lácteos de la cadena', :category) returning id",
+            chain=ids["chain"],
+            category=ids["category"],
+        )
+        fallback_product = scalar(
+            c,
+            "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit, "
+            "chain_category_id) "
+            "values (:chain, 'SKU2', 'Yogur natural', 1, 'kg', :cc) returning id",
+            chain=ids["chain"],
+            cc=chain_category,
+        )
+
+        def insert(**overrides) -> int:
+            params = {
+                "chain": ids["chain"],
+                "product": ids["product"],
+                "canonical": ids["canonical"],
+                "kind": "price_spike",
+                "classification": "market_event",
+                "status": "open",
+                "observed": 1.30,
+                "baseline": 1.10,
+                "delta": 18.18,
+                "evidence": json.dumps(
+                    {
+                        "previous_price": "1.10",
+                        "current_price": "1.30",
+                        "peer_chains_moved": "2",
+                        "peer_chains_checked": "4",
+                    }
+                ),
+            }
+            params.update(overrides)
+            return c.execute(text(insert_sql), params).scalar_one()
+
+        spike = insert()
+        shrinkflation = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="shrinkflation",
+            status="resolved",
+            observed=0.9,
+            baseline=1.0,
+            delta=-10.0,
+            evidence=json.dumps(
+                {
+                    "previous_net_content": "1.0",
+                    "current_net_content": "0.9",
+                    "base_unit": "kg",
+                    "previous_price": "1.10",
+                    "current_price": "1.15",
+                }
+            ),
+        )
+        non_numeric = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="unit_price_outlier",
+            evidence=json.dumps(
+                {"previous_price": "n/a", "peer_chains_moved": "many", "peer_chains_checked": "5"}
+            ),
+        )
+        # Excluded from the view: a data error and a dismissed market event.
+        insert(product=None, canonical=None, kind="ingest_drop", classification="data_error")
+        insert(product=fallback_product, canonical=None, kind="price_drop", status="dismissed")
+
+        rows = {
+            row.id: row
+            for row in c.execute(
+                text(
+                    "select id, status, chain_code, product_name, canonical_name, category_name, "
+                    "previous_price, current_price, previous_net_content, current_net_content, "
+                    "base_unit, peer_chains_moved, peer_chains_checked "
+                    "from bi.v_market_event"
+                )
+            )
+        }
+
+        assert set(rows) == {spike, shrinkflation, non_numeric}
+        assert rows[spike].status == "open"
+        assert rows[spike].chain_code == "demo"
+        assert rows[spike].product_name == "Leche semi 1 l"
+        assert rows[spike].canonical_name == "leche"
+        assert rows[spike].category_name == "Lácteos"
+        assert rows[spike].previous_price == Decimal("1.10")
+        assert rows[spike].current_price == Decimal("1.30")
+        assert rows[spike].previous_net_content is None
+        assert rows[spike].peer_chains_moved == 2
+        assert rows[spike].peer_chains_checked == 4
+
+        assert rows[shrinkflation].status == "resolved"
+        assert rows[shrinkflation].canonical_name is None
+        assert rows[shrinkflation].category_name == "Lácteos"
+        assert rows[shrinkflation].previous_net_content == Decimal("1.0")
+        assert rows[shrinkflation].current_net_content == Decimal("0.9")
+        assert rows[shrinkflation].base_unit == "kg"
+        assert rows[shrinkflation].previous_price == Decimal("1.10")
+        assert rows[shrinkflation].current_price == Decimal("1.15")
+
+        # Non-numeric evidence values are null instead of breaking the view.
+        assert rows[non_numeric].previous_price is None
+        assert rows[non_numeric].peer_chains_moved is None
+        assert rows[non_numeric].peer_chains_checked == 5
+
+        c.execute(text("set local role bi_reader"))
+        assert scalar(c, "select count(*) from bi.v_market_event") == 3
+        c.rollback()
 
 
 def test_downgrade_and_upgrade_again(engine):

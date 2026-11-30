@@ -22,6 +22,11 @@ def build_scheduler() -> BlockingScheduler:
     scheduler.add_job(
         jobs.match_products, CronTrigger(hour=7, minute=7, timezone=tz), id="match_products"
     )
+    # The watcher runs after matching and before the BI refresh, so the refresh picks up its
+    # anomalies; it is not chained to ingestion because a failed ingestion must still be watched.
+    scheduler.add_job(
+        jobs.watch_prices, CronTrigger(hour=7, minute=22, timezone=tz), id="watch_prices"
+    )
     scheduler.add_job(jobs.refresh_bi, CronTrigger(hour=7, minute=37, timezone=tz), id="refresh_bi")
     scheduler.add_job(
         jobs.ensure_price_history_partitions,

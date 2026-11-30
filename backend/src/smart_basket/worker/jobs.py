@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from smart_basket import stores
 from smart_basket.agent.catalog_executors import run_catalog_agent
+from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
@@ -117,6 +118,21 @@ def refresh_bi() -> None:
         log.info("refresh_bi: %s", report.facts)
     except Exception:
         log.exception("refresh_bi failed")
+
+
+def watch_prices() -> None:
+    """Judge the latest price observations and persist the watcher's anomalies (ADR 0022).
+
+    The model fallback lives inside the policy factory and the harness; the job only isolates a
+    crash so the other jobs keep running (NFR-09).
+    """
+    try:
+        settings = get_settings()
+        with session_scope() as session:
+            summary = run_watcher_agent(session, settings=settings)
+        log.info("watch_prices: %s", summary)
+    except Exception:
+        log.exception("watch_prices failed; other jobs keep running")
 
 
 def ensure_price_history_partitions(today: date | None = None) -> None:

@@ -50,7 +50,7 @@ def _expected_card_count() -> int:
 
 
 def test_dashboards_are_well_formed():
-    assert [len(dash["cards"]) for dash in bi.DASHBOARDS] == [7, 5]
+    assert [len(dash["cards"]) for dash in bi.DASHBOARDS] == [9, 5]
 
     titles = [dash["title"] for dash in bi.DASHBOARDS]
     assert len(titles) == len(set(titles))
@@ -90,7 +90,7 @@ def test_dry_run_payload_is_json_serializable():
 def test_main_dry_run_prints_valid_json(capsys):
     assert bi.main(["--dry-run"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert [len(dash["cards"]) for dash in payload["dashboards"]] == [7, 5]
+    assert [len(dash["cards"]) for dash in payload["dashboards"]] == [9, 5]
 
     assert agent.main(["--dry-run"]) == 0
     agent_payload = json.loads(capsys.readouterr().out)
@@ -167,6 +167,78 @@ def _seed(conn: Connection) -> None:
             "now() - interval '1 hour', 'succeeded', 12, 3, '[]'::jsonb)"
         ),
         {"chain": chain_id, "zone": zone_id},
+    )
+    watcher_run_id = conn.execute(
+        text(
+            "insert into public.agent_run "
+            "(agent_name, status, policy_name, model_name, steps_count, total_latency_ms, "
+            "finished_at) "
+            "values ('watcher', 'completed', 'watcher_baseline', 'deepseek-v4.1-flash', 4, "
+            "1500, now()) returning id"
+        )
+    ).scalar_one()
+    conn.execute(
+        text(
+            "insert into public.price_anomaly "
+            "(run_id, chain_id, zone_id, product_id, canonical_id, anomaly_kind, classification, "
+            "severity, status, observed_value, baseline_value, delta_pct, summary, evidence_json, "
+            "policy_name, model_name) "
+            "values (:run, :chain, :zone, :product, :canonical, 'price_spike', 'market_event', "
+            "'high', 'open', 1.30, 1.10, 18.18, 'Synthetic price spike', "
+            "cast(:evidence as jsonb), 'watcher_baseline', 'deepseek-v4.1-flash')"
+        ),
+        {
+            "run": watcher_run_id,
+            "chain": chain_id,
+            "zone": zone_id,
+            "product": chain_product_id,
+            "canonical": canonical_id,
+            "evidence": json.dumps(
+                {
+                    "previous_price": "1.10",
+                    "current_price": "1.30",
+                    "peer_chains_moved": "2",
+                    "peer_chains_checked": "4",
+                }
+            ),
+        },
+    )
+    conn.execute(
+        text(
+            "insert into public.price_anomaly "
+            "(run_id, chain_id, zone_id, product_id, canonical_id, anomaly_kind, classification, "
+            "severity, status, observed_value, baseline_value, delta_pct, summary, evidence_json, "
+            "policy_name, model_name) "
+            "values (:run, :chain, :zone, :product, :canonical, 'shrinkflation', 'market_event', "
+            "'medium', 'open', 0.9000, 1.0000, -10.00, 'Synthetic shrinkflation', "
+            "cast(:evidence as jsonb), 'watcher_baseline', 'deepseek-v4.1-flash')"
+        ),
+        {
+            "run": watcher_run_id,
+            "chain": chain_id,
+            "zone": zone_id,
+            "product": chain_product_id,
+            "canonical": canonical_id,
+            "evidence": json.dumps(
+                {
+                    "previous_net_content": "1.0",
+                    "current_net_content": "0.9",
+                    "base_unit": "l",
+                    "previous_price": "1.10",
+                    "current_price": "1.15",
+                }
+            ),
+        },
+    )
+    conn.execute(
+        text(
+            "insert into public.price_anomaly "
+            "(run_id, chain_id, zone_id, anomaly_kind, classification, severity, status, summary, "
+            "policy_name, model_name) "
+            "values (:run, :chain, :zone, 'ingest_drop', 'data_error', 'medium', 'open', "
+            "'Synthetic ingest drop', 'watcher_baseline', 'deepseek-v4.1-flash')"
+        ),
+        {"run": watcher_run_id, "chain": chain_id, "zone": zone_id},
     )
 
     chain_key = conn.execute(
