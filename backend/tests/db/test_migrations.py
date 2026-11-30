@@ -292,7 +292,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -341,7 +341,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -355,7 +355,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -367,7 +367,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -379,7 +379,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -394,7 +394,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -417,7 +417,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -621,7 +621,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_market_event_view_exposes_confirmed_events(engine):
@@ -714,9 +714,16 @@ def test_market_event_view_exposes_confirmed_events(engine):
             kind="price_drop",
             evidence=json.dumps({"peer_chains_moved": "99999999999", "peer_chains_checked": "-3"}),
         )
-        # Excluded from the view: a data error and a dismissed market event.
+        # Excluded from the view: a data error, a dismissed market event and an ingest incident
+        # even when it was classified as a market event (it is not market information).
         insert(product=None, canonical=None, kind="ingest_drop", classification="data_error")
         insert(product=fallback_product, canonical=None, kind="price_drop", status="dismissed")
+        ingest_market = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="ingest_drop",
+            classification="market_event",
+        )
 
         rows = {
             row.id: row
@@ -731,6 +738,7 @@ def test_market_event_view_exposes_confirmed_events(engine):
         }
 
         assert set(rows) == {spike, shrinkflation, non_numeric, overflow}
+        assert ingest_market not in rows
         assert rows[spike].status == "open"
         assert rows[spike].chain_code == "demo"
         assert rows[spike].product_name == "Leche semi 1 l"
@@ -771,4 +779,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0013"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
