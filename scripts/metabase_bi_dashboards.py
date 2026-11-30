@@ -90,14 +90,15 @@ JOIN bi.fact_price_index_daily f
    AND f.date_key = l.last_date_key
 JOIN bi.dim_chain c ON c.chain_key = f.chain_key
 JOIN bi.dim_reference_basket b ON b.basket_key = f.basket_key
-ORDER BY c.name, b.name;
+WHERE b.code = 'leon_basica'
+ORDER BY f.basket_cost ASC, c.name;
 """.strip(),
             },
             {
                 "name": "Precio medio y mediano por unidad por sección",
                 "description": (
-                    "Última fecha con datos: precio medio y mediano por unidad por sección "
-                    "(categoría) y cadena (FR-31)."
+                    "Última fecha con datos: precio medio ponderado y mediano por unidad, "
+                    "sección (nivel 1) y cadena (FR-31)."
                 ),
                 "display": "table",
                 "size_x": 9,
@@ -110,25 +111,31 @@ WITH latest AS (
     FROM bi.fact_price_category_daily
 )
 SELECT
-    cat.name AS seccion,
+    COALESCE(cat.level1, cat.name) AS seccion,
     c.name AS cadena,
     f.base_unit AS unidad,
-    ROUND(AVG(f.mean_price_per_unit), 4) AS precio_medio_ud,
-    ROUND(AVG(f.median_price_per_unit), 4) AS precio_mediano_ud,
+    ROUND(
+        SUM(f.mean_price_per_unit * f.products) / NULLIF(SUM(f.products), 0),
+        4
+    ) AS precio_medio_ud,
+    ROUND(
+        SUM(f.median_price_per_unit * f.products) / NULLIF(SUM(f.products), 0),
+        4
+    ) AS precio_mediano_ud,
     SUM(f.products) AS productos
 FROM bi.fact_price_category_daily f
 JOIN latest l ON f.date_key = l.last_date_key
 JOIN bi.dim_category cat ON cat.category_key = f.category_key
 JOIN bi.dim_chain c ON c.chain_key = f.chain_key
-GROUP BY cat.name, c.name, f.base_unit
-ORDER BY cat.name, c.name, f.base_unit;
+GROUP BY COALESCE(cat.level1, cat.name), c.name, f.base_unit
+ORDER BY seccion, c.name, f.base_unit;
 """.strip(),
             },
             {
                 "name": "Evolución diaria del precio medio por sección",
                 "description": (
-                    "Serie diaria del precio medio por unidad agregada por sección "
-                    "(categoría) (FR-31)."
+                    "Serie diaria del precio medio por unidad (ponderado por productos) "
+                    "agregada por sección (nivel 1) y unidad base (FR-31)."
                 ),
                 "display": "line",
                 "size_x": 18,
@@ -138,20 +145,25 @@ ORDER BY cat.name, c.name, f.base_unit;
                 "sql": """
 SELECT
     d.date AS fecha,
-    cat.name AS seccion,
-    ROUND(AVG(f.mean_price_per_unit), 4) AS precio_medio_ud
+    COALESCE(cat.level1, cat.name) AS seccion,
+    f.base_unit AS unidad,
+    ROUND(
+        SUM(f.mean_price_per_unit * f.products) / NULLIF(SUM(f.products), 0),
+        4
+    ) AS precio_medio_ud
 FROM bi.fact_price_category_daily f
 JOIN bi.dim_date d ON d.date_key = f.date_key
 JOIN bi.dim_category cat ON cat.category_key = f.category_key
-GROUP BY d.date, cat.name
-ORDER BY d.date, cat.name;
+GROUP BY d.date, COALESCE(cat.level1, cat.name), f.base_unit
+ORDER BY d.date, seccion, f.base_unit;
 """.strip(),
             },
             {
                 "name": "Marca blanca vs. marca de fabricante por cadena",
                 "description": (
-                    "Precio medio por unidad y número de productos de marca blanca frente a "
-                    "marca de fabricante por cadena (FR-32)."
+                    "Última fecha con datos: precio medio ponderado por unidad y número de "
+                    "productos de marca blanca frente a marca de fabricante por cadena y unidad "
+                    "(FR-32)."
                 ),
                 "display": "bar",
                 "size_x": 9,
@@ -159,6 +171,10 @@ ORDER BY d.date, cat.name;
                 "row": 20,
                 "col": 0,
                 "sql": """
+WITH latest AS (
+    SELECT MAX(date_key) AS last_date_key
+    FROM bi.fact_price_category_daily
+)
 SELECT
     c.name AS cadena,
     CASE f.brand_type
@@ -166,13 +182,18 @@ SELECT
         WHEN 'manufacturer' THEN 'Marca de fabricante'
         ELSE f.brand_type
     END AS tipo_marca,
-    ROUND(AVG(f.mean_price_per_unit), 4) AS precio_medio_ud,
+    f.base_unit AS unidad,
+    ROUND(
+        SUM(f.mean_price_per_unit * f.products) / NULLIF(SUM(f.products), 0),
+        4
+    ) AS precio_medio_ud,
     SUM(f.products) AS productos
 FROM bi.fact_price_category_daily f
+JOIN latest l ON f.date_key = l.last_date_key
 JOIN bi.dim_chain c ON c.chain_key = f.chain_key
 WHERE f.brand_type IN ('private_label', 'manufacturer')
-GROUP BY c.name, f.brand_type
-ORDER BY c.name, f.brand_type;
+GROUP BY c.name, f.brand_type, f.base_unit
+ORDER BY c.name, f.brand_type, f.base_unit;
 """.strip(),
             },
             {
@@ -529,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         card_ids: list[tuple[int, dict[str, Any]]] = []
         for spec in dash["cards"]:
             card_id = client.upsert_card(db_id, spec, existing_by_name)
+            existing_by_name[spec["name"]] = card_id
             card_ids.append((card_id, spec))
         dashboard_id = client.upsert_dashboard(dash["title"], dash["description"], card_ids)
         print(

@@ -7,7 +7,9 @@ again after each ingestion without duplicating rows. The SQL is explicit, in the
 
 from __future__ import annotations
 
+import logging
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import text
@@ -15,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from smart_basket.bi.models import DimensionsReport, ReferenceBasketsFile
 from smart_basket.seed import DEFAULT_DATA_DIR
+
+log = logging.getLogger(__name__)
 
 REFERENCE_BASKETS_FILE = "reference_baskets_es.json"
 
@@ -176,13 +180,19 @@ def seed_reference_baskets(session: Session, data_dir: Path = DEFAULT_DATA_DIR) 
             text("delete from reference_basket_item where basket_id = :basket"),
             {"basket": basket_id},
         )
-        resolved: set[int] = set()
+        resolved: dict[int, tuple[Decimal, Decimal]] = {}
+        skipped: list[str] = []
         for item in basket.items:
             canonical_id = _resolve_canonical(session, item.category_key, item.variant_key)
-            # Two lines of the same leaf may fall back to the same canonical; keep one.
-            if canonical_id is None or canonical_id in resolved:
+            if canonical_id is None:
+                skipped.append(item.category_key)
                 continue
-            resolved.add(canonical_id)
+            if canonical_id in resolved:
+                prev_qty, prev_weight = resolved[canonical_id]
+                resolved[canonical_id] = (prev_qty + item.quantity, prev_weight)
+            else:
+                resolved[canonical_id] = (item.quantity, item.weight)
+        for canonical_id, (quantity, weight) in resolved.items():
             session.execute(
                 text(
                     "insert into reference_basket_item (basket_id, canonical_id, quantity, weight) "
@@ -191,9 +201,16 @@ def seed_reference_baskets(session: Session, data_dir: Path = DEFAULT_DATA_DIR) 
                 {
                     "basket": basket_id,
                     "canonical": canonical_id,
-                    "quantity": item.quantity,
-                    "weight": item.weight,
+                    "quantity": quantity,
+                    "weight": weight,
                 },
+            )
+        if skipped:
+            log.warning(
+                "reference basket %s: skipped %d unresolved leaf categories (%s)",
+                basket.code,
+                len(skipped),
+                ", ".join(skipped[:10]),
             )
     return len(baskets.baskets)
 
