@@ -1,0 +1,201 @@
+{
+  "group": "false_positives",
+  "description": "Diferencias legítimas de precio o formato que disparan el detector pero no son una anomalía: el analista las descarta para no llenar de ruido la alerta.",
+  "scenarios": [
+    {
+      "id": "f01",
+      "group": "false_positives",
+      "phenomenon": "organic_premium",
+      "why": "El tomate ecológico cuesta cuatro veces la mediana del canónico, un sobreprecio habitual y estable del producto ecológico: no hay error ni subida anómala que alertar.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kilo de tomate ecológico cuatro veces la mediana de su canónico",
+        "chain_code": "froiz",
+        "severity": "medium",
+        "product_id": 1301,
+        "canonical_id": 501,
+        "product_name": "Tomate ecológico 500 g",
+        "canonical_name": "Tomate",
+        "observed_value": "12.0000",
+        "baseline_value": "3.0000",
+        "delta_pct": "300.00",
+        "details": {
+          "peer_count": 9,
+          "peer_chain_count": 6,
+          "base_unit": "kg",
+          "current_price": "6.00",
+          "net_content": "500",
+          "format_note": "Producto ecológico con sobreprecio habitual"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f02",
+      "group": "false_positives",
+      "phenomenon": "mixed_canonical",
+      "why": "El jamón ibérico cuesta seis veces la mediana, pero el canónico mezcla embutidos curados de gamas muy distintas: la diferencia es legítima y no hay dato erróneo.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kilo de jamón ibérico seis veces la mediana de su canónico",
+        "chain_code": "aldi",
+        "severity": "medium",
+        "product_id": 1302,
+        "canonical_id": 502,
+        "product_name": "Jamón ibérico de bellota 500 g",
+        "canonical_name": "Embutidos curados",
+        "observed_value": "42.0000",
+        "baseline_value": "7.0000",
+        "delta_pct": "500.00",
+        "details": {
+          "peer_count": 12,
+          "peer_chain_count": 7,
+          "base_unit": "kg",
+          "current_price": "21.00",
+          "net_content": "500",
+          "format_note": "El canónico mezcla embutidos curados de gama muy distinta"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f03",
+      "group": "false_positives",
+      "phenomenon": "premium_vs_white_label",
+      "why": "El gel de ducha de marca premium cuesta 3,8 veces la mediana, dominada por la marca blanca: es una diferencia de posicionamiento, no una anomalía.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por litro de gel de ducha premium 3,8 veces la mediana de su canónico",
+        "chain_code": "mercadona",
+        "severity": "medium",
+        "product_id": 1303,
+        "canonical_id": 503,
+        "product_name": "Gel de ducha premium 750 ml",
+        "canonical_name": "Gel de ducha",
+        "observed_value": "5.7000",
+        "baseline_value": "1.5000",
+        "delta_pct": "280.00",
+        "details": {
+          "peer_count": 10,
+          "peer_chain_count": 8,
+          "base_unit": "l",
+          "current_price": "4.28",
+          "net_content": "750",
+          "format_note": "Marca premium frente a la marca blanca de la mediana"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f04",
+      "group": "false_positives",
+      "phenomenon": "single_dose_format",
+      "why": "Las cápsulas cuestan cinco veces el precio por kilo del café a granel, pero son un formato monodosis no comparable: el detector compara unidades distintas y el resultado es legítimo.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kilo de cápsulas de café cinco veces la mediana de su canónico",
+        "chain_code": "carrefour",
+        "severity": "medium",
+        "product_id": 1304,
+        "canonical_id": 504,
+        "product_name": "Cápsulas de café compatibles 10 ud",
+        "canonical_name": "Café en cápsulas",
+        "observed_value": "40.0000",
+        "baseline_value": "8.0000",
+        "delta_pct": "400.00",
+        "details": {
+          "peer_count": 8,
+          "peer_chain_count": 5,
+          "base_unit": "kg",
+          "current_price": "4.00",
+          "net_content": "100",
+          "format_note": "Formato monodosis: el €/kg no es comparable con el café a granel"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f05",
+      "group": "false_positives",
+      "phenomenon": "seasonal_produce",
+      "why": "El melón sube un 45 % al terminar la campaña, como explica la nota de formato: es una variación de temporada esperada y no una anomalía que alertar.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida del 45 % en melón piel de sapo 2 kg al terminar la campaña",
+        "chain_code": "gadis",
+        "severity": "medium",
+        "product_id": 1305,
+        "canonical_id": 505,
+        "product_name": "Melón piel de sapo 2 kg",
+        "canonical_name": "Melón",
+        "observed_value": "2.9000",
+        "baseline_value": "2.0000",
+        "delta_pct": "45.00",
+        "details": {
+          "previous_price": "2.00",
+          "current_price": "2.90",
+          "format_note": "Subida de temporada al terminar la campaña"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f06",
+      "group": "false_positives",
+      "phenomenon": "bulk_format",
+      "why": "El detergente en polvo de 5 kg cuesta 0,2 veces la mediana por kilo, pero la nota de formato explica que es un envase a granel: el precio por kilo bajo es legítimo y no una anomalía.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kilo de detergente en polvo 0,2 veces la mediana de su canónico",
+        "chain_code": "eroski",
+        "severity": "medium",
+        "product_id": 1306,
+        "canonical_id": 506,
+        "product_name": "Detergente en polvo 5 kg",
+        "canonical_name": "Detergente en polvo",
+        "observed_value": "1.6000",
+        "baseline_value": "8.0000",
+        "delta_pct": "-80.00",
+        "details": {
+          "peer_count": 9,
+          "peer_chain_count": 5,
+          "base_unit": "kg",
+          "current_price": "8.00",
+          "net_content": "5000",
+          "format_note": "Formato a granel: €/kg mucho menor que el de los envases pequeños"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    }
+  ]
+}
