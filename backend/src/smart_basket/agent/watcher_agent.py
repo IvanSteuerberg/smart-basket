@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_FLOOR, Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -254,12 +254,16 @@ class WatcherState:
 
 
 def outlier_ratio(observation: WatcherObservation) -> Decimal | None:
-    """`observed_value / baseline_value` when both are positive `Decimal`s, else None."""
+    """`observed_value / baseline_value` with a positive baseline and a non-negative observed.
+
+    A zero unit price is a valid (and extreme) observation, so only a negative observed value
+    or a non-positive baseline makes the ratio meaningless. Returns None in those cases.
+    """
     observed = observation.observed_value
     baseline = observation.baseline_value
     if observed is None or baseline is None:
         return None
-    if observed <= 0 or baseline <= 0:
+    if baseline <= 0 or observed < 0:
         return None
     return observed / baseline
 
@@ -380,7 +384,14 @@ class _WatcherExecutor:
         )
 
     def validate(self, state: WatcherState, proposal: Proposal) -> str | None:
-        observation = WatcherObservation.from_dict(proposal.payload["observation"])
+        data = proposal.payload.get("observation")
+        if not isinstance(data, Mapping):
+            return "the proposal has no observation to validate"
+        if _enum_value(WatcherSeverity, data.get("severity")) is None:
+            return "observation severity missing or invalid"
+        if _enum_value(WatcherObservationKind, data.get("kind")) is None:
+            return "observation kind missing or invalid"
+        observation = WatcherObservation.from_dict(data)
         return validate_watcher_proposal(self.kind, observation)
 
     def apply(self, state: WatcherState, proposal: Proposal) -> WatcherState:
@@ -498,9 +509,20 @@ def build_watcher_harness(config: HarnessConfig | None = None) -> AgentHarness:
 
 
 def _impossible_promotion(observation: WatcherObservation) -> bool:
-    """Whether a promotion anomaly contradicts itself (`promo_price >= regular_price`)."""
-    promo = _decimal(observation.details.get("promo_price"))
-    regular = _decimal(observation.details.get("regular_price"))
+    """Whether a promotion anomaly contradicts itself (`promo_price >= regular_price`).
+
+    Fails closed: a price that is present but unparsable is treated as an impossible promotion,
+    because compromised or malformed evidence must never turn a promo anomaly into something
+    dismissable.
+    """
+    promo_raw = observation.details.get("promo_price")
+    regular_raw = observation.details.get("regular_price")
+    promo = _decimal(promo_raw)
+    regular = _decimal(regular_raw)
+    if promo_raw is not None and promo is None:
+        return True
+    if regular_raw is not None and regular is None:
+        return True
     return promo is not None and regular is not None and promo >= regular
 
 
@@ -517,25 +539,36 @@ def _is_extreme_outlier(observation: WatcherObservation) -> bool:
 
 
 def _peer_count(observation: WatcherObservation) -> int:
-    value = observation.details.get("peer_count")
-    if value is None or isinstance(value, bool):
+    """The number of peers, floored; any unparsable or non-finite value counts as zero."""
+    number = _decimal(observation.details.get("peer_count"))
+    if number is None:
         return 0
     try:
-        return int(value)
-    except TypeError, ValueError:
+        # ArithmeticError covers InvalidOperation and OverflowError as well.
+        return int(number.to_integral_value(rounding=ROUND_FLOOR))
+    except ArithmeticError, TypeError, ValueError:
         return 0
 
 
 def _decimal(value: Any) -> Decimal | None:
-    """A finite `Decimal` from a Decimal, int or str, or None when the value is not one."""
+    """A finite `Decimal` from a Decimal, int, float or str, or None when it is not one."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, Decimal):
         return value if value.is_finite() else None
-    if not isinstance(value, int | str):
+    if not isinstance(value, int | float | str):
         return None
     try:
+        # ArithmeticError covers InvalidOperation and OverflowError as well.
         number = Decimal(str(value).strip())
-    except InvalidOperation:
+    except ArithmeticError, TypeError, ValueError:
         return None
     return number if number.is_finite() else None
+
+
+def _enum_value[EnumT: StrEnum](enum: type[EnumT], value: Any) -> EnumT | None:
+    """The member of `enum` named `value`, or None when `value` is not one of its values."""
+    try:
+        return enum(value)
+    except TypeError, ValueError:
+        return None

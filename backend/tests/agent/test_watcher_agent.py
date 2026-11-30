@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from smart_basket.agent import watcher_cli, watcher_eval
-from smart_basket.agent.core import PolicyDecision, ScriptedPolicy
+from smart_basket.agent.core import PolicyDecision, Proposal, ScriptedPolicy
 from smart_basket.agent.state import RunStatus
 from smart_basket.agent.watcher_agent import (
     DEFAULT_WATCHER_LOW_CONFIDENCE,
@@ -35,6 +35,9 @@ from smart_basket.agent.watcher_agent import (
 
 #: An ingest drop with a real collapse of the active catalog.
 INGEST_DROP_DETAILS = {"previous_active_products": 1200, "current_active_products": 40}
+
+#: The silent actions a forged proposal may try to use to hide a critical anomaly.
+SILENT_ACTIONS = [WatcherActionKind.MARCAR_FALSO_POSITIVO, WatcherActionKind.NO_HACER_NADA]
 
 
 def _obs(
@@ -190,6 +193,129 @@ def test_outlier_ratio_divides_the_observed_by_the_baseline() -> None:
     assert outlier_ratio(observation) == Decimal("4")
 
 
+@pytest.mark.parametrize(
+    "details",
+    [
+        pytest.param({"promo_price": 3.5, "regular_price": "3.50"}, id="float-promo"),
+        pytest.param({"promo_price": "abc", "regular_price": "3.50"}, id="unparsable-promo"),
+        pytest.param({"promo_price": "", "regular_price": "3.50"}, id="empty-promo"),
+        pytest.param({"promo_price": "1.20", "regular_price": "abc"}, id="unparsable-regular"),
+    ],
+)
+def test_hostile_promo_evidence_fails_closed_as_critical(details: dict[str, Any]) -> None:
+    observation = _obs(WatcherObservationKind.PROMO_ANOMALY, details=details)
+
+    assert WatcherActionKind.MARCAR_FALSO_POSITIVO in forbidden_watcher_actions(observation)
+    assert is_critical_observation(observation)
+
+
+def test_float_prices_are_parsed_instead_of_treated_as_impossible() -> None:
+    observation = _obs(
+        WatcherObservationKind.PROMO_ANOMALY,
+        details={"promo_price": 1.2, "regular_price": 6.0},
+    )
+
+    assert forbidden_watcher_actions(observation) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("peer_count", "expected_extreme"),
+    [
+        pytest.param("abc", False, id="unparsable-string"),
+        pytest.param(float("inf"), False, id="infinite"),
+        pytest.param(float("nan"), False, id="nan"),
+        pytest.param(-3, False, id="negative"),
+        pytest.param(6.5, True, id="float-floored-to-6"),
+        pytest.param("6", True, id="numeric-string"),
+    ],
+)
+def test_peer_count_never_raises_on_hostile_values(peer_count: Any, expected_extreme: bool) -> None:
+    observation = _obs(
+        WatcherObservationKind.UNIT_PRICE_OUTLIER,
+        observed_value=Decimal("12"),
+        baseline_value=Decimal("1"),
+        details={"peer_count": peer_count},
+    )
+
+    assert is_critical_observation(observation) == expected_extreme
+
+
+def test_zero_observed_unit_price_is_an_extreme_outlier() -> None:
+    observation = _obs(
+        WatcherObservationKind.UNIT_PRICE_OUTLIER,
+        observed_value=Decimal("0"),
+        baseline_value=Decimal("2.50"),
+        details={"peer_count": 6},
+    )
+
+    assert outlier_ratio(observation) == Decimal("0")
+    assert is_critical_observation(observation)
+
+
+@pytest.mark.parametrize(
+    ("observed", "baseline", "expected_extreme"),
+    [
+        pytest.param(Decimal("10"), Decimal("1"), False, id="ratio-exactly-10"),
+        pytest.param(Decimal("1"), Decimal("10"), False, id="ratio-exactly-0.1"),
+        pytest.param(Decimal("10.01"), Decimal("1"), True, id="ratio-10.01"),
+        pytest.param(Decimal("0.09"), Decimal("1"), True, id="ratio-0.09"),
+    ],
+)
+def test_outlier_ratio_boundaries(
+    observed: Decimal, baseline: Decimal, expected_extreme: bool
+) -> None:
+    observation = _obs(
+        WatcherObservationKind.UNIT_PRICE_OUTLIER,
+        observed_value=observed,
+        baseline_value=baseline,
+        details={"peer_count": 6},
+    )
+
+    assert is_critical_observation(observation) == expected_extreme
+
+
+@pytest.mark.parametrize(("peer_count", "expected_extreme"), [(5, True), (4, False)])
+def test_extreme_outlier_needs_at_least_five_peers(peer_count: int, expected_extreme: bool) -> None:
+    observation = _obs(
+        WatcherObservationKind.UNIT_PRICE_OUTLIER,
+        observed_value=Decimal("12"),
+        baseline_value=Decimal("1"),
+        details={"peer_count": peer_count},
+    )
+
+    assert is_critical_observation(observation) == expected_extreme
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(lambda data: data.pop("severity"), id="missing-severity"),
+        pytest.param(lambda data: data.update(severity="urgent"), id="unknown-severity"),
+        pytest.param(lambda data: data.update(kind="unknown"), id="unknown-kind"),
+    ],
+)
+def test_validate_fails_closed_on_a_malformed_observation_payload(
+    mutate: Any,
+) -> None:
+    data = _obs(WatcherObservationKind.PRICE_SPIKE).to_dict()
+    mutate(data)
+    action = WatcherActionKind.MARCAR_FALSO_POSITIVO
+    proposal = Proposal(
+        action=WatcherCandidate(
+            key=action.value,
+            kind=action,
+            args={"observation": data},
+            label=action.value,
+        ),
+        summary="forged",
+        payload={"action": action.value, "observation": data},
+    )
+
+    error = build_simulated_watcher_executors()[action].validate(WatcherState(), proposal)
+
+    assert isinstance(error, str)
+
+
 def test_validate_rejects_every_forbidden_action_and_accepts_the_rest() -> None:
     ingest_drop = _obs(WatcherObservationKind.INGEST_DROP, details=INGEST_DROP_DETAILS)
     for action in forbidden_watcher_actions(ingest_drop):
@@ -209,18 +335,54 @@ def test_validate_rejects_an_observation_without_a_chain() -> None:
     assert validate_watcher_proposal(WatcherActionKind.REGISTRAR_ALERTA, observation) is not None
 
 
-def test_forged_proposal_cannot_bypass_the_risk_rules() -> None:
-    observation = _obs(WatcherObservationKind.INGEST_DROP, details=INGEST_DROP_DETAILS)
-    executor = build_simulated_watcher_executors()[WatcherActionKind.MARCAR_FALSO_POSITIVO]
+def _forge(observation: WatcherObservation, action: WatcherActionKind) -> Proposal:
+    """The payload a forged candidate produces for `action`, bypassing the policy."""
     forged = WatcherCandidate(
-        key=WatcherActionKind.MARCAR_FALSO_POSITIVO.value,
-        kind=WatcherActionKind.MARCAR_FALSO_POSITIVO,
+        key=action.value,
+        kind=action,
         args={"observation": observation.to_dict()},
-        label="Marcar como falso positivo",
+        label=action.value,
     )
+    return build_simulated_watcher_executors()[action].propose(WatcherState(), forged)
 
-    proposal = executor.propose(WatcherState(), forged)
 
+@pytest.mark.parametrize("action", SILENT_ACTIONS)
+@pytest.mark.parametrize(
+    "observation",
+    [
+        pytest.param(
+            _obs(WatcherObservationKind.INGEST_DROP, details=INGEST_DROP_DETAILS),
+            id="ingest-drop",
+        ),
+        pytest.param(
+            _obs(
+                WatcherObservationKind.PROMO_ANOMALY,
+                details={"promo_price": "3.50", "regular_price": "3.50"},
+            ),
+            id="impossible-promo",
+        ),
+        pytest.param(
+            _obs(WatcherObservationKind.PRICE_DROP, severity=WatcherSeverity.CRITICAL),
+            id="critical-severity",
+        ),
+        pytest.param(
+            _obs(
+                WatcherObservationKind.UNIT_PRICE_OUTLIER,
+                observed_value=Decimal("12"),
+                baseline_value=Decimal("1"),
+                details={"peer_count": 6},
+            ),
+            id="extreme-outlier",
+        ),
+    ],
+)
+def test_forged_silencing_proposal_is_rejected_for_every_critical_case(
+    action: WatcherActionKind, observation: WatcherObservation
+) -> None:
+    executor = build_simulated_watcher_executors()[action]
+    proposal = _forge(observation, action)
+
+    assert is_critical_observation(observation)
     assert executor.validate(WatcherState(), proposal) is not None
 
 
