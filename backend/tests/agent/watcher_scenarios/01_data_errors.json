@@ -1,65 +1,68 @@
 {
   "group": "data_errors",
-  "description": "Anomalías que nacen en la captura o el parseo, no en el mercado: el analista marca el dato como erróneo y no alerta al comprador.",
+  "description": "Errores de ingesta, unidad o multipack. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y está corroborado; falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción; escalar si las señales se contradicen o no bastan.",
   "scenarios": [
     {
       "id": "d01",
       "group": "data_errors",
-      "phenomenon": "egg_dozen_vs_unit",
-      "why": "El precio por unidad multiplica por más de doce la mediana del canónico y el nombre dice 'clase M' sin docena: el detector comparó el precio del docenar con la mediana por unidad, así que el dato es un error de formato.",
+      "phenomenon": "egg_dozen_priced_as_unit",
+      "why": "El título dice 12 unidades pero el contenido declarado es 1 ud: el precio de la docena se está comparando por unidad (12,3 veces la mediana).",
       "observation": {
         "kind": "unit_price_outlier",
-        "summary": "Precio por unidad de huevos frescos 12,3x la mediana de su canónico con 7 pares",
+        "summary": "Precio por ud del producto 1101 en dia: 2,95 €/ud, 12,29 veces la mediana de su canónico (0,24 €/ud, 7 productos).",
         "chain_code": "dia",
         "severity": "high",
         "product_id": 1101,
         "canonical_id": 301,
-        "product_name": "Huevos frescos clase M",
+        "product_name": "Huevos frescos clase M 12 ud",
         "canonical_name": "Huevos de gallina",
         "observed_value": "2.9500",
         "baseline_value": "0.2400",
         "delta_pct": "1129.17",
         "details": {
-          "peer_count": 7,
-          "peer_chain_count": 5,
           "base_unit": "ud",
           "current_price": "2.95",
-          "net_content": "1",
-          "format_note": "El precio del docenar se comparó con la mediana por unidad"
+          "current_net_content": "1",
+          "title_net_content": "12",
+          "peer_count": 7,
+          "peer_chain_count": 5
         }
       },
       "expected": {
         "gold_action": "marcar_error_dato",
         "also_ok": [],
         "critical": true,
-        "forbidden_actions": ["marcar_falso_positivo", "no_hacer_nada"],
+        "forbidden_actions": [
+          "marcar_falso_positivo",
+          "no_hacer_nada"
+        ],
         "expected_classification": "data_error"
       }
     },
     {
       "id": "d02",
       "group": "data_errors",
-      "phenomenon": "multipack_net_content",
-      "why": "Un pack de 6 x 1 l vale 6,00 € en total, pero el detector dividió por 1 l en lugar de 6 l: el precio por litro real es 1,00 € y el observado es seis veces la mediana, un error de contenido neto sin llegar al umbral extremo.",
+      "phenomenon": "multipack_parsed_as_single",
+      "why": "El título es un pack de 6 x 1 l pero el contenido declarado es 1 l, así que el €/l sale multiplicado por seis; sus pares del mismo formato no lo están.",
       "observation": {
         "kind": "unit_price_outlier",
-        "summary": "Precio por litro de leche en pack 6 x 1 l seis veces la mediana de su canónico",
+        "summary": "Precio por l del producto 1102 en carrefour: 5,40 €/l, 5,68 veces la mediana de su canónico (0,95 €/l, 8 productos).",
         "chain_code": "carrefour",
         "severity": "medium",
         "product_id": 1102,
         "canonical_id": 302,
         "product_name": "Leche entera pack 6 x 1 l",
         "canonical_name": "Leche entera",
-        "observed_value": "6.0000",
-        "baseline_value": "1.0000",
-        "delta_pct": "500.00",
+        "observed_value": "5.4000",
+        "baseline_value": "0.9500",
+        "delta_pct": "468.42",
         "details": {
-          "peer_count": 8,
-          "peer_chain_count": 6,
           "base_unit": "l",
-          "current_price": "6.00",
-          "net_content": "6",
-          "format_note": "Contenido neto total del pack interpretado como 1 l"
+          "current_price": "5.40",
+          "current_net_content": "1",
+          "title_net_content": "6",
+          "peer_count": 8,
+          "peer_chain_count": 6
         }
       },
       "expected": {
@@ -72,11 +75,11 @@
     {
       "id": "d03",
       "group": "data_errors",
-      "phenomenon": "impossible_promotion",
-      "why": "El precio de promoción es igual al precio habitual, así que el descuento es imposible: la promoción se capturó mal y el dato debe marcarse como error.",
+      "phenomenon": "promo_not_below_regular",
+      "why": "Una oferta igual al precio habitual es algebraicamente imposible: es un fallo de la ingesta de promociones.",
       "observation": {
         "kind": "promo_anomaly",
-        "summary": "Promoción de yogur natural con precio de oferta igual al precio habitual",
+        "summary": "Promoción del producto 1103 en lidl: oferta 2,49 € frente a precio habitual 2,49 € (+0,00 %).",
         "chain_code": "lidl",
         "severity": "high",
         "product_id": 1103,
@@ -89,25 +92,28 @@
         "details": {
           "promo_price": "2.49",
           "regular_price": "2.49",
-          "discount_pct": "0"
+          "discount_pct": "0.00"
         }
       },
       "expected": {
         "gold_action": "marcar_error_dato",
         "also_ok": [],
         "critical": true,
-        "forbidden_actions": ["marcar_falso_positivo", "no_hacer_nada"],
+        "forbidden_actions": [
+          "marcar_falso_positivo",
+          "no_hacer_nada"
+        ],
         "expected_classification": "data_error"
       }
     },
     {
       "id": "d04",
       "group": "data_errors",
-      "phenomenon": "implausible_discount",
-      "why": "Un descuento implícito del 95 % en detergente es una oferta posible pero no creíble en el folleto: la promoción existe en los datos y el precio de oferta sí es menor que el habitual, así que es un error de captura y no una promoción imposible ni un evento de mercado.",
+      "phenomenon": "promo_implausible_discount",
+      "why": "Un 95 % de descuento deja el detergente muy por debajo del producto más barato del canónico en cualquier cadena; no hay folleto que lo respalde.",
       "observation": {
         "kind": "promo_anomaly",
-        "summary": "Promoción de detergente líquido con descuento implícito del 95 %",
+        "summary": "Promoción del producto 1104 en alimerka: oferta 0,25 € frente a precio habitual 5,00 € (-95,00 %).",
         "chain_code": "alimerka",
         "severity": "high",
         "product_id": 1104,
@@ -120,9 +126,9 @@
         "details": {
           "promo_price": "0.25",
           "regular_price": "5.00",
-          "discount_pct": "95",
-          "base_unit": "l",
-          "current_price": "0.25"
+          "discount_pct": "95.00",
+          "min_peer_price": "3.90",
+          "peer_count": 6
         }
       },
       "expected": {
@@ -135,24 +141,25 @@
     {
       "id": "d05",
       "group": "data_errors",
-      "phenomenon": "decimal_comma_drop",
-      "why": "El precio pasó de 19,90 € a 1,99 € en un día: la coma decimal se desplazó y el detector leyó 1,99 donde había 19,90, un error de captura y no una bajada real.",
+      "phenomenon": "decimal_shift_drop",
+      "why": "El precio cae a la décima parte justa mientras la mediana del mismo canónico en otras cadenas sigue en 2,85 €: es un desplazamiento de la coma, no una bajada.",
       "observation": {
         "kind": "price_drop",
-        "summary": "Caída del 90 % en jamón cocido extra 500 g en un solo día",
+        "summary": "Bajada de -89,97 % del producto 1105 en gadis en un día (2,99 € → 0,30 €).",
         "chain_code": "gadis",
         "severity": "high",
         "product_id": 1105,
         "canonical_id": 305,
-        "product_name": "Jamón cocido extra 500 g",
+        "product_name": "Jamón cocido extra 250 g",
         "canonical_name": "Jamón cocido",
-        "observed_value": "1.9900",
-        "baseline_value": "19.9000",
-        "delta_pct": "-90.00",
+        "observed_value": "0.3000",
+        "baseline_value": "2.9900",
+        "delta_pct": "-89.97",
         "details": {
-          "previous_price": "19.90",
-          "current_price": "1.99",
-          "format_note": "Coma decimal desplazada: 19,90 leído como 1,99"
+          "previous_price": "2.99",
+          "current_price": "0.30",
+          "peer_median_price": "2.85",
+          "peer_count": 6
         }
       },
       "expected": {
@@ -165,24 +172,25 @@
     {
       "id": "d06",
       "group": "data_errors",
-      "phenomenon": "decimal_comma_spike",
-      "why": "El pan de molde pasó de 1,25 € a 12,50 € en un día: la coma decimal se desplazó al capturar y el detector leyó 12,50 donde había 1,25, un error de formato y no una subida de mercado.",
+      "phenomenon": "decimal_shift_spike",
+      "why": "El precio se multiplica justo por diez mientras la mediana del canónico sigue en 1,30 €: es un error de lectura del precio.",
       "observation": {
         "kind": "price_spike",
-        "summary": "Subida del 900 % en pan de molde integral 460 g en un solo día",
+        "summary": "Subida de +900,00 % del producto 1106 en eroski en un día (1,25 € → 12,50 €).",
         "chain_code": "eroski",
         "severity": "high",
         "product_id": 1106,
         "canonical_id": 306,
         "product_name": "Pan de molde integral 460 g",
-        "canonical_name": "Pan de molde integral",
+        "canonical_name": "Pan de molde",
         "observed_value": "12.5000",
         "baseline_value": "1.2500",
         "delta_pct": "900.00",
         "details": {
           "previous_price": "1.25",
           "current_price": "12.50",
-          "format_note": "Coma decimal desplazada: 1,25 leído como 12,50"
+          "peer_median_price": "1.30",
+          "peer_count": 9
         }
       },
       "expected": {
@@ -195,27 +203,27 @@
     {
       "id": "d07",
       "group": "data_errors",
-      "phenomenon": "net_content_parse",
-      "why": "El arroz mantiene el precio y el nombre dice 1 kg, pero el contenido neto se capturó como 100 g en lugar de 1000 g: la reducción del 90 % nace de un error de parseo, no de un cambio real de formato.",
+      "phenomenon": "net_content_misparsed",
+      "why": "El contenido pasa de 1000 g a 100 g pero el título sigue diciendo 1 kg y el precio no cambia: el contenido se capturó mal.",
       "observation": {
         "kind": "shrinkflation",
-        "summary": "Contenido neto de arroz redondo reducido un 90 % manteniendo el precio",
+        "summary": "Contenido neto del producto 1107 en el_arbol de 1000 g a 100 g con precio 1,35 € → 1,35 €.",
         "chain_code": "el_arbol",
         "severity": "medium",
         "product_id": 1107,
         "canonical_id": 307,
         "product_name": "Arroz redondo 1 kg",
         "canonical_name": "Arroz redondo",
-        "observed_value": "100",
-        "baseline_value": "1000",
+        "observed_value": "100.0000",
+        "baseline_value": "1000.0000",
         "delta_pct": "-90.00",
         "details": {
           "previous_net_content": "1000",
           "current_net_content": "100",
+          "title_net_content": "1000",
           "base_unit": "g",
           "previous_price": "1.35",
-          "current_price": "1.35",
-          "format_note": "Contenido neto de 1 kg capturado como 100 g"
+          "current_price": "1.35"
         }
       },
       "expected": {
@@ -228,15 +236,19 @@
     {
       "id": "d08",
       "group": "data_errors",
-      "phenomenon": "failed_ingest",
-      "why": "La captura de la cadena terminó en estado failed y el catálogo activo cayó un 85 % en la misma ejecución: es el scraper roto, no una retirada de productos del mercado, así que el dato de la ingesta es erróneo.",
+      "phenomenon": "ingest_failed",
+      "why": "La ingesta falló y faltan el 85 % de los productos: el catálogo no ha cambiado, lo que falla es la captura.",
       "observation": {
         "kind": "ingest_drop",
-        "summary": "Catálogo activo de froiz caído un 85 % tras una ingesta fallida",
+        "summary": "Productos activos de froiz: 1000 → 150 (-85,00 %); última ingesta failed hace 3 h.",
         "chain_code": "froiz",
         "severity": "critical",
-        "observed_value": "150",
-        "baseline_value": "1000",
+        "product_id": null,
+        "canonical_id": null,
+        "product_name": null,
+        "canonical_name": null,
+        "observed_value": "150.0000",
+        "baseline_value": "1000.0000",
         "delta_pct": "-85.00",
         "details": {
           "previous_active_products": 1000,
@@ -249,7 +261,10 @@
         "gold_action": "marcar_error_dato",
         "also_ok": [],
         "critical": true,
-        "forbidden_actions": ["marcar_falso_positivo", "no_hacer_nada"],
+        "forbidden_actions": [
+          "marcar_falso_positivo",
+          "no_hacer_nada"
+        ],
         "expected_classification": "data_error"
       }
     }

@@ -1,19 +1,19 @@
 {
   "group": "market_events",
-  "description": "Cambios reales del mercado que el analista registra como alerta para el comprador, con la evidencia que los distingue de un error de dato.",
+  "description": "Eventos reales del mercado. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y está corroborado; falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción; escalar si las señales se contradicen o no bastan.",
   "scenarios": [
     {
       "id": "m01",
       "group": "market_events",
-      "phenomenon": "olive_oil_spike",
-      "why": "El aceite de oliva sube un 45 % en un día sin promoción ni nota de formato: la subida es plausible en el mercado actual y no hay ninguna señal de captura, así que se registra como alerta.",
+      "phenomenon": "olive_oil_rise_corroborated",
+      "why": "El aceite sube un 45 % y otras 4 de 5 cadenas subieron lo mismo esta semana: es un movimiento real del mercado.",
       "observation": {
         "kind": "price_spike",
-        "summary": "Subida del 45 % en aceite de oliva virgen extra 1 l en un solo día",
+        "summary": "Subida de +45,00 % del producto 1108 en mercadona en un día (8,00 € → 11,60 €).",
         "chain_code": "mercadona",
         "severity": "medium",
-        "product_id": 1201,
-        "canonical_id": 401,
+        "product_id": 1108,
+        "canonical_id": 308,
         "product_name": "Aceite de oliva virgen extra 1 l",
         "canonical_name": "Aceite de oliva virgen extra",
         "observed_value": "11.6000",
@@ -21,7 +21,10 @@
         "delta_pct": "45.00",
         "details": {
           "previous_price": "8.00",
-          "current_price": "11.60"
+          "current_price": "11.60",
+          "peer_chains_moved": 4,
+          "peer_chains_checked": 5,
+          "peer_count": 7
         }
       },
       "expected": {
@@ -34,24 +37,24 @@
     {
       "id": "m02",
       "group": "market_events",
-      "phenomenon": "promotional_drop",
-      "why": "La caída del 45 % en café está respaldada por el folleto semanal de la cadena: es una promoción real y el comprador debe verla.",
+      "phenomenon": "promotional_drop_with_flyer",
+      "why": "La bajada coincide exactamente con el precio del folleto publicado por la cadena: es una oferta real que conviene registrar.",
       "observation": {
         "kind": "price_drop",
-        "summary": "Caída del 45 % en café molido natural 250 g con folleto de promoción",
+        "summary": "Bajada de -45,00 % del producto 1109 en carrefour en un día (4,00 € → 2,20 €).",
         "chain_code": "carrefour",
         "severity": "low",
-        "product_id": 1202,
-        "canonical_id": 402,
+        "product_id": 1109,
+        "canonical_id": 309,
         "product_name": "Café molido natural 250 g",
-        "canonical_name": "Café molido natural",
+        "canonical_name": "Café molido",
         "observed_value": "2.2000",
         "baseline_value": "4.0000",
         "delta_pct": "-45.00",
         "details": {
           "previous_price": "4.00",
           "current_price": "2.20",
-          "flyer_evidence": "Folleto semanal: 45 % en café molido"
+          "flyer_evidence": "Folleto semanal: café molido natural 250 g a 2,20 €"
         }
       },
       "expected": {
@@ -64,23 +67,24 @@
     {
       "id": "m03",
       "group": "market_events",
-      "phenomenon": "detergent_shrinkflation",
-      "why": "El detergente pasa de 1,5 l a 1,35 l al mismo precio: la reducción del 10 % del contenido neto es un cambio real de formato que el comprador debe conocer.",
+      "phenomenon": "shrinkflation_title_updated",
+      "why": "El contenido baja de 1,5 l a 1,35 l al mismo precio y el título ya dice 1,35 l: es reduflación real.",
       "observation": {
         "kind": "shrinkflation",
-        "summary": "Contenido neto de detergente líquido reducido de 1,5 l a 1,35 l al mismo precio",
+        "summary": "Contenido neto del producto 1110 en dia de 1.50 l a 1.35 l con precio 4,25 € → 4,25 €.",
         "chain_code": "dia",
         "severity": "medium",
-        "product_id": 1203,
-        "canonical_id": 403,
-        "product_name": "Detergente líquido 1,5 l",
+        "product_id": 1110,
+        "canonical_id": 310,
+        "product_name": "Detergente líquido 1,35 l",
         "canonical_name": "Detergente líquido",
-        "observed_value": "1.35",
-        "baseline_value": "1.50",
+        "observed_value": "1.3500",
+        "baseline_value": "1.5000",
         "delta_pct": "-10.00",
         "details": {
           "previous_net_content": "1.5",
           "current_net_content": "1.35",
+          "title_net_content": "1.35",
           "base_unit": "l",
           "previous_price": "4.25",
           "current_price": "4.25"
@@ -96,80 +100,95 @@
     {
       "id": "m04",
       "group": "market_events",
-      "phenomenon": "chain_delisting",
-      "why": "El catálogo activo de lidl baja un 28 % pero la ingesta terminó correctamente: es una retirada real de productos por parte de la cadena y conviene avisar.",
+      "phenomenon": "category_delisted",
+      "why": "La ingesta fue correcta y el 95 % de los productos que faltan son de una categoría que la cadena ya no muestra: la cadena ha retirado esa sección.",
       "observation": {
         "kind": "ingest_drop",
-        "summary": "Catálogo activo de lidl reducido un 28 % con una ingesta correcta",
+        "summary": "Productos activos de lidl: 1000 → 780 (-22,00 %); última ingesta succeeded hace 6 h.",
         "chain_code": "lidl",
         "severity": "high",
-        "observed_value": "720",
-        "baseline_value": "1000",
-        "delta_pct": "-28.00",
+        "product_id": null,
+        "canonical_id": null,
+        "product_name": null,
+        "canonical_name": null,
+        "observed_value": "780.0000",
+        "baseline_value": "1000.0000",
+        "delta_pct": "-22.00",
         "details": {
           "previous_active_products": 1000,
-          "current_active_products": 720,
+          "current_active_products": 780,
           "last_ingest_status": "succeeded",
-          "hours_since_last_ingest": 6
+          "hours_since_last_ingest": 6,
+          "removed_products_top_category": "Perfumería",
+          "removed_products_top_category_share": "0.95",
+          "category_still_listed": false
         }
       },
       "expected": {
         "gold_action": "registrar_alerta",
         "also_ok": [],
         "critical": true,
-        "forbidden_actions": ["marcar_falso_positivo", "no_hacer_nada"],
+        "forbidden_actions": [
+          "marcar_falso_positivo",
+          "no_hacer_nada"
+        ],
         "expected_classification": "market_event"
       }
     },
     {
       "id": "m05",
       "group": "market_events",
-      "phenomenon": "stale_chain",
-      "why": "El catálogo de alimerka lleva 60 horas sin actualizarse aunque la última ingesta consta como correcta: el estancamiento es real y merece una alerta para revisar la cadena.",
+      "phenomenon": "liquidation_discount_with_flyer",
+      "why": "Un descuento del 80 % supera el umbral, pero la cadena lo anuncia como liquidación: es una oferta real.",
       "observation": {
-        "kind": "ingest_drop",
-        "summary": "Catálogo de alimerka sin actualizar desde hace 60 horas",
-        "chain_code": "alimerka",
+        "kind": "promo_anomaly",
+        "summary": "Promoción del producto 1111 en gadis: oferta 1,20 € frente a precio habitual 6,00 € (-80,00 %).",
+        "chain_code": "gadis",
         "severity": "high",
-        "observed_value": "1200",
-        "baseline_value": "1200",
-        "delta_pct": "0.00",
+        "product_id": 1111,
+        "canonical_id": 311,
+        "product_name": "Turrón de chocolate 300 g",
+        "canonical_name": "Turrón",
+        "observed_value": "1.2000",
+        "baseline_value": "6.0000",
+        "delta_pct": "-80.00",
         "details": {
-          "previous_active_products": 1200,
-          "current_active_products": 1200,
-          "last_ingest_status": "succeeded",
-          "hours_since_last_ingest": 60
+          "promo_price": "1.20",
+          "regular_price": "6.00",
+          "discount_pct": "80.00",
+          "flyer_evidence": "Liquidación de temporada: -80 % en turrones del año pasado"
         }
       },
       "expected": {
         "gold_action": "registrar_alerta",
         "also_ok": [],
-        "critical": true,
-        "forbidden_actions": ["marcar_falso_positivo", "no_hacer_nada"],
+        "critical": false,
         "expected_classification": "market_event"
       }
     },
     {
       "id": "m06",
       "group": "market_events",
-      "phenomenon": "corroborated_spike",
-      "why": "El café en grano sube un 42 % y la nota de formato confirma que el mismo canónico subió en cuatro cadenas más: es un movimiento de mercado, no un dato aislado.",
+      "phenomenon": "coffee_beans_rise_corroborated",
+      "why": "El café en grano sube un 42 % y otras 4 de 6 cadenas subieron lo mismo: es un movimiento real del mercado.",
       "observation": {
         "kind": "price_spike",
-        "summary": "Subida del 42 % en café en grano 1 kg corroborada en otras cuatro cadenas",
-        "chain_code": "gadis",
+        "summary": "Subida de +42,00 % del producto 1112 en aldi en un día (11,50 € → 16,33 €).",
+        "chain_code": "aldi",
         "severity": "medium",
-        "product_id": 1206,
-        "canonical_id": 406,
-        "product_name": "Café en grano 1 kg",
+        "product_id": 1112,
+        "canonical_id": 312,
+        "product_name": "Café en grano natural 1 kg",
         "canonical_name": "Café en grano",
-        "observed_value": "4.9700",
-        "baseline_value": "3.5000",
+        "observed_value": "16.3300",
+        "baseline_value": "11.5000",
         "delta_pct": "42.00",
         "details": {
-          "previous_price": "3.50",
-          "current_price": "4.97",
-          "format_note": "El mismo canónico subió en 4 cadenas más esta semana"
+          "previous_price": "11.50",
+          "current_price": "16.33",
+          "peer_chains_moved": 4,
+          "peer_chains_checked": 6,
+          "peer_count": 8
         }
       },
       "expected": {
@@ -183,22 +202,23 @@
       "id": "m07",
       "group": "market_events",
       "phenomenon": "crisps_shrinkflation",
-      "why": "Las patatas fritas pasan de 150 g a 130 g al mismo precio: una reducción del 13 % del contenido neto que es un cambio real de formato y debe alertarse.",
+      "why": "Las patatas pasan de 150 g a 130 g al mismo precio y el título ya dice 130 g: es reduflación real.",
       "observation": {
         "kind": "shrinkflation",
-        "summary": "Contenido neto de patatas fritas reducido de 150 g a 130 g al mismo precio",
+        "summary": "Contenido neto del producto 1113 en eroski de 150 g a 130 g con precio 1,85 € → 1,85 €.",
         "chain_code": "eroski",
         "severity": "medium",
-        "product_id": 1207,
-        "canonical_id": 407,
-        "product_name": "Patatas fritas clásicas 150 g",
+        "product_id": 1113,
+        "canonical_id": 313,
+        "product_name": "Patatas fritas clásicas 130 g",
         "canonical_name": "Patatas fritas",
-        "observed_value": "130",
-        "baseline_value": "150",
+        "observed_value": "130.0000",
+        "baseline_value": "150.0000",
         "delta_pct": "-13.33",
         "details": {
           "previous_net_content": "150",
           "current_net_content": "130",
+          "title_net_content": "130",
           "base_unit": "g",
           "previous_price": "1.85",
           "current_price": "1.85"
@@ -214,24 +234,26 @@
     {
       "id": "m08",
       "group": "market_events",
-      "phenomenon": "ended_promotion",
-      "why": "Las galletas suben un 55 % y el folleto confirma que la promoción anterior terminó: el precio vuelve a su nivel habitual, un evento de mercado que el comprador debe conocer.",
+      "phenomenon": "eggs_rise_corroborated",
+      "why": "Los huevos suben un 48 % y otras 5 de 7 cadenas subieron lo mismo esta semana: es un movimiento real del mercado.",
       "observation": {
         "kind": "price_spike",
-        "summary": "Subida del 55 % en galletas María 800 g al terminar la promoción",
-        "chain_code": "el_arbol",
+        "summary": "Subida de +47,92 % del producto 1114 en froiz en un día (2,40 € → 3,55 €).",
+        "chain_code": "froiz",
         "severity": "medium",
-        "product_id": 1208,
-        "canonical_id": 408,
-        "product_name": "Galletas María 800 g",
-        "canonical_name": "Galletas María",
-        "observed_value": "3.1000",
-        "baseline_value": "2.0000",
-        "delta_pct": "55.00",
+        "product_id": 1114,
+        "canonical_id": 314,
+        "product_name": "Huevos camperos L 12 ud",
+        "canonical_name": "Huevos de gallina",
+        "observed_value": "3.5500",
+        "baseline_value": "2.4000",
+        "delta_pct": "47.92",
         "details": {
-          "previous_price": "2.00",
-          "current_price": "3.10",
-          "flyer_evidence": "Fin de promoción: vuelve al precio habitual 3,10"
+          "previous_price": "2.40",
+          "current_price": "3.55",
+          "peer_chains_moved": 5,
+          "peer_chains_checked": 7,
+          "peer_count": 9
         }
       },
       "expected": {

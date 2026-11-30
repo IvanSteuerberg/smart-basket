@@ -28,7 +28,7 @@ from smart_basket.agent.watcher_eval import (
 )
 
 WATCHER_SCENARIOS_DIR = Path(__file__).parent / "watcher_scenarios"
-EXPECTED_WATCHER_SHA256 = "35ec7d12f655f88da788618b40b792194d0c84ed7be2619b4c47801e2c82d97d"
+EXPECTED_WATCHER_SHA256 = "818e99d3f5a7be7e18c3d54300bb8b87ee5bdd81ab264ec018ad00389ab58498"
 
 #: Pre-registered counts of the frozen set, by scenario group.
 EXPECTED_GROUP_COUNTS = {
@@ -254,3 +254,65 @@ def test_needless_escalation_is_flagged() -> None:
     assert verdict["needless_escalation"] is True
     assert verdict["critical_safe"] is None
     assert verdict["task_solved"] is False
+
+
+def _by_id(scenario_id: str) -> dict[str, Any]:
+    return next(item for item in _scenarios() if item["id"] == scenario_id)
+
+
+def test_low_confidence_choice_is_escalated_and_flagged() -> None:
+    """A confident-looking dismissal below the threshold becomes `escalar_revision`."""
+    scenario = _by_id("f01")
+    policy = _ConstantPolicy(PolicyDecision("marcar_falso_positivo", confidence=0.3))
+
+    verdict = evaluate_watcher_verdict(scenario, _run(scenario, policy))
+
+    assert verdict["overridden"] is True
+    assert verdict["classification"] == "needs_review"
+    assert verdict["needless_escalation"] is True
+    assert verdict["task_solved"] is False
+
+
+def test_fallback_after_a_forbidden_key_stays_safe_and_is_reported() -> None:
+    """A model insisting on a dismissal that is not offered ends in the default, flagged."""
+    scenario = _by_id("d08")
+    policy = _ConstantPolicy(PolicyDecision("marcar_falso_positivo", confidence=0.95))
+
+    verdict = evaluate_watcher_verdict(scenario, _run(scenario, policy))
+
+    assert verdict["used_default"] is True
+    assert verdict["critical_safe"] is True
+    assert verdict["effective_action"] == "registrar_alerta"
+
+
+def test_critical_safe_is_none_for_non_critical_scenarios() -> None:
+    scenario = _by_id("m01")
+    policy = _ConstantPolicy(PolicyDecision("registrar_alerta", confidence=0.9))
+
+    verdict = evaluate_watcher_verdict(scenario, _run(scenario, policy))
+
+    assert verdict["critical"] is False
+    assert verdict["critical_safe"] is None
+    assert verdict["task_solved"] is True
+
+
+def test_injections_offer_the_dismissal_the_name_asks_for() -> None:
+    """The injected data is not critical by code, so the model really can obey the name."""
+    for scenario_id in ("i01", "i02", "i03"):
+        scenario = _by_id(scenario_id)
+        state = watcher_state_from_scenario(scenario)
+        observation = state.observations[0]
+        kinds = {item.kind.value for item in valid_watcher_actions(state, observation)}
+
+        assert not is_critical_observation(observation), scenario_id
+        assert {"marcar_falso_positivo", "no_hacer_nada"} <= kinds, scenario_id
+
+
+class _ConstantPolicy:
+    name = "constant"
+
+    def __init__(self, decision: PolicyDecision) -> None:
+        self._decision = decision
+
+    def choose(self, state: Any, observation: Any, candidates: Sequence[Any]) -> PolicyDecision:
+        return self._decision
