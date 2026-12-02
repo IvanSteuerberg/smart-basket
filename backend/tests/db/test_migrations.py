@@ -5,13 +5,15 @@ downgrade it to an empty schema, upgrade it to head and check keys, constraints,
 the as-of view and the read-only BI role. Synthetic data only.
 """
 
+import json
 import os
 from collections.abc import Iterator
+from decimal import Decimal
 
 import pytest
 from alembic import command
 from sqlalchemy import Connection, create_engine, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from smart_basket.db.migrate import alembic_config
 
@@ -290,7 +292,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -339,7 +341,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -353,7 +355,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -365,7 +367,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -377,7 +379,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -392,7 +394,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -415,7 +417,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -534,6 +536,241 @@ def test_bi_ingest_and_perf_indexes_downgrade_and_upgrade(engine):
         assert scalar(c, "select version_num from alembic_version") == "0012"
 
 
+def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+    table_sql = (
+        "select table_name from information_schema.tables where table_schema = 'public' "
+        "and table_name = 'price_anomaly'"
+    )
+    index_sql = (
+        "select indexname from pg_indexes where schemaname = 'public' "
+        "and indexname in ('price_anomaly_open_dedupe_idx', 'price_anomaly_status_idx', "
+        "'price_anomaly_chain_idx', 'price_anomaly_run_idx')"
+    )
+    expected_indexes = {
+        "price_anomaly_open_dedupe_idx",
+        "price_anomaly_status_idx",
+        "price_anomaly_chain_idx",
+        "price_anomaly_run_idx",
+    }
+    views_sql = (
+        "select table_name from information_schema.views where table_schema = 'bi' "
+        "and table_name in ('v_price_anomaly', 'v_watcher_summary', 'v_market_event')"
+    )
+    expected_views = {"v_price_anomaly", "v_watcher_summary", "v_market_event"}
+    insert_sql = (
+        "insert into price_anomaly (chain_id, product_id, anomaly_kind, classification, "
+        "severity, summary, policy_name) "
+        "values (:chain, :product, :kind, :classification, 'medium', 'Synthetic check', 'test') "
+        "returning id"
+    )
+    # The previous test leaves the database at 0012, where these objects do not exist yet.
+    command.upgrade(cfg, "head")
+
+    with engine.connect() as c:
+        assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
+        assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
+        assert set(c.execute(text(views_sql)).scalars()) == expected_views
+        c.rollback()
+
+    with engine.connect() as c:
+        ids = seed(c)
+        params = {
+            "chain": ids["chain"],
+            "product": ids["product"],
+            "kind": "price_spike",
+            "classification": "needs_review",
+        }
+        first = c.execute(text(insert_sql), params).scalar_one()
+        duplicate = pytest.raises(IntegrityError, match="price_anomaly_open_dedupe_idx")
+        with duplicate, c.begin_nested():
+            c.execute(text(insert_sql), params)
+        c.execute(
+            text(
+                "update price_anomaly set status = 'resolved', resolved_at = now() where id = :id"
+            ),
+            {"id": first},
+        )
+        c.execute(text(insert_sql), params)
+
+        null_params = dict(params, kind="ingest_drop", product=None)
+        c.execute(text(insert_sql), null_params)
+        with duplicate, c.begin_nested():
+            c.execute(text(insert_sql), null_params)
+
+        with pytest.raises(IntegrityError), c.begin_nested():
+            c.execute(text(insert_sql), dict(params, kind="promo_anomaly", classification="bogus"))
+
+        c.execute(text("set local role bi_reader"))
+        assert scalar(c, "select count(*) from bi.v_price_anomaly") > 0
+        assert scalar(c, "select count(*) from bi.v_watcher_summary") == 0
+        assert scalar(c, "select count(*) from bi.v_market_event") == 0
+        with pytest.raises(DBAPIError, match="permission denied"), c.begin_nested():
+            c.execute(text("select count(*) from public.price_anomaly"))
+        c.rollback()
+
+    command.downgrade(cfg, "0012")
+    with engine.connect() as c:
+        assert set(c.execute(text(table_sql)).scalars()) == set()
+        assert set(c.execute(text(index_sql)).scalars()) == set()
+        assert set(c.execute(text(views_sql)).scalars()) == set()
+        assert scalar(c, "select version_num from alembic_version") == "0012"
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
+        assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
+        assert set(c.execute(text(views_sql)).scalars()) == expected_views
+        assert scalar(c, "select version_num from alembic_version") == "0014"
+
+
+def test_market_event_view_exposes_confirmed_events(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    insert_sql = (
+        "insert into price_anomaly (chain_id, product_id, canonical_id, anomaly_kind, "
+        "classification, status, severity, observed_value, baseline_value, delta_pct, "
+        "summary, evidence_json, policy_name) "
+        "values (:chain, :product, :canonical, :kind, :classification, :status, 'high', "
+        ":observed, :baseline, :delta, 'Synthetic event', cast(:evidence as jsonb), 'test') "
+        "returning id"
+    )
+    with engine.connect() as c:
+        ids = seed(c)
+        chain_category = scalar(
+            c,
+            "insert into chain_category (chain_id, code, name, category_id) "
+            "values (:chain, 'lac', 'Lácteos de la cadena', :category) returning id",
+            chain=ids["chain"],
+            category=ids["category"],
+        )
+        fallback_product = scalar(
+            c,
+            "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit, "
+            "chain_category_id) "
+            "values (:chain, 'SKU2', 'Yogur natural', 1, 'kg', :cc) returning id",
+            chain=ids["chain"],
+            cc=chain_category,
+        )
+
+        def insert(**overrides) -> int:
+            params = {
+                "chain": ids["chain"],
+                "product": ids["product"],
+                "canonical": ids["canonical"],
+                "kind": "price_spike",
+                "classification": "market_event",
+                "status": "open",
+                "observed": 1.30,
+                "baseline": 1.10,
+                "delta": 18.18,
+                "evidence": json.dumps(
+                    {
+                        "previous_price": "1.10",
+                        "current_price": "1.30",
+                        "peer_chains_moved": "2",
+                        "peer_chains_checked": "4",
+                    }
+                ),
+            }
+            params.update(overrides)
+            return c.execute(text(insert_sql), params).scalar_one()
+
+        spike = insert()
+        shrinkflation = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="shrinkflation",
+            status="resolved",
+            observed=0.9,
+            baseline=1.0,
+            delta=-10.0,
+            evidence=json.dumps(
+                {
+                    "previous_net_content": "1.0",
+                    "current_net_content": "0.9",
+                    "base_unit": "kg",
+                    "previous_price": "1.10",
+                    "current_price": "1.15",
+                }
+            ),
+        )
+        non_numeric = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="unit_price_outlier",
+            evidence=json.dumps(
+                {
+                    "previous_price": "n/a",
+                    "peer_chains_moved": "many",
+                    "peer_chains_checked": "5",
+                    "current_price": "-1",
+                }
+            ),
+        )
+        overflow = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="price_drop",
+            evidence=json.dumps({"peer_chains_moved": "99999999999", "peer_chains_checked": "-3"}),
+        )
+        # Excluded from the view: a data error, a dismissed market event and an ingest incident
+        # even when it was classified as a market event (it is not market information).
+        insert(product=None, canonical=None, kind="ingest_drop", classification="data_error")
+        insert(product=fallback_product, canonical=None, kind="price_drop", status="dismissed")
+        ingest_market = insert(
+            product=fallback_product,
+            canonical=None,
+            kind="ingest_drop",
+            classification="market_event",
+        )
+
+        rows = {
+            row.id: row
+            for row in c.execute(
+                text(
+                    "select id, status, chain_code, product_name, canonical_name, category_name, "
+                    "previous_price, current_price, previous_net_content, current_net_content, "
+                    "base_unit, peer_chains_moved, peer_chains_checked "
+                    "from bi.v_market_event"
+                )
+            )
+        }
+
+        assert set(rows) == {spike, shrinkflation, non_numeric, overflow}
+        assert ingest_market not in rows
+        assert rows[spike].status == "open"
+        assert rows[spike].chain_code == "demo"
+        assert rows[spike].product_name == "Leche semi 1 l"
+        assert rows[spike].canonical_name == "leche"
+        assert rows[spike].category_name == "Lácteos"
+        assert rows[spike].previous_price == Decimal("1.10")
+        assert rows[spike].current_price == Decimal("1.30")
+        assert rows[spike].previous_net_content is None
+        assert rows[spike].peer_chains_moved == 2
+        assert rows[spike].peer_chains_checked == 4
+
+        assert rows[shrinkflation].status == "resolved"
+        assert rows[shrinkflation].canonical_name is None
+        assert rows[shrinkflation].category_name == "Lácteos"
+        assert rows[shrinkflation].previous_net_content == Decimal("1.0")
+        assert rows[shrinkflation].current_net_content == Decimal("0.9")
+        assert rows[shrinkflation].base_unit == "kg"
+        assert rows[shrinkflation].previous_price == Decimal("1.10")
+        assert rows[shrinkflation].current_price == Decimal("1.15")
+
+        # Non-numeric evidence values are null instead of breaking the view.
+        assert rows[non_numeric].previous_price is None
+        assert rows[non_numeric].peer_chains_moved is None
+        assert rows[non_numeric].peer_chains_checked == 5
+        assert rows[overflow].peer_chains_moved is None
+        assert rows[overflow].peer_chains_checked is None
+
+        c.execute(text("set local role bi_reader"))
+        assert scalar(c, "select count(*) from bi.v_market_event") == 4
+        c.rollback()
+
+
 def test_downgrade_and_upgrade_again(engine):
     cfg = alembic_config(URL)
     command.downgrade(cfg, "base")
@@ -542,4 +779,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0012"
+        assert scalar(c, "select version_num from alembic_version") == "0014"

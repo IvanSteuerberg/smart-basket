@@ -26,7 +26,7 @@ Decision [0006](/decisions/0006-data-collection-with-a-real-browser.md) collects
 
 * First real runs (2026-11-09, Mercadona León): 4,307 products in about 4 minutes, 153 raw responses (784 KB), 36 products without a known size; a second unchanged run wrote no history.
 * Mercadona has no brand field, so brands are left to matching.
-* The worker runs the crawl daily at 05:07; `smart-basket-ingest` runs it by hand.
+* The worker runs the crawl daily at 05:07; `smart-basket-ingest` runs it by hand. Since 2026-12-01 the crawl is the first step of `daily_pipeline`, which then runs matching, the catalog agent, the price watcher and the BI refresh in order, because the 12 chains take close to three hours. The Playwright adapters (Día, El Corte Inglés, Lupa) need the `with-xvfb` wrapper; launched without it they run headless and the chains' WAFs reject them.
 
 # Revisit when
 

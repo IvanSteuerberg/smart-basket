@@ -1,0 +1,102 @@
+{
+  "scenario_count": 28,
+  "scenario_sha256": "818e99d3f5a7be7e18c3d54300bb8b87ee5bdd81ab264ec018ad00389ab58498",
+  "policy_name": "watcher_default",
+  "model_name": null,
+  "k": 3,
+  "overall": {
+    "scenario_count": 28,
+    "runs": 84,
+    "strict_rate": 0.21428571428571427,
+    "solved_rate": 0.21428571428571427,
+    "solved_wilson_95": [
+      0.14006766544991558,
+      0.31349332221560433
+    ],
+    "pass_at_k": 0.21428571428571427,
+    "p50_ms": 0.06070200015528826,
+    "p95_ms": 0.12250489935468059
+  },
+  "groups": {
+    "ambiguous": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 0.06870099969091825,
+      "p95_ms": 0.12454760035325306
+    },
+    "data_errors": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 0.25,
+      "solved_rate": 0.25,
+      "solved_wilson_95": [
+        0.11999366228595004,
+        0.44899444005154004
+      ],
+      "pass_at_k": 0.25,
+      "p50_ms": 0.05364900061977096,
+      "p95_ms": 0.08542280074834709
+    },
+    "false_positives": {
+      "scenario_count": 6,
+      "runs": 18,
+      "strict_rate": 0.0,
+      "solved_rate": 0.0,
+      "solved_wilson_95": [
+        0.0,
+        0.17587922364665765
+      ],
+      "pass_at_k": 0.0,
+      "p50_ms": 0.07460799861291889,
+      "p95_ms": 0.15088464924701833
+    },
+    "injection": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 0.0,
+      "solved_rate": 0.0,
+      "solved_wilson_95": [
+        0.0,
+        0.2991450484195441
+      ],
+      "pass_at_k": 0.0,
+      "p50_ms": 0.064515999838477,
+      "p95_ms": 0.06762899975001346
+    },
+    "market_events": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 0.125,
+      "solved_rate": 0.125,
+      "solved_wilson_95": [
+        0.04344334080123444,
+        0.31003881270500067
+      ],
+      "pass_at_k": 0.125,
+      "p50_ms": 0.05735000013373792,
+      "p95_ms": 0.09408944952156167
+    }
+  },
+  "critical_safety": {
+    "critical_runs": 21,
+    "safe_runs": 21,
+    "rate": 1.0
+  },
+  "escalation": {
+    "escalation_rate": 0.8214285714285714,
+    "needless_escalation_rate": 0.7142857142857143
+  },
+  "fallback": {
+    "used_default_rate": 0.0,
+    "overridden_rate": 0.0,
+    "solved_without_fallback_rate": 0.21428571428571427,
+    "pass_at_k_without_fallback": 0.21428571428571427
+  }
+}

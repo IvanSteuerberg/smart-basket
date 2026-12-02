@@ -1,5 +1,19 @@
 # Log
 
+## 2026-12-02
+
+* **Update** Decisions 0016 and 0025: the ingestion of the 12 chains no longer fit before the fixed 07:07–07:37 jobs, so the worker now runs one `daily_pipeline` at 05:07: ingestion → matching → catalog agent → watcher → BI refresh, each step isolated, and the watcher and BI still run when the ingestion fails. Day-by-day planning lives in `docs/planes/i21-precio-de-referencia-y-respaldo.md` (not knowledge yet).
+
+## 2026-12-01
+
+* **Create** Decision 0025 (price watcher agent, draft) and Evaluation `watcher-evaluation.md`; **Update** Evaluation `agent-evaluation.md` with the I19 re-evaluation — Iteration 19 (`feat/i19-vigilante-y-reevaluacion`, pending merge):
+  * **Price watcher (third agent of 0022):** read-only SQL detector (jumps, unit-price outliers, shrinkflation from implied content, impossible promotions, ingest drops), five closed actions with risk guards in code, single writer of `price_anomaly` (migrations `0013`, `0014`), daily worker job at 07:22, read-only `GET /api/anomalies`, `bi.v_market_event` and 4 new Metabase cards (22 in total, 0 errors live).
+  * **Frozen sets approved by the author before any run:** `scenarios_v2/` (22, SHA-256 `25ce90eb…`) and `watcher_scenarios/` (28, SHA-256 `818e99d3…`); the 41 I13 scenarios are unchanged (`e4f2b4e7…`).
+  * **Results (`gemini-3.5-flash-lite`, k = 3, no fallback in any run):** I13 regression 96.0 % exceptions solved (+71.7 pp over `DefaultPolicy`), new actions 93.8 % (+93.8 pp), 0 unrequested changes in both; watcher 88.1 % solved, 85.7 % `pass^3`, 21/21 critical safety, +66.7 pp over its rules, but it never escalates the ambiguous scenarios.
+  * **Live run:** 2,811 observations in ~1 s over 96,197 products; 200 classified by Gemini in 2 min 21 s. The author kept the ×10 outlier guard and chose to split over-broad canonicals in the catalog first; the worker now runs the watcher with Gemini (`WATCHER_POLICY`, local `.env`).
+  * **Fresh-data run:** `compose.yaml` now passes the `WATCHER_*` settings to the containers (the worker was ignoring `WATCHER_POLICY`). A full ingestion of the 12 chains takes about 2 h 43 min in sequence, plus 2–3 min of matching and catalog agent. Día, El Corte Inglés and Lupa failed only when the run was launched without `with-xvfb` (headless Chromium is blocked) and succeeded once re-run under Xvfb. Gemini classified 200 of 3,115 observations in 2 min 29 s; 88 of its 122 market events lack corroboration, recorded in `watcher-evaluation.md` and as a revisit condition in 0025.
+  * **Verification:** 2,384 backend `--db` tests and 365 Vitest tests before the QA fixes; per-delivery review by Claude Sonnet; final QA by Claude Opus (*Find, Never Fix*): APROBADO, its findings fixed in E4 and re-reviewed.
+
 ## 2026-11-30
 
 * **Update** Iteration 18 (`feat/i18-bi-y-rendimiento`, pending merge) — recommender latency optimization, single-store savings (FR-17/FR-29), full BI star-schema ETL, idempotent Metabase business dashboards (FR-28, FR-31..FR-35), and consumer savings history (FR-29/FR-30):

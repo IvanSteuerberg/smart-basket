@@ -16,13 +16,11 @@ def build_scheduler() -> BlockingScheduler:
     tz = get_settings().timezone
     scheduler = BlockingScheduler(timezone=tz, job_defaults={"coalesce": True, "max_instances": 1})
     # Times are placeholders until the first ingestion runs set rate and frequency (0006).
+    # Ingestion, matching, the catalog agent, the watcher and the BI refresh run one after the
+    # other: the crawl takes close to three hours, so fixed times would overlap it.
     scheduler.add_job(
-        jobs.ingest_catalogs, CronTrigger(hour=5, minute=7, timezone=tz), id="ingest_catalogs"
+        jobs.daily_pipeline, CronTrigger(hour=5, minute=7, timezone=tz), id="daily_pipeline"
     )
-    scheduler.add_job(
-        jobs.match_products, CronTrigger(hour=7, minute=7, timezone=tz), id="match_products"
-    )
-    scheduler.add_job(jobs.refresh_bi, CronTrigger(hour=7, minute=37, timezone=tz), id="refresh_bi")
     scheduler.add_job(
         jobs.ensure_price_history_partitions,
         CronTrigger(day=1, hour=3, minute=17, timezone=tz),

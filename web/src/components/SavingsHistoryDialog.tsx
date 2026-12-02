@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { formatDateTime, formatEuro } from "../format";
 import { summarizeSavingsHistory, type AcceptedBasket } from "../savingsHistory";
 import { useModalDialog } from "./SavedListsDialog";
@@ -47,6 +47,61 @@ function Kpi({
   );
 }
 
+export interface ClearHistoryActionsProps {
+  confirming: boolean;
+  onAsk(): void;
+  onConfirm(): void;
+  onCancel(): void;
+  askRef?: Ref<HTMLButtonElement>;
+  cancelRef?: Ref<HTMLButtonElement>;
+}
+
+/** Two-step clear control: «Vaciar historial» asks, then «Confirmar vaciado» or «Cancelar». */
+export function ClearHistoryActions({
+  confirming,
+  onAsk,
+  onConfirm,
+  onCancel,
+  askRef,
+  cancelRef,
+}: ClearHistoryActionsProps) {
+  if (!confirming) {
+    return (
+      <button
+        ref={askRef}
+        type="button"
+        onClick={onAsk}
+        data-testid="savings-history-clear"
+        className={`${DANGER} px-3 text-[0.8125rem]`}
+      >
+        Vaciar historial
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={onConfirm}
+        data-testid="savings-history-clear-confirm"
+        className={`${DANGER} px-3 text-[0.8125rem]`}
+      >
+        Confirmar vaciado
+      </button>
+      <button
+        ref={cancelRef}
+        type="button"
+        onClick={onCancel}
+        data-testid="savings-history-clear-cancel"
+        className={`${BUTTON} px-3 text-[0.8125rem]`}
+      >
+        Cancelar
+      </button>
+    </div>
+  );
+}
+
 export interface SavingsHistoryDialogProps {
   open: boolean;
   onClose: () => void;
@@ -69,6 +124,22 @@ export function SavingsHistoryDialog({
   useEffect(() => {
     if (!open || baskets.length === 0) setConfirmingClear(false);
   }, [open, baskets.length]);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  const cancelled = useRef(false);
+  // Move focus only on real transitions: to the safe «Cancelar» when asking, and back
+  // to «Vaciar historial» when the user backs out. Never on mount nor after confirming.
+  useEffect(() => {
+    const was = wasConfirming.current;
+    wasConfirming.current = confirmingClear;
+    if (confirmingClear && !was) {
+      cancelRef.current?.focus();
+    } else if (!confirmingClear && was && cancelled.current) {
+      cancelled.current = false;
+      askRef.current?.focus();
+    }
+  }, [confirmingClear]);
   const summary = summarizeSavingsHistory(baskets);
   const newestFirst = [...baskets].sort((a, b) => b.accepted_at.localeCompare(a.accepted_at));
 
@@ -137,37 +208,21 @@ export function SavingsHistoryDialog({
             <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[0.9375rem] font-bold">Compras guardadas</h3>
-                {confirmingClear ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmingClear(false);
-                        onClear();
-                      }}
-                      data-testid="savings-history-clear-confirm"
-                      className={`${DANGER} px-3 text-[0.8125rem]`}
-                    >
-                      Confirmar vaciado
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingClear(false)}
-                      className={`${BUTTON} px-3 text-[0.8125rem]`}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingClear(true)}
-                    data-testid="savings-history-clear"
-                    className={`${DANGER} px-3 text-[0.8125rem]`}
-                  >
-                    Vaciar historial
-                  </button>
-                )}
+                <ClearHistoryActions
+                  confirming={confirmingClear}
+                  onAsk={() => setConfirmingClear(true)}
+                  onConfirm={() => {
+                    cancelled.current = false;
+                    setConfirmingClear(false);
+                    onClear();
+                  }}
+                  onCancel={() => {
+                    cancelled.current = true;
+                    setConfirmingClear(false);
+                  }}
+                  askRef={askRef}
+                  cancelRef={cancelRef}
+                />
               </div>
               <ol className="flex flex-col divide-y divide-[var(--border-subtle)]">
                 {newestFirst.map((basket) => (

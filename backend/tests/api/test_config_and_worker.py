@@ -19,9 +19,7 @@ def test_ollama_default_is_the_host_from_docker(monkeypatch):
 def test_worker_schedules_the_placeholder_jobs():
     ids = {job.id for job in build_scheduler().get_jobs()}
     assert ids == {
-        "ingest_catalogs",
-        "match_products",
-        "refresh_bi",
+        "daily_pipeline",
         "ensure_price_history_partitions",
         "import_stores",
     }

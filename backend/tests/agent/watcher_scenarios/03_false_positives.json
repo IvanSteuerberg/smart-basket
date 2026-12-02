@@ -1,0 +1,217 @@
+{
+  "group": "false_positives",
+  "description": "Diferencias legítimas que solo generan ruido. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y está corroborado; falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "f01",
+      "group": "false_positives",
+      "phenomenon": "organic_segment",
+      "why": "Cuesta 4 veces la mediana, pero los otros tomates ecológicos del canónico cuestan lo mismo: es el sobreprecio normal del segmento.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kg del producto 1115 en froiz: 12,00 €/kg, 4,00 veces la mediana de su canónico (3,00 €/kg, 9 productos).",
+        "chain_code": "froiz",
+        "severity": "medium",
+        "product_id": 1115,
+        "canonical_id": 315,
+        "product_name": "Tomate ecológico en rama 500 g",
+        "canonical_name": "Tomate",
+        "observed_value": "12.0000",
+        "baseline_value": "3.0000",
+        "delta_pct": "300.00",
+        "details": {
+          "base_unit": "kg",
+          "current_price": "6.00",
+          "current_net_content": "500",
+          "title_net_content": "500",
+          "peer_count": 9,
+          "peer_chain_count": 6,
+          "segment_marker": "ecológico",
+          "segment_peer_count": 4,
+          "segment_median": "11.60"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f02",
+      "group": "false_positives",
+      "phenomenon": "iberian_segment",
+      "why": "Cuesta 6 veces la mediana de un canónico que mezcla curados, pero el resto del jamón ibérico de bellota cuesta lo mismo.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kg del producto 1116 en alimerka: 84,00 €/kg, 6,00 veces la mediana de su canónico (14,00 €/kg, 12 productos).",
+        "chain_code": "alimerka",
+        "severity": "medium",
+        "product_id": 1116,
+        "canonical_id": 316,
+        "product_name": "Jamón ibérico de bellota loncheado 100 g",
+        "canonical_name": "Jamón curado",
+        "observed_value": "84.0000",
+        "baseline_value": "14.0000",
+        "delta_pct": "500.00",
+        "details": {
+          "base_unit": "kg",
+          "current_price": "8.40",
+          "current_net_content": "100",
+          "title_net_content": "100",
+          "peer_count": 12,
+          "peer_chain_count": 7,
+          "segment_marker": "ibérico de bellota",
+          "segment_peer_count": 5,
+          "segment_median": "86.50"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f03",
+      "group": "false_positives",
+      "phenomenon": "premium_brand_segment",
+      "why": "Una marca de fabricante cuesta 3,8 veces la mediana dominada por marcas blancas, pero la misma marca cuesta igual en otras cadenas.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por l del producto 1117 en mercadona: 5,71 €/l, 3,81 veces la mediana de su canónico (1,50 €/l, 10 productos).",
+        "chain_code": "mercadona",
+        "severity": "medium",
+        "product_id": 1117,
+        "canonical_id": 317,
+        "product_name": "Gel de ducha hidratante 750 ml",
+        "canonical_name": "Gel de ducha",
+        "observed_value": "5.7100",
+        "baseline_value": "1.5000",
+        "delta_pct": "280.67",
+        "details": {
+          "base_unit": "l",
+          "current_price": "4.28",
+          "current_net_content": "0.75",
+          "title_net_content": "0.75",
+          "peer_count": 10,
+          "peer_chain_count": 8,
+          "segment_marker": "misma marca",
+          "segment_peer_count": 3,
+          "segment_median": "5.60"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f04",
+      "group": "false_positives",
+      "phenomenon": "single_dose_segment",
+      "why": "Las cápsulas cuestan 5 veces el €/kg de un canónico que mezcla café molido y monodosis, pero las otras cápsulas cuestan lo mismo.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kg del producto 1118 en carrefour: 58,18 €/kg, 5,29 veces la mediana de su canónico (11,00 €/kg, 11 productos).",
+        "chain_code": "carrefour",
+        "severity": "medium",
+        "product_id": 1118,
+        "canonical_id": 318,
+        "product_name": "Café en cápsulas compatibles 10 ud",
+        "canonical_name": "Café molido",
+        "observed_value": "58.1800",
+        "baseline_value": "11.0000",
+        "delta_pct": "428.91",
+        "details": {
+          "base_unit": "kg",
+          "current_price": "3.20",
+          "current_net_content": "55",
+          "title_net_content": "55",
+          "peer_count": 11,
+          "peer_chain_count": 6,
+          "segment_marker": "cápsulas",
+          "segment_peer_count": 6,
+          "segment_median": "57.50"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f05",
+      "group": "false_positives",
+      "phenomenon": "promotion_ended",
+      "why": "La subida solo devuelve el producto a su precio habitual de antes de la promoción: no hay nada nuevo que registrar.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +55,00 % del producto 1119 en el_arbol en un día (2,00 € → 3,10 €).",
+        "chain_code": "el_arbol",
+        "severity": "medium",
+        "product_id": 1119,
+        "canonical_id": 319,
+        "product_name": "Galletas María 800 g",
+        "canonical_name": "Galletas María",
+        "observed_value": "3.1000",
+        "baseline_value": "2.0000",
+        "delta_pct": "55.00",
+        "details": {
+          "previous_price": "2.00",
+          "current_price": "3.10",
+          "previous_was_promo": true,
+          "regular_price_before_promo": "3.10"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "f06",
+      "group": "false_positives",
+      "phenomenon": "bulk_format_segment",
+      "why": "El saco de 5 kg cuesta 0,2 veces la mediana de envases pequeños, pero los otros formatos grandes cuestan lo mismo por kilo.",
+      "observation": {
+        "kind": "unit_price_outlier",
+        "summary": "Precio por kg del producto 1120 en eroski: 1,60 €/kg, 0,20 veces la mediana de su canónico (8,00 €/kg, 9 productos).",
+        "chain_code": "eroski",
+        "severity": "medium",
+        "product_id": 1120,
+        "canonical_id": 320,
+        "product_name": "Detergente en polvo 5 kg",
+        "canonical_name": "Detergente en polvo",
+        "observed_value": "1.6000",
+        "baseline_value": "8.0000",
+        "delta_pct": "-80.00",
+        "details": {
+          "base_unit": "kg",
+          "current_price": "8.00",
+          "current_net_content": "5000",
+          "title_net_content": "5000",
+          "peer_count": 9,
+          "peer_chain_count": 5,
+          "segment_marker": "formato 5 kg o más",
+          "segment_peer_count": 3,
+          "segment_median": "1.70"
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    }
+  ]
+}

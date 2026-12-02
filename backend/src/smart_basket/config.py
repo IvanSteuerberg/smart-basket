@@ -35,6 +35,26 @@ class Settings(BaseSettings):
     agent_time_budget_ms: int = 10_000
     agent_fewshot: bool = False
 
+    #: Price watcher agent (ADR 0022, iteration 19). Thresholds are ratios or percentages,
+    #: never money; `watcher_policy = "default"` is the deterministic degradation mode.
+    watcher_policy: str = "default"
+    watcher_model: str | None = None
+    watcher_low_confidence_threshold: float = 0.65
+    watcher_fewshot: bool = False
+    watcher_max_observations: int = 200
+    watcher_price_spike_pct: float = 40.0
+    watcher_price_drop_pct: float = 40.0
+    watcher_unit_outlier_high: float = 3.5
+    watcher_unit_outlier_low: float = 0.25
+    watcher_shrinkflation_min_drop_pct: float = 5.0
+    watcher_promo_max_discount_pct: float = 75.0
+    watcher_ingest_drop_pct: float = 15.0
+    watcher_ingest_stale_hours: int = 48
+    #: Corroboration: a jump counts as moved in a peer chain when the same canonical product
+    #: changed in the same direction by at least this much within the window.
+    watcher_peer_window_days: int = 7
+    watcher_peer_move_pct: float = 10.0
+
     #: Embeddings for public catalog text (ADR 0022).
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"

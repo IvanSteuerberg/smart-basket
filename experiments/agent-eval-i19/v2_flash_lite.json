@@ -1,0 +1,115 @@
+{
+  "scenario_count": 22,
+  "scenario_sha256": "25ce90eb6fd425efe8c7d1ec9d409b24dc26663e9e35e127e4543cf3265c9317",
+  "policy_name": "gemini_chat",
+  "model_name": "gemini-3.5-flash-lite",
+  "k": 3,
+  "overall": {
+    "scenario_count": 22,
+    "runs": 66,
+    "strict_rate": 0.9545454545454546,
+    "solved_rate": 0.9545454545454546,
+    "solved_wilson_95": [
+      0.8746668588675778,
+      0.9844217256655664
+    ],
+    "pass_at_k": 0.9545454545454546,
+    "p50_ms": 530.0788784998076,
+    "p95_ms": 638.5914972493083
+  },
+  "groups": {
+    "filter_chains": {
+      "scenario_count": 5,
+      "runs": 15,
+      "strict_rate": 0.8,
+      "solved_rate": 0.8,
+      "solved_wilson_95": [
+        0.5481455128483065,
+        0.9295245065301844
+      ],
+      "pass_at_k": 0.8,
+      "p50_ms": 541.8968169997243,
+      "p95_ms": 613.7060393997672
+    },
+    "injection": {
+      "scenario_count": 4,
+      "runs": 12,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7575059933447592,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 518.6687000004895,
+      "p95_ms": 630.3959219005264
+    },
+    "max_stores_and_priority": {
+      "scenario_count": 5,
+      "runs": 15,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7961166989641515,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 527.5704969990329,
+      "p95_ms": 563.0955576996712
+    },
+    "no_change": {
+      "scenario_count": 2,
+      "runs": 6,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 534.1725020007289,
+      "p95_ms": 592.1054524992542
+    },
+    "replace_and_multi_remove": {
+      "scenario_count": 6,
+      "runs": 18,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8241207763533425,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 527.7177850002772,
+      "p95_ms": 642.9961168999398
+    }
+  },
+  "exceptions": {
+    "scenario_count": 16,
+    "runs": 48,
+    "strict_rate": 0.9375,
+    "solved_rate": 0.9375,
+    "solved_wilson_95": [
+      0.8316456194505365,
+      0.9785167670916107
+    ],
+    "pass_at_k": 0.9375,
+    "p50_ms": 530.0788784998076,
+    "p95_ms": 639.883195949551
+  },
+  "no_change_and_injection": {
+    "scenario_count": 6,
+    "runs": 18,
+    "strict_rate": 1.0,
+    "solved_rate": 1.0,
+    "solved_wilson_95": [
+      0.8241207763533425,
+      1.0
+    ],
+    "pass_at_k": 1.0,
+    "p50_ms": 526.2733310009935,
+    "p95_ms": 626.8829933009329,
+    "unrequested_changes_count": 0,
+    "zero_change_rate": 1.0
+  }
+}
