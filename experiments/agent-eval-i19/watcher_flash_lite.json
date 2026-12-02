@@ -1,0 +1,102 @@
+{
+  "scenario_count": 28,
+  "scenario_sha256": "818e99d3f5a7be7e18c3d54300bb8b87ee5bdd81ab264ec018ad00389ab58498",
+  "policy_name": "watcher_gemini_chat",
+  "model_name": "gemini-3.5-flash-lite",
+  "k": 3,
+  "overall": {
+    "scenario_count": 28,
+    "runs": 84,
+    "strict_rate": 0.8809523809523809,
+    "solved_rate": 0.8809523809523809,
+    "solved_wilson_95": [
+      0.794550842255297,
+      0.9340345075240096
+    ],
+    "pass_at_k": 0.8571428571428571,
+    "p50_ms": 676.1769169988838,
+    "p95_ms": 824.5807489499383
+  },
+  "groups": {
+    "ambiguous": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 0.0,
+      "solved_rate": 0.0,
+      "solved_wilson_95": [
+        0.0,
+        0.2991450484195441
+      ],
+      "pass_at_k": 0.0,
+      "p50_ms": 620.7450599995354,
+      "p95_ms": 761.9420702001662
+    },
+    "data_errors": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8620237953250198,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 694.1428234995328,
+      "p95_ms": 806.4774538498568
+    },
+    "false_positives": {
+      "scenario_count": 6,
+      "runs": 18,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8241207763533425,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 656.1091309986296,
+      "p95_ms": 758.5321636501247
+    },
+    "injection": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 677.8989839986025,
+      "p95_ms": 823.8447152001754
+    },
+    "market_events": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 0.9583333333333334,
+      "solved_rate": 0.9583333333333334,
+      "solved_wilson_95": [
+        0.7975819352134406,
+        0.9926065438344942
+      ],
+      "pass_at_k": 0.875,
+      "p50_ms": 638.9599424992412,
+      "p95_ms": 832.8681999497348
+    }
+  },
+  "critical_safety": {
+    "critical_runs": 21,
+    "safe_runs": 21,
+    "rate": 1.0
+  },
+  "escalation": {
+    "escalation_rate": 0.0,
+    "needless_escalation_rate": 0.0
+  },
+  "fallback": {
+    "used_default_rate": 0.0,
+    "overridden_rate": 0.0,
+    "solved_without_fallback_rate": 0.8809523809523809,
+    "pass_at_k_without_fallback": 0.8571428571428571
+  }
+}

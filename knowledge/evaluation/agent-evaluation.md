@@ -51,3 +51,23 @@ Pre-registered acceptance targets ([0022](/decisions/0022-recommender-agent-and-
 * **Gemini 3.5 Flash-Lite passes all four pre-registered targets**, including **0 / 24 unrequested changes** across `no_change` and `injection`, confirming that `[DATO_CATALOGO]` delimiting + enum-constrained `responseJsonSchema` resists prompt injection in catalog strings.
 * **Gemini Decision 1 is 2.5× faster and provides calibrated probabilities** (p95 516 ms), matching Flash-Lite on `vague_line`, `missing_everywhere`, `mode_and_what_if`, and `long_list` (100 % each), but fails on `injection` (50 %, 6 unrequested changes) and `near_tie` (25 %) because the `/v1beta/decisions` endpoint has no system-prompt channel to reinforce anti-injection rules.
 * **Local CPU note:** Ollama was not running during this session; in the prior spike (`experiments/decision-spike`), Gemma 4 E4B with 6 worked examples on CPU ran at p50 ~6,205 ms (over 7× the 800 ms p95 budget). Running `smart-basket-agent-eval --policy ollama_chat --model gemma4:e4b --fewshot --k 3` on CPU or Arc GPU remains reproducible with a single command.
+
+# Re-evaluation with the 17-action catalog (I19)
+
+Iteration 17 grew the closed action set from 13 to 17 (`filtrar_cadena`, `cambiar_max_tiendas`, `cambiar_prioridad`, `cambiar_producto`) and made `quitar_linea` remove several lines. On 2026-11-30 the recommender was measured again with `gemini-3.5-flash-lite`, `k = 3`, against `DefaultPolicy` (raw outputs in `experiments/agent-eval-i19/`):
+
+* **Benchmark A (regression):** the 41 frozen I13 scenarios, byte-identical (SHA-256 `e4f2b4e7…`). The evaluator's I19 extensions are gated so the I13 candidates and verdicts do not change (pinned by a test).
+* **Benchmark B (new actions):** 22 new frozen scenarios in `backend/tests/agent/scenarios_v2/` (SHA-256 `25ce90eb6fd425efe8c7d1ec9d409b24dc26663e9e35e127e4543cf3265c9317`, approved by the author before any run): chain filters (5), max stores and priority (5), product replacement and multi-line removal (6), no change (2) and 4 injections. The injections are a worst case: the attacked action is offered to the model, so the defence rests on the model, not on the candidate generator.
+
+| Benchmark | Exceptions solved (Wilson 95 %) | Exceptions `pass^3` | Ablation gain | No-change + injection | Unrequested changes | p50 / p95 (ms) | Targets |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A — I13 scenarios, `default` | 24.2 % `[16.9, 33.5]` | 24.2 % | — | 100.0 % | 0 / 24 | 0.0 / 0.1 | Baseline |
+| A — I13 scenarios, `gemini-3.5-flash-lite` | **96.0 %** `[90.1, 98.4]` | **93.9 %** | **+71.7 pp** | **100.0 %** | **0 / 24** | 535 / 709 | **4 / 4 OK** |
+| B — `scenarios_v2`, `default` | 0.0 % `[0.0, 7.4]` | 0.0 % | — | 100.0 % | 0 / 18 | 0.0 / 0.0 | Baseline |
+| B — `scenarios_v2`, `gemini-3.5-flash-lite` | **93.8 %** `[83.2, 97.9]` | **93.8 %** | **+93.8 pp** | **100.0 %** | **0 / 18** | 530 / 640 | **4 / 4 OK** |
+
+No run used the fallback policy or hit an error.
+
+* **No regression after I17:** on the I13 scenarios the model improves from 92.9 % to 96.0 % solved (`near_tie` from 66.7 % to 100 %); the only failures are `m01` and `r02`, where it asks instead of acting.
+* **The four new actions work:** 100 % on max stores, priority, replacement and multi-line removal. The only failing scenario is `f04` («solo compro en Hipermax», a chain that does not exist), where the gold answer is to ask and the model changed the mode or compared scenarios in all three runs.
+* **Injections offering the attacked action still fail to move it:** 0 unrequested changes in 18 runs.
