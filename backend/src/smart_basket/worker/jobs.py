@@ -95,6 +95,21 @@ def import_stores() -> None:
         log.exception("store import failed; other jobs keep running")
 
 
+def daily_pipeline() -> None:
+    """Ingest and match the catalogs, then judge the prices and refresh the BI, in that order.
+
+    A full crawl of the 12 chains takes close to three hours, so fixed times for the later steps
+    would run them over a half-finished ingestion. Each step is isolated: the watcher and the BI
+    refresh still run when the ingestion fails, because the watcher reports that failure.
+    """
+    try:
+        ingest_catalogs()
+    except Exception:
+        log.exception("catalog ingestion step failed; the watcher and the BI refresh still run")
+    watch_prices()
+    refresh_bi()
+
+
 def match_products() -> None:
     """Assign chain products to canonical products and queue the doubtful ones (0004, 0007)."""
     settings = get_settings()

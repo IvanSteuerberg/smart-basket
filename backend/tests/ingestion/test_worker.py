@@ -156,6 +156,33 @@ def test_the_catalog_agent_runs_after_the_classifier(monkeypatch):
     assert calls == ["match", "agent"]
 
 
+def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch):
+    calls = []
+    monkeypatch.setattr(jobs, "ingest_catalogs", lambda: calls.append("ingest"))
+    monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
+    monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+
+    jobs.daily_pipeline()
+
+    assert calls == ["ingest", "watch", "bi"]
+
+
+def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog):
+    calls = []
+
+    def fail() -> None:
+        raise RuntimeError("ingestion boom")
+
+    monkeypatch.setattr(jobs, "ingest_catalogs", fail)
+    monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
+    monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+    with caplog.at_level(logging.ERROR, logger=jobs.log.name):
+        jobs.daily_pipeline()
+
+    assert calls == ["watch", "bi"]
+    assert any(r.getMessage().startswith("catalog ingestion step failed") for r in caplog.records)
+
+
 def test_the_catalog_agent_does_not_run_without_a_successful_ingestion(monkeypatch):
     _patch_ingestion(monkeypatch, failing=("W1", "W2"))
     calls = []
