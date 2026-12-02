@@ -304,12 +304,13 @@ CLI watcher         smart-basket-watcher-eval           y pulido menor QA I18
 - `test_migrations` reutiliza el mismo `pytest.raises` en dos bloques `with`.
 - Web: tras «Confirmar vaciado» en el historial de ahorro, el foco cae al diálogo. Mejora: llevarlo a «Cerrar».
 
-**Limpieza (cuando la rama esté integrada):**
-- Worktrees `../recomendador-supermercado-wt-e0a`, `-wt-e0b`, `-wt-e0c` y `-wt-e1b`.
-- Ramas `wip/i19-e0a` a `e0d`, `e1a`, `e1b`, `e2`, `e3`, `e3b` y `e4`.
-- Bases de prueba `smart_basket_test_e0a`…`e0d`, `e1a`, `e1b` y `e4b`.
+**Limpieza:**
+- Hecho el 2 de diciembre:
+  - worktrees de las entregas y ramas `wip/i19-*` borrados;
+  - ramas antiguas `feat/i12`, `i13`, `i16` e `i17` borradas en local y en GitHub.
+- Pendiente con la base de datos arrancada: borrar las bases de prueba `smart_basket_test_e0a`…`e0d`, `e1a`, `e1b`, `e4b` y las anteriores que sobren (`\l` en `psql`).
 
-**Estado de la rama `feat/i19-vigilante-y-reevaluacion`:** pendiente del commit del cierre y, con el visto bueno del autor, del push, la PR y la publicación en OSF.
+**Estado:** PR #9 abierta hacia `main` el 2 de diciembre. Falta la publicación en OSF, con el visto bueno del autor.
 
 **Siguiente:**
 - Iteración 20: separar los canónicos demasiado amplios.
