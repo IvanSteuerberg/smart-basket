@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from smart_basket.agent.actions import ActionKind, CandidateAction, valid_actions
 from smart_basket.agent.observations import Observation, ObservationKind, jsonable
 from smart_basket.agent.state import AgentState, PendingQuestion, RunStatus
+from smart_basket.llm.base import LLMQuotaError
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,6 +438,7 @@ class AgentHarness:
         candidates: Sequence[CandidateAction],
     ) -> tuple[PolicyDecision, CandidateAction | None, int, bool, str | None]:
         attempts = 0
+        retries = 0
         last_error: str | None = None
         while True:
             attempts += 1
@@ -448,13 +450,16 @@ class AgentHarness:
                 return decision, action, attempts - 1, False, None
             except Exception as exc:  # a policy may raise anything; the harness retries
                 last_error = _describe(exc)
+                retries = attempts - 1
+                if isinstance(exc, LLMQuotaError):
+                    break
                 if attempts > self.config.max_retries:
                     break
         fallback = self.fallback_policy.choose(state, observation, candidates)
         action = _resolve(candidates, fallback.action_key)
         if action is None and candidates:
             action = candidates[0]
-        return fallback, action, self.config.max_retries, True, last_error
+        return fallback, action, retries, True, last_error
 
     def _apply_confidence_override(
         self,

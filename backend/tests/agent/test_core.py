@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -22,6 +22,7 @@ from smart_basket.agent.core import (
 )
 from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.state import AgentState, LineState, RunStatus
+from smart_basket.llm.base import LLMQuotaError
 
 
 class RecordingExecutor:
@@ -71,6 +72,24 @@ class RaisingApplyExecutor(RecordingExecutor):
 
     def apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         raise RuntimeError("apply boom")
+
+
+class QuotaPolicy:
+    """Policy that always reports an exhausted balance and counts its calls."""
+
+    name = "quota"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def choose(
+        self,
+        state: AgentState,
+        observation: Observation,
+        candidates: Sequence[CandidateAction],
+    ) -> PolicyDecision:
+        self.calls += 1
+        raise LLMQuotaError("no balance")
 
 
 class StepClock:
@@ -196,6 +215,20 @@ def test_three_failures_fall_back_to_the_default_policy() -> None:
     assert step.chosen_action == "no_hacer_nada"
     assert step.error is not None
     assert "unknown action_key" in step.error
+    assert result.status is RunStatus.COMPLETED
+
+
+def test_quota_error_is_not_retried_and_falls_back_to_the_default() -> None:
+    policy = QuotaPolicy()
+    state = AgentState(lines=(), observations=(_near_tie(),))
+
+    result = AgentHarness().run(state, policy, all_noop())
+
+    step = result.steps[0]
+    assert policy.calls == 1
+    assert step.retries == 0
+    assert step.used_default is True
+    assert step.chosen_action == "no_hacer_nada"
     assert result.status is RunStatus.COMPLETED
 
 

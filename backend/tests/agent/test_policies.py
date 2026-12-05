@@ -31,7 +31,7 @@ from smart_basket.agent.state import (
     PlanSnapshot,
 )
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -505,6 +505,18 @@ def test_deepseek_chat_failures_raise_llm_error(response: httpx.Response) -> Non
     policy = DeepSeekChatPolicy("test-key", client=_client(lambda request: response))
 
     with pytest.raises(LLMError):
+        policy.choose(_state(), _observation(), _candidates())
+
+
+def test_deepseek_chat_raises_quota_error_on_402() -> None:
+    policy = DeepSeekChatPolicy(
+        "test-key",
+        client=_client(
+            lambda request: httpx.Response(402, json={"error": {"message": "Insufficient"}})
+        ),
+    )
+
+    with pytest.raises(LLMQuotaError):
         policy.choose(_state(), _observation(), _candidates())
 
 

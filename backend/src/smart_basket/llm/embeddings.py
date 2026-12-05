@@ -15,7 +15,7 @@ from typing import Protocol
 import httpx
 
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 #: Gemini's batch endpoint accepts at most 100 requests per call.
@@ -83,6 +83,12 @@ class GeminiEmbeddingProvider:
         headers = {"x-goog-api-key": self._api_key}
         for attempt in range(len(self._retry_delays) + 1):
             response = self._client.post(url, json=body, headers=headers)
+            if response.status_code == 403:
+                raise LLMQuotaError("gemini embeddings refused: HTTP 403")
+            if response.status_code == 429:
+                text = response.text.lower()
+                if "billing" in text or "exceeded your current quota" in text:
+                    raise LLMQuotaError("gemini embeddings quota exhausted (429)")
             if response.status_code != 429 or attempt >= len(self._retry_delays):
                 return response
             delay = self._retry_delays[attempt]

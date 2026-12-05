@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 API = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
@@ -56,6 +56,8 @@ def chat(
             json=body,
             headers={"Authorization": f"Bearer {api_key}"},
         )
+        if response.status_code == 402:
+            raise LLMQuotaError("deepseek: insufficient balance (402)")
         response.raise_for_status()
         content = response.json()["choices"][0]["message"]["content"]
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:

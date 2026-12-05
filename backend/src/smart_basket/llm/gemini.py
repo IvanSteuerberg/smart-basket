@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -26,6 +26,8 @@ class GeminiProvider:
     def _generate(self, body: dict[str, Any]) -> str:
         try:
             response = self._client.post(f"/models/{self.model}:generateContent", json=body)
+            if response.status_code in (402, 403):
+                raise LLMQuotaError(f"gemini refused: HTTP {response.status_code}")
             response.raise_for_status()
             parts = response.json()["candidates"][0]["content"]["parts"]
             return "".join(p.get("text", "") for p in parts)
