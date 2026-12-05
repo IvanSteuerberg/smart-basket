@@ -79,9 +79,7 @@ class GeminiEmbeddingProvider:
                     [float(value) for value in embedding["values"]]
                     for embedding in response.json()["embeddings"]
                 ]
-                if len(vectors) != len(chunk) or any(
-                    len(v) != self.dimensions for v in vectors
-                ):
+                if len(vectors) != len(chunk) or any(len(v) != self.dimensions for v in vectors):
                     raise LLMError(
                         f"gemini returned {len(vectors)} embeddings of unexpected size "
                         f"(expected {len(chunk)} of {self.dimensions})"
@@ -158,24 +156,46 @@ class GoEmbeddingProvider:
     def _embed_batch(self, chunk: Sequence[str]) -> list[list[float]]:
         body = {"model": self.model, "input": list(chunk), "dimensions": self.dimensions}
         url = f"{GO_API}/embeddings"
-        try:
-            response = self._post_with_retry(url, body)
-            response.raise_for_status()
-            payload = response.json()
-            records = sorted(payload["data"], key=lambda item: item["index"])
-            indices = [item["index"] for item in records]
-            if len(indices) == len(chunk) and indices != list(range(len(chunk))):
-                raise ValueError("embedding indices do not match the inputs")
-            vectors = [[float(value) for value in item["embedding"]] for item in records]
-            usage = payload.get("usage") or {}
-            self.last_prompt_tokens += int(usage.get("prompt_tokens", 0))
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            raise LLMError(f"opencode go embeddings request failed: {exc}") from exc
-        if len(vectors) != len(chunk) or any(len(vector) != self.dimensions for vector in vectors):
-            raise LLMError(
-                f"opencode go returned {len(vectors)} embeddings of unexpected size "
-                f"(expected {len(chunk)} of {self.dimensions})"
-            )
+        error: str | None = None
+        input_tokens = 0
+        with timed() as elapsed:
+            try:
+                response = self._post_with_retry(url, body)
+                response.raise_for_status()
+                payload = response.json()
+                records = sorted(payload["data"], key=lambda item: item["index"])
+                indices = [item["index"] for item in records]
+                if len(indices) == len(chunk) and indices != list(range(len(chunk))):
+                    raise ValueError("embedding indices do not match the inputs")
+                vectors = [[float(value) for value in item["embedding"]] for item in records]
+                usage = payload.get("usage") or {}
+                input_tokens = int(usage.get("prompt_tokens", 0))
+                self.last_prompt_tokens += input_tokens
+                if len(vectors) != len(chunk) or any(
+                    len(vector) != self.dimensions for vector in vectors
+                ):
+                    raise LLMError(
+                        f"opencode go returned {len(vectors)} embeddings of unexpected size "
+                        f"(expected {len(chunk)} of {self.dimensions})"
+                    )
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                error = type(exc).__name__
+                raise LLMError(f"opencode go embeddings request failed: {exc}") from exc
+            except Exception as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                record_usage(
+                    LlmUsage(
+                        component="embeddings",
+                        provider="opencode_go",
+                        model=self.model,
+                        input_tokens=input_tokens,
+                        batch=True,
+                        latency_ms=elapsed(),
+                        error=error,
+                    )
+                )
         return vectors
 
     def _post_with_retry(self, url: str, body: dict[str, object]) -> httpx.Response:

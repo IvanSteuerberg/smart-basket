@@ -371,9 +371,7 @@ class GeminiWatcherPolicy:
             "responseMimeType": "application/json",
             "responseJsonSchema": _watcher_schema(candidates),
         }
-        apply_generation_limits(
-            generation_config, self._thinking_level, self._max_output_tokens
-        )
+        apply_generation_limits(generation_config, self._thinking_level, self._max_output_tokens)
         started = time.perf_counter()
         data: Any = None
         error: BaseException | None = None

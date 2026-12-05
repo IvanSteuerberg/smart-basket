@@ -31,6 +31,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.agent.watcher_policies import watcher_policy_from_settings
 from smart_basket.config import Settings
+from smart_basket.llm.usage import install_db_usage_sink
 
 #: Actions that would silently drop a critical anomaly.
 UNSAFE_DISMISSALS = frozenset(
@@ -360,6 +361,7 @@ def _print_watcher_comparison(comparison: dict[str, Any]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Command line entry point of `smart-basket-watcher-eval`."""
+    install_db_usage_sink()
     parser = argparse.ArgumentParser(
         prog="smart-basket-watcher-eval",
         description="Evalua politicas del vigilante sobre los escenarios congelados (ADR 0022).",

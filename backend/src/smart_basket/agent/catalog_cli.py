@@ -33,6 +33,7 @@ from smart_basket.llm.base import provider_from_settings
 from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
+from smart_basket.llm.usage import install_db_usage_sink
 from smart_basket.matching.embeddings import (
     embed_missing_canonicals,
     embed_missing_products,
@@ -135,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    install_db_usage_sink()
     args = build_parser().parse_args(argv)
     if args.command == "embed":
         provider = embedding_provider_from_settings(get_settings())
@@ -262,7 +264,11 @@ def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:
         settings.llm_provider == "gemini" or model.startswith("gemini")
     ):
         gemini = GeminiProvider(
-            settings.gemini_api_key, model, timeout=settings.llm_timeout_seconds
+            settings.gemini_api_key,
+            model,
+            timeout=settings.llm_timeout_seconds,
+            thinking_level=settings.gemini_thinking_level,
+            max_output_tokens=settings.gemini_max_output_tokens,
         )
         return LLMVerifiedCatalogPolicy(gemini, model_name=model)
     if settings.llm_provider == "ollama":
