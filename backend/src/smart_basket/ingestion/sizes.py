@@ -61,8 +61,24 @@ _NEW_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
     "capsulas": (Decimal(1), "ud"),
     "lavados": (Decimal(1), "ud"),
     "dosis": (Decimal(1), "ud"),
+    "monodosis": (Decimal(1), "ud"),
+    "unidad": (Decimal(1), "ud"),
+    "bolsitas": (Decimal(1), "ud"),
+    "bolsas": (Decimal(1), "ud"),
+    "rollos": (Decimal(1), "ud"),
+    "recambios": (Decimal(1), "ud"),
+    "filtros": (Decimal(1), "ud"),
+    "piezas": (Decimal(1), "ud"),
+    "pastillas": (Decimal(1), "ud"),
+    "toallitas": (Decimal(1), "ud"),
+    "pañales": (Decimal(1), "ud"),
+    "u": (Decimal(1), "ud"),
 }
-_NEW_UNIT_PATTERN = r"(?:grs|unds|comprimidos|sobres|c[áa]psulas|lavados|dosis)"
+# Longest words first; the bare `u` ("6u", "6 u") must come last.
+_NEW_UNIT_PATTERN = (
+    r"(?:grs|unds|comprimidos|sobres|c[áa]psulas|lavados|monodosis|dosis|unidad|bolsitas|bolsas"
+    r"|rollos|recambios|filtros|piezas|pastillas|toallitas|pañales|u)"
+)
 # `"4 x 125 grs"`, `"2 unds x 125 grs"`: the weight or volume is per unit and the pack count is
 # kept, unlike the legacy multipack that only knows the old units.
 _NEW_MULTIPACK = re.compile(
@@ -87,6 +103,9 @@ _BULK_WORDS = re.compile(r"\b(?:kilos?|al peso|granel)\b", re.IGNORECASE)
 # A fraction next to a bulk word (`"kilo y medio"`, `"1/2 kilo"`) is not one kilogram.
 _BULK_FRACTIONS = re.compile(r"\b(?:medio|cuarto)\b|1\s*/\s*[24]", re.IGNORECASE)
 _DIGIT = re.compile(r"\d")
+# A name that ends in its selling unit (`"rodaballo 1-2 el kilo"`, `"nuez calibre 32mm+ kilo"`,
+# `"tomate al peso."`) is priced per kilogram even when it carries other numbers.
+_BULK_TAIL = re.compile(r"(?:\bkilos?|\bal peso)\s*\.?\s*$", re.IGNORECASE)
 
 
 def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
@@ -124,7 +143,8 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
         quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
         if quantity is not None:
             return (quantity, unit, 1)
-    if not _DIGIT.search(text) and _BULK_WORDS.search(text) and not _BULK_FRACTIONS.search(text):
+    bulk = _BULK_TAIL.search(text) or (not _DIGIT.search(text) and _BULK_WORDS.search(text))
+    if bulk and not _BULK_FRACTIONS.search(text):
         return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
     return (None, None, 1)
 
