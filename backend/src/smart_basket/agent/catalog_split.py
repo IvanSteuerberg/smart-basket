@@ -551,10 +551,16 @@ def undo_split_detail(session: Session, split_id: int) -> UndoResult:
                 # It gained products the split did not move: keep it active and report it.
                 kept_active.append(child_id)
                 continue
-            session.execute(
-                text("update canonical_product set merged_into = :source where id = :id"),
+            # A child that another process already merged elsewhere keeps that merge target.
+            merged = session.execute(
+                text(
+                    "update canonical_product set merged_into = :source "
+                    "where id = :id and merged_into is null returning id"
+                ),
                 {"source": source, "id": child_id},
-            )
+            ).first()
+            if merged is None:
+                kept_active.append(child_id)
         session.execute(
             text("update canonical_split set undone_at = now() where id = :id"),
             {"id": split_id},
