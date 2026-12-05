@@ -1,6 +1,6 @@
 # Plan de Iteración 21 (`feat/i21-precio-de-referencia`): precio de referencia de las ofertas, caducidad en el recomendador y respaldo de los eventos de mercado
 
-> **Estado:** borrador preparado el 2 de diciembre de 2026, **sin implementar**. El autor respondió ese día las preguntas abiertas (§7). Va **después** de la Iteración 20, la separación de canónicos demasiado amplios (decisión 0025, *Revisit when*). Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md): Opus orquesta, DeepSeek V4.1 Flash (`ds`) implementa en worktrees paralelos, Claude Sonnet revisa cada entrega y otro Opus hace la QA final (*Find, Never Fix*).
+> **Estado:** borrador preparado el 2 de diciembre de 2026 y ajustado el 5 (§8), **sin implementar**. El autor respondió el día 2 las preguntas abiertas (§7). Va **después** de la [Iteración 20](i20-separar-canonicos-y-tamanos.md), la separación de canónicos demasiado amplios (decisión 0025, *Revisit when*). Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md): Opus orquesta, DeepSeek V4.1 Flash (`ds`) implementa en worktrees paralelos, Claude Sonnet revisa cada entrega y otro Opus hace la QA final (*Find, Never Fix*).
 
 ---
 
@@ -30,7 +30,7 @@ La primera ejecución del vigilante con datos frescos (1 de diciembre, `knowledg
 
 Las de I19 §2 sin cambios:
 - Idioma: inglés en el código y en `knowledge/`, español en `docs/`.
-- Ramas `wip/i20-eN` en `../recomendador-supermercado-wt-eN`, con `TEST_DB_NAME=smart_basket_test_i20_eN` distinto por entrega.
+- Ramas `wip/i21-eN` en `../recomendador-supermercado-wt-eN`, con `TEST_DB_NAME=smart_basket_test_i21_eN` distinto por entrega.
 - Dinero en `Decimal`.
 - Ningún dato real de las cadenas en el repositorio: las pruebas usan fragmentos sintéticos con la misma estructura.
 - Nada de push, PR, merge a `main` ni `osf_publish.py --apply` sin el autor.
@@ -72,10 +72,10 @@ Las mecánicas por volumen (2ª unidad a −50 %, 2×1, 3×2) no bajan el precio
   - su `promotion_target` y su `promotion_zone`.
 - **Gadis:** sin `reference_price`. La fila dice «en oferta hasta X», con `promo_price=price` y sin referencia.
 - **Ciclo de vida:**
-  - Mientras el producto siga en oferta, la fila se prolonga en lugar de duplicarse. Migración `0015` con un índice único parcial por `(source, chain_id, source_ref, zone)` para las ofertas web abiertas.
+  - Mientras el producto siga en oferta, la fila se prolonga en lugar de duplicarse. Migración `0016` con un índice único parcial por `(source, chain_id, source_ref, zone)` para las ofertas web abiertas.
   - Si el producto aparece sin oferta, se cierra con `upper(valid)=fecha de observación`.
   - Una ingesta fallida o parcial no cierra nada.
-- **Mercadona:** su `previous_unit_price` no crea una oferta. Se guarda en una columna nueva `price_current.announced_previous_price` (migración `0015`) y se borra cuando la web deja de publicarlo.
+- **Mercadona:** su `previous_unit_price` no crea una oferta. Se guarda en una columna nueva `price_current.announced_previous_price` (migración `0016`) y se borra cuando la web deja de publicarlo.
 - **Efectos comprobados en el código:**
   - El optimizador ignora `applied_in_price=true` (`optimizer/pricing.py:51-60`), así que mientras la oferta esté vigente las recomendaciones no cambian.
   - El indicador «en oferta» de la API (`api/products.py`) y `bi.fact_promotion_daily` **sí** las cuentan. Es el efecto buscado: la tarjeta «Promociones por cadena y mecánica» deja de tener solo Lidl.
@@ -135,7 +135,7 @@ Las mecánicas por volumen (2ª unidad a −50 %, 2×1, 3×2) no bajan el precio
 
 ```text
                  [Ola 0: E0]
-   Contrato ProductObservation, migración 0015,
+   Contrato ProductObservation, migración 0016,
    escritor de ofertas web en store.py, separación
    crítica/prohibida y watcher_scenarios_v2 congelado
                       │
@@ -150,7 +150,7 @@ Mercadona     Inglés         respaldo                    y API
    └──────────────┴───────────────┼──────────────┴────────────┘
                                    ▼
                         [Ola 2: orquestador]
-           0015 en vivo, relleno de las dos fotos, vigilante real,
+           0016 en vivo, relleno de las dos fotos, vigilante real,
            benchmarks k=3 (28 de I19 + v2), Metabase, QA Opus,
            ADR 0026, evaluación, log y registro de actividad
 ```
@@ -159,12 +159,12 @@ E4 se escribe contra el contrato de E0 con un registro de parsers por cadena: E1
 
 | Entrega | Archivos de escritura exclusivos | `TEST_DB_NAME` |
 |---|---|---|
-| **E0** | `ingestion/base.py`, `ingestion/store.py`, `ingestion/promotion_parsers.py` (registro vacío), `db/migrations/versions/0015_web_promotions.py`, `agent/watcher_agent.py` (solo la separación crítica/prohibida), `tests/agent/watcher_scenarios_v2/*.json`, `tests/agent/test_watcher_scenarios.py`, `tests/ingestion/test_store.py`, `tests/db/test_migrations.py` | `…_i20_e0` |
-| **E1** | `ingestion/{dia,aldi,froiz,gadis,mercadona}.py`, sus pruebas y su entrada en el registro | `…_i20_e1` |
-| **E2** | `ingestion/{lupa,alimerka,elcorteingles}.py`, sus pruebas y su entrada en el registro | `…_i20_e2` |
-| **E3** | `agent/watcher_detector.py`, `agent/watcher_agent.py` (regla de respaldo), `agent/watcher_policies.py` (prompt), `tests/agent/test_watcher_{detector,agent,policies}.py` | `…_i20_e3` |
-| **E4** | `ingestion/backfill.py`, `ingestion/__main__.py`, `tests/ingestion/test_backfill_promotions.py`, `tests/ingestion/test_cli.py` | `…_i20_e4` |
-| **E5** | El cargador del catálogo del recomendador (`build_catalog`), `api/products.py` (precio e indicador «en oferta») y sus pruebas. La vista o función SQL de precio efectivo nace en la migración `0015` de E0 y E5 la usa | `…_i20_e5` |
+| **E0** | `ingestion/base.py`, `ingestion/store.py`, `ingestion/promotion_parsers.py` (registro vacío), `db/migrations/versions/0016_web_promotions.py`, `agent/watcher_agent.py` (solo la separación crítica/prohibida), `tests/agent/watcher_scenarios_v2/*.json`, `tests/agent/test_watcher_scenarios.py`, `tests/ingestion/test_store.py`, `tests/db/test_migrations.py` | `…_i21_e0` |
+| **E1** | `ingestion/{dia,aldi,froiz,gadis,mercadona}.py`, sus pruebas y su entrada en el registro | `…_i21_e1` |
+| **E2** | `ingestion/{lupa,alimerka,elcorteingles}.py`, sus pruebas y su entrada en el registro | `…_i21_e2` |
+| **E3** | `agent/watcher_detector.py`, `agent/watcher_agent.py` (regla de respaldo), `agent/watcher_policies.py` (prompt), `tests/agent/test_watcher_{detector,agent,policies}.py` | `…_i21_e3` |
+| **E4** | `ingestion/backfill.py`, `ingestion/__main__.py`, `tests/ingestion/test_backfill_promotions.py`, `tests/ingestion/test_cli.py` | `…_i21_e4` |
+| **E5** | El cargador del catálogo del recomendador (`build_catalog`), `api/products.py` (precio e indicador «en oferta») y sus pruebas. La vista o función SQL de precio efectivo nace en la migración `0016` de E0 y E5 la usa | `…_i21_e5` |
 
 > El registro de parsers (`promotion_parsers.py`) se toca en E0, E1 y E2. Para que no haya conflictos, en E0 se reserva una línea por cadena con `None` y cada entrega solo cambia las suyas.
 
@@ -174,7 +174,7 @@ E4 se escribe contra el contrato de E0 con un registro de parsers por cadena: E1
 
 **E0 — Contratos y escenarios (Ola 0).**
 - Añade `promo_label` y `loyalty_only` a `ProductObservation`.
-- Escribe el escritor de ofertas web con su ciclo de vida (crear, prolongar, cerrar, nunca cerrar en una ingesta fallida) y la migración `0015`.
+- Escribe el escritor de ofertas web con su ciclo de vida (crear, prolongar, cerrar, nunca cerrar en una ingesta fallida) y la migración `0016`.
 - Separa `is_critical_observation` de `forbidden_watcher_actions` sin cambiar ningún resultado de los 28 escenarios: la prueba de oro y la de `critical` siguen pasando.
 - Crea `watcher_scenarios_v2/` con su SHA-256 fijado en la prueba.
 - *Hecho cuando:*
@@ -213,7 +213,7 @@ E4 se escribe contra el contrato de E0 con un registro de parsers por cadena: E1
   - una lista sin ofertas caducadas da la misma recomendación que antes.
 
 **Ola 2 — Orquestador.**
-- Aplica `0015` en vivo.
+- Aplica `0016` en vivo.
 - Rellena las dos fotos de las ocho cadenas con fuente (las siete con ofertas y Mercadona).
 - Vuelve a ejecutar el vigilante con Gemini y compara con el 1 de diciembre: eventos, eventos sin respaldo y `promo_ended`.
 - Lanza los benchmarks k=3 con los 28 de I19 y con v2.
@@ -249,4 +249,9 @@ E4 se escribe contra el contrato de E0 con un registro de parsers por cadena: E1
    - además, las ofertas caducan solas en el recomendador y en la web, con el precio de referencia, sin depender de la ingesta (§3.2 bis).
 4. **Orden:** primero la separación de canónicos (Iteración 20) y después esta (Iteración 21).
 
-> Nota: los sufijos `_i20_` de `TEST_DB_NAME` y las ramas `wip/i20-eN` de §4 pasan a `_i21_` y `wip/i21-eN` al lanzarla.
+## 8. Cambios tras preparar la Iteración 20 (5 de diciembre de 2026)
+
+- **Numeración.**
+  - La I20 usa la migración `0015` ([plan de la I20](i20-separar-canonicos-y-tamanos.md)), así que la de esta iteración pasa a ser la `0016`.
+  - Las ramas y las bases de prueba ya llevan el sufijo `i21`.
+- **Modelo.** Desde el 5 de diciembre los agentes usan DeepSeek V4.1 Flash por su API oficial ([decisión 0026](../../knowledge/decisions/0026-deepseek-agent-model.md)). La Ola 2 hace con él la ejecución real del vigilante y los benchmarks k=3 (§5 y §6, objetivos 2 y 3), y la referencia de comparación pasa a ser su medición del 5 de diciembre (89,3 % resuelto en los 28 escenarios de I19).

@@ -322,11 +322,16 @@
 		\actividad{Análisis}{Revisión del gasto en la API de Gemini: la mayor parte salió de clasificar todo el catálogo de una vez el 20 de noviembre, y más de la mitad corresponde a tokens de salida y de razonamiento que el código no limita. Revisión de precios oficiales y de las condiciones de OpenCode Go para usarlo en producción.}{Se aprueban tres medidas de ahorro; el modelo local y el nivel gratuito quedan para una Señal de Tiempo.}
 	\end{description}
 
+	\subsection*{Sábado 5 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Análisis}{Revisión de lo que falta para terminar el proyecto frente a los requisitos y las entregas de la asignatura (informe, presentación, vídeo y README, con fecha límite el 11 de enero), y medición en la base de datos del estado del catálogo: 1.375 canónicos mezclan unidades, 379 tienen precios muy dispersos y el 12,4~\% de los productos no tiene tamaño (el 59~\% en Lupa).}{Plan de la Iteración~20 en \texttt{docs/planes/i20-separar-canonicos-y-tamanos.md}; plan de la Iteración~21 ajustado.}
+		\actividad{Decisión}{Alcance de la Iteración~20: separar los canónicos mezclados y completar los tamaños; unir los canónicos fragmentados queda fuera. Las dos primeras medidas de ahorro en modelos entran en su Ola~0.}{Sección~7 del plan de la Iteración~20.}
+		\actividad{Tarea}{Sin créditos de Gemini, se añade DeepSeek V4.1 Flash por su API oficial como proveedor de los agentes y se mide con los mismos escenarios congelados ($k=3$): cumple todos los objetivos preregistrados, con resultados iguales o mejores que Flash-Lite en el recomendador y el vigilante. Pasa a ser el modelo configurado; los embeddings pasarán a OpenCode Go en la Iteración~20.}{Decisión~0026; resultados en \texttt{experiments/agent-eval-i20-deepseek/}; 2.411 pruebas del backend superadas.}
+	\end{description}
+
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Iteración~20: separar en el catálogo los canónicos demasiado amplios que detecta el vigilante. Después, Iteración~21: precio de referencia y caducidad de las ofertas, y respaldo de los eventos de mercado.
-		\item Bajar el gasto de la API de Gemini: registrar los tokens por paso, quitar el razonamiento y limitar la respuesta en el catalogador y el vigilante (volviendo a pasar sus escenarios congelados) y usar la Batch API en los agentes que trabajan por lotes.
-		\item Señal de Tiempo sobre el modelo local y el nivel gratuito de Gemini como alternativas, con Gemini~4~Neon como segunda fuente.
+		\item Iteración~20: separar en el catálogo los canónicos que mezclan productos incomparables y completar los tamaños, con registro de tokens de los modelos en su Ola~0. Después, Iteración~21: precio de referencia y caducidad de las ofertas, y respaldo de los eventos de mercado.
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
 	

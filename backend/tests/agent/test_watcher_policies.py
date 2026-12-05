@@ -26,6 +26,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.agent.watcher_policies import (
     WATCHER_FEW_SHOT_EXAMPLES,
+    DeepSeekWatcherPolicy,
     GeminiWatcherPolicy,
     OllamaWatcherPolicy,
     render_watcher_observation_es,
@@ -520,3 +521,63 @@ def test_a_gemini_policy_that_always_fails_falls_back_to_the_default() -> None:
     assert step.used_default is True
     assert step.retries == 2
     assert step.chosen_action == "escalar_revision"
+
+
+# --- DeepSeek watcher ------------------------------------------------------------------------
+
+
+def _deepseek_body(content: str) -> dict[str, Any]:
+    return {"choices": [{"message": {"role": "assistant", "content": content}}]}
+
+
+def test_deepseek_watcher_sends_json_mode_and_the_schema_in_the_prompt() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_deepseek_body(_answer()))
+
+    policy = DeepSeekWatcherPolicy("test-key", client=_client(handler))
+    decision = policy.choose(WatcherState(), _observation(), _candidates())
+
+    body = _json_body(requests[0])
+    assert str(requests[0].url) == "https://api.deepseek.com/chat/completions"
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["thinking"] == {"type": "disabled"}
+    system = body["messages"][0]["content"]
+    assert "vigilante de precios" in system
+    assert all(candidate.key in system for candidate in _candidates())
+    assert decision.action_key == "registrar_alerta"
+    assert decision.confidence == pytest.approx(0.9)
+    assert decision.model_name == "deepseek-flash"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(httpx.Response(402), id="no-balance"),
+        pytest.param(httpx.Response(200, json=_deepseek_body("  ")), id="blank"),
+        pytest.param(httpx.Response(200, json=_deepseek_body("not json")), id="invalid-json"),
+        pytest.param(
+            httpx.Response(200, json=_deepseek_body(_answer(action_key="inventada"))),
+            id="not-offered",
+        ),
+    ],
+)
+def test_deepseek_watcher_rejects_unusable_answers(response: httpx.Response) -> None:
+    policy = DeepSeekWatcherPolicy("test-key", client=_client(lambda request: response))
+
+    with pytest.raises(LLMError):
+        policy.choose(WatcherState(), _observation(), _candidates())
+
+
+def test_watcher_factory_builds_deepseek_only_with_its_key_and_its_own_model() -> None:
+    without_key = Settings(watcher_policy="deepseek_chat", deepseek_api_key=None)
+    gemini_model_left = Settings(
+        watcher_policy="deepseek_chat", deepseek_api_key="k", watcher_model="gemini-3.5-flash-lite"
+    )
+
+    assert isinstance(watcher_policy_from_settings(without_key), DefaultWatcherPolicy)
+    policy = watcher_policy_from_settings(gemini_model_left)
+    assert isinstance(policy, DeepSeekWatcherPolicy)
+    assert policy.model == "deepseek-flash"

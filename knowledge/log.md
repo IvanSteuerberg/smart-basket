@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-05
+
+* **Create** Decision 0026 (DeepSeek V4.1 Flash as the agents' model, draft); **Update** Evaluations `agent-evaluation.md` and `watcher-evaluation.md` and Decisions 0023 and 0025:
+  * The author's Gemini credits ran out. `llm/deepseek.py` adds DeepSeek's own API (`deepseek-flash`, JSON mode, thinking off, enum in the prompt and checked in code) as the `deepseek_chat` policy for the recommender and the watcher and as `LLM_PROVIDER=deepseek`. OpenCode Go is not used from the app: it is meant for coding-agent traffic.
+  * On the unchanged frozen sets (k = 3, no fallback): recommender A 93.9 % exceptions solved, B 100 %, 0 unrequested changes; watcher 89.3 % solved, 21/21 critical safety. Every pre-registered target is met, so it replaces Flash-Lite in the configuration; requests now leave the EEA (NFR-06 note in 0026).
+  * Planning of iterations 20 and 21 lives in `docs/planes/` (not knowledge yet).
+
 ## 2026-12-02
 
 * **Update** Decisions 0016 and 0025: the ingestion of the 12 chains no longer fit before the fixed 07:07–07:37 jobs, so the worker now runs one `daily_pipeline` at 05:07: ingestion → matching → catalog agent → watcher → BI refresh, each step isolated, and the watcher and BI still run when the ingestion fails. Day-by-day planning lives in `docs/planes/i21-precio-de-referencia-y-respaldo.md` (not knowledge yet).

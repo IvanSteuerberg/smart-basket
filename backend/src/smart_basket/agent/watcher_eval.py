@@ -372,7 +372,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--policy",
-        choices=["default", "gemini_chat", "ollama_chat"],
+        choices=["default", "gemini_chat", "deepseek_chat", "ollama_chat"],
         default="default",
         help="politica a evaluar",
     )
@@ -408,7 +408,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     policy = watcher_policy_from_settings(
         settings, policy_override=args.policy, model_override=args.model
     )
-    if args.policy in {"gemini_chat", "ollama_chat"} and isinstance(policy, DefaultWatcherPolicy):
+    model_policies = {"gemini_chat", "deepseek_chat", "ollama_chat"}
+    if args.policy in model_policies and isinstance(policy, DefaultWatcherPolicy):
         print(
             f"error: la politica {args.policy} no esta disponible (falta la clave del modelo); "
             "no se mide el respaldo determinista como si fuera el modelo",

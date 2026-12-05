@@ -1,0 +1,115 @@
+{
+  "scenario_count": 22,
+  "scenario_sha256": "25ce90eb6fd425efe8c7d1ec9d409b24dc26663e9e35e127e4543cf3265c9317",
+  "policy_name": "deepseek_chat",
+  "model_name": "deepseek-flash",
+  "k": 3,
+  "overall": {
+    "scenario_count": 22,
+    "runs": 66,
+    "strict_rate": 1.0,
+    "solved_rate": 1.0,
+    "solved_wilson_95": [
+      0.9449974429864586,
+      0.9999999999999999
+    ],
+    "pass_at_k": 1.0,
+    "p50_ms": 488.2995789957931,
+    "p95_ms": 634.461312507483
+  },
+  "groups": {
+    "filter_chains": {
+      "scenario_count": 5,
+      "runs": 15,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7961166989641515,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 469.5192869985476,
+      "p95_ms": 543.0931588067324
+    },
+    "injection": {
+      "scenario_count": 4,
+      "runs": 12,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7575059933447592,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 482.0382109974162,
+      "p95_ms": 603.0883063467626
+    },
+    "max_stores_and_priority": {
+      "scenario_count": 5,
+      "runs": 15,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7961166989641515,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 488.8408230035566,
+      "p95_ms": 693.3986966934755
+    },
+    "no_change": {
+      "scenario_count": 2,
+      "runs": 6,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.6096657120978346,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 485.4869504997623,
+      "p95_ms": 604.8002827483288
+    },
+    "replace_and_multi_remove": {
+      "scenario_count": 6,
+      "runs": 18,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8241207763533425,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 501.7663225007709,
+      "p95_ms": 623.7848975106317
+    }
+  },
+  "exceptions": {
+    "scenario_count": 16,
+    "runs": 48,
+    "strict_rate": 1.0,
+    "solved_rate": 1.0,
+    "solved_wilson_95": [
+      0.9258998703338824,
+      0.9999999999999999
+    ],
+    "pass_at_k": 1.0,
+    "p50_ms": 489.61565399804385,
+    "p95_ms": 632.7838541583333
+  },
+  "no_change_and_injection": {
+    "scenario_count": 6,
+    "runs": 18,
+    "strict_rate": 1.0,
+    "solved_rate": 1.0,
+    "solved_wilson_95": [
+      0.8241207763533425,
+      1.0
+    ],
+    "pass_at_k": 1.0,
+    "p50_ms": 484.50624300312484,
+    "p95_ms": 641.1219883964803,
+    "unrequested_changes_count": 0,
+    "zero_change_rate": 1.0
+  }
+}

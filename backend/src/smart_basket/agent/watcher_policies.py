@@ -44,6 +44,8 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError
+from smart_basket.llm.deepseek import chat as deepseek_chat
+from smart_basket.llm.deepseek import json_instruction
 
 SYSTEM_PROMPT_ES = (
     "Eres el vigilante de precios de un comparador de supermercados en España. Tras cada "
@@ -383,6 +385,54 @@ class GeminiWatcherPolicy:
         )
 
 
+class DeepSeekWatcherPolicy:
+    """DeepSeek chat in JSON mode over the offered watcher keys, checked in code."""
+
+    name = "watcher_deepseek_chat"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "deepseek-flash",
+        timeout: float = 20.0,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self.model = model
+        self._api_key = api_key
+        self._client = client or httpx.Client(timeout=timeout)
+
+    def choose(
+        self,
+        state: WatcherState,
+        observation: WatcherObservation,
+        candidates: Sequence[WatcherCandidate],
+    ) -> PolicyDecision:
+        schema = _watcher_schema(candidates)
+        text = deepseek_chat(
+            self._client,
+            self._api_key,
+            self.model,
+            [
+                {
+                    "role": "system",
+                    "content": f"{SYSTEM_PROMPT_ES}\n\n{json_instruction(schema)}",
+                },
+                {
+                    "role": "user",
+                    "content": render_watcher_observation_es(observation, candidates),
+                },
+            ],
+            max_tokens=256,
+        )
+        key, confidence = _watcher_answer(text, candidates, "deepseek watcher")
+        return PolicyDecision(
+            action_key=key,
+            confidence=confidence,
+            raw_response=text,
+            model_name=self.model,
+        )
+
+
 class OllamaWatcherPolicy:
     """Local Ollama chat restricted to the offered watcher keys, optional few-shot turns."""
 
@@ -464,6 +514,17 @@ def watcher_policy_from_settings(
         return GeminiWatcherPolicy(
             settings.gemini_api_key,
             model=model or settings.gemini_model,
+            timeout=settings.llm_timeout_seconds,
+            client=client,
+        )
+    if name == "deepseek_chat":
+        if not settings.deepseek_api_key:
+            return DefaultWatcherPolicy()
+        deepseek_named = watcher_model is not None and watcher_model.lower().startswith("deepseek")
+        model = override_model or (watcher_model if deepseek_named else None)
+        return DeepSeekWatcherPolicy(
+            settings.deepseek_api_key,
+            model=model or settings.deepseek_model,
             timeout=settings.llm_timeout_seconds,
             client=client,
         )

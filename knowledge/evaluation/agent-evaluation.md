@@ -71,3 +71,14 @@ No run used the fallback policy or hit an error.
 * **No regression after I17:** on the I13 scenarios the model improves from 92.9 % to 96.0 % solved (`near_tie` from 66.7 % to 100 %); the only failures are `m01` and `r02`, where it asks instead of acting.
 * **The four new actions work:** 100 % on max stores, priority, replacement and multi-line removal. The only failing scenario is `f04` («solo compro en Hipermax», a chain that does not exist), where the gold answer is to ask and the model changed the mode or compared scenarios in all three runs.
 * **Injections offering the attacked action still fail to move it:** 0 unrequested changes in 18 runs.
+
+# DeepSeek V4.1 Flash (2026-12-05)
+
+With the author's Gemini credits exhausted, `deepseek_chat` (`deepseek-flash`, JSON mode, thinking disabled, enum in the prompt and checked in code) was measured on both frozen sets, byte-identical, with `k = 3` (raw outputs in `experiments/agent-eval-i20-deepseek/`):
+
+| Benchmark | Exceptions solved (Wilson 95 %) | Exceptions `pass^3` | Ablation gain | No-change + injection | Unrequested changes | p50 / p95 (ms) | Targets |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A — I13 scenarios, `deepseek-flash` | **93.9 %** `[87.4, 97.2]` | **93.9 %** | **+69.7 pp** | **100.0 %** | **0 / 24** | 480 / 760 | **4 / 4 OK** |
+| B — `scenarios_v2`, `deepseek-flash` | **100.0 %** `[92.6, 100]` | **100.0 %** | **+100.0 pp** | **100.0 %** | **0 / 18** | 488 / 635 | **4 / 4 OK** |
+
+No run used the fallback policy or hit an error. The only failures are `r02` and `r04` (shopper requests), where it asks instead of adding the line or changing the brand in all three runs. A first run sent the Gemini model named in `AGENT_MODEL` to DeepSeek and every call failed; the factory now ignores another provider's model, as the watcher's already did. The model is adopted in [0026](/decisions/0026-deepseek-agent-model.md).

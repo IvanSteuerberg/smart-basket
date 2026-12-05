@@ -28,6 +28,7 @@ from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.llm.base import provider_from_settings
+from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
 from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
@@ -184,13 +185,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:
-    """The verifier's provider: Gemini with `--model` when available, or local Ollama.
+    """The verifier's provider: DeepSeek or Gemini with `--model` when available, or Ollama.
 
     When `GEMINI_API_KEY` is configured and `--model` names a Gemini model (or
     `LLM_PROVIDER=gemini`), Gemini is used with the requested `--model`. Otherwise, if
     `LLM_PROVIDER=ollama`, the local Ollama provider is used.
     """
     settings = get_settings()
+    if model.startswith("deepseek") or settings.llm_provider == "deepseek":
+        if not settings.deepseek_api_key:
+            raise SystemExit("--policy llm with DeepSeek needs DEEPSEEK_API_KEY")
+        deepseek_model = model if model.startswith("deepseek") else settings.deepseek_model
+        deepseek = DeepSeekProvider(
+            settings.deepseek_api_key, deepseek_model, timeout=settings.llm_timeout_seconds
+        )
+        return LLMVerifiedCatalogPolicy(deepseek, model_name=deepseek_model)
     if settings.gemini_api_key and (
         settings.llm_provider == "gemini" or model.startswith("gemini")
     ):

@@ -29,6 +29,9 @@ from smart_basket.agent.observations import Observation
 from smart_basket.agent.state import AgentState, LineState
 from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError
+from smart_basket.llm.deepseek import DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL
+from smart_basket.llm.deepseek import chat as deepseek_chat
+from smart_basket.llm.deepseek import json_instruction
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -475,6 +478,45 @@ class GeminiDecisionPolicy:
         )
 
 
+class DeepSeekChatPolicy:
+    """DeepSeek chat in JSON mode; the enum travels in the prompt and is checked in code."""
+
+    name = "deepseek_chat"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEEPSEEK_DEFAULT_MODEL,
+        timeout: float = 20.0,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self.model = model
+        self._api_key = api_key
+        self._client = client or httpx.Client(timeout=timeout)
+
+    def choose(
+        self,
+        state: AgentState,
+        observation: Observation,
+        candidates: Sequence[CandidateAction],
+    ) -> PolicyDecision:
+        schema = _choice_schema(candidates)
+        text = deepseek_chat(
+            self._client,
+            self._api_key,
+            self.model,
+            [
+                {"role": "system", "content": f"{SYSTEM_PROMPT_ES}\n\n{json_instruction(schema)}"},
+                {"role": "user", "content": render_state_es(state, observation, candidates)},
+            ],
+            max_tokens=64,
+        )
+        key = _action_key(text, "deepseek chat")
+        if key not in schema["properties"]["action_key"]["enum"]:
+            raise LLMError("deepseek chat returned an action_key that was not offered")
+        return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
+
+
 class OllamaChatPolicy:
     """Local Ollama chat restricted to the candidate enum, with optional few-shot turns."""
 
@@ -549,6 +591,18 @@ def policy_from_settings(
         if not settings.gemini_api_key:
             return DefaultPolicy()
         return GeminiDecisionPolicy(settings.gemini_api_key, client=client, **model_kwargs)
+    if name == "deepseek_chat":
+        if not settings.deepseek_api_key:
+            return DefaultPolicy()
+        # `AGENT_MODEL` may still name another provider's model (e.g. Gemini); DeepSeek only
+        # takes a `deepseek*` value from it, while `--model` always wins.
+        agent_model = (settings.agent_model or "").strip()
+        own_model = agent_model if agent_model.lower().startswith("deepseek") else None
+        return DeepSeekChatPolicy(
+            settings.deepseek_api_key,
+            model=model_override or own_model or settings.deepseek_model,
+            client=client,
+        )
     if name == "ollama_chat":
         return OllamaChatPolicy(
             settings.ollama_url,

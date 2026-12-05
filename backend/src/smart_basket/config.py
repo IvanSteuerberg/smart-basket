@@ -20,11 +20,13 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Europe/Madrid"
 
-    llm_provider: Literal["ollama", "gemini", "none"] = "ollama"
+    llm_provider: Literal["ollama", "gemini", "deepseek", "none"] = "ollama"
     ollama_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen3.5:0.8b"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+    deepseek_api_key: str | None = None
+    deepseek_model: str = "deepseek-flash"
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.

@@ -57,6 +57,7 @@ Engineering knowledge for Smart Basket, structured as an [Open Knowledge Format]
 * [0023 Recommender agent model selection](/decisions/0023-recommender-agent-model.md) - Gemini 3.5 Flash-Lite selected for the recommender agent's perceive-act loop after passing all four pre-registered ADR 0022 targets (92.9 % exceptions, 100 % zero-change on safety, +68.7 pp over ablation); DefaultPolicy stays as degraded fallback.
 * [0024 Dia ingestion adapter and Catalog Agent foundation](/decisions/0024-dia-ingestion-and-catalog-agent.md) - Multi-chain postal_code ingestion, Dia plp-insight adapter with headed Playwright transport, 768-dim pgvector HNSW embeddings, and Catalog Agent on the shared ADR 0022 harness.
 * [0025 Price watcher agent](/decisions/0025-price-watcher-agent.md) - Deterministic SQL detector plus a model that classifies each price anomaly with five closed actions under code-enforced risk guards; writes only its own table and feeds the anomalies API and the BI market cards; Gemini 3.5 Flash-Lite selected.
+* [0026 DeepSeek V4.1 Flash as the agents' model](/decisions/0026-deepseek-agent-model.md) - The recommender agent, the watcher and the LLM provider move from Gemini 3.5 Flash-Lite to `deepseek-flash` through DeepSeek's own API after meeting every pre-registered target on the same frozen scenarios; Gemini stays available.
 
 ## Evaluation
 
