@@ -39,8 +39,7 @@ from smart_basket.agent.catalog_split import (
     detect_broad_canonicals,
     plan_unit_split,
     run_unit_splits,
-    undo_run,
-    undo_split,
+    undo_split_detail,
 )
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
@@ -234,8 +233,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{args.chain}: {len(sample)} products sampled for audit")
     elif args.command == "split-units":
         # I20 E2
+        error_message: str | None = None
         with session_scope() as session:
-            detected = detect_broad_canonicals(session, limit=args.limit)
+            detected = detect_broad_canonicals(session)
             counts: dict[str, int] = {}
             for canonical in detected:
                 counts[canonical.classification.value] = (
@@ -247,7 +247,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"price_spread={counts.get(BroadClass.PRICE_SPREAD.value, 0)}"
             )
             if args.canonical_id is not None:
-                results = _split_one(session, args.canonical_id, dry_run=args.dry_run)
+                try:
+                    results = _split_one(session, args.canonical_id, dry_run=args.dry_run)
+                except ValueError as error:
+                    results = []
+                    error_message = str(error)
             else:
                 results = run_unit_splits(session, limit=args.limit, dry_run=args.dry_run)
             for result in results:
@@ -257,32 +261,46 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"canonical {result.plan.source_canonical_id}: split {split_id} "
                     f"into {', '.join(labels)} ({result.moved_products} products moved)"
                 )
-            run_id = None
-            if not args.dry_run:
-                run_id = session.execute(
-                    text(
-                        "select id from agent_run where agent_name = 'catalog_split' "
-                        "order by created_at desc, id desc limit 1"
-                    )
-                ).scalar_one_or_none()
             created = sum(len(result.created_canonical_ids) for result in results)
             moved = sum(result.moved_products for result in results)
-            print(
+            summary = (
                 f"split {len(results)} canonicals, created {created} children, "
-                f"moved {moved} products, run_id {run_id}"
+                f"moved {moved} products"
             )
+            run_id = next((result.run_id for result in results if result.run_id is not None), None)
+            if run_id is not None:
+                summary += f", run_id {run_id}"
+            print(summary)
+        if error_message is not None:
+            print(f"split-units: {error_message}", file=sys.stderr)
+            return 1
         return 0
     elif args.command == "undo-split":
         # I20 E2
         with session_scope() as session:
             try:
                 if args.split_id is not None:
-                    restored = undo_split(session, args.split_id)
+                    details = [undo_split_detail(session, args.split_id)]
                 else:
-                    restored = undo_run(session, UUID(args.run_id))
+                    split_ids = (
+                        session.execute(
+                            text(
+                                "select id from canonical_split "
+                                "where run_id = :run and undone_at is null order by id desc"
+                            ),
+                            {"run": UUID(args.run_id)},
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    details = [undo_split_detail(session, split_id) for split_id in split_ids]
             except ValueError as error:
                 raise SystemExit(str(error)) from error
+        restored = sum(detail.products_returned for detail in details)
+        kept_active = sorted({child for detail in details for child in detail.kept_active})
         print(f"products restored: {restored}")
+        if kept_active:
+            print(f"kept active: {', '.join(str(child) for child in kept_active)}")
         return 0
     elif args.command == "split-segments":
         # I20 E3
@@ -337,7 +355,7 @@ def _split_one(session, canonical_id: int, *, dry_run: bool):
         trace.update_run(
             session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
         )
-        raise SystemExit(str(error)) from error
+        raise
     trace.append_step(
         session,
         run_id=run_id,

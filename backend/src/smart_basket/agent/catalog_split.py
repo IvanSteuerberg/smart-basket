@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -20,6 +21,7 @@ from statistics import median
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from smart_basket.agent import trace
@@ -83,13 +85,42 @@ class SplitResult:
     created_canonical_ids: tuple[int, ...]
     moved_products: int
     conflicts: tuple[str, ...] = ()  # why something was not moved (protected review, ean...)
+    run_id: UUID | None = None  # the agent run that produced the split, when there is one
 
 
-def detect_broad_canonicals(session: Session, *, limit: int | None = None) -> list[BroadCanonical]:
-    """Classify canonicals whose products mix units or span a wide price-per-unit ratio."""
-    rows = session.execute(
-        text(
-            """
+@dataclass(frozen=True, slots=True)
+class UndoResult:
+    products_returned: int
+    kept_active: tuple[int, ...] = ()  # children that stay active because they kept products
+
+
+def detect_broad_canonicals(
+    session: Session,
+    *,
+    limit: int | None = None,
+    classes: Collection[BroadClass] | None = None,
+) -> list[BroadCanonical]:
+    """Classify canonicals whose products mix units or span a wide price-per-unit ratio.
+
+    `classes` filters the classifications inside the query, before `limit` cuts the result.
+    """
+    selected = None if classes is None else {BroadClass(value) for value in classes}
+    conditions: list[str] = []
+    parameters: dict[str, object] = {
+        "min_products": MIN_PRODUCTS_FOR_SPREAD,
+        "ratio": PRICE_SPREAD_RATIO,
+    }
+    if selected is None or BroadClass.MIXED_UNITS in selected:
+        conditions.append("a.distinct_units > 1")
+    if selected is None or BroadClass.PRICE_SPREAD in selected:
+        conditions.append(
+            "(a.distinct_units <= 1 and a.product_count >= :min_products "
+            "and s.prices >= :min_products and s.p10 is not null and s.p10 <> 0 "
+            "and s.p90 / s.p10 > :ratio)"
+        )
+    if not conditions:
+        return []
+    query = f"""
             with active as (
                 select cp.id, cp.canonical_id, cp.base_unit
                 from chain_product cp
@@ -134,10 +165,13 @@ def detect_broad_canonicals(session: Session, *, limit: int | None = None) -> li
             from aggregates a
             join canonical_product c on c.id = a.canonical_id
             left join spreads s on s.canonical_id = a.canonical_id
-            where c.merged_into is null
+            where c.merged_into is null and ({" or ".join(conditions)})
+            order by a.product_count desc, c.id
             """
-        )
-    ).all()
+    if limit is not None:
+        query += " limit :limit"
+        parameters["limit"] = limit
+    rows = session.execute(text(query), parameters).all()
 
     detected: list[BroadCanonical] = []
     for row in rows:
@@ -167,8 +201,6 @@ def detect_broad_canonicals(session: Session, *, limit: int | None = None) -> li
             )
         )
     detected.sort(key=lambda canonical: (-canonical.product_count, canonical.canonical_id))
-    if limit is not None:
-        detected = detected[:limit]
     return detected
 
 
@@ -356,6 +388,7 @@ def apply_split(
             plan=plan,
             created_canonical_ids=(),
             moved_products=moved_products,
+            run_id=run_id,
         )
 
     source = session.execute(
@@ -366,12 +399,14 @@ def apply_split(
     ).one()
     children: list[dict[str, object]] = []
     created_ids: list[int] = []
+    moved_total = 0
+    split_id: int | None = None
     with session.begin_nested():
         for group in moves:
             unit = _group_unit(session, group.product_ids)
             name = f"{source.name} — {group.label}"
             variant_key = _child_variant_key(source.variant_key, plan.kind, unit, group.label)
-            child_id, created = _resolve_child(
+            child_id, prior = _resolve_child(
                 session,
                 category_id=source.category_id,
                 name=name,
@@ -379,57 +414,78 @@ def apply_split(
                 base_unit=unit,
                 product_ids=group.product_ids,
                 target_canonical_id=group.target_canonical_id,
+                source_canonical_id=plan.source_canonical_id,
             )
-            if created:
-                created_ids.append(child_id)
-            else:
+            # A product may have left the source between the plan and the update; only the
+            # products actually returned here are movers and only they belong in `children`.
+            moved_ids = (
                 session.execute(
-                    text("update canonical_product set merged_into = null where id = :id"),
-                    {"id": child_id},
+                    text(
+                        "update chain_product set canonical_id = :child "
+                        "where id = any(:ids) and canonical_id = :source returning id"
+                    ),
+                    {
+                        "child": child_id,
+                        "ids": list(group.product_ids),
+                        "source": plan.source_canonical_id,
+                    },
                 )
-            session.execute(
-                text(
-                    "update chain_product set canonical_id = :child "
-                    "where id = any(:ids) and canonical_id = :source"
-                ),
-                {
-                    "child": child_id,
-                    "ids": list(group.product_ids),
-                    "source": plan.source_canonical_id,
-                },
+                .scalars()
+                .all()
             )
+            if not moved_ids:
+                if prior == "new":
+                    session.execute(
+                        text("delete from canonical_product where id = :id"), {"id": child_id}
+                    )
+                continue
+            if prior == "new":
+                created_ids.append(child_id)
+            elif prior == "merged":
+                # Reused after an undone split: unmerge and refresh it like a new child.
+                _refresh_child(session, child_id, base_unit=unit, product_ids=tuple(moved_ids))
+            moved_total += len(moved_ids)
             children.append(
                 {
                     "canonical_id": child_id,
-                    "created": created,
-                    "product_ids": sorted(group.product_ids),
+                    "created": prior == "new",
+                    "prior": prior,
+                    "product_ids": sorted(moved_ids),
                 }
             )
-        split_id = session.execute(
-            text(
-                "insert into canonical_split "
-                "  (source_canonical_id, kind, run_id, children, reason) "
-                "values (:source, :kind, :run, cast(:children as jsonb), :reason) returning id"
-            ),
-            {
-                "source": plan.source_canonical_id,
-                "kind": plan.kind.value,
-                "run": run_id,
-                "children": json.dumps(children, ensure_ascii=False),
-                "reason": plan.reason,
-            },
-        ).scalar_one()
+        if children:
+            split_id = session.execute(
+                text(
+                    "insert into canonical_split "
+                    "  (source_canonical_id, kind, run_id, children, reason) "
+                    "values (:source, :kind, :run, cast(:children as jsonb), :reason) "
+                    "returning id"
+                ),
+                {
+                    "source": plan.source_canonical_id,
+                    "kind": plan.kind.value,
+                    "run": run_id,
+                    "children": json.dumps(children, ensure_ascii=False),
+                    "reason": plan.reason,
+                },
+            ).scalar_one()
 
     return SplitResult(
         split_id=split_id,
         plan=plan,
         created_canonical_ids=tuple(created_ids),
-        moved_products=moved_products,
+        moved_products=moved_total,
+        run_id=run_id,
     )
 
 
 def undo_split(session: Session, split_id: int) -> int:
     """Reverse one split and return how many products went back to the source canonical."""
+    return undo_split_detail(session, split_id).products_returned
+
+
+def undo_split_detail(session: Session, split_id: int) -> UndoResult:
+    """Reverse one split, reporting the products returned and the children kept active."""
     row = session.execute(
         text("select source_canonical_id, children, undone_at from canonical_split where id = :id"),
         {"id": split_id},
@@ -437,13 +493,36 @@ def undo_split(session: Session, split_id: int) -> int:
     if row is None:
         raise ValueError(f"split {split_id} does not exist")
     if row.undone_at is not None:
-        return 0
+        return UndoResult(0)
 
     source = row.source_canonical_id
+    source_state = session.execute(
+        text("select merged_into from canonical_product where id = :id"), {"id": source}
+    ).one()
+    if source_state.merged_into is not None:
+        raise ValueError(
+            f"source canonical {source} is merged; undo the split that merged it first"
+        )
+    for child in row.children:
+        child_id = child["canonical_id"]
+        if child_id == source:
+            continue
+        nested = session.execute(
+            text(
+                "select id from canonical_split "
+                "where source_canonical_id = :child and undone_at is null and id <> :split"
+            ),
+            {"child": child_id, "split": split_id},
+        ).scalar_one_or_none()
+        if nested is not None:
+            raise ValueError(f"child canonical {child_id} has active split {nested}; undo it first")
+
     restored = 0
+    kept_active: list[int] = []
     with session.begin_nested():
         for child in row.children:
             child_id = child["canonical_id"]
+            prior = child.get("prior") or "new"
             product_ids = child.get("product_ids") or []
             if product_ids:
                 restored += len(
@@ -457,16 +536,30 @@ def undo_split(session: Session, split_id: int) -> int:
                     .scalars()
                     .all()
                 )
-            if child_id != source:
-                session.execute(
-                    text("update canonical_product set merged_into = :source where id = :id"),
-                    {"source": source, "id": child_id},
-                )
+            if child_id == source:
+                continue
+            has_products = session.execute(
+                text("select exists (select 1 from chain_product where canonical_id = :id)"),
+                {"id": child_id},
+            ).scalar_one()
+            if prior == "active":
+                # A pre-existing canonical was never merged: it always stays active.
+                if has_products:
+                    kept_active.append(child_id)
+                continue
+            if has_products:
+                # It gained products the split did not move: keep it active and report it.
+                kept_active.append(child_id)
+                continue
+            session.execute(
+                text("update canonical_product set merged_into = :source where id = :id"),
+                {"source": source, "id": child_id},
+            )
         session.execute(
             text("update canonical_split set undone_at = now() where id = :id"),
             {"id": split_id},
         )
-    return restored
+    return UndoResult(restored, tuple(sorted(kept_active)))
 
 
 def undo_run(session: Session, run_id: UUID) -> int:
@@ -485,11 +578,7 @@ def run_unit_splits(
     session: Session, *, limit: int | None = None, dry_run: bool = False
 ) -> list[SplitResult]:
     """Detect broad canonicals, plan and apply a unit split for each one."""
-    detected = [
-        canonical
-        for canonical in detect_broad_canonicals(session, limit=limit)
-        if canonical.classification is BroadClass.MIXED_UNITS
-    ]
+    detected = detect_broad_canonicals(session, limit=limit, classes={BroadClass.MIXED_UNITS})
     run_id = (
         None
         if dry_run
@@ -509,7 +598,7 @@ def run_unit_splits(
         steps += 1
         try:
             result = apply_split(session, plan, run_id=run_id, dry_run=dry_run)
-        except ValueError as error:
+        except (ValueError, DBAPIError) as error:
             if run_id is not None:
                 trace.append_step(
                     session,
@@ -603,19 +692,45 @@ def _resolve_child(
     base_unit: str | None,
     product_ids: tuple[int, ...],
     target_canonical_id: int | None,
-) -> tuple[int, bool]:
-    """Return the child canonical id and whether it had to be created."""
+    source_canonical_id: int,
+) -> tuple[int, str]:
+    """Return the child canonical id and how it is reached: `new`, `merged` or `active`.
+
+    `merged` reuses a canonical whose own split was undone (it was merged into the source);
+    `active` reuses an active canonical that is the same product. Anything else is an error.
+    """
     if target_canonical_id is not None:
-        return target_canonical_id, False
+        target = session.execute(
+            text(
+                "select category_id, base_unit, merged_into from canonical_product where id = :id"
+            ),
+            {"id": target_canonical_id},
+        ).one_or_none()
+        if target is None:
+            raise ValueError(f"target canonical {target_canonical_id} does not exist")
+        if target.category_id != category_id:
+            raise ValueError(f"target canonical {target_canonical_id} is in another category")
+        if target.base_unit != base_unit:
+            raise ValueError(f"target canonical {target_canonical_id} has another unit")
+        if target.merged_into is None:
+            return target_canonical_id, "active"
+        if target.merged_into == source_canonical_id:
+            return target_canonical_id, "merged"
+        raise ValueError(f"target canonical {target_canonical_id} is merged into another canonical")
+
     existing = session.execute(
         text(
-            "select id from canonical_product "
+            "select id, base_unit, merged_into from canonical_product "
             "where category_id = :category and name = :name and variant_key = :variant"
         ),
         {"category": category_id, "name": name, "variant": variant_key},
-    ).scalar_one_or_none()
+    ).one_or_none()
     if existing is not None:
-        return existing, False
+        if existing.merged_into == source_canonical_id:
+            return existing.id, "merged"
+        if existing.merged_into is None and existing.base_unit == base_unit:
+            return existing.id, "active"
+        raise ValueError(f"canonical {existing.id} cannot be reused as a child of the source")
     default_quantity = _default_quantity(session, product_ids)
     embedding, embedding_model = _average_embedding(session, product_ids)
     child_id = session.execute(
@@ -636,7 +751,28 @@ def _resolve_child(
             "model": embedding_model,
         },
     ).scalar_one()
-    return child_id, True
+    return child_id, "new"
+
+
+def _refresh_child(
+    session: Session, child_id: int, *, base_unit: str | None, product_ids: tuple[int, ...]
+) -> None:
+    """Unmerge a reused child and refresh its derived fields from the products it now holds."""
+    embedding, embedding_model = _average_embedding(session, product_ids)
+    session.execute(
+        text(
+            "update canonical_product set merged_into = null, base_unit = :unit, "
+            "default_quantity = :quantity, embedding = cast(:vec as vector), "
+            "embedding_model = :model where id = :id"
+        ),
+        {
+            "id": child_id,
+            "unit": base_unit,
+            "quantity": _default_quantity(session, product_ids),
+            "vec": embedding,
+            "model": embedding_model,
+        },
+    )
 
 
 def _default_quantity(session: Session, product_ids: tuple[int, ...]) -> Decimal | None:
@@ -650,7 +786,8 @@ def _default_quantity(session: Session, product_ids: tuple[int, ...]) -> Decimal
     values = [Decimal(str(value)) for value in quantities if value is not None]
     if not values:
         return None
-    return Decimal(str(median(values))).quantize(Decimal("0.0001"))
+    quantized = Decimal(str(median(values))).quantize(Decimal("0.0001"))
+    return quantized if quantized > 0 else None
 
 
 def _average_embedding(
@@ -681,11 +818,13 @@ def _validate_child_identities(session: Session, plan: SplitPlan, source: object
     identities: set[tuple[str, str]] = set()
     targets: set[int] = set()
     source_identity = (source.name, source.variant_key)
+    source_id = plan.source_canonical_id
     for group in plan.groups:
         if group.keeps_source:
             continue
+        unit = _group_unit(session, group.product_ids)
         if group.target_canonical_id is not None:
-            if group.target_canonical_id == plan.source_canonical_id:
+            if group.target_canonical_id == source_id:
                 errors.append("a child group cannot target the source canonical")
                 continue
             if group.target_canonical_id in targets:
@@ -694,7 +833,7 @@ def _validate_child_identities(session: Session, plan: SplitPlan, source: object
             targets.add(group.target_canonical_id)
             target = session.execute(
                 text(
-                    "select category_id, name, variant_key, merged_into "
+                    "select category_id, name, variant_key, base_unit, merged_into "
                     "from canonical_product where id = :id"
                 ),
                 {"id": group.target_canonical_id},
@@ -705,8 +844,12 @@ def _validate_child_identities(session: Session, plan: SplitPlan, source: object
                 errors.append(
                     f"target canonical {group.target_canonical_id} is in another category"
                 )
-            elif target.merged_into is not None:
-                errors.append(f"target canonical {group.target_canonical_id} is merged")
+            elif target.merged_into is not None and target.merged_into != source_id:
+                errors.append(
+                    f"target canonical {group.target_canonical_id} is merged into another canonical"
+                )
+            elif target.base_unit != unit:
+                errors.append(f"target canonical {group.target_canonical_id} has another unit")
             else:
                 identity = (target.name, target.variant_key)
                 if identity in identities:
@@ -716,7 +859,6 @@ def _validate_child_identities(session: Session, plan: SplitPlan, source: object
                     )
                 identities.add(identity)
             continue
-        unit = _group_unit(session, group.product_ids)
         name = f"{source.name} — {group.label}"
         variant_key = _child_variant_key(source.variant_key, plan.kind, unit, group.label)
         identity = (name, variant_key)
@@ -725,4 +867,21 @@ def _validate_child_identities(session: Session, plan: SplitPlan, source: object
         elif identity in identities:
             errors.append(f"two children would share the identity {name!r} / {variant_key!r}")
         identities.add(identity)
+        existing = session.execute(
+            text(
+                "select id, base_unit, merged_into from canonical_product "
+                "where category_id = :category and name = :name and variant_key = :variant"
+            ),
+            {
+                "category": source.category_id,
+                "name": name,
+                "variant": variant_key,
+            },
+        ).one_or_none()
+        if existing is None:
+            continue
+        if existing.merged_into is not None and existing.merged_into != source_id:
+            errors.append(f"canonical {existing.id} ({name!r}) is merged into another canonical")
+        elif existing.merged_into is None and existing.base_unit != unit:
+            errors.append(f"canonical {existing.id} ({name!r}) has another unit")
     return errors

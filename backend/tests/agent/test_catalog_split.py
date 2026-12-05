@@ -6,6 +6,7 @@ pgvector. Names and prices are synthetic.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -14,8 +15,10 @@ from decimal import Decimal
 import pytest
 from alembic import command
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from smart_basket.agent import catalog_split
 from smart_basket.agent.catalog_split import (
     BroadClass,
     SplitGroup,
@@ -27,6 +30,7 @@ from smart_basket.agent.catalog_split import (
     run_unit_splits,
     undo_run,
     undo_split,
+    undo_split_detail,
     validate_plan,
 )
 from smart_basket.db.migrate import alembic_config
@@ -770,6 +774,209 @@ def test_child_default_quantity_is_the_median(db: World) -> None:
 
     child = _canonical_row(db.session, result.created_canonical_ids[0])
     assert child.default_quantity == Decimal("2.0000")
+
+
+def test_reusing_an_active_child_keeps_its_own_products_on_undo(db: World) -> None:
+    canonical, product_ids = _mixed_canonical(db)
+    child = add_canonical(db, "Detergente — líquido", base_unit="l", variant_key="formato:volumen")
+    own = add_product(
+        db,
+        "det-own",
+        "Detergente líquido propio",
+        canonical_id=child,
+        base_quantity=Decimal("2"),
+        base_unit="l",
+    )
+
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+    result = apply_split(db.session, plan)
+
+    assert child not in result.created_canonical_ids
+    mapping = _product_canonicals(db.session, product_ids[3:5])
+    assert [mapping[product_id][0] for product_id in product_ids[3:5]] == [child, child]
+
+    detail = undo_split_detail(db.session, result.split_id)
+
+    assert detail.products_returned == 3
+    assert child in detail.kept_active
+    assert _product_canonicals(db.session, [own])[own][0] == child
+    assert _canonical_row(db.session, child).merged_into is None
+
+
+def test_new_child_with_a_later_product_stays_active_on_undo(db: World) -> None:
+    canonical, product_ids = _mixed_canonical(db)
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+    result = apply_split(db.session, plan)
+    litre_child = _product_canonicals(db.session, (product_ids[3],))[product_ids[3]][0]
+    later = add_product(
+        db,
+        "det-later",
+        "Detergente líquido posterior",
+        canonical_id=litre_child,
+        base_quantity=Decimal("1"),
+        base_unit="l",
+    )
+
+    detail = undo_split_detail(db.session, result.split_id)
+
+    assert litre_child in detail.kept_active
+    assert _canonical_row(db.session, litre_child).merged_into is None
+    assert _product_canonicals(db.session, [later])[later][0] == litre_child
+
+
+def test_cannot_reuse_a_child_merged_into_another_canonical(db: World) -> None:
+    canonical, _ = _mixed_canonical(db)
+    other = add_canonical(db, "Otro", base_unit="l")
+    add_canonical(
+        db,
+        "Detergente — líquido",
+        base_unit="l",
+        variant_key="formato:volumen",
+        merged_into=other,
+    )
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+
+    errors = validate_plan(db.session, plan)
+
+    assert any("merged into another canonical" in error for error in errors)
+    with pytest.raises(ValueError, match="merged into another canonical"):
+        apply_split(db.session, plan)
+
+
+def test_cannot_reuse_an_active_child_with_another_unit(db: World) -> None:
+    canonical, _ = _mixed_canonical(db)
+    add_canonical(db, "Detergente — líquido", base_unit="kg", variant_key="formato:volumen")
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+
+    errors = validate_plan(db.session, plan)
+
+    assert any("has another unit" in error for error in errors)
+    with pytest.raises(ValueError, match="has another unit"):
+        apply_split(db.session, plan)
+
+
+def test_undo_rejects_a_merged_source(db: World) -> None:
+    canonical, _ = _mixed_canonical(db)
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+    result = apply_split(db.session, plan)
+    other = add_canonical(db, "Otro", base_unit="kg")
+    db.session.execute(
+        text("update canonical_product set merged_into = :other where id = :id"),
+        {"other": other, "id": canonical},
+    )
+
+    with pytest.raises(ValueError, match="is merged"):
+        undo_split_detail(db.session, result.split_id)
+
+
+def test_undo_rejects_a_parent_whose_child_has_an_active_split(db: World) -> None:
+    canonical, product_ids = _mixed_canonical(db)
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+    result = apply_split(db.session, plan)
+    litre_child = _product_canonicals(db.session, (product_ids[3],))[product_ids[3]][0]
+    db.session.execute(
+        text(
+            "insert into canonical_split (source_canonical_id, kind, children, reason) "
+            "values (:child, 'unit', '[]'::jsonb, 'nested')"
+        ),
+        {"child": litre_child},
+    )
+
+    with pytest.raises(ValueError, match="undo it first"):
+        undo_split_detail(db.session, result.split_id)
+
+
+def test_product_ids_only_hold_the_products_actually_moved(db: World, monkeypatch) -> None:
+    canonical, product_ids = _mixed_canonical(db)
+    plan = plan_unit_split(db.session, canonical)
+    assert plan is not None
+    other = add_canonical(db, "Otro", base_unit="kg")
+    moved_away = product_ids[3]
+    db.session.execute(
+        text("update chain_product set canonical_id = :other where id = :id"),
+        {"other": other, "id": moved_away},
+    )
+    # Simulate the race: the plan was validated before another process moved the product.
+    monkeypatch.setattr(catalog_split, "validate_plan", lambda session, plan: [])
+
+    result = apply_split(db.session, plan)
+
+    assert result.moved_products == 2
+    stored: set[int] = set()
+    for value in db.session.execute(
+        text(
+            "select child ->> 'product_ids' from canonical_split, "
+            "jsonb_array_elements(children) as child where canonical_split.id = :id"
+        ),
+        {"id": result.split_id},
+    ).scalars():
+        stored.update(json.loads(value))
+    assert stored == {product_ids[4], product_ids[5]}
+    assert _product_canonicals(db.session, [moved_away])[moved_away][0] == other
+
+
+def test_detection_filters_by_class_before_the_limit(db: World) -> None:
+    spread = add_canonical(db, "Harina", base_unit="kg")
+    for index, price in enumerate(("1", "1", "1", "10", "10", "10", "10", "10")):
+        product = add_product(
+            db,
+            f"harina-{index}",
+            f"Harina {index}",
+            canonical_id=spread,
+            base_quantity=Decimal("1"),
+            base_unit="kg",
+        )
+        add_price(db, product, Decimal(price))
+    mixed, _ = _mixed_canonical(db, "Detergente")
+
+    untyped = detect_broad_canonicals(db.session, limit=1)
+    assert [canonical.canonical_id for canonical in untyped] == [spread]
+    assert [
+        canonical.canonical_id
+        for canonical in detect_broad_canonicals(
+            db.session, limit=1, classes={BroadClass.MIXED_UNITS}
+        )
+    ] == [mixed]
+
+
+def test_one_failing_canonical_does_not_stop_the_batch(db: World, monkeypatch) -> None:
+    first, _ = _mixed_canonical(db, "Detergente")
+    second, _ = _mixed_canonical(db, "Limpiador")
+    original = catalog_split.apply_split
+
+    def flaky(session, plan, **kwargs):
+        if plan.source_canonical_id == first:
+            raise IntegrityError("insert canonical", {}, Exception("duplicate key"))
+        return original(session, plan, **kwargs)
+
+    monkeypatch.setattr(catalog_split, "apply_split", flaky)
+
+    results = run_unit_splits(db.session)
+
+    assert [result.plan.source_canonical_id for result in results] == [second]
+    assert db.session.execute(text("select count(*) from canonical_split")).scalar_one() == 1
+    errors = db.session.execute(
+        text("select error from agent_step where error is not null")
+    ).scalars()
+    assert any("duplicate key" in str(error) for error in errors)
+
+
+def test_split_result_reports_the_run_id(db: World) -> None:
+    _mixed_canonical(db)
+
+    results = run_unit_splits(db.session)
+
+    assert len(results) == 1
+    run_id = db.session.execute(
+        text("select id from agent_run where agent_name = 'catalog_split'")
+    ).scalar_one()
+    assert results[0].run_id == run_id
 
 
 def test_run_traces_one_step_per_canonical(db: World) -> None:
