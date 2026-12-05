@@ -285,13 +285,20 @@ def _split_candidate(
 
     try:
         plan = _build_plan(candidate, answer, sized_ids, unsized_ids)
-    except _InvalidProposal as error:
-        return _Outcome(
-            action="invalid",
-            raw=answer if isinstance(answer, dict) else None,
-            reason=str(error),
-            groups=_proposed_groups(answer),
-        )
+    except _InvalidProposal as first_error:
+        # One corrective retry: the validation stays strict, the model gets to fix its answer.
+        retry = f"{user}\n\n{_retry_note(str(first_error))}"
+        with usage_component("catalog_split"):
+            answer = provider.generate_json(SPLIT_SEGMENTS_SYSTEM_ES, retry, SPLIT_SEGMENTS_SCHEMA)
+        try:
+            plan = _build_plan(candidate, answer, sized_ids, unsized_ids)
+        except _InvalidProposal as error:
+            return _Outcome(
+                action="invalid",
+                raw=answer if isinstance(answer, dict) else None,
+                reason=f"{error} (after a retry; first answer: {first_error})",
+                groups=_proposed_groups(answer),
+            )
     if plan is None:
         return _Outcome(
             action="no_split",
@@ -465,6 +472,17 @@ def _number(value: Decimal | None) -> str:
     if value is None:
         return "?"
     return format(value.normalize(), "f")
+
+
+def _retry_note(error: str) -> str:
+    """The correction appended to the prompt after an invalid answer (no catalog text in it)."""
+    return (
+        "Tu respuesta anterior no era válida y no se ha aplicado. Motivo: "
+        f"{_data(error)}. Vuelve a responder con el JSON pedido cumpliendo todas las reglas: "
+        f"de {MIN_SEGMENTS} a {MAX_SEGMENTS} grupos, todos los id una sola vez, al menos "
+        f"{MIN_PRODUCTS_PER_SEGMENT} productos por grupo y nombres de grupo distintos. Si no "
+        "puedes cumplirlas, responde no_separar."
+    )
 
 
 def _clean_label(value: object) -> str:
