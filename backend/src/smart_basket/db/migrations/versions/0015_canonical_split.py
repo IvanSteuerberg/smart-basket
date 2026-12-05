@@ -58,6 +58,8 @@ select
     coalesce((
         select sum(jsonb_array_length(child -> 'product_ids'))
         from jsonb_array_elements(s.children) as child
+        -- a malformed child (null or scalar product_ids) must not break the whole view
+        where jsonb_typeof(child -> 'product_ids') = 'array'
     ), 0)::integer as products_moved,
     s.created_at,
     s.undone_at,
@@ -88,7 +90,7 @@ select
     sum(u.output_tokens)::bigint as output_tokens,
     sum(u.thinking_tokens)::bigint as thinking_tokens,
     round(
-        (sum(u.input_tokens - u.cached_input_tokens) * p.input_usd
+        (sum(greatest(u.input_tokens - u.cached_input_tokens, 0)) * p.input_usd
          + sum(u.cached_input_tokens) * p.cached_usd
          + sum(u.output_tokens + u.thinking_tokens) * p.output_usd) / 1000000.0,
         6

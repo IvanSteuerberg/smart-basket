@@ -928,6 +928,7 @@ def test_catalog_split_view_counts_products(engine):
     children = [
         {"canonical_id": 1, "created": True, "product_ids": [1, 2]},
         {"canonical_id": 2, "created": True, "product_ids": [3, 4, 5]},
+        {"canonical_id": 3, "created": True, "product_ids": None},
     ]
     with engine.connect() as c:
         category = scalar(
@@ -954,7 +955,7 @@ def test_catalog_split_view_counts_products(engine):
             ),
             {"id": split},
         ).one()
-        assert row.children_count == 2
+        assert row.children_count == 3
         assert row.products_moved == 5
         assert row.active is True
         c.execute(text("set local role bi_reader"))
