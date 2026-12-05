@@ -16,6 +16,8 @@ from alembic import command
 from sqlalchemy import Engine, create_engine, text
 
 from smart_basket.db.migrate import alembic_config
+from smart_basket.ingestion import resize as resize_module
+from smart_basket.ingestion.quality import UnitPricing
 from smart_basket.ingestion.resize import resize_missing_sizes
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -196,6 +198,45 @@ def test_resize_is_idempotent(db):
     assert sum(second.filled.values()) == 0
     assert second.still_missing == {"lupa": 1}
     assert stored(db, "galletas") == (D("0.3000"), "kg", 1, D("1.80"), D("6.0000"))
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_writes_the_size_the_guard_repairs(db, monkeypatch):
+    add_product(db, "yogur", "Yogur 4 x 125 grs", price="2.00")
+    repaired = UnitPricing(D("0.1000"), "kg", 4, D("5.0000"), True)
+    monkeypatch.setattr(resize_module, "sanitize_unit_pricing", lambda *args, **kwargs: repaired)
+
+    summary = resize_missing_sizes(db.url)
+
+    assert stored(db, "yogur") == (D("0.1000"), "kg", 4, D("2.00"), D("5.0000"))
+    assert summary.filled == {"lupa": 1}
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_summary_keeps_and_shows_a_few_examples_per_chain(db):
+    add_product(db, "galletas", "Galletas Marca 4 Unds 300 Grs", price="1.80")
+    add_product(db, "yogur", "Yogur 4 x 125 grs", price="2.00")
+
+    summary = resize_missing_sizes(db.url)
+
+    assert summary.examples["lupa"] == [
+        "Galletas Marca 4 Unds 300 Grs -> 0.3000 kg x 1",
+        "Yogur 4 x 125 grs -> 0.1250 kg x 4",
+    ]
+    assert "    Yogur 4 x 125 grs -> 0.1250 kg x 4" in summary.message()
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_summary_keeps_at_most_five_examples_per_chain(db):
+    for index in range(6):
+        add_product(db, f"galletas-{index}", "Galletas Marca 4 Unds 300 Grs", price="1.80")
+
+    summary = resize_missing_sizes(db.url)
+
+    assert len(summary.examples["lupa"]) == 5
 
 
 @pytest.mark.db

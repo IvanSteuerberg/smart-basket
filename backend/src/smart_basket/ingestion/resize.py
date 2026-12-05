@@ -26,10 +26,11 @@ class ResizeSummary:
     filled: dict[str, int] = field(default_factory=dict)
     rejected: dict[str, int] = field(default_factory=dict)
     still_missing: dict[str, int] = field(default_factory=dict)
+    examples: dict[str, list[str]] = field(default_factory=dict)
     dry_run: bool = False
 
     def message(self) -> str:
-        """The summary the CLI prints, one line per chain."""
+        """The summary the CLI prints, one line per chain plus a few sample sizes."""
         chains = sorted(set(self.filled) | set(self.rejected) | set(self.still_missing))
         if not chains:
             return "resize: no active products without size"
@@ -44,6 +45,8 @@ class ResizeSummary:
                 f"{self.rejected.get(chain, 0)} rejected, "
                 f"{self.still_missing.get(chain, 0)} still without size"
             )
+            for example in self.examples.get(chain, []):
+                lines.append(f"    {example}")
         return "\n".join(lines)
 
 
@@ -82,11 +85,15 @@ def resize_missing_sizes(
             if quantity is None or unit is None:
                 _bump(summary.still_missing, chain)
                 continue
-            rejected, updates = _zone_updates(first.name, quantity, unit, pack_count, price_rows)
+            rejected, updates, size = _zone_updates(
+                first.name, quantity, unit, pack_count, price_rows
+            )
             if rejected:
                 _bump(summary.rejected, chain)
                 continue
+            quantity, unit, pack_count = size
             _bump(summary.filled, chain)
+            _add_example(summary, chain, first.name, quantity, unit, pack_count)
             if dry_run:
                 continue
             session.execute(
@@ -122,9 +129,14 @@ def _zone_updates(
     unit: str,
     pack_count: int,
     price_rows: list[Any],
-) -> tuple[bool, list[tuple[int, Decimal | None]]]:
-    """Per-zone unit prices for one size, or a rejection if the guard nulls it anywhere."""
-    updates: list[tuple[int, Decimal | None]] = []
+) -> tuple[bool, list[tuple[int, Decimal | None]], tuple[Decimal, str, int]]:
+    """Per-zone unit prices for one size, or a rejection if the guard nulls it anywhere.
+
+    When the guard repairs the size (a re-derived expression from the name), the repaired size
+    replaces the original one and every zone's unit price is re-derived from it.
+    """
+    evaluated: list[tuple[Any, Any]] = []
+    repaired: tuple[Decimal, str, int] | None = None
     for price_row in price_rows:
         if price_row.zone_id is None:
             continue
@@ -138,10 +150,38 @@ def _zone_updates(
             price_per_unit=derived,
         )
         if pricing.base_quantity is None or pricing.base_unit is None:
-            return (True, [])
-        if pricing.price_per_unit != price_row.price_per_unit:
-            updates.append((price_row.zone_id, pricing.price_per_unit))
-    return (False, updates)
+            return (True, [], (quantity, unit, pack_count))
+        if repaired is None and pricing.repaired:
+            repaired = (pricing.base_quantity, pricing.base_unit, pricing.pack_count)
+        evaluated.append((price_row, pricing))
+    size = repaired or (quantity, unit, pack_count)
+    if repaired is None:
+        updates = [
+            (price_row.zone_id, pricing.price_per_unit)
+            for price_row, pricing in evaluated
+            if pricing.price_per_unit != price_row.price_per_unit
+        ]
+    else:
+        updates = []
+        for price_row, _pricing in evaluated:
+            unit_price = derived_price_per_unit(price_row.price, *size)
+            if unit_price != price_row.price_per_unit:
+                updates.append((price_row.zone_id, unit_price))
+    return (False, updates, size)
+
+
+def _add_example(
+    summary: ResizeSummary,
+    chain: str,
+    name: str,
+    quantity: Decimal,
+    unit: str,
+    pack_count: int,
+) -> None:
+    """Keep the first few samples per chain so a `--resize` can be reviewed by eye."""
+    examples = summary.examples.setdefault(chain, [])
+    if len(examples) < 5:
+        examples.append(f"{name} -> {quantity} {unit} x {pack_count}")
 
 
 def _bump(counter: dict[str, int], chain: str) -> None:

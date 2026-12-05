@@ -6,14 +6,16 @@ count-only pack (`"pack 6"`) is six units of one. `parse_size` first runs the pa
 adapters have always shared (`_legacy_parse`): when that parser recognizes a size it is returned
 untouched, so no catalog result already interpreted changes. Only names the legacy parser
 leaves empty go through the extra rules below: the units `grs`, `unds`, `comprimidos`, `sobres`,
-`cápsulas`, `lavados` and `dosis`, the form `"N uds Q g"` (Q is the total of the package) and
-the bulk words `kilo`, `al peso` and `granel` without a number (one kilogram). A name with no
-recognizable size stays `(None, None, 1)`: no size is ever invented.
+`cápsulas`, `lavados` and `dosis`, the multipack forms `"4 x 125 grs"` and `"2 unds x 125 grs"`
+(per-unit size), the form `"N uds Q g"` (Q is the total of the package) and the bulk words
+`kilo`, `al peso` and `granel` without a number (one kilogram, unless the name says a fraction).
+A name with no recognizable size stays `(None, None, 1)`: no size is ever invented.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 SIZE_STEP = Decimal("0.0001")
@@ -61,9 +63,18 @@ _NEW_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
     "dosis": (Decimal(1), "ud"),
 }
 _NEW_UNIT_PATTERN = r"(?:grs|unds|comprimidos|sobres|c[áa]psulas|lavados|dosis)"
-# `"4 unds 300 grs"`: the weight or volume is the total of the package, not per unit.
+# `"4 x 125 grs"`, `"2 unds x 125 grs"`: the weight or volume is per unit and the pack count is
+# kept, unlike the legacy multipack that only knows the old units.
+_NEW_MULTIPACK = re.compile(
+    rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)?\s*[x×]\s*"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_NEW_UNIT_PATTERN})\b",
+    re.IGNORECASE,
+)
+# `"4 unds 300 grs"`: the weight or volume is the total of the package, not per unit. An `x`
+# after the count (`"2 unds x 125 grs"`) switches to the per-unit multipack convention, which
+# `_NEW_MULTIPACK` handles first.
 _COUNT_THEN_SIZE = re.compile(
-    rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)\s+"
+    rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)\s+(?:[x×]\s*)?"
     rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN}|grs)\b",
     re.IGNORECASE,
 )
@@ -73,6 +84,8 @@ _NEW_UNIT_SIZE = re.compile(
 )
 # `"kilo"`, `"al peso"` and `"granel"` name a product sold by weight with no number.
 _BULK_WORDS = re.compile(r"\b(?:kilos?|al peso|granel)\b", re.IGNORECASE)
+# A fraction next to a bulk word (`"kilo y medio"`, `"1/2 kilo"`) is not one kilogram.
+_BULK_FRACTIONS = re.compile(r"\b(?:medio|cuarto)\b|1\s*/\s*[24]", re.IGNORECASE)
 _DIGIT = re.compile(r"\d")
 
 
@@ -82,8 +95,9 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     `"6 x 33 cl"`, `"4x100g"` and `"pack 4 x 125 g"` keep the per-unit size and the pack count;
     `"1,5 l"`, `"750 ml"`, `"200 g"` and `"1 kg"` are single units. A pack declared only by its
     count (`"Actimel pack 6"`) becomes one unit per pack. The extra rules then cover
-    `"4 unds 300 grs"` (300 g is the package total), count units (`"20 sobres"`, `"40 lavados"`)
-    and products sold in bulk (`"plátano kilo"`, `"tomate al peso"`, `"almendra granel"`).
+    `"4 unds 300 grs"` (no `x`: 300 g is the package total, one unit), `"2 unds x 125 grs"`
+    (with `x`: 125 g is per unit, two units), count units (`"20 sobres"`, `"40 lavados"`) and
+    products sold in bulk (`"plátano kilo"`, `"tomate al peso"`, `"almendra granel"`).
     Sizes are normalized to kg, l or ud; a name without a recognizable size leaves the quantity
     and the unit empty.
     """
@@ -92,7 +106,14 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
         return (quantity, unit, pack_count)
     if not isinstance(name, str) or not name.strip():
         return (None, None, 1)
-    text = name.replace("×", "x")
+    text = unicodedata.normalize("NFC", name).replace("×", "x")
+    match = _NEW_MULTIPACK.search(text)
+    if match is not None:
+        pack_count = int(match.group("pack"))
+        if pack_count > 0:
+            quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+            if quantity is not None:
+                return (quantity, unit, pack_count)
     match = _COUNT_THEN_SIZE.search(text)
     if match is not None:
         quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
@@ -103,8 +124,8 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
         quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
         if quantity is not None:
             return (quantity, unit, 1)
-    if not _DIGIT.search(text) and _BULK_WORDS.search(text):
-        return (Decimal(1), "kg", 1)
+    if not _DIGIT.search(text) and _BULK_WORDS.search(text) and not _BULK_FRACTIONS.search(text):
+        return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
     return (None, None, 1)
 
 
