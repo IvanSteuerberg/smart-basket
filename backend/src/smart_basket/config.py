@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
+    #: OpenCode Go key for EMBEDDING_PROVIDER=opencode_go (decision 0026, plan I20 §3.8).
+    opencode_go_key: str | None = None
 
     valhalla_url: str = "http://routing:8002"
     routing_timeout_seconds: float = 10.0

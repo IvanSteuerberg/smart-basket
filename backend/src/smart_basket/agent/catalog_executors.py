@@ -175,7 +175,12 @@ def run_catalog_agent(
                         "variant_key": match.variant_key,
                         "confidence": _clamp_similarity(match.similarity),
                     }
-                    for match in nearest_canonicals(session, row["embedding"], top_k=top_k)
+                    for match in nearest_canonicals(
+                        session,
+                        row["embedding"],
+                        model=row["embedding_model"],
+                        top_k=top_k,
+                    )
                     if attributes_compatible(row["name"], match.name, match.variant_key)
                     and (not is_llm_policy or _clamp_similarity(match.similarity) >= floor)
                 ],
@@ -328,16 +333,20 @@ def calibrate_thresholds(
                 "  (select max(1 - (s.embedding <=> c.embedding)) "
                 "     from canonical_product c "
                 "    where c.embedding is not null and c.merged_into is null "
-                "      and c.id <> s.canonical_id) as best_other "
+                "      and c.id <> s.canonical_id "
+                "      and c.embedding_model is not distinct from s.embedding_model) "
+                "    as best_other "
                 "from ("
-                "  select cp.id as product_id, cp.canonical_id, cp.embedding "
+                "  select cp.id as product_id, cp.canonical_id, cp.embedding, "
+                "    cp.embedding_model "
                 "  from chain_product cp "
                 "  join chain ch on ch.id = cp.chain_id "
                 f"  where {' and '.join(where)} "
                 "  order by cp.id limit :sample_size"
                 ") s "
                 "join canonical_product oc on oc.id = s.canonical_id "
-                "  and oc.embedding is not null and oc.merged_into is null"
+                "  and oc.embedding is not null and oc.merged_into is null "
+                "  and oc.embedding_model is not distinct from s.embedding_model"
             ),
             params,
         ).mappings()
@@ -771,7 +780,10 @@ class _DbSendToReview:
 
     def _suggestions(self, product_id: int) -> list[dict[str, Any]]:
         row = self.session.execute(
-            text("select embedding::real[] as embedding from chain_product where id = :product"),
+            text(
+                "select embedding::real[] as embedding, embedding_model "
+                "from chain_product where id = :product"
+            ),
             {"product": product_id},
         ).one_or_none()
         if row is None or row.embedding is None:
@@ -783,7 +795,9 @@ class _DbSendToReview:
                 "name": match.name,
                 "similarity": round(match.similarity, 4),
             }
-            for match in nearest_canonicals(self.session, row.embedding, top_k=DEFAULT_TOP_K)
+            for match in nearest_canonicals(
+                self.session, row.embedding, model=row.embedding_model, top_k=DEFAULT_TOP_K
+            )
         ]
 
 
@@ -796,7 +810,7 @@ def _load_unmatched_products(
         where.append("ch.code = :chain")
         params["chain"] = chain_code
     sql = (
-        "select cp.id, cp.name, cp.embedding::real[] as embedding, "
+        "select cp.id, cp.name, cp.embedding::real[] as embedding, cp.embedding_model, "
         "  cc.name as category_name "
         "from chain_product cp "
         "join chain ch on ch.id = cp.chain_id "

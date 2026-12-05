@@ -65,7 +65,27 @@ join chain_product b on b.id > a.id
 where a.id = any(:ids) and b.id = any(:ids)
   and a.canonical_id is null and b.canonical_id is null
   and a.embedding is not null and b.embedding is not null
+  and a.embedding_model is not distinct from b.embedding_model
   and 1 - (a.embedding <=> b.embedding) >= :min_similarity
+"""
+
+#: Rows a `reembed` pass still has to recompute: those whose vector came from another model.
+_REEMBED_CANONICALS = """
+select cp.id, cp.name, cp.variant_key, cat.name as category_name
+from canonical_product cp
+join category cat on cat.id = cp.category_id
+where cp.merged_into is null and cp.embedding_model is distinct from :model
+order by cp.id
+limit :batch_size
+"""
+
+_REEMBED_PRODUCTS = """
+select cp.id, cp.name, cc.name as category_name
+from chain_product cp
+left join chain_category cc on cc.id = cp.chain_category_id
+where cp.is_active and cp.embedding_model is distinct from :model
+order by cp.id
+limit :batch_size
 """
 
 
@@ -150,9 +170,14 @@ def embed_missing_products(
 
 
 def nearest_canonicals(
-    session: Session, embedding: Sequence[float], *, top_k: int = 5
+    session: Session, embedding: Sequence[float], *, model: str | None, top_k: int = 5
 ) -> list[CanonicalMatch]:
-    """The `top_k` canonicals closest to `embedding`, by descending cosine similarity."""
+    """The `top_k` canonicals closest to `embedding`, by descending cosine similarity.
+
+    Only canonicals embedded with the same `model` are compared: vectors of different models
+    live in different spaces. `is not distinct from` keeps NULL-model rows comparable to each
+    other, as the pre-I20 tests expect.
+    """
     if top_k <= 0:
         return []
     _check_vector(embedding)
@@ -163,10 +188,11 @@ def nearest_canonicals(
             "from canonical_product cp "
             "join category cat on cat.id = cp.category_id "
             "where cp.embedding is not null and cp.merged_into is null "
+            "  and cp.embedding_model is not distinct from :model "
             "order by cp.embedding <=> cast(:vec as vector) asc "
             "limit :top_k"
         ),
-        {"vec": _vector_literal(embedding), "top_k": top_k},
+        {"vec": _vector_literal(embedding), "model": model, "top_k": top_k},
     ).mappings()
     return [
         CanonicalMatch(
@@ -280,10 +306,10 @@ def _embed_missing(
             _check_vector(vector)
             session.execute(
                 text(
-                    f"update {table} set embedding = cast(:vec as vector) "
-                    "where id = :id and embedding is null"
+                    f"update {table} set embedding = cast(:vec as vector), "
+                    "embedding_model = :model where id = :id and embedding is null"
                 ),
-                {"vec": _vector_literal(vector), "id": row["id"]},
+                {"vec": _vector_literal(vector), "model": provider.model, "id": row["id"]},
             )
         total += len(rows)
         if len(rows) < batch_size:
@@ -306,5 +332,76 @@ def reembed(
     batch_size: int = 256,
     limit: int | None = None,
 ) -> tuple[int, int]:
-    """Recompute vectors whose `embedding_model` is not `model`; resumable (I20 E5)."""
-    raise NotImplementedError("I20 E5")
+    """Recompute vectors whose `embedding_model` is not `model`; resumable (I20 E5).
+
+    Each batch is committed as soon as it is written, so an interruption keeps what was done and
+    the next run starts from the rows whose `embedding_model` still differs. `limit` caps the
+    total rows recomputed across both tables.
+    """
+    if provider.model != model:
+        raise ValueError(f"provider model {provider.model!r} does not match {model!r}")
+    canonicals = _reembed_table(
+        session,
+        provider,
+        _REEMBED_CANONICALS,
+        lambda row: build_canonical_text(row["name"], row["category_name"], row["variant_key"]),
+        table="canonical_product",
+        model=model,
+        batch_size=batch_size,
+        remaining=limit,
+    )
+    remaining = None if limit is None else max(0, limit - canonicals)
+    products = 0
+    if remaining is None or remaining > 0:
+        products = _reembed_table(
+            session,
+            provider,
+            _REEMBED_PRODUCTS,
+            lambda row: build_product_text(row["name"], row["category_name"]),
+            table="chain_product",
+            model=model,
+            batch_size=batch_size,
+            remaining=remaining,
+        )
+    return canonicals, products
+
+
+def _reembed_table(
+    session: Session,
+    provider: EmbeddingProvider,
+    select_sql: str,
+    text_for: Callable[[Mapping[str, object]], str],
+    *,
+    table: str,
+    model: str,
+    batch_size: int,
+    remaining: int | None,
+) -> int:
+    """Re-embed and commit one table in batches, stopping at `remaining` rows if given."""
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    total = 0
+    while remaining is None or total < remaining:
+        page = batch_size if remaining is None else min(batch_size, remaining - total)
+        rows = list(
+            session.execute(text(select_sql), {"model": model, "batch_size": page}).mappings()
+        )
+        if not rows:
+            return total
+        vectors = provider.embed([text_for(row) for row in rows])
+        if len(vectors) != len(rows):
+            raise ValueError(f"provider returned {len(vectors)} embeddings for {len(rows)} texts")
+        for row, vector in zip(rows, vectors, strict=True):
+            _check_vector(vector)
+            session.execute(
+                text(
+                    f"update {table} set embedding = cast(:vec as vector), "
+                    "embedding_model = :model where id = :id"
+                ),
+                {"vec": _vector_literal(vector), "model": model, "id": row["id"]},
+            )
+        session.commit()
+        total += len(rows)
+        if len(rows) < page:
+            return total
+    return total

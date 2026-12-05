@@ -97,7 +97,7 @@ def expand_catalog_taxonomy(
             text(
                 "select cp.id, cp.name, cp.base_unit, cp.chain_category_id, "
                 "  cc.name as section_l2, pcc.name as section_l1, "
-                "  cp.embedding::real[] as embedding "
+                "  cp.embedding::real[] as embedding, cp.embedding_model "
                 "from chain_product cp "
                 "join chain ch on ch.id = cp.chain_id "
                 "left join chain_category cc on cc.id = cp.chain_category_id "
@@ -131,7 +131,9 @@ def expand_catalog_taxonomy(
         item = dict(row)
         near_keys: list[str] = []
         if item["embedding"] is not None:
-            for match in nearest_canonicals(session, item["embedding"], top_k=4):
+            for match in nearest_canonicals(
+                session, item["embedding"], model=item["embedding_model"], top_k=4
+            ):
                 if match.category_key not in near_keys and match.category_key in leaf_by_key:
                     near_keys.append(match.category_key)
         item["near_keys"] = near_keys
