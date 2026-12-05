@@ -99,6 +99,8 @@ def test_upgrade_creates_both_schemas(conn):
         "public.agent_run",
         "public.agent_step",
         "public.catalog_leaf_proposal",
+        "public.canonical_split",
+        "public.llm_usage",
         "bi.dim_date",
         "bi.dim_product",
         "bi.fact_price_category_daily",
@@ -114,6 +116,8 @@ def test_upgrade_creates_both_schemas(conn):
         "bi.v_catalog_agent_summary",
         "bi.v_ingest_run",
         "bi.v_price_current_canonical",
+        "bi.v_catalog_split",
+        "bi.v_llm_usage_daily",
     ]:
         assert name in tables, name
     exts = set(conn.execute(text("select extname from pg_extension")).scalars())
@@ -278,6 +282,8 @@ def test_bi_reader_reads_bi_only(conn):
     with pytest.raises(DBAPIError, match="permission denied"), conn.begin_nested():
         conn.execute(text("insert into bi.fact_usage_daily values (20261103, 'x', 1)"))
     assert scalar(conn, "select count(*) from bi.v_price_asof") >= 0
+    assert scalar(conn, "select count(*) from bi.v_catalog_split") >= 0
+    assert scalar(conn, "select count(*) from bi.v_llm_usage_daily") >= 0
 
 
 def test_category_seed_columns_downgrade_and_upgrade(engine):
@@ -292,7 +298,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -341,7 +347,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -355,7 +361,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -367,7 +373,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -379,7 +385,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -394,7 +400,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -417,7 +423,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -621,7 +627,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
 
 
 def test_market_event_view_exposes_confirmed_events(engine):
@@ -771,6 +777,194 @@ def test_market_event_view_exposes_confirmed_events(engine):
         c.rollback()
 
 
+def test_canonical_split_and_llm_usage_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    tables_sql = (
+        "select table_name from information_schema.tables where table_schema = 'public' "
+        "and table_name in ('canonical_split', 'llm_usage')"
+    )
+    views_sql = (
+        "select table_name from information_schema.views where table_schema = 'bi' "
+        "and table_name in ('v_catalog_split', 'v_llm_usage_daily')"
+    )
+    columns_sql = (
+        "select count(*) from information_schema.columns where column_name = 'embedding_model' "
+        "and table_name in ('canonical_product', 'chain_product')"
+    )
+    expected_tables = {"canonical_split", "llm_usage"}
+    expected_views = {"v_catalog_split", "v_llm_usage_daily"}
+
+    with engine.begin() as c:
+        ids = seed(c)
+        c.execute(
+            text(
+                "insert into canonical_split (source_canonical_id, kind, children, reason) "
+                "values (:canonical, 'unit', '[]'::jsonb, 'synthetic')"
+            ),
+            {"canonical": ids["canonical"]},
+        )
+        c.execute(
+            text(
+                "insert into llm_usage (component, provider, model) "
+                "values ('test', 'test', 'migration-check')"
+            )
+        )
+
+    command.downgrade(cfg, "0014")
+    with engine.connect() as c:
+        assert set(c.execute(text(tables_sql)).scalars()) == set()
+        assert set(c.execute(text(views_sql)).scalars()) == set()
+        assert scalar(c, columns_sql) == 0
+        assert scalar(c, "select version_num from alembic_version") == "0014"
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert set(c.execute(text(tables_sql)).scalars()) == expected_tables
+        assert set(c.execute(text(views_sql)).scalars()) == expected_views
+        assert scalar(c, columns_sql) == 2
+        assert scalar(c, "select count(*) from canonical_split") == 0
+        assert scalar(c, "select count(*) from llm_usage") == 0
+        assert scalar(c, "select version_num from alembic_version") == "0015"
+
+
+def test_embedding_model_backfill(engine):
+    cfg = alembic_config(URL)
+    command.downgrade(cfg, "0014")
+    with engine.begin() as c:
+        category = scalar(
+            c,
+            "insert into category (key, name, level) "
+            "values ('backfill', 'Backfill', 1) returning id",
+        )
+        chain = scalar(
+            c, "insert into chain (code, name) values ('backfill', 'Backfill') returning id"
+        )
+        with_embedding = c.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit, "
+                "embedding) values (:cat, 'con embedding', 'a', 'l', "
+                "array_fill(0.1::real, array[768])::vector) returning id"
+            ),
+            {"cat": category},
+        ).scalar_one()
+        without_embedding = c.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:cat, 'sin embedding', 'b', 'l') returning id"
+            ),
+            {"cat": category},
+        ).scalar_one()
+        product_with = c.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit, "
+                "embedding) values (:chain, 'SKU-EMB', 'Con embedding', 1, 'l', "
+                "array_fill(0.1::real, array[768])::vector) returning id"
+            ),
+            {"chain": chain},
+        ).scalar_one()
+        product_without = c.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit) "
+                "values (:chain, 'SKU-NOEMB', 'Sin embedding', 1, 'l') returning id"
+            ),
+            {"chain": chain},
+        ).scalar_one()
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        models = dict(
+            c.execute(
+                text("select id, embedding_model from canonical_product where id in (:a, :b)"),
+                {"a": with_embedding, "b": without_embedding},
+            ).all()
+        )
+        product_models = dict(
+            c.execute(
+                text("select id, embedding_model from chain_product where id in (:a, :b)"),
+                {"a": product_with, "b": product_without},
+            ).all()
+        )
+    assert models[with_embedding] == "gemini-embedding-001"
+    assert models[without_embedding] is None
+    assert product_models[product_with] == "gemini-embedding-001"
+    assert product_models[product_without] is None
+
+
+def test_llm_usage_daily_view_estimates_cost(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    insert_sql = (
+        "insert into llm_usage (component, provider, model, input_tokens, "
+        "cached_input_tokens, output_tokens, error) "
+        "values ('catalog', 'deepseek', :model, :input, :cached, :output, :error)"
+    )
+    tokens = {"input": 1_000_000, "cached": 200_000, "output": 100_000}
+    with engine.begin() as c:
+        c.execute(text(insert_sql), dict(tokens, model="deepseek-flash", error=None))
+        c.execute(text(insert_sql), dict(tokens, model="deepseek-flash", error="rate limited"))
+        c.execute(text(insert_sql), dict(tokens, model="unknown-model", error=None))
+
+    with engine.connect() as c:
+        rows = {
+            row.model: row
+            for row in c.execute(
+                text("select model, calls, errors, estimated_cost_usd from bi.v_llm_usage_daily")
+            )
+        }
+
+    assert rows["deepseek-flash"].calls == 2
+    assert rows["deepseek-flash"].errors == 1
+    # Two equal rows: 2 * (0.8 * 0.30 + 0.2 * 0.006 + 0.1 * 1.20) = 0.7224.
+    assert rows["deepseek-flash"].estimated_cost_usd == Decimal("0.7224")
+    assert rows["unknown-model"].calls == 1
+    assert rows["unknown-model"].errors == 0
+    assert rows["unknown-model"].estimated_cost_usd is None
+
+
+def test_catalog_split_view_counts_products(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    children = [
+        {"canonical_id": 1, "created": True, "product_ids": [1, 2]},
+        {"canonical_id": 2, "created": True, "product_ids": [3, 4, 5]},
+        {"canonical_id": 3, "created": True, "product_ids": None},
+    ]
+    with engine.connect() as c:
+        category = scalar(
+            c,
+            "insert into category (key, name, level) values ('split', 'Split', 1) returning id",
+        )
+        canonical = scalar(
+            c,
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "values (:cat, 'con separación', 'a', 'l') returning id",
+            cat=category,
+        )
+        split = c.execute(
+            text(
+                "insert into canonical_split (source_canonical_id, kind, children) "
+                "values (:canonical, 'segment', cast(:children as jsonb)) returning id"
+            ),
+            {"canonical": canonical, "children": json.dumps(children)},
+        ).scalar_one()
+        row = c.execute(
+            text(
+                "select children_count, products_moved, active from bi.v_catalog_split "
+                "where id = :id"
+            ),
+            {"id": split},
+        ).one()
+        assert row.children_count == 3
+        assert row.products_moved == 5
+        assert row.active is True
+        c.execute(text("set local role bi_reader"))
+        assert (
+            scalar(c, "select products_moved from bi.v_catalog_split where id = :id", id=split) == 5
+        )
+        c.rollback()
+
+
 def test_downgrade_and_upgrade_again(engine):
     cfg = alembic_config(URL)
     command.downgrade(cfg, "base")
@@ -779,4 +973,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0014"
+        assert scalar(c, "select version_num from alembic_version") == "0015"
