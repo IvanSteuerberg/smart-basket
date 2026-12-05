@@ -6,6 +6,7 @@ Every subcommand opens the configured database for the duration of one operation
 * `calibrate` reports precision and coverage per similarity threshold;
 * `run` lets the agent assign, propose leaves and queue reviews over unmatched products;
 * `undo-leaf` reverses one applied `catalog_leaf_proposal`;
+* `split-units` separates broad canonicals by unit and `undo-split` reverses that split;
 * `audit-sample` produces a blind, deterministic sample of matched products;
 * `reembed` recomputes every vector with a new embedding model, resumably.
 """
@@ -16,9 +17,14 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
+from sqlalchemy import text
+
+from smart_basket.agent import trace
 from smart_basket.agent.catalog_executors import (
     calibrate_thresholds,
     export_audit_sample,
@@ -27,6 +33,14 @@ from smart_basket.agent.catalog_executors import (
 )
 from smart_basket.agent.catalog_expand import expand_catalog_taxonomy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
+from smart_basket.agent.catalog_split import (
+    BroadClass,
+    apply_split,
+    detect_broad_canonicals,
+    plan_unit_split,
+    run_unit_splits,
+    undo_split_detail,
+)
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.llm.base import provider_from_settings
@@ -219,12 +233,75 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{args.chain}: {len(sample)} products sampled for audit")
     elif args.command == "split-units":
         # I20 E2
-        print("split-units: not implemented yet (I20)", file=sys.stderr)
-        return 2
+        error_message: str | None = None
+        with session_scope() as session:
+            detected = detect_broad_canonicals(session)
+            counts: dict[str, int] = {}
+            for canonical in detected:
+                counts[canonical.classification.value] = (
+                    counts.get(canonical.classification.value, 0) + 1
+                )
+            print(
+                "detector: "
+                f"mixed_units={counts.get(BroadClass.MIXED_UNITS.value, 0)}, "
+                f"price_spread={counts.get(BroadClass.PRICE_SPREAD.value, 0)}"
+            )
+            if args.canonical_id is not None:
+                try:
+                    results = _split_one(session, args.canonical_id, dry_run=args.dry_run)
+                except ValueError as error:
+                    results = []
+                    error_message = str(error)
+            else:
+                results = run_unit_splits(session, limit=args.limit, dry_run=args.dry_run)
+            for result in results:
+                labels = [group.label for group in result.plan.groups if not group.keeps_source]
+                split_id = result.split_id if result.split_id is not None else "dry-run"
+                print(
+                    f"canonical {result.plan.source_canonical_id}: split {split_id} "
+                    f"into {', '.join(labels)} ({result.moved_products} products moved)"
+                )
+            created = sum(len(result.created_canonical_ids) for result in results)
+            moved = sum(result.moved_products for result in results)
+            summary = (
+                f"split {len(results)} canonicals, created {created} children, "
+                f"moved {moved} products"
+            )
+            run_id = next((result.run_id for result in results if result.run_id is not None), None)
+            if run_id is not None:
+                summary += f", run_id {run_id}"
+            print(summary)
+        if error_message is not None:
+            print(f"split-units: {error_message}", file=sys.stderr)
+            return 1
+        return 0
     elif args.command == "undo-split":
         # I20 E2
-        print("undo-split: not implemented yet (I20)", file=sys.stderr)
-        return 2
+        with session_scope() as session:
+            try:
+                if args.split_id is not None:
+                    details = [undo_split_detail(session, args.split_id)]
+                else:
+                    split_ids = (
+                        session.execute(
+                            text(
+                                "select id from canonical_split "
+                                "where run_id = :run and undone_at is null order by id desc"
+                            ),
+                            {"run": UUID(args.run_id)},
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    details = [undo_split_detail(session, split_id) for split_id in split_ids]
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
+        restored = sum(detail.products_returned for detail in details)
+        kept_active = sorted({child for detail in details for child in detail.kept_active})
+        print(f"products restored: {restored}")
+        if kept_active:
+            print(f"kept active: {', '.join(str(child) for child in kept_active)}")
+        return 0
     elif args.command == "split-segments":
         # I20 E3
         print("split-segments: not implemented yet (I20)", file=sys.stderr)
@@ -242,6 +319,63 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         print(f"reembedded canonicals: {canonicals}; products: {products}")
     return 0
+
+
+def _split_one(session, canonical_id: int, *, dry_run: bool):
+    """Plan and apply the unit split of one canonical, tracing the step unless `dry_run`."""
+    plan = plan_unit_split(session, canonical_id)
+    if plan is None:
+        if not dry_run:
+            run_id = trace.create_run(session, agent_name="catalog_split", policy_name="unit_rules")
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=0,
+                finished_at=datetime.now(UTC),
+            )
+        return []
+    if dry_run:
+        return [apply_split(session, plan, dry_run=True)]
+    run_id = trace.create_run(session, agent_name="catalog_split", policy_name="unit_rules")
+    try:
+        result = apply_split(session, plan, run_id=run_id)
+    except ValueError as error:
+        trace.append_step(
+            session,
+            run_id=run_id,
+            step_number=1,
+            observation_json={"canonical_id": canonical_id},
+            candidates_json=[],
+            chosen_action="split_unit",
+            action_args_json={"canonical_id": canonical_id},
+            result_json={},
+            error=str(error),
+        )
+        trace.update_run(
+            session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
+        )
+        raise
+    trace.append_step(
+        session,
+        run_id=run_id,
+        step_number=1,
+        observation_json={"canonical_id": canonical_id},
+        candidates_json=[],
+        chosen_action="split_unit",
+        action_args_json={"canonical_id": canonical_id},
+        result_json={
+            "split_id": result.split_id,
+            "children": [
+                {"canonical_id": created_id} for created_id in result.created_canonical_ids
+            ],
+            "moved_products": result.moved_products,
+        },
+    )
+    trace.update_run(
+        session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
+    )
+    return [result]
 
 
 def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:

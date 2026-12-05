@@ -1,9 +1,8 @@
-"""I20 split contracts: enum values, immutable dataclasses and NotImplementedError stubs."""
+"""I20 split contracts: enum values, immutable dataclasses, constants and remaining stubs."""
 
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
-from uuid import UUID
 
 import pytest
 
@@ -52,22 +51,13 @@ def test_dataclasses_are_immutable() -> None:
         PLAN.reason = "otra"  # type: ignore[misc]
 
 
-def test_stubs_raise_not_implemented() -> None:
-    run_id = UUID("00000000-0000-0000-0000-000000000001")
+def test_constants() -> None:
+    assert catalog_split.MIN_PRODUCTS_FOR_SPREAD == 5
+    assert catalog_split.MIN_PRODUCTS_PER_CHILD == 1
+    assert catalog_split.MIN_PRODUCTS_PER_SEGMENT == 2
+    assert catalog_split.PRICE_SPREAD_RATIO == 5.0
 
-    with pytest.raises(NotImplementedError):
-        catalog_split.detect_broad_canonicals(None)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.plan_unit_split(None, 1)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.validate_plan(None, PLAN)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.apply_split(None, PLAN)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.undo_split(None, 1)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.undo_run(None, run_id)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        catalog_split.run_unit_splits(None)  # type: ignore[arg-type]
+
+def test_remaining_stubs_raise_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
         catalog_split_llm.run_segment_splits(None, None)  # type: ignore[arg-type]
