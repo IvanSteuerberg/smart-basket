@@ -18,7 +18,7 @@ from sqlalchemy import Engine, create_engine, text
 from smart_basket.db.migrate import alembic_config
 from smart_basket.ingestion import resize as resize_module
 from smart_basket.ingestion.quality import UnitPricing
-from smart_basket.ingestion.resize import resize_missing_sizes
+from smart_basket.ingestion.resize import resize_count_sizes, resize_missing_sizes
 
 URL = os.environ.get("TEST_DATABASE_URL")
 needs_db = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -251,3 +251,55 @@ def test_resize_dry_run_counts_without_writing(db):
     assert stored(db, "galletas")[4] is None
     assert summary.dry_run is True
     assert summary.message().startswith("resize (dry run):")
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_counts_turns_a_count_into_the_weight_of_the_name(db):
+    add_product(
+        db,
+        "atun",
+        "Marca Atún en aceite pack 3 uds. x 52 g.",
+        price="3.12",
+        price_per_unit="1.0400",
+        quantity="3",
+        unit="ud",
+    )
+    add_product(
+        db,
+        "salmon",
+        "Supremas de salmón sin piel 2 unidades Marca",
+        price="4.00",
+        price_per_unit="2.0000",
+        quantity="2",
+        unit="ud",
+    )
+
+    summary = resize_count_sizes(db.url)
+
+    assert stored(db, "atun") == (D("0.0520"), "kg", 3, D("3.12"), D("20.0000"))
+    assert stored(db, "salmon")[:3] == (D("2.0000"), "ud", 1)
+    assert summary.filled == {"lupa": 1}
+    assert summary.still_missing == {"lupa": 1}
+    assert history_count(db) == 0
+    assert resize_count_sizes(db.url).filled == {}
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_counts_dry_run_writes_nothing(db):
+    add_product(
+        db,
+        "atun",
+        "Marca Atún en aceite pack 3 uds. x 52 g.",
+        price="3.12",
+        price_per_unit="1.0400",
+        quantity="3",
+        unit="ud",
+    )
+
+    summary = resize_count_sizes(db.url, dry_run=True)
+
+    assert summary.filled == {"lupa": 1}
+    assert stored(db, "atun")[:3] == (D("3"), "ud", 1)
+    assert "resize-counts (dry run): 1 converted" in summary.message()

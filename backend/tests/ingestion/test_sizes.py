@@ -114,3 +114,27 @@ def test_parse_size_does_not_change_what_the_legacy_parser_interprets(name):
 )
 def test_more_count_words_and_trailing_kilo(name, quantity, unit, pack):
     assert parse_size(name) == (quantity, unit, pack)
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit", "pack"),
+    [
+        # With `x` or `de` the weight is per unit and the count is the pack.
+        ("Marca Atún en aceite de girasol pack 3 uds. x 52 g.", D("0.0520"), "kg", 3),
+        ("Marca Atún en aceite pack 6 uds.x 52 g.", D("0.0520"), "kg", 6),
+        ("Marca Refresco de cola pack lata 28 uds x 330 ml.", D("0.3300"), "l", 28),
+        ("Marca Yogur vainilla ecológico 2 uds. de 125 gr,", D("0.1250"), "kg", 2),
+        ("Comida húmeda para gatos Marca pack de 4 unidades de 85 g.", D("0.0850"), "kg", 4),
+        ("Yogur Marca Sabor Limon Pack 4 Unds X 120 Grs", D("0.1200"), "kg", 4),
+        # Without a separator the weight is the package total.
+        ("Barritas de barquillo Marca pack 3 unidades 129 g", D("0.1290"), "kg", 1),
+        ("Marca Caramelos de eucalipto, 4 uds. 128 g.", D("0.1280"), "kg", 1),
+        ("Marca Barritas de cereales sin gluten 5 ud.124 g.", D("0.1240"), "kg", 1),
+        ("Pan de leche Marca 12 Unds 480 Grs", D("0.4800"), "kg", 1),
+        # A count with no weight or volume stays a count.
+        ("Supremas de salmón sin piel 2 unidades Marca", D("2"), "ud", 1),
+        ("Marca Caldo de pollo pack 4", D("1"), "ud", 4),
+    ],
+)
+def test_a_weight_after_a_unit_count_wins_over_the_count(name, quantity, unit, pack):
+    assert parse_size(name) == (quantity, unit, pack)

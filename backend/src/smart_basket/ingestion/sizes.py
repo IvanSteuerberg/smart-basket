@@ -74,6 +74,11 @@ _NEW_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
     "pañales": (Decimal(1), "ud"),
     "u": (Decimal(1), "ud"),
 }
+# The extra rules read every legacy unit too (`"4 unds 300 g"`, `"3 uds x 52 g"`).
+_ALL_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
+    **_UNIT_FACTORS,
+    **_NEW_UNIT_FACTORS,
+}
 # Longest words first; the bare `u` ("6u", "6 u") must come last.
 _NEW_UNIT_PATTERN = (
     r"(?:grs|unds|comprimidos|sobres|c[áa]psulas|lavados|monodosis|dosis|unidad|bolsitas|bolsas"
@@ -92,6 +97,14 @@ _NEW_MULTIPACK = re.compile(
 _COUNT_THEN_SIZE = re.compile(
     rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)\s+(?:[x×]\s*)?"
     rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN}|grs)\b",
+    re.IGNORECASE,
+)
+# `"3 uds x 52 g"`, `"pack de 4 unidades de 85 g"`, `"28 uds x 330 ml"`: a unit count followed by
+# a weight or volume. With `x` or `de` the weight is per unit (pack count kept); without it
+# (`"pack 3 unidades 129 g"`, `"5 ud.124 g"`) it is the package total.
+_COUNT_THEN_WEIGHT = re.compile(
+    r"(?P<pack>\d+)\s*(?:unidades|unidad|unds|und|uds|ud|u)\.?\s*(?P<sep>[x×]|de)?\s*"
+    r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|l|ml|cl)\b",
     re.IGNORECASE,
 )
 _NEW_UNIT_SIZE = re.compile(
@@ -121,11 +134,16 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     and the unit empty.
     """
     quantity, unit, pack_count = _legacy_parse(name)
-    if quantity is not None:
+    if quantity is not None and unit != "ud":
         return (quantity, unit, pack_count)
     if not isinstance(name, str) or not name.strip():
         return (None, None, 1)
     text = unicodedata.normalize("NFC", name).replace("×", "x")
+    weighed = _count_then_weight(text)
+    if weighed is not None:
+        return weighed
+    if quantity is not None:
+        return (quantity, unit, pack_count)
     match = _NEW_MULTIPACK.search(text)
     if match is not None:
         pack_count = int(match.group("pack"))
@@ -147,6 +165,20 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     if bulk and not _BULK_FRACTIONS.search(text):
         return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
     return (None, None, 1)
+
+
+def _count_then_weight(text: str) -> tuple[Decimal, str, int] | None:
+    """A unit count followed by a weight or volume, which wins over the bare count."""
+    match = _COUNT_THEN_WEIGHT.search(text)
+    if match is None:
+        return None
+    pack_count = int(match.group("pack"))
+    if pack_count <= 0:
+        return None
+    quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+    if quantity is None or unit is None:
+        return None
+    return (quantity, unit, pack_count if match.group("sep") else 1)
 
 
 def _legacy_parse(name: str) -> tuple[Decimal | None, str | None, int]:
@@ -179,7 +211,7 @@ def _normalized_size(raw_quantity: str, raw_unit: str) -> tuple[Decimal | None, 
 
 
 def _normalized_new_size(raw_quantity: str, raw_unit: str) -> tuple[Decimal | None, str | None]:
-    return _normalize_quantity(raw_quantity, raw_unit, _NEW_UNIT_FACTORS)
+    return _normalize_quantity(raw_quantity, raw_unit, _ALL_UNIT_FACTORS)
 
 
 def _normalize_quantity(

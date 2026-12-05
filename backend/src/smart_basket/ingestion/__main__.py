@@ -21,7 +21,7 @@ from smart_basket.ingestion.gadis import GadisAdapter
 from smart_basket.ingestion.lidl import LidlAdapter
 from smart_basket.ingestion.lupa import LupaAdapter
 from smart_basket.ingestion.mercadona import MercadonaAdapter
-from smart_basket.ingestion.resize import resize_missing_sizes
+from smart_basket.ingestion.resize import resize_count_sizes, resize_missing_sizes
 from smart_basket.ingestion.store import IngestSetupError, ingest_catalog, log_ingest_summary
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -152,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.resize or args.resize_dry_run:
         summary = resize_missing_sizes(settings.database_url, dry_run=args.resize_dry_run)
         print(summary.message())
+        counts = resize_count_sizes(settings.database_url, dry_run=args.resize_dry_run)
+        print(counts.message())
         return 0
     if args.backfill_quality:
         print(backfill_catalog_quality(settings.database_url).message())

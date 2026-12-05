@@ -18,6 +18,9 @@ from smart_basket.db import session_scope
 from smart_basket.ingestion.quality import derived_price_per_unit, sanitize_unit_pricing
 from smart_basket.ingestion.sizes import parse_size
 
+#: Chains whose adapters read the size from structured fields, not from the product name.
+NAME_SIZE_EXCLUDED = ("mercadona", "elcorteingles")
+
 
 @dataclass(slots=True)
 class ResizeSummary:
@@ -28,22 +31,29 @@ class ResizeSummary:
     still_missing: dict[str, int] = field(default_factory=dict)
     examples: dict[str, list[str]] = field(default_factory=dict)
     dry_run: bool = False
+    #: True for `resize_count_sizes`: `filled` then counts counts turned into weight or volume.
+    counts: bool = False
 
     def message(self) -> str:
         """The summary the CLI prints, one line per chain plus a few sample sizes."""
         chains = sorted(set(self.filled) | set(self.rejected) | set(self.still_missing))
+        name = "resize-counts" if self.counts else "resize"
         if not chains:
-            return "resize: no active products without size"
-        prefix = "resize (dry run)" if self.dry_run else "resize"
+            return f"{name}: nothing to resize"
+        prefix = f"{name} (dry run)" if self.dry_run else name
+        if self.counts:
+            done, left = "converted", "kept as a count"
+        else:
+            done, left = "filled", "still without size"
         lines = [
-            f"{prefix}: {_total(self.filled)} filled, {_total(self.rejected)} rejected, "
-            f"{_total(self.still_missing)} still without size"
+            f"{prefix}: {_total(self.filled)} {done}, {_total(self.rejected)} rejected, "
+            f"{_total(self.still_missing)} {left}"
         ]
         for chain in chains:
             lines.append(
-                f"  {chain}: {self.filled.get(chain, 0)} filled, "
+                f"  {chain}: {self.filled.get(chain, 0)} {done}, "
                 f"{self.rejected.get(chain, 0)} rejected, "
-                f"{self.still_missing.get(chain, 0)} still without size"
+                f"{self.still_missing.get(chain, 0)} {left}"
             )
             for example in self.examples.get(chain, []):
                 lines.append(f"    {example}")
@@ -100,6 +110,79 @@ def resize_missing_sizes(
                 text(
                     "update chain_product set base_quantity = :quantity, base_unit = :unit, "
                     "pack_count = :pack_count where id = :product and base_quantity is null"
+                ),
+                {
+                    "product": first.product_id,
+                    "quantity": quantity,
+                    "unit": unit,
+                    "pack_count": pack_count,
+                },
+            )
+            for zone_id, price_per_unit in updates:
+                session.execute(
+                    text(
+                        "update price_current set price_per_unit = :price_per_unit "
+                        "where chain_product_id = :product and zone_id = :zone"
+                    ),
+                    {
+                        "product": first.product_id,
+                        "zone": zone_id,
+                        "price_per_unit": price_per_unit,
+                    },
+                )
+    return summary
+
+
+def resize_count_sizes(database_url: str | None = None, *, dry_run: bool = False) -> ResizeSummary:
+    """Turn a size stored as a unit count into the weight or volume its name gives.
+
+    `"Atún pack 3 uds x 52 g"` was stored as 3 `ud`, so it could not be compared per kilogram
+    with the rest of its canonical. The ingestion now reads the weight (`parse_size` and the
+    RadarSuper adapter); this applies the same reading to the products already stored, so the
+    next ingestion does not flip them back. Chains whose adapters take the size from structured
+    fields rather than the name (`NAME_SIZE_EXCLUDED`) are left alone. The outlier guard decides
+    per zone as in `resize_missing_sizes`; running it twice changes nothing the second time.
+    """
+    summary = ResizeSummary(dry_run=dry_run, counts=True)
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select p.id as product_id, p.name, ch.code as chain_code, "
+                "  c.zone_id, c.price, c.price_per_unit "
+                "from chain_product p "
+                "join chain ch on ch.id = p.chain_id "
+                "left join price_current c on c.chain_product_id = p.id "
+                "where p.is_active and p.base_unit = 'ud' and ch.code <> all(:excluded) "
+                "order by p.id, c.zone_id"
+            ),
+            {"excluded": list(NAME_SIZE_EXCLUDED)},
+        ).all()
+        grouped: dict[int, list[Any]] = {}
+        for row in rows:
+            grouped.setdefault(row.product_id, []).append(row)
+
+        for price_rows in grouped.values():
+            first = price_rows[0]
+            chain = first.chain_code
+            quantity, unit, pack_count = parse_size(first.name)
+            if quantity is None or unit not in ("kg", "l"):
+                _bump(summary.still_missing, chain)
+                continue
+            rejected, updates, size = _zone_updates(
+                first.name, quantity, unit, pack_count, price_rows
+            )
+            if rejected:
+                _bump(summary.rejected, chain)
+                continue
+            quantity, unit, pack_count = size
+            _bump(summary.filled, chain)
+            _add_example(summary, chain, first.name, quantity, unit, pack_count)
+            if dry_run:
+                continue
+            session.execute(
+                text(
+                    "update chain_product set base_quantity = :quantity, base_unit = :unit, "
+                    "pack_count = :pack_count where id = :product and base_unit = 'ud'"
                 ),
                 {
                     "product": first.product_id,

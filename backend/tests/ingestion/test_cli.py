@@ -176,11 +176,12 @@ def test_resize_prints_the_summary_without_creating_an_adapter(monkeypatch, caps
         cli, "get_settings", lambda: Settings(_env_file=None, database_url="postgresql://test/db")
     )
     monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
+    monkeypatch.setattr(cli, "resize_count_sizes", fake_resize)
     monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
 
     assert cli.main(["--resize"]) == 0
-    assert calls == [("postgresql://test/db", False)]
-    assert capsys.readouterr().out == summary.message() + "\n"
+    assert calls == [("postgresql://test/db", False)] * 2
+    assert capsys.readouterr().out == (summary.message() + "\n") * 2
 
 
 def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch, capsys):
@@ -198,11 +199,12 @@ def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch,
         cli, "get_settings", lambda: Settings(_env_file=None, database_url="postgresql://test/db")
     )
     monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
+    monkeypatch.setattr(cli, "resize_count_sizes", fake_resize)
     monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
 
     assert cli.main(["--resize-dry-run"]) == 0
-    assert calls == [("postgresql://test/db", True)]
-    assert capsys.readouterr().out == summary.message() + "\n"
+    assert calls == [("postgresql://test/db", True)] * 2
+    assert capsys.readouterr().out == (summary.message() + "\n") * 2
 
 
 def test_dry_run_prints_each_zone_without_persisting(monkeypatch, capsys):
