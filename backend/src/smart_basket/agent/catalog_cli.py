@@ -7,6 +7,7 @@ Every subcommand opens the configured database for the duration of one operation
 * `run` lets the agent assign, propose leaves and queue reviews over unmatched products;
 * `undo-leaf` reverses one applied `catalog_leaf_proposal`;
 * `split-units` separates broad canonicals by unit and `undo-split` reverses that split;
+* `split-segments` asks the model for comparable segments inside a broad canonical;
 * `audit-sample` produces a blind, deterministic sample of matched products;
 * `reembed` recomputes every vector with a new embedding model, resumably.
 """
@@ -41,6 +42,7 @@ from smart_basket.agent.catalog_split import (
     run_unit_splits,
     undo_split_detail,
 )
+from smart_basket.agent.catalog_split_llm import run_segment_splits
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.llm.base import provider_from_settings
@@ -304,8 +306,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     elif args.command == "split-segments":
         # I20 E3
-        print("split-segments: not implemented yet (I20)", file=sys.stderr)
-        return 2
+        settings = get_settings()
+        provider = provider_from_settings(settings)
+        if provider is None:
+            raise SystemExit("split-segments needs LLM_PROVIDER (deepseek)")
+        reports_dir = settings.data_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        report_path = reports_dir / f"split-segments-{stamp}.jsonl"
+        canonical_ids = [args.canonical_id] if args.canonical_id is not None else None
+        with session_scope() as session:
+            results = run_segment_splits(
+                session,
+                provider,
+                canonical_ids=canonical_ids,
+                limit=args.limit,
+                dry_run=args.dry_run,
+                report_path=report_path,
+            )
+        counts = _report_counts(report_path)
+        print(
+            "segments: "
+            f"seen={counts.get('seen', 0)}, split={counts.get('split_segment', 0)}, "
+            f"no_split={counts.get('no_split', 0)}, invalid={counts.get('invalid', 0)}, "
+            f"conflicts={counts.get('conflict', 0)}, errors={counts.get('error', 0)}"
+        )
+        print(f"report: {report_path}")
+        run_id = next((result.run_id for result in results if result.run_id is not None), None)
+        if run_id is not None:
+            print(f"run_id {run_id}")
     elif args.command == "reembed":
         settings = get_settings().model_copy(update={"embedding_model": args.model})
         provider = embedding_provider_from_settings(settings)
@@ -319,6 +348,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         print(f"reembedded canonicals: {canonicals}; products: {products}")
     return 0
+
+
+def _report_counts(report_path: Path) -> dict[str, int]:
+    """Count the outcomes of the segment report, one JSON line per canonical."""
+    counts: dict[str, int] = {}
+    with report_path.open(encoding="utf-8") as handle:
+        for line in handle:
+            entry = json.loads(line)
+            outcome = entry.get("outcome", "unknown")
+            counts[outcome] = counts.get(outcome, 0) + 1
+            counts["seen"] = counts.get("seen", 0) + 1
+    return counts
 
 
 def _split_one(session, canonical_id: int, *, dry_run: bool):

@@ -6,7 +6,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from smart_basket.agent import catalog_split, catalog_split_llm
+from smart_basket.agent import catalog_split
 from smart_basket.agent.catalog_split import (
     BroadCanonical,
     BroadClass,
@@ -56,8 +56,3 @@ def test_constants() -> None:
     assert catalog_split.MIN_PRODUCTS_PER_CHILD == 1
     assert catalog_split.MIN_PRODUCTS_PER_SEGMENT == 2
     assert catalog_split.PRICE_SPREAD_RATIO == 5.0
-
-
-def test_remaining_stubs_raise_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        catalog_split_llm.run_segment_splits(None, None)  # type: ignore[arg-type]
