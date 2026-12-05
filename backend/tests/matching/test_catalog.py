@@ -553,6 +553,43 @@ def test_a_human_decision_follows_the_split_and_exports_the_chosen_canonical(cat
     assert assignment(catalog.session, "M1")["canonical_id"] == child
 
 
+def test_a_decision_inside_a_split_of_a_split_exports_the_first_canonical(catalog, tmp_path):
+    _source, child = split_banana(catalog, "unit", listed=False)
+    decision = [{"chain": "mercadona", "sku": "M1", "category_key": "platano", "variant_key": ""}]
+    in_path = tmp_path / "decisions.json"
+    in_path.write_text(json.dumps(decision), encoding="utf-8")
+    import_decisions(catalog.session, in_path)
+    session = catalog.session
+    grandchild = session.execute(
+        text(
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "values (:category, 'Plátano — por unidades — maduro', 'formato:unidades|maduro', "
+            "'ud') returning id"
+        ),
+        {"category": catalog.categories["platano"]},
+    ).scalar_one()
+    product = catalog.products["M1"]
+    children = [{"canonical_id": grandchild, "created": True, "product_ids": [product]}]
+    session.execute(
+        text(
+            "insert into canonical_split (source_canonical_id, kind, children) "
+            "values (:source, 'segment', cast(:children as jsonb))"
+        ),
+        {"source": child, "children": json.dumps(children)},
+    )
+    session.execute(
+        text("update chain_product set canonical_id = :c where id = :p"),
+        {"c": grandchild, "p": product},
+    )
+
+    out_path = tmp_path / "exported.json"
+    export_decisions(session, out_path)
+
+    assert json.loads(out_path.read_text(encoding="utf-8")) == decision
+    import_decisions(session, out_path)
+    assert assignment(session, "M1")["canonical_id"] == grandchild
+
+
 def test_an_undone_split_no_longer_routes_the_rules(catalog):
     source, _child = split_banana(catalog, "segment")
     catalog.session.execute(text("update canonical_split set undone_at = now()"))

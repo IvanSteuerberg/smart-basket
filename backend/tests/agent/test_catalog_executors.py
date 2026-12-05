@@ -7,6 +7,7 @@ ever touches the network.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 from collections.abc import Iterator, Sequence
@@ -324,6 +325,39 @@ def test_assign_canonical_updates_product_and_resolves_review(db):
     )
     assert review["status"] == "accepted"
     assert review["resolved_at"] is not None
+
+
+def test_assign_canonical_follows_a_unit_split_of_the_canonical(db):
+    world = db
+    source = add_canonical(world, "platano", "Plátano", embedding=vector(1, 0, 0))
+    child = add_canonical(
+        world, "platano", "Plátano — por unidades", base_unit="ud", variant_key="formato:unidades"
+    )
+    world.session.execute(
+        text(
+            "insert into canonical_split (source_canonical_id, kind, children) "
+            "values (:source, 'unit', cast(:children as jsonb))"
+        ),
+        {"source": source, "children": json.dumps([{"canonical_id": child, "product_ids": []}])},
+    )
+    product = add_product(world, "M1", "Plátano", embedding=vector(1, 0, 0))
+    world.session.execute(
+        text("update chain_product set base_quantity = 6, base_unit = 'ud' where id = :p"),
+        {"p": product},
+    )
+
+    state = run_action(
+        world,
+        CatalogActionKind.ASIGNAR_CANONICO,
+        {"product_id": product, "canonical_id": source, "confidence": 0.93},
+    )
+
+    assert state.assignments[0]["canonical_id"] == child
+    assert state.assignments[0]["canonical_name"] == "Plátano — por unidades"
+    stored = world.session.execute(
+        text("select canonical_id from chain_product where id = :p"), {"p": product}
+    ).scalar_one()
+    assert stored == child
 
 
 def test_assign_canonical_refuses_protected_and_low_confidence(db):

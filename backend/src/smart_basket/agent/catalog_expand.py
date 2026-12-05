@@ -37,6 +37,7 @@ from smart_basket.agent.catalog_policies import (
 )
 from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
+from smart_basket.matching.catalog import split_routes
 from smart_basket.preprocessor.text import fold, tokenize
 
 CATALOG_EXPAND_SYSTEM_ES = (
@@ -286,6 +287,7 @@ def _persist_expansions(
         for r in session.execute(text("select id, key, name, base_unit from category")).mappings()
     }
 
+    routes = split_routes(session)
     new_leaves = 0
     new_variants = 0
     assigned = 0
@@ -395,6 +397,8 @@ def _persist_expansions(
             if dec["mode"] == "existing_category_variant":
                 new_variants += 1
 
+        # A split canonical keeps each other unit or segment in a child.
+        can_id = routes.follow(can_id, pid, item["base_unit"])
         session.execute(
             text(
                 "update chain_product "

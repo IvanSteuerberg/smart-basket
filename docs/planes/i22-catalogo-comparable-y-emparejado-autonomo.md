@@ -64,6 +64,7 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 2. **Fusión reversible de canónicos.** Es el espejo de `canonical_split` de I20: una tabla `canonical_merge` con traza y deshacer.
    - **Candidatos:** misma hoja, atributos de identidad compatibles (reutilizando `attributes_compatible` y las guardas `mutex_compatible`), coseno ≥ τ entre centroides y similitud de trigramas.
    - **Juez:** DeepSeek por lotes. No pisa nada asignado por `review` ni por `ean`.
+   - **Rutas de las separaciones de I20:** `SplitRoutes` (`matching/catalog.py`) descarta hoy los hijos fusionados. Al fusionar, las rutas deben seguir `merged_into` hasta el destino; si no, el emparejado por reglas devolvería esos productos al origen de la separación.
 3. **Vector del canónico = centroide de sus productos.** Sustituye al vector de su nombre corto. La mejora se mide antes de decidir (§5).
 4. **Búsqueda híbrida.**
    - Se combina el embedding con trigramas (`pg_trgm`, sin coste) mediante *reciprocal rank fusion*.

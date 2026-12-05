@@ -54,7 +54,7 @@ from smart_basket.agent.core import (
     Proposal,
     RunResult,
 )
-from smart_basket.matching.catalog import PROTECTED_METHODS
+from smart_basket.matching.catalog import PROTECTED_METHODS, SplitRoutes, split_routes
 from smart_basket.matching.embeddings import (
     cluster_unmatched_products,
     nearest_canonicals,
@@ -418,6 +418,17 @@ class _DbAssignCanonical:
     def __init__(self, session: Session, *, min_auto_confidence: float) -> None:
         self.session = session
         self.min_auto_confidence = min_auto_confidence
+        self._routes: SplitRoutes | None = None
+
+    def _routed(self, canonical_id: int, product_id: int) -> int:
+        """The split child the product belongs to when `canonical_id` was split."""
+        if self._routes is None:
+            self._routes = split_routes(self.session)
+        unit = self.session.execute(
+            text("select base_unit from chain_product where id = :product"),
+            {"product": product_id},
+        ).scalar_one_or_none()
+        return self._routes.follow(canonical_id, product_id, unit)
 
     def propose(self, state: CatalogState, action: CatalogCandidate) -> Proposal:
         payload = {
@@ -472,6 +483,10 @@ class _DbAssignCanonical:
     def apply(self, state: CatalogState, proposal: Proposal) -> CatalogState:
         payload = proposal.payload
         canonical_name = payload["canonical_name"]
+        routed = self._routed(payload["canonical_id"], payload["product_id"])
+        if routed != payload["canonical_id"]:
+            payload["canonical_id"] = routed
+            canonical_name = None
         with self.session.begin_nested():
             updated = self.session.execute(
                 text(

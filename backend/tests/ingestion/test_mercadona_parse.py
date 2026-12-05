@@ -106,6 +106,23 @@ def test_pack_sets_pack_count_and_per_item_size(
     assert observation.pack_count == total_units
 
 
+def test_a_pack_size_per_item_is_kept_when_the_price_per_litre_says_so():
+    # 4 x 250 ml at 9.00 € and 9.00 €/l: the 250 ml are one item, the pack is one litre.
+    observation = parse_product(
+        make_product(
+            unit_size=250,
+            size_format="ml",
+            is_pack=True,
+            total_units=4,
+            unit_price="9.00",
+            bulk_price="9.00",
+        ),
+        "420",
+    )
+    assert observation is not None
+    assert (observation.base_quantity, observation.pack_count) == (D("0.25"), 4)
+
+
 def test_product_without_pack_is_one_unit():
     observation = parse_product(make_product(), "420")
     assert observation is not None
