@@ -36,6 +36,7 @@ from smart_basket.agent.catalog_agent import (
 )
 from smart_basket.agent.core import PolicyDecision
 from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.llm.usage import usage_component
 from smart_basket.matching.names import FLAVOUR, name_match
 from smart_basket.preprocessor import (
     BrandTerm,
@@ -427,7 +428,8 @@ class LLMVerifiedCatalogPolicy:
             if delay > 0:
                 time.sleep(delay)
             try:
-                return self.provider.generate_json(CATALOG_VERIFIER_SYSTEM_ES, user, schema)
+                with usage_component("catalog"):
+                    return self.provider.generate_json(CATALOG_VERIFIER_SYSTEM_ES, user, schema)
             except LLMError as error:
                 if "429" not in str(error):
                     raise

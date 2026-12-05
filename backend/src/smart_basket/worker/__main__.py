@@ -7,6 +7,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from smart_basket.config import get_settings
+from smart_basket.llm.usage import install_db_usage_sink
 from smart_basket.worker import jobs
 
 log = logging.getLogger("smart_basket.worker")
@@ -35,6 +36,7 @@ def build_scheduler() -> BlockingScheduler:
 
 
 def main() -> None:
+    install_db_usage_sink()
     logging.basicConfig(
         level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )

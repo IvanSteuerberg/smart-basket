@@ -9,8 +9,10 @@ logs a warning and swallows the error.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+import time
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -93,3 +95,60 @@ class DbUsageSink:
                 session.commit()
         except Exception as exc:  # spend logging must not take the agent down
             logger.warning("could not record llm usage: %s", exc)
+
+
+#: Process-wide sink; `NullUsageSink` until an entry point installs the database one.
+_sink: UsageSink = NullUsageSink()
+
+#: Component of the call in progress: a policy sets it, the providers read it.
+_component: ContextVar[str] = ContextVar("llm_usage_component", default="unknown")
+
+
+def set_usage_sink(sink: UsageSink) -> UsageSink:
+    """Install `sink`, returning the previous one so tests can restore it."""
+    global _sink
+    previous = _sink
+    _sink = sink
+    return previous
+
+
+def get_usage_sink() -> UsageSink:
+    """The sink currently installed."""
+    return _sink
+
+
+def record_usage(usage: LlmUsage) -> None:
+    """Report one call to the sink; a failing sink is logged and never propagated."""
+    try:
+        _sink.record(usage)
+    except Exception as exc:  # spend logging must not take the agent down
+        logger.warning("could not record llm usage: %s", exc)
+
+
+@contextmanager
+def usage_component(name: str) -> Iterator[None]:
+    """Label the model calls made inside the block with `name` (nesting restores the parent)."""
+    token = _component.set(name)
+    try:
+        yield
+    finally:
+        _component.reset(token)
+
+
+def current_component() -> str:
+    """The component of the call in progress."""
+    return _component.get()
+
+
+@contextmanager
+def timed() -> Iterator[Callable[[], int]]:
+    """Measure elapsed milliseconds with `time.perf_counter`; yields the reading function."""
+    start = time.perf_counter()
+    yield lambda: int((time.perf_counter() - start) * 1000)
+
+
+def install_db_usage_sink() -> None:
+    """Install `DbUsageSink` on the application database (imported here to avoid a cycle)."""
+    from smart_basket.db import session_scope
+
+    set_usage_sink(DbUsageSink(session_scope))

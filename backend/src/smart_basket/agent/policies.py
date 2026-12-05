@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -28,10 +29,12 @@ from smart_basket.agent.core import DefaultPolicy, Policy, PolicyDecision
 from smart_basket.agent.observations import Observation
 from smart_basket.agent.state import AgentState, LineState
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError, LLMQuotaError
+from smart_basket.llm.base import LLMError, LLMQuotaError, is_quota_429
 from smart_basket.llm.deepseek import DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
+from smart_basket.llm.gemini import apply_generation_limits, gemini_usage_fields
+from smart_basket.llm.usage import LlmUsage, record_usage
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -339,10 +342,51 @@ def _post(
         response = client.post(url, json=body, headers=headers)
         if response.status_code in (402, 403):
             raise LLMQuotaError(f"agent policy request refused: HTTP {response.status_code}")
+        if is_quota_429(response):
+            raise LLMQuotaError("agent policy quota exhausted (429)")
         response.raise_for_status()
         return response.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise LLMError(f"agent policy request failed: {exc}") from exc
+
+
+def _gemini_tokens(data: Any) -> dict[str, int]:
+    """Gemini `usageMetadata` fields, or zeros when the answer carries none."""
+    meta = data.get("usageMetadata") if isinstance(data, Mapping) else None
+    return gemini_usage_fields(meta)
+
+
+def _ollama_tokens(data: Any) -> dict[str, int]:
+    """Ollama prompt/eval token counts, or zeros when the answer carries none."""
+    if not isinstance(data, Mapping):
+        return {}
+    return {
+        "input_tokens": int(data.get("prompt_eval_count") or 0),
+        "output_tokens": int(data.get("eval_count") or 0),
+    }
+
+
+def _record_policy_usage(
+    *,
+    component: str,
+    provider: str,
+    model: str,
+    started: float,
+    data: Any,
+    error: BaseException | None,
+    tokens: Mapping[str, int],
+) -> None:
+    """Report one policy HTTP call; a failed call keeps only its error label."""
+    record_usage(
+        LlmUsage(
+            component=component,
+            provider=provider,
+            model=model,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error=type(error).__name__ if error is not None else None,
+            **tokens,
+        )
+    )
 
 
 def _action_key(text: str, source: str) -> str:
@@ -395,10 +439,15 @@ class GeminiChatPolicy:
         model: str = "gemini-3.5-flash-lite",
         timeout: float = 10.0,
         client: httpx.Client | None = None,
+        *,
+        thinking_level: str | None = None,
+        max_output_tokens: int | None = None,
     ) -> None:
         self.model = model
         self._api_key = api_key
         self._client = client or httpx.Client(timeout=timeout)
+        self._thinking_level = thinking_level
+        self._max_output_tokens = max_output_tokens
 
     def choose(
         self,
@@ -406,31 +455,47 @@ class GeminiChatPolicy:
         observation: Observation,
         candidates: Sequence[CandidateAction],
     ) -> PolicyDecision:
-        data = _post(
-            self._client,
-            f"{GEMINI_API}/models/{self.model}:generateContent",
-            {
-                "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT_ES}]},
-                "contents": [
-                    {
-                        "role": "user",
-                        "parts": [{"text": render_state_es(state, observation, candidates)}],
-                    }
-                ],
-                "generationConfig": {
-                    "temperature": 0,
-                    "responseMimeType": "application/json",
-                    "responseJsonSchema": _choice_schema(candidates),
+        generation_config: dict[str, Any] = {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": _choice_schema(candidates),
+        }
+        apply_generation_limits(generation_config, self._thinking_level, self._max_output_tokens)
+        started = time.perf_counter()
+        data: Any = None
+        error: BaseException | None = None
+        try:
+            data = _post(
+                self._client,
+                f"{GEMINI_API}/models/{self.model}:generateContent",
+                {
+                    "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT_ES}]},
+                    "contents": [
+                        {
+                            "role": "user",
+                            "parts": [{"text": render_state_es(state, observation, candidates)}],
+                        }
+                    ],
+                    "generationConfig": generation_config,
                 },
-            },
-            {"x-goog-api-key": self._api_key},
-        )
-        text = _gemini_text(data)
-        return PolicyDecision(
-            action_key=_action_key(text, "gemini chat"),
-            raw_response=text,
-            model_name=self.model,
-        )
+                {"x-goog-api-key": self._api_key},
+            )
+            text = _gemini_text(data)
+            key = _action_key(text, "gemini chat")
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            _record_policy_usage(
+                component="recommender",
+                provider="gemini",
+                model=self.model,
+                started=started,
+                data=data,
+                error=error,
+                tokens=_gemini_tokens(data),
+            )
+        return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
 
 
 class GeminiDecisionPolicy:
@@ -455,23 +520,42 @@ class GeminiDecisionPolicy:
         observation: Observation,
         candidates: Sequence[CandidateAction],
     ) -> PolicyDecision:
-        data = _post(
-            self._client,
-            f"{GEMINI_API}/decisions",
-            {
-                "model": self.model,
-                "input": render_state_es(state, observation, candidates),
-                "questions": {
-                    "accion": {
-                        "type": "choice",
-                        "instructions": DECISION_QUESTION_ES,
-                        "criteria": {candidate.key: candidate.label for candidate in candidates},
-                    }
+        started = time.perf_counter()
+        data: Any = None
+        error: BaseException | None = None
+        try:
+            data = _post(
+                self._client,
+                f"{GEMINI_API}/decisions",
+                {
+                    "model": self.model,
+                    "input": render_state_es(state, observation, candidates),
+                    "questions": {
+                        "accion": {
+                            "type": "choice",
+                            "instructions": DECISION_QUESTION_ES,
+                            "criteria": {
+                                candidate.key: candidate.label for candidate in candidates
+                            },
+                        }
+                    },
                 },
-            },
-            {"x-goog-api-key": self._api_key},
-        )
-        action_key, confidence, probabilities = _decision_answer(data)
+                {"x-goog-api-key": self._api_key},
+            )
+            action_key, confidence, probabilities = _decision_answer(data)
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            _record_policy_usage(
+                component="recommender",
+                provider="gemini",
+                model=self.model,
+                started=started,
+                data=data,
+                error=error,
+                tokens=_gemini_tokens(data),
+            )
         return PolicyDecision(
             action_key=action_key,
             confidence=confidence,
@@ -512,6 +596,7 @@ class DeepSeekChatPolicy:
                 {"role": "user", "content": render_state_es(state, observation, candidates)},
             ],
             max_tokens=64,
+            component="recommender",
         )
         key = _action_key(text, "deepseek chat")
         if key not in schema["properties"]["action_key"]["enum"]:
@@ -560,18 +645,32 @@ class OllamaChatPolicy:
         }
         if self.model.startswith(("qwen", "gemma")):
             body["think"] = False  # as in the benchmark of decision 0005
-        data = _post(self._client, f"{self.base_url}/api/chat", body)
+        started = time.perf_counter()
+        data: Any = None
+        error: BaseException | None = None
         try:
-            content = data["message"]["content"]
-        except (KeyError, TypeError) as exc:
-            raise LLMError(f"ollama returned an unusable response: {exc}") from exc
-        if not isinstance(content, str):
-            raise LLMError("ollama returned an unusable response")
-        return PolicyDecision(
-            action_key=_action_key(content, "ollama"),
-            raw_response=content,
-            model_name=self.model,
-        )
+            data = _post(self._client, f"{self.base_url}/api/chat", body)
+            try:
+                content = data["message"]["content"]
+            except (KeyError, TypeError) as exc:
+                raise LLMError(f"ollama returned an unusable response: {exc}") from exc
+            if not isinstance(content, str):
+                raise LLMError("ollama returned an unusable response")
+            key = _action_key(content, "ollama")
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            _record_policy_usage(
+                component="recommender",
+                provider="ollama",
+                model=self.model,
+                started=started,
+                data=data,
+                error=error,
+                tokens=_ollama_tokens(data),
+            )
+        return PolicyDecision(action_key=key, raw_response=content, model_name=self.model)
 
 
 def policy_from_settings(
@@ -588,7 +687,13 @@ def policy_from_settings(
     if name == "gemini_chat":
         if not settings.gemini_api_key:
             return DefaultPolicy()
-        return GeminiChatPolicy(settings.gemini_api_key, client=client, **model_kwargs)
+        return GeminiChatPolicy(
+            settings.gemini_api_key,
+            client=client,
+            thinking_level=settings.gemini_thinking_level,
+            max_output_tokens=settings.gemini_max_output_tokens,
+            **model_kwargs,
+        )
     if name == "gemini_decision":
         if not settings.gemini_api_key:
             return DefaultPolicy()
