@@ -20,7 +20,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from smart_basket.agent.catalog_split import undo_split
-from smart_basket.agent.catalog_split_llm import run_segment_splits
+from smart_basket.agent.catalog_split_llm import SPLIT_SEGMENTS_SYSTEM_ES, run_segment_splits
 from smart_basket.db.migrate import alembic_config
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from tests.agent.test_catalog_split import (
@@ -513,3 +513,10 @@ def test_an_invalid_answer_gets_one_corrective_retry(db: World) -> None:
     assert "no era válida" in retry
     assert "misses products" in retry
     assert [_product_canonical(db, product_id) for product_id in ids[:4]] == [canonical] * 4
+
+
+def test_the_prompt_forbids_segments_by_package_or_pack() -> None:
+    # Prices are compared per kilo, litre or unit: a pack size is never a segment (I20 audit).
+    assert "nunca separes por marca, tamaño del" in SPLIT_SEGMENTS_SYSTEM_ES
+    assert "pack" in SPLIT_SEGMENTS_SYSTEM_ES
+    assert "uso, calidad o formato" not in SPLIT_SEGMENTS_SYSTEM_ES

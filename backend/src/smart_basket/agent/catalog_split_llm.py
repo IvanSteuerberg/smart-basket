@@ -44,8 +44,10 @@ MAX_LABEL_LENGTH = 40
 SPLIT_SEGMENTS_SYSTEM_ES = (
     "Eres un analista del catálogo de un supermercado en España. Recibes los productos de un "
     "canónico y decides si son el mismo producto comparable para hacer la compra o si mezclan "
-    "segmentos distintos (por uso, calidad o formato) que un comprador no intercambiaría. La "
-    "marca y el tamaño por sí solos no son motivo para separar. Si hay que separar, propón de "
+    "segmentos distintos (por uso, tipo o calidad) que un comprador no intercambiaría. Los "
+    "precios se comparan por kilo, litro o unidad, así que nunca separes por marca, tamaño del "
+    "envase, número de unidades, pack, formato individual o familiar ni presentación: un yogur "
+    "de fresa en vaso y el mismo en pack de 4 son el mismo producto. Si hay que separar, propón de "
     "2 a 4 grupos; cada grupo lleva un nombre corto y genérico sin marca, un motivo y los id "
     "de todos los productos, cada producto en un solo grupo y cada grupo con al menos dos "
     "productos. Ejemplos: «coñac para cocinar» y «coñac de reserva» son segmentos distintos; "
