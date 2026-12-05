@@ -55,14 +55,14 @@ Reglas propias de esta iteración:
 
 ### 3.1. Parser de tamaños compartido (`ingestion/sizes.py`)
 
-Hoy cada adaptador tiene su propio parser: `parse_dia_size`, `_normalize_size` de Carrefour y otros. El nuevo `parse_size(name) -> (base_quantity, base_unit, pack_count) | None` reúne sus reglas y añade las que faltan:
+Ya existe un parser compartido: `parse_dia_size` (`ingestion/dia.py`), que importan nueve adaptadores. Mercadona tiene el suyo, y Carrefour usa `parse_dia_size` antes que su `_normalize_size`. E1 lo mueve a `ingestion/sizes.py` como `parse_size(name) -> (base_quantity, base_unit, pack_count)`. Conserva su contrato (`(None, None, 1)` si no hay tamaño) y deja `parse_dia_size` como alias, de modo que los adaptadores no cambian. Además le añade las reglas que faltan:
 
 - **Unidades y abreviaturas:** `g`, `gr`, `grs`, `gramos`, `kg`, `kilo(s)`; `ml`, `cl`, `l`, `litro(s)`; `ud`, `uds`, `unds`, `unidades`, `comprimidos`, `sobres`, `cápsulas`, `lavados`.
 - **Packs:** «4 x 125 g», «pack 6 x 1 l», «4 Unds 300 Grs». En el último caso, 300 g es el total del paquete: la convención es la de `parse_dia_size` y se deja escrita en las pruebas.
 - **Productos al peso:** «… kilo», «… al peso», «… granel» se toman como 1 kg.
 - **Decimales con coma** y unidades pegadas al número, como «1,75cl».
 
-Se usa como **respaldo**: si el adaptador ya da un tamaño, no se toca.
+Como todos los adaptadores salvo Mercadona ya lo llaman, las reglas nuevas llegan a todas las cadenas en la siguiente ingesta. Ninguna regla nueva puede cambiar el resultado de un nombre que hoy ya se interpreta: las pruebas actuales de los adaptadores siguen pasando sin tocarlas.
 
 Un comando nuevo, `smart-basket-ingest --resize`, vuelve a leer el nombre de los productos activos sin tamaño y rellena `base_quantity`, `base_unit` y `pack_count`:
 - es idempotente;
@@ -213,7 +213,7 @@ tamaños y   separación    por segmento  todos los      por Go,
 | Entrega | Archivos de escritura exclusivos | `TEST_DB_NAME` |
 |---|---|---|
 | **E0** | `db/migrations/versions/0015_canonical_split.py`, `agent/catalog_split.py` (tipos y firmas), `ingestion/sizes.py` (firma y pruebas de contrato), `llm/base.py` (`LlmUsage`), `llm/deepseek.py`, `llm/gemini.py`, `llm/embeddings.py` y `agent/policies.py` (solo el modo degradado inmediato), `tests/db/test_migrations.py`, `tests/llm/` | `…_i20_e0` |
-| **E1** | `ingestion/sizes.py`, adaptadores de `lupa`, `elcorteingles`, `gadis`, `carrefour` (respaldo con `parse_size`), `ingestion/__main__.py` (`--resize`), sus pruebas | `…_i20_e1` |
+| **E1** | `ingestion/sizes.py` (`parse_size` movido desde `dia.py` y ampliado), `ingestion/dia.py` (solo el alias `parse_dia_size`), `ingestion/__main__.py` (`--resize`), `tests/ingestion/test_sizes.py` y `tests/ingestion/test_resize.py` | `…_i20_e1` |
 | **E2** | `agent/catalog_split.py` (detector, separación por unidad, deshacer), `agent/catalog_cli.py` (`split-units`, `undo-split`), `scripts/metabase_agent_dashboard.py` (tarjeta), `tests/agent/test_catalog_split.py` | `…_i20_e2` |
 | **E3** | `agent/catalog_split_llm.py` (prompt, esquema, proponer, validar, aplicar), `agent/catalog_cli.py` (solo el subcomando `split-segments`), `tests/agent/test_catalog_split_llm.py` | `…_i20_e3` |
 | **E4** | Registro en `llm_usage` en `llm/deepseek.py`, `llm/gemini.py`, `llm/embeddings.py`, `llm/interpret.py`, `agent/policies.py`, `agent/watcher_policies.py` y `agent/catalog_expand.py`; `thinkingConfig` y `maxOutputTokens` de Gemini; `config.py` y `compose.yaml` (variables nuevas); tarjeta de gasto en `scripts/metabase_agent_dashboard.py`; sus pruebas | `…_i20_e4` |
