@@ -133,7 +133,7 @@ class GoEmbeddingProvider:
         self._api_key = api_key
         self._client = client or httpx.Client(timeout=timeout)
         self._retry_delays = retry_delays
-        #: Prompt tokens reported by the last batch; the usage sink reads it after each call.
+        #: Prompt tokens reported by the batches of the last `embed` call.
         self.last_prompt_tokens = 0
 
     def _embed_batch(self, chunk: Sequence[str]) -> list[list[float]]:
@@ -144,9 +144,12 @@ class GoEmbeddingProvider:
             response.raise_for_status()
             payload = response.json()
             records = sorted(payload["data"], key=lambda item: item["index"])
+            indices = [item["index"] for item in records]
+            if len(indices) == len(chunk) and indices != list(range(len(chunk))):
+                raise ValueError("embedding indices do not match the inputs")
             vectors = [[float(value) for value in item["embedding"]] for item in records]
             usage = payload.get("usage") or {}
-            self.last_prompt_tokens = int(usage.get("prompt_tokens", 0))
+            self.last_prompt_tokens += int(usage.get("prompt_tokens", 0))
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             raise LLMError(f"opencode go embeddings request failed: {exc}") from exc
         if len(vectors) != len(chunk) or any(len(vector) != self.dimensions for vector in vectors):
@@ -177,6 +180,7 @@ class GoEmbeddingProvider:
         return response  # pragma: no cover
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        self.last_prompt_tokens = 0
         if not texts:
             return []
         vectors: list[list[float]] = []
