@@ -21,6 +21,7 @@ from smart_basket.ingestion.gadis import GadisAdapter
 from smart_basket.ingestion.lidl import LidlAdapter
 from smart_basket.ingestion.lupa import LupaAdapter
 from smart_basket.ingestion.mercadona import MercadonaAdapter
+from smart_basket.ingestion.resize import resize_missing_sizes
 from smart_basket.ingestion.store import IngestSetupError, ingest_catalog, log_ingest_summary
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -101,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         "chain",
         nargs="?",
         choices=sorted(ADAPTERS),
-        help="chain to crawl; not needed with --backfill-quality",
+        help="chain to crawl; not needed with --backfill-quality or --resize",
     )
     parser.add_argument(
         "--zone",
@@ -131,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="reparse multipacks, sanitize unit prices and fill dietary tags, without crawling",
     )
+    mode.add_argument(
+        "--resize",
+        action="store_true",
+        help="fill missing product sizes and unit prices, without crawling",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -138,11 +144,14 @@ def main(argv: list[str] | None = None) -> int:
         level=settings.log_level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if args.resize:
+        print(resize_missing_sizes(settings.database_url).message())
+        return 0
     if args.backfill_quality:
         print(backfill_catalog_quality(settings.database_url).message())
         return 0
     if args.chain is None:
-        parser.error("a chain is required unless --backfill-quality is used")
+        parser.error("a chain is required unless --backfill-quality or --resize is used")
     if args.backfill_images:
         summary = backfill_images(args.chain, data_dir=settings.data_dir)
         print(summary.message())
