@@ -55,10 +55,12 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 1. **Granularidad del canónico (decisión de fondo, §6).**
    - El canónico pasa a ser el producto comparable.
    - Los atributos de la `variant_key` se dividen en dos clases:
-     - **de identidad:** cambian lo que es el producto (sin lactosa, integral, desnatada, especie de la mascota, uso de la nata);
-     - **de preferencia:** sabor, línea de marca, recuento, formato.
+     - **de identidad:** cambian lo que es el producto (sabor, sin lactosa, integral, desnatada, especie de la mascota, uso de la nata);
+     - **de preferencia:** línea de marca (Activia, bífidus de marca, 0 % de una gama), formato.
    - Solo los de identidad separan canónicos. Los de preferencia quedan como atributos del producto para filtrar y para fijar marca, como ya pide la UX de listas.
-   - El tamaño y el número de envases no entran nunca en la `variant_key`, porque ya están en `base_quantity` y `pack_count`.
+   - El tamaño, el pack y el número de unidades no separan nunca ni entran en la `variant_key`: ya están en `base_quantity` y `pack_count`, y se comparan por el €/kg.
+   - **Regla del autor (6 de diciembre de 2026):** un canónico es «lo que pondrías en la lista sin pensar en la marca». «Yogur natural» y «yogur de fresa» son dos canónicos; Activia natural y el natural de marca blanca, uno solo.
+   - **Línea genérica:** una línea que solo nombra el producto general («yogur») acepta cualquier canónico de esa categoría. Si el usuario tiene una preferencia habitual (marca fijada o lo que suele comprar, guardado en su dispositivo), se usa por defecto, a la vista y fácil de cambiar.
 2. **Fusión reversible de canónicos.** Es el espejo de `canonical_split` de I20: una tabla `canonical_merge` con traza y deshacer.
    - **Candidatos:** misma hoja, atributos de identidad compatibles (reutilizando `attributes_compatible` y las guardas `mutex_compatible`), coseno ≥ τ entre centroides y similitud de trigramas.
    - **Juez:** DeepSeek por lotes. No pisa nada asignado por `review` ni por `ean`.
@@ -105,6 +107,6 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 
 ## 6. Preguntas para el autor
 
-1. **Granularidad:** ¿el sabor, la línea de marca y el recuento son atributos de preferencia que no separan canónicos? Por ejemplo, «Chocolate negro 70 %» sería un único canónico, y «naranja sanguina» un filtro dentro de él.
+1. ~~**Granularidad**~~ **Respondida el 6 de diciembre:** el sabor separa; la línea de marca no separa; el tamaño, el pack y el número de unidades nunca separan. «Yogur» a secas acepta cualquiera, con la preferencia habitual del usuario por defecto si la hay (§3.1).
 2. **Metas de §2:** ¿valen las cifras propuestas?
 3. **Memoria de prompts:** la granularidad del canónico es una decisión de fondo. ¿Le abrimos una Señal de Tiempo, con Opus y Gemini 4 Neon por `agy` como fuentes?
