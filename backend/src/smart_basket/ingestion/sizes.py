@@ -1,0 +1,192 @@
+"""Shared parser for the Spanish size expressions of every chain catalog (task I20 E1).
+
+Sizes are normalized to `(base_quantity, base_unit, pack_count)` with `base_unit` in `kg`, `l`
+or `ud`: `"4 x 100 g"` keeps the per-unit size and the pack count, `"1,5 l"` is one unit, and a
+count-only pack (`"pack 6"`) is six units of one. `parse_size` first runs the parser the
+adapters have always shared (`_legacy_parse`): when that parser recognizes a size it is returned
+untouched, so no catalog result already interpreted changes. Only names the legacy parser
+leaves empty go through the extra rules below: the units `grs`, `unds`, `comprimidos`, `sobres`,
+`cápsulas`, `lavados` and `dosis`, the multipack forms `"4 x 125 grs"` and `"2 unds x 125 grs"`
+(per-unit size), the form `"N uds Q g"` (Q is the total of the package) and the bulk words
+`kilo`, `al peso` and `granel` without a number (one kilogram, unless the name says a fraction).
+A name with no recognizable size stays `(None, None, 1)`: no size is ever invented.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+SIZE_STEP = Decimal("0.0001")
+
+# Divisor to reach the base unit of each Spanish size expression. Unknown units stay empty.
+_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
+    "kg": (Decimal(1), "kg"),
+    "kilo": (Decimal(1), "kg"),
+    "kilos": (Decimal(1), "kg"),
+    "g": (Decimal(1000), "kg"),
+    "gr": (Decimal(1000), "kg"),
+    "gramo": (Decimal(1000), "kg"),
+    "gramos": (Decimal(1000), "kg"),
+    "l": (Decimal(1), "l"),
+    "litro": (Decimal(1), "l"),
+    "litros": (Decimal(1), "l"),
+    "ml": (Decimal(1000), "l"),
+    "cl": (Decimal(100), "l"),
+    "ud": (Decimal(1), "ud"),
+    "uds": (Decimal(1), "ud"),
+    "unidad": (Decimal(1), "ud"),
+    "unidades": (Decimal(1), "ud"),
+}
+_UNIT_PATTERN = r"(?:kg|kilos?|gramos?|gr|g|litros?|l|ml|cl|unidades?|uds?|ud)"
+_MULTIPACK = re.compile(
+    rf"(?P<pack>\d+)\s*[x×]\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN})\b",
+    re.IGNORECASE,
+)
+_SINGLE_SIZE = re.compile(
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN})\b",
+    re.IGNORECASE,
+)
+# A pack declared only by its count (`"Actimel pack 6"`), with no weight or volume.
+_COUNT_ONLY_PACK = re.compile(r"\bpack\s+(?:de\s+)?(?P<pack>\d+)\b", re.IGNORECASE)
+
+# Units only understood by the extra rules, never by the legacy parser.
+_NEW_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
+    "grs": (Decimal(1000), "kg"),
+    "unds": (Decimal(1), "ud"),
+    "comprimidos": (Decimal(1), "ud"),
+    "sobres": (Decimal(1), "ud"),
+    "cápsulas": (Decimal(1), "ud"),
+    "capsulas": (Decimal(1), "ud"),
+    "lavados": (Decimal(1), "ud"),
+    "dosis": (Decimal(1), "ud"),
+}
+_NEW_UNIT_PATTERN = r"(?:grs|unds|comprimidos|sobres|c[áa]psulas|lavados|dosis)"
+# `"4 x 125 grs"`, `"2 unds x 125 grs"`: the weight or volume is per unit and the pack count is
+# kept, unlike the legacy multipack that only knows the old units.
+_NEW_MULTIPACK = re.compile(
+    rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)?\s*[x×]\s*"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_NEW_UNIT_PATTERN})\b",
+    re.IGNORECASE,
+)
+# `"4 unds 300 grs"`: the weight or volume is the total of the package, not per unit. An `x`
+# after the count (`"2 unds x 125 grs"`) switches to the per-unit multipack convention, which
+# `_NEW_MULTIPACK` handles first.
+_COUNT_THEN_SIZE = re.compile(
+    rf"(?P<pack>\d+)\s*(?:unds?|uds?|unidades?)\s+(?:[x×]\s*)?"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN}|grs)\b",
+    re.IGNORECASE,
+)
+_NEW_UNIT_SIZE = re.compile(
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_NEW_UNIT_PATTERN})\b",
+    re.IGNORECASE,
+)
+# `"kilo"`, `"al peso"` and `"granel"` name a product sold by weight with no number.
+_BULK_WORDS = re.compile(r"\b(?:kilos?|al peso|granel)\b", re.IGNORECASE)
+# A fraction next to a bulk word (`"kilo y medio"`, `"1/2 kilo"`) is not one kilogram.
+_BULK_FRACTIONS = re.compile(r"\b(?:medio|cuarto)\b|1\s*/\s*[24]", re.IGNORECASE)
+_DIGIT = re.compile(r"\d")
+
+
+def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
+    """Parse a Spanish size expression into (`base_quantity`, `base_unit`, `pack_count`).
+
+    `"6 x 33 cl"`, `"4x100g"` and `"pack 4 x 125 g"` keep the per-unit size and the pack count;
+    `"1,5 l"`, `"750 ml"`, `"200 g"` and `"1 kg"` are single units. A pack declared only by its
+    count (`"Actimel pack 6"`) becomes one unit per pack. The extra rules then cover
+    `"4 unds 300 grs"` (no `x`: 300 g is the package total, one unit), `"2 unds x 125 grs"`
+    (with `x`: 125 g is per unit, two units), count units (`"20 sobres"`, `"40 lavados"`) and
+    products sold in bulk (`"plátano kilo"`, `"tomate al peso"`, `"almendra granel"`).
+    Sizes are normalized to kg, l or ud; a name without a recognizable size leaves the quantity
+    and the unit empty.
+    """
+    quantity, unit, pack_count = _legacy_parse(name)
+    if quantity is not None:
+        return (quantity, unit, pack_count)
+    if not isinstance(name, str) or not name.strip():
+        return (None, None, 1)
+    text = unicodedata.normalize("NFC", name).replace("×", "x")
+    match = _NEW_MULTIPACK.search(text)
+    if match is not None:
+        pack_count = int(match.group("pack"))
+        if pack_count > 0:
+            quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+            if quantity is not None:
+                return (quantity, unit, pack_count)
+    match = _COUNT_THEN_SIZE.search(text)
+    if match is not None:
+        quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+        if quantity is not None:
+            return (quantity, unit, 1)
+    match = _NEW_UNIT_SIZE.search(text)
+    if match is not None:
+        quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+        if quantity is not None:
+            return (quantity, unit, 1)
+    if not _DIGIT.search(text) and _BULK_WORDS.search(text) and not _BULK_FRACTIONS.search(text):
+        return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
+    return (None, None, 1)
+
+
+def _legacy_parse(name: str) -> tuple[Decimal | None, str | None, int]:
+    """The size parser the adapters shared before I20 E1; kept byte-for-byte in behavior."""
+    if not isinstance(name, str) or not name.strip():
+        return (None, None, 1)
+    text = name.replace("×", "x")
+    match = _MULTIPACK.search(text)
+    if match is not None:
+        pack_count = int(match.group("pack"))
+        if pack_count <= 0:
+            return (None, None, 1)
+        quantity, unit = _normalized_size(match.group("qty"), match.group("unit"))
+        return (quantity, unit, pack_count) if quantity is not None else (None, None, 1)
+    match = _SINGLE_SIZE.search(text)
+    if match is not None:
+        quantity, unit = _normalized_size(match.group("qty"), match.group("unit"))
+        if quantity is not None:
+            return (quantity, unit, 1)
+    match = _COUNT_ONLY_PACK.search(text)
+    if match is not None:
+        pack_count = int(match.group("pack"))
+        if pack_count > 1:
+            return (Decimal(1), "ud", pack_count)
+    return (None, None, 1)
+
+
+def _normalized_size(raw_quantity: str, raw_unit: str) -> tuple[Decimal | None, str | None]:
+    return _normalize_quantity(raw_quantity, raw_unit, _UNIT_FACTORS)
+
+
+def _normalized_new_size(raw_quantity: str, raw_unit: str) -> tuple[Decimal | None, str | None]:
+    return _normalize_quantity(raw_quantity, raw_unit, _NEW_UNIT_FACTORS)
+
+
+def _normalize_quantity(
+    raw_quantity: str, raw_unit: str, factors: dict[str, tuple[Decimal, str]]
+) -> tuple[Decimal | None, str | None]:
+    quantity = _quantity_decimal(raw_quantity)
+    factor = factors.get(raw_unit.strip().lower())
+    if quantity is None or quantity == 0 or factor is None:
+        return (None, None)
+    divisor, unit = factor
+    normalized = (quantity / divisor).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
+    return (normalized, unit) if normalized != 0 else (None, None)
+
+
+def _quantity_decimal(value: object) -> Decimal | None:
+    """A finite non-negative quantity from a size expression, in `SIZE_STEP`."""
+    if value is None:
+        return None
+    text = str(value).strip().replace("\xa0", "").replace(" ", "")
+    if "," in text and "." in text:
+        text = text.replace(".", "").replace(",", ".")
+    else:
+        text = text.replace(",", ".")
+    try:
+        number = Decimal(text)
+    except InvalidOperation, ValueError:
+        return None
+    if not number.is_finite() or number < 0:
+        return None
+    return number.quantize(SIZE_STEP, rounding=ROUND_HALF_UP)

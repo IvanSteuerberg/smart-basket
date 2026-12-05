@@ -9,7 +9,6 @@ are pure and are exercised with synthetic payloads (NFR-07); prices and quantiti
 import contextlib
 import json
 import os
-import re
 import sys
 import time
 from collections.abc import Iterator, Mapping
@@ -24,6 +23,7 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.sizes import parse_size as parse_dia_size
 
 BASE_URL = "https://www.dia.es"
 API_ROOT = "/api/v1/plp-insight/initial_analytics"
@@ -32,40 +32,8 @@ PLP_API_ROOT = "/api/v1/plp-back/reduced"
 BOOTSTRAP_URL = f"{API_ROOT}/quesos/curado/c/L2007?navigation=L2007&page=1"
 IMAGE_URL = "https://www.dia.es/product_images/{sku}/{sku}_ISO_0_ES.jpg?imwidth=384"
 
-SIZE_STEP = Decimal("0.0001")
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
-
-# Divisor to reach the base unit of each Spanish size expression. Unknown units stay empty.
-_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
-    "kg": (Decimal(1), "kg"),
-    "kilo": (Decimal(1), "kg"),
-    "kilos": (Decimal(1), "kg"),
-    "g": (Decimal(1000), "kg"),
-    "gr": (Decimal(1000), "kg"),
-    "gramo": (Decimal(1000), "kg"),
-    "gramos": (Decimal(1000), "kg"),
-    "l": (Decimal(1), "l"),
-    "litro": (Decimal(1), "l"),
-    "litros": (Decimal(1), "l"),
-    "ml": (Decimal(1000), "l"),
-    "cl": (Decimal(100), "l"),
-    "ud": (Decimal(1), "ud"),
-    "uds": (Decimal(1), "ud"),
-    "unidad": (Decimal(1), "ud"),
-    "unidades": (Decimal(1), "ud"),
-}
-_UNIT_PATTERN = r"(?:kg|kilos?|gramos?|gr|g|litros?|l|ml|cl|unidades?|uds?|ud)"
-_MULTIPACK = re.compile(
-    rf"(?P<pack>\d+)\s*[x×]\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN})\b",
-    re.IGNORECASE,
-)
-_SINGLE_SIZE = re.compile(
-    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_UNIT_PATTERN})\b",
-    re.IGNORECASE,
-)
-# A pack declared only by its count (`"Actimel pack 6"`), with no weight or volume.
-_COUNT_ONLY_PACK = re.compile(r"\bpack\s+(?:de\s+)?(?P<pack>\d+)\b", re.IGNORECASE)
 
 _MENU_KEYS = ("menu", "categories", "items", "children", "results", "menu_items")
 _CHILD_KEYS = ("children", "child_categories", "subcategories", "submenu", "categories", "items")
@@ -206,37 +174,6 @@ def parse_dia_menu(payload: Mapping[str, Any]) -> list[CategoryObservation]:
     accepted.
     """
     return [entry.observation for entry in _menu_entries_with_codes(payload)]
-
-
-def parse_dia_size(name: str) -> tuple[Decimal | None, str | None, int]:
-    """Parse a Spanish size expression into (`base_quantity`, `base_unit`, `pack_count`).
-
-    `"6 x 33 cl"`, `"4x100g"` and `"pack 4 x 125 g"` keep the per-unit size and the pack count;
-    `"1,5 l"`, `"750 ml"`, `"200 g"` and `"1 kg"` are single units. A pack declared only by its
-    count (`"Actimel pack 6"`) becomes one unit per pack. Sizes are normalized to kg, l or ud; a
-    name without a recognizable size leaves the quantity and the unit empty.
-    """
-    if not isinstance(name, str) or not name.strip():
-        return (None, None, 1)
-    text = name.replace("×", "x")
-    match = _MULTIPACK.search(text)
-    if match is not None:
-        pack_count = int(match.group("pack"))
-        if pack_count <= 0:
-            return (None, None, 1)
-        quantity, unit = _normalized_size(match.group("qty"), match.group("unit"))
-        return (quantity, unit, pack_count) if quantity is not None else (None, None, 1)
-    match = _SINGLE_SIZE.search(text)
-    if match is not None:
-        quantity, unit = _normalized_size(match.group("qty"), match.group("unit"))
-        if quantity is not None:
-            return (quantity, unit, 1)
-    match = _COUNT_ONLY_PACK.search(text)
-    if match is not None:
-        pack_count = int(match.group("pack"))
-        if pack_count > 1:
-            return (Decimal(1), "ud", pack_count)
-    return (None, None, 1)
 
 
 def parse_dia_products(
@@ -549,16 +486,6 @@ def _first(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
         if value is not None and value != "":
             return value
     return None
-
-
-def _normalized_size(raw_quantity: str, raw_unit: str) -> tuple[Decimal | None, str | None]:
-    quantity = _decimal(raw_quantity, SIZE_STEP)
-    factor = _UNIT_FACTORS.get(raw_unit.strip().lower())
-    if quantity is None or quantity == 0 or factor is None:
-        return (None, None)
-    divisor, unit = factor
-    normalized = (quantity / divisor).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
-    return (normalized, unit) if normalized != 0 else (None, None)
 
 
 def _product_rows(payload: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
