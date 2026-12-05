@@ -296,3 +296,15 @@ def _check_vector(vector: Sequence[float]) -> None:
         raise ValueError(f"expected a {EMBEDDING_DIMENSIONS}-dimension vector, got {len(vector)}")
     if any(not math.isfinite(float(value)) for value in vector):
         raise ValueError("embedding contains a non-finite value")
+
+
+def reembed(
+    session: Session,
+    provider: EmbeddingProvider,
+    *,
+    model: str,
+    batch_size: int = 256,
+    limit: int | None = None,
+) -> tuple[int, int]:
+    """Recompute vectors whose `embedding_model` is not `model`; resumable (I20 E5)."""
+    raise NotImplementedError("I20 E5")

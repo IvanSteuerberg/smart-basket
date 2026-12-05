@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -96,6 +97,34 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--sample-size", type=int, default=250, help="products to sample")
     audit.add_argument("--seed", type=int, default=42, help="sampling seed")
     audit.add_argument("--output", type=Path, default=None, help="write the JSON sample")
+
+    split_units = commands.add_parser("split-units", help="split broad canonicals by unit")
+    split_units.add_argument("--limit", type=int, default=None, help="maximum canonicals to split")
+    split_units.add_argument("--dry-run", action="store_true", help="plan without applying")
+    split_units.add_argument(
+        "--canonical-id", type=int, default=None, help="split only this canonical"
+    )
+
+    undo_split = commands.add_parser("undo-split", help="reverse one applied split")
+    undo_target = undo_split.add_mutually_exclusive_group(required=True)
+    undo_target.add_argument("--split-id", type=int, default=None, help="canonical_split id")
+    undo_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
+
+    split_segments = commands.add_parser(
+        "split-segments", help="split broad canonicals into LLM-proposed segments"
+    )
+    split_segments.add_argument(
+        "--limit", type=int, default=None, help="maximum canonicals to split"
+    )
+    split_segments.add_argument("--dry-run", action="store_true", help="plan without applying")
+    split_segments.add_argument(
+        "--canonical-id", type=int, default=None, help="split only this canonical"
+    )
+
+    reembed = commands.add_parser("reembed", help="recompute embeddings of an older model")
+    reembed.add_argument("--model", required=True, help="embedding model to re-embed with")
+    reembed.add_argument("--batch-size", type=int, default=256, help="rows per provider call")
+    reembed.add_argument("--limit", type=int, default=None, help="maximum rows to re-embed")
 
     return parser
 
@@ -181,6 +210,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.output is not None:
             _write_json(args.output, sample)
         print(f"{args.chain}: {len(sample)} products sampled for audit")
+    elif args.command == "split-units":
+        # I20 E2
+        print("split-units: not implemented yet (I20)", file=sys.stderr)
+        return 2
+    elif args.command == "undo-split":
+        # I20 E2
+        print("undo-split: not implemented yet (I20)", file=sys.stderr)
+        return 2
+    elif args.command == "split-segments":
+        # I20 E3
+        print("split-segments: not implemented yet (I20)", file=sys.stderr)
+        return 2
+    elif args.command == "reembed":
+        # I20 E5
+        print("reembed: not implemented yet (I20)", file=sys.stderr)
+        return 2
     return 0
 
 

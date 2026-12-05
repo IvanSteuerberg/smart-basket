@@ -11,6 +11,10 @@ class LLMError(RuntimeError):
     """The provider failed, timed out or returned invalid JSON."""
 
 
+class LLMQuotaError(LLMError):
+    """The provider refused for billing or quota (no balance, key disabled): retrying is useless."""
+
+
 class LLMProvider(Protocol):
     name: str
 

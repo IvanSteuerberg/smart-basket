@@ -28,7 +28,7 @@ from smart_basket.agent.core import DefaultPolicy, Policy, PolicyDecision
 from smart_basket.agent.observations import Observation
 from smart_basket.agent.state import AgentState, LineState
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.deepseek import DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
@@ -337,6 +337,8 @@ def _post(
     """POST one JSON body and return the decoded answer; any failure becomes `LLMError`."""
     try:
         response = client.post(url, json=body, headers=headers)
+        if response.status_code in (402, 403):
+            raise LLMQuotaError(f"agent policy request refused: HTTP {response.status_code}")
         response.raise_for_status()
         return response.json()
     except (httpx.HTTPError, ValueError) as exc:

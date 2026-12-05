@@ -232,6 +232,55 @@ FROM bi.v_watcher_summary
 ORDER BY created_at DESC;
 """.strip(),
     },
+    {
+        "name": "Catálogo — Separaciones de canónicos",
+        "description": (
+            "Separaciones de canónicos por tipo (kind): activas, deshechas, hijos creados y "
+            "productos movidos (bi.v_catalog_split)."
+        ),
+        "display": "table",
+        "size_x": 9,
+        "size_y": 6,
+        "row": 29,
+        "col": 0,
+        "sql": """
+SELECT
+    kind AS tipo,
+    COUNT(*) FILTER (WHERE active) AS activas,
+    COUNT(*) FILTER (WHERE NOT active) AS deshechas,
+    COALESCE(SUM(children_count), 0) AS hijos_creados,
+    COALESCE(SUM(products_moved), 0) AS productos_movidos
+FROM bi.v_catalog_split
+GROUP BY kind
+ORDER BY activas DESC;
+""".strip(),
+    },
+    {
+        "name": "Gasto de modelos por día",
+        "description": (
+            "Llamadas, errores, tokens y coste estimado por día, componente y modelo en los "
+            "últimos 30 días, más recientes primero (bi.v_llm_usage_daily)."
+        ),
+        "display": "table",
+        "size_x": 9,
+        "size_y": 6,
+        "row": 29,
+        "col": 9,
+        "sql": """
+SELECT
+    day AS dia,
+    component AS componente,
+    model AS modelo,
+    calls AS llamadas,
+    errors AS errores,
+    input_tokens AS tokens_entrada,
+    output_tokens AS tokens_salida,
+    estimated_cost_usd AS coste_estimado_usd
+FROM bi.v_llm_usage_daily
+WHERE day >= CURRENT_DATE - INTERVAL '30 days'
+ORDER BY day DESC, component;
+""".strip(),
+    },
 ]
 
 

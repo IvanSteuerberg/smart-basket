@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError, provider_from_settings
+from smart_basket.llm.base import LLMError, LLMQuotaError, provider_from_settings
 from smart_basket.llm.deepseek import DeepSeekProvider
 
 SCHEMA: dict[str, Any] = {
@@ -52,6 +52,21 @@ def test_generate_text_does_not_ask_for_json() -> None:
 def test_generate_json_rejects_unusable_answers(content: str) -> None:
     with pytest.raises(LLMError):
         _provider(content, []).generate_json("s", "u", SCHEMA)
+
+
+def test_generate_text_raises_quota_error_on_402_without_retrying() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(402, json={"error": {"message": "Insufficient Balance"}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = DeepSeekProvider("test-key", client=client)
+
+    with pytest.raises(LLMQuotaError):
+        provider.generate_text("explica")
+    assert len(requests) == 1
 
 
 def test_provider_from_settings_needs_the_deepseek_key() -> None:

@@ -848,10 +848,20 @@ def test_cli_parses_every_subcommand():
         ["run"],
         ["undo-leaf", "7"],
         ["audit-sample", "--chain", "mercadona"],
+        ["split-units", "--limit", "3", "--dry-run"],
+        ["undo-split", "--split-id", "1"],
+        ["undo-split", "--run-id", "00000000-0000-0000-0000-000000000000"],
+        ["split-segments", "--dry-run"],
+        ["reembed", "--model", "m"],
     )
     for argv in cases:
         args = parser.parse_args(argv)
         assert args.command == argv[0]
+
+
+def test_cli_requires_a_target_for_undo_split():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["undo-split"])
 
 
 def test_cli_parses_the_verifier_policy():
