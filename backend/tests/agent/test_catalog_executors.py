@@ -230,7 +230,7 @@ def test_nearest_canonicals_orders_by_cosine_similarity(db):
     beta = add_canonical(world, "manzana", "Beta", embedding=vector(0, 1, 0))
     gamma = add_canonical(world, "leche", "Gamma", embedding=vector(-1, 0, 0))
 
-    matches = nearest_canonicals(world.session, vector(1, 0.2), top_k=3)
+    matches = nearest_canonicals(world.session, vector(1, 0.2), model=None, top_k=3)
 
     assert [match.canonical_id for match in matches] == [alpha, beta, gamma]
     similarities = [match.similarity for match in matches]
@@ -238,7 +238,7 @@ def test_nearest_canonicals_orders_by_cosine_similarity(db):
     assert similarities[0] == pytest.approx(1.0 / math.sqrt(1.04), abs=1e-5)
     assert matches[0].name == "Alfa"
     assert matches[0].category_key == "platano"
-    assert len(nearest_canonicals(world.session, vector(1, 0, 0), top_k=1)) == 1
+    assert len(nearest_canonicals(world.session, vector(1, 0, 0), model=None, top_k=1)) == 1
 
 
 def test_nearest_canonicals_skips_merged_canonicals(db):
@@ -252,7 +252,7 @@ def test_nearest_canonicals_skips_merged_canonicals(db):
         merged_into=survivor,
     )
 
-    matches = nearest_canonicals(world.session, vector(1, 0, 0), top_k=5)
+    matches = nearest_canonicals(world.session, vector(1, 0, 0), model=None, top_k=5)
 
     assert [match.canonical_id for match in matches] == [survivor]
 

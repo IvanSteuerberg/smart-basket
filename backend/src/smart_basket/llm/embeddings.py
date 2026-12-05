@@ -1,8 +1,8 @@
 """Embedding providers for public catalog text (ADR 0022, iteration 14 task E2).
 
-Public catalog text is embedded with Gemini (`gemini-embedding-001`, 768 dimensions); a local
-Ollama instance is also supported. Both return one vector per input, in input order, and never
-receive private shopper data.
+Public catalog text is embedded with Gemini (`gemini-embedding-001`, 768 dimensions), the
+OpenAI-compatible embeddings endpoint of OpenCode Go, or a local Ollama instance. All return one
+vector per input, in input order, and never receive private shopper data.
 """
 
 from __future__ import annotations
@@ -18,9 +18,15 @@ from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError, LLMQuotaError
 
 API = "https://generativelanguage.googleapis.com/v1beta"
+#: OpenAI-compatible inference base of OpenCode Go (decision 0026, plan I20 §3.8).
+GO_API = "https://opencode.ai/inference/go/openai/v1"
+#: Identifies this application to OpenCode Go, as the provider expects.
+USER_AGENT = "smart-basket/0.1"
 #: Gemini's batch endpoint accepts at most 100 requests per call.
 BATCH_SIZE = 100
 DEFAULT_RETRY_DELAYS = (5.0, 15.0, 30.0, 60.0)
+#: Words in an error body that mean the account quota is exhausted, not a transient rate limit.
+_QUOTA_MARKERS = ("monthly", "quota", "billing", "insufficient")
 
 
 class EmbeddingProvider(Protocol):
@@ -108,6 +114,77 @@ class GeminiEmbeddingProvider:
         return vectors
 
 
+class GoEmbeddingProvider:
+    """Embeddings from OpenCode Go's OpenAI-compatible endpoint (decision 0026, I20 E5)."""
+
+    name = "opencode_go"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        dimensions: int = 768,
+        timeout: float = 30.0,
+        client: httpx.Client | None = None,
+        retry_delays: tuple[float, ...] = DEFAULT_RETRY_DELAYS,
+    ) -> None:
+        self.model = model
+        self.dimensions = dimensions
+        self._api_key = api_key
+        self._client = client or httpx.Client(timeout=timeout)
+        self._retry_delays = retry_delays
+        #: Prompt tokens reported by the last batch; the usage sink reads it after each call.
+        self.last_prompt_tokens = 0
+
+    def _embed_batch(self, chunk: Sequence[str]) -> list[list[float]]:
+        body = {"model": self.model, "input": list(chunk), "dimensions": self.dimensions}
+        url = f"{GO_API}/embeddings"
+        try:
+            response = self._post_with_retry(url, body)
+            response.raise_for_status()
+            payload = response.json()
+            records = sorted(payload["data"], key=lambda item: item["index"])
+            vectors = [[float(value) for value in item["embedding"]] for item in records]
+            usage = payload.get("usage") or {}
+            self.last_prompt_tokens = int(usage.get("prompt_tokens", 0))
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise LLMError(f"opencode go embeddings request failed: {exc}") from exc
+        if len(vectors) != len(chunk) or any(len(vector) != self.dimensions for vector in vectors):
+            raise LLMError(
+                f"opencode go returned {len(vectors)} embeddings of unexpected size "
+                f"(expected {len(chunk)} of {self.dimensions})"
+            )
+        return vectors
+
+    def _post_with_retry(self, url: str, body: dict[str, object]) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {self._api_key}", "User-Agent": USER_AGENT}
+        for attempt in range(len(self._retry_delays) + 1):
+            response = self._client.post(url, json=body, headers=headers)
+            if response.status_code in (402, 403):
+                raise LLMQuotaError(f"opencode go embeddings refused: HTTP {response.status_code}")
+            if response.status_code == 429:
+                text = response.text.lower()
+                if any(marker in text for marker in _QUOTA_MARKERS):
+                    raise LLMQuotaError("opencode go embeddings quota exhausted (429)")
+            if response.status_code != 429 or attempt >= len(self._retry_delays):
+                return response
+            delay = self._retry_delays[attempt]
+            retry_after = response.headers.get("Retry-After")
+            if retry_after:
+                with contextlib.suppress(ValueError):
+                    delay = max(delay, float(retry_after))
+            time.sleep(delay)
+        return response  # pragma: no cover
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), BATCH_SIZE):
+            vectors.extend(self._embed_batch(texts[start : start + BATCH_SIZE]))
+        return vectors
+
+
 class OllamaEmbeddingProvider:
     name = "ollama"
 
@@ -165,6 +242,16 @@ def embedding_provider_from_settings(
             raise LLMError("EMBEDDING_PROVIDER=gemini needs GEMINI_API_KEY")
         return GeminiEmbeddingProvider(
             settings.gemini_api_key,
+            settings.embedding_model,
+            dimensions=settings.embedding_dimensions,
+            timeout=settings.llm_timeout_seconds,
+            client=client,
+        )
+    if settings.embedding_provider == "opencode_go":
+        if not settings.opencode_go_key:
+            raise LLMError("EMBEDDING_PROVIDER=opencode_go needs OPENCODE_GO_KEY")
+        return GoEmbeddingProvider(
+            settings.opencode_go_key,
             settings.embedding_model,
             dimensions=settings.embedding_dimensions,
             timeout=settings.llm_timeout_seconds,

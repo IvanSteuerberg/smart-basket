@@ -6,7 +6,8 @@ Every subcommand opens the configured database for the duration of one operation
 * `calibrate` reports precision and coverage per similarity threshold;
 * `run` lets the agent assign, propose leaves and queue reviews over unmatched products;
 * `undo-leaf` reverses one applied `catalog_leaf_proposal`;
-* `audit-sample` produces a blind, deterministic sample of matched products.
+* `audit-sample` produces a blind, deterministic sample of matched products;
+* `reembed` recomputes every vector with a new embedding model, resumably.
 """
 
 from __future__ import annotations
@@ -32,7 +33,11 @@ from smart_basket.llm.base import provider_from_settings
 from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
-from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
+from smart_basket.matching.embeddings import (
+    embed_missing_canonicals,
+    embed_missing_products,
+    reembed,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -223,9 +228,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("split-segments: not implemented yet (I20)", file=sys.stderr)
         return 2
     elif args.command == "reembed":
-        # I20 E5
-        print("reembed: not implemented yet (I20)", file=sys.stderr)
-        return 2
+        settings = get_settings().model_copy(update={"embedding_model": args.model})
+        provider = embedding_provider_from_settings(settings)
+        with session_scope() as session:
+            canonicals, products = reembed(
+                session,
+                provider,
+                model=args.model,
+                batch_size=args.batch_size,
+                limit=args.limit,
+            )
+        print(f"reembedded canonicals: {canonicals}; products: {products}")
     return 0
 
 
