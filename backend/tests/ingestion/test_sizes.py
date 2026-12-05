@@ -91,3 +91,26 @@ def test_parse_size_does_not_change_what_the_legacy_parser_interprets(name):
     legacy = _legacy_parse(name)
     assert legacy[0] is not None
     assert parse_size(name) == legacy
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit", "pack"),
+    [
+        ("Cepillo de dientes suave Marca 1 unidad", D("1"), "ud", 1),
+        ("Huevo ecológico Marca M/L 6u", D("6"), "ud", 1),
+        ("Huevos camperos Marca clase M 6 u", D("6"), "ud", 1),
+        ("Manzanilla Marca con anís 25 bolsitas", D("25"), "ud", 1),
+        ("Papel higiénico Marca doble rollo 12 Rollos", D("12"), "ud", 1),
+        ("Insecticida eléctrico Marca 3 recambios", D("3"), "ud", 1),
+        ("Infusión Marca té rojo 20 Filtros", D("20"), "ud", 1),
+        ("Rodaballo de crianza 1-2 el kilo", D("1.0000"), "kg", 1),
+        ("Nuez cáscara calibre 32mm+ kilo", D("1.0000"), "kg", 1),
+        ("Queso semicurado Marca, Pieza/Kilo", D("1.0000"), "kg", 1),
+        ("Jamón serrano 18 meses al corte kilo y medio", None, None, 1),
+        ("Uva blanca 2 kilos", D("2.0000"), "kg", 1),
+        ("Tinte rubio oscuro nº 6.1 Marca", None, None, 1),
+        ("Film transparente Marca 30 metros", None, None, 1),
+    ],
+)
+def test_more_count_words_and_trailing_kilo(name, quantity, unit, pack):
+    assert parse_size(name) == (quantity, unit, pack)
