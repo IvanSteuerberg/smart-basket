@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+import httpx
+
 from smart_basket.config import Settings
 
 
@@ -13,6 +15,14 @@ class LLMError(RuntimeError):
 
 class LLMQuotaError(LLMError):
     """The provider refused for billing or quota (no balance, key disabled): retrying is useless."""
+
+
+def is_quota_429(response: httpx.Response) -> bool:
+    """Whether a 429 answer is a billing/quota refusal (retrying it is useless)."""
+    if response.status_code != 429:
+        return False
+    text = response.text.lower()
+    return "billing" in text or "exceeded your current quota" in text
 
 
 class LLMProvider(Protocol):
@@ -41,7 +51,11 @@ def provider_from_settings(settings: Settings) -> LLMProvider | None:
         if not settings.gemini_api_key:
             raise LLMError("LLM_PROVIDER=gemini needs GEMINI_API_KEY")
         return GeminiProvider(
-            settings.gemini_api_key, settings.gemini_model, timeout=settings.llm_timeout_seconds
+            settings.gemini_api_key,
+            settings.gemini_model,
+            timeout=settings.llm_timeout_seconds,
+            thinking_level=settings.gemini_thinking_level,
+            max_output_tokens=settings.gemini_max_output_tokens,
         )
     if settings.llm_provider == "deepseek":
         if not settings.deepseek_api_key:

@@ -15,7 +15,8 @@ from typing import Protocol
 import httpx
 
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError, LLMQuotaError
+from smart_basket.llm.base import LLMError, LLMQuotaError, is_quota_429
+from smart_basket.llm.usage import LlmUsage, record_usage, timed
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 #: Gemini's batch endpoint accepts at most 100 requests per call.
@@ -63,20 +64,40 @@ class GeminiEmbeddingProvider:
             ]
         }
         url = f"{API}/models/{self.model}:batchEmbedContents"
-        try:
-            response = self._post_with_retry(url, body)
-            response.raise_for_status()
-            vectors = [
-                [float(value) for value in embedding["values"]]
-                for embedding in response.json()["embeddings"]
-            ]
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            raise LLMError(f"gemini embeddings request failed: {exc}") from exc
-        if len(vectors) != len(chunk) or any(len(v) != self.dimensions for v in vectors):
-            raise LLMError(
-                f"gemini returned {len(vectors)} embeddings of unexpected size "
-                f"(expected {len(chunk)} of {self.dimensions})"
-            )
+        error: str | None = None
+        with timed() as elapsed:
+            try:
+                response = self._post_with_retry(url, body)
+                response.raise_for_status()
+                vectors = [
+                    [float(value) for value in embedding["values"]]
+                    for embedding in response.json()["embeddings"]
+                ]
+                if len(vectors) != len(chunk) or any(
+                    len(v) != self.dimensions for v in vectors
+                ):
+                    raise LLMError(
+                        f"gemini returned {len(vectors)} embeddings of unexpected size "
+                        f"(expected {len(chunk)} of {self.dimensions})"
+                    )
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                error = type(exc).__name__
+                raise LLMError(f"gemini embeddings request failed: {exc}") from exc
+            except Exception as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                # `batchEmbedContents` bills per request and reports no token counts.
+                record_usage(
+                    LlmUsage(
+                        component="embeddings",
+                        provider="gemini",
+                        model=self.model,
+                        batch=True,
+                        latency_ms=elapsed(),
+                        error=error,
+                    )
+                )
         return vectors
 
     def _post_with_retry(self, url: str, body: dict[str, object]) -> httpx.Response:
@@ -85,10 +106,8 @@ class GeminiEmbeddingProvider:
             response = self._client.post(url, json=body, headers=headers)
             if response.status_code == 403:
                 raise LLMQuotaError("gemini embeddings refused: HTTP 403")
-            if response.status_code == 429:
-                text = response.text.lower()
-                if "billing" in text or "exceeded your current quota" in text:
-                    raise LLMQuotaError("gemini embeddings quota exhausted (429)")
+            if is_quota_429(response):
+                raise LLMQuotaError("gemini embeddings quota exhausted (429)")
             if response.status_code != 429 or attempt >= len(self._retry_delays):
                 return response
             delay = self._retry_delays[attempt]
@@ -127,24 +146,42 @@ class OllamaEmbeddingProvider:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
-        try:
-            response = self._client.post(
-                f"{self._base_url}/api/embed",
-                json={"model": self.model, "input": list(texts)},
-            )
-            response.raise_for_status()
-            vectors = [
-                [float(value) for value in vector] for vector in response.json()["embeddings"]
-            ]
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            raise LLMError(f"ollama embeddings request failed: {exc}") from exc
-        if len(vectors) != len(texts) or (
-            self.dimensions > 0 and any(len(vector) != self.dimensions for vector in vectors)
-        ):
-            raise LLMError(
-                f"ollama returned {len(vectors)} embeddings of unexpected size "
-                f"(expected {len(texts)} of {self.dimensions})"
-            )
+        error: str | None = None
+        with timed() as elapsed:
+            try:
+                response = self._client.post(
+                    f"{self._base_url}/api/embed",
+                    json={"model": self.model, "input": list(texts)},
+                )
+                response.raise_for_status()
+                vectors = [
+                    [float(value) for value in vector] for vector in response.json()["embeddings"]
+                ]
+                if len(vectors) != len(texts) or (
+                    self.dimensions > 0
+                    and any(len(vector) != self.dimensions for vector in vectors)
+                ):
+                    raise LLMError(
+                        f"ollama returned {len(vectors)} embeddings of unexpected size "
+                        f"(expected {len(texts)} of {self.dimensions})"
+                    )
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                error = type(exc).__name__
+                raise LLMError(f"ollama embeddings request failed: {exc}") from exc
+            except Exception as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                record_usage(
+                    LlmUsage(
+                        component="embeddings",
+                        provider="ollama",
+                        model=self.model,
+                        batch=True,
+                        latency_ms=elapsed(),
+                        error=error,
+                    )
+                )
         return vectors
 
 

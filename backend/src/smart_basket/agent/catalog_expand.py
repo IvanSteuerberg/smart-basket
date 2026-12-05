@@ -36,6 +36,7 @@ from smart_basket.agent.catalog_policies import (
     mutex_compatible,
 )
 from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.llm.usage import usage_component
 from smart_basket.preprocessor.text import fold, tokenize
 
 CATALOG_EXPAND_SYSTEM_ES = (
@@ -186,7 +187,8 @@ def expand_catalog_taxonomy(
                 f"PRODUCTOS A CLASIFICAR ({len(chunk)}):\n" + "\n".join(prod_lines)
             )
             schema = _expand_schema()
-            response = _generate_with_retry(provider, user_prompt, schema, retry_delays)
+            with usage_component("catalog_expand"):
+                response = _generate_with_retry(provider, user_prompt, schema, retry_delays)
             by_pid = {int(it["id"]): it for it in chunk}
             for entry in (response or {}).get("items", ()):
                 pid = int(entry["product_id"])

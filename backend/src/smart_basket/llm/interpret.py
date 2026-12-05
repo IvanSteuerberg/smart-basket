@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.llm.usage import usage_component
 from smart_basket.preprocessor import PreprocessResult
 
 UNITS = ["ud", "kg", "g", "l", "ml"]
@@ -77,7 +78,8 @@ def interpret_unresolved(result: PreprocessResult, provider: LLMProvider | None)
     if provider is None:
         return Interpretation(rule_items, llm_used=False, degraded=True)
     try:
-        answer = provider.generate_json(SYSTEM_PROMPT, result.llm_input(), ITEM_SCHEMA)
+        with usage_component("interpret"):
+            answer = provider.generate_json(SYSTEM_PROMPT, result.llm_input(), ITEM_SCHEMA)
     except LLMError as exc:
         return Interpretation(rule_items, llm_used=False, degraded=True, error=str(exc))
     llm_items = answer.get("items") if isinstance(answer, dict) else None
