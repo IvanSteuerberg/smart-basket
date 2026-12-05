@@ -77,6 +77,8 @@ _NEW_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
 # The extra rules read every legacy unit too (`"4 unds 300 g"`, `"3 uds x 52 g"`).
 _ALL_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
     **_UNIT_FACTORS,
+    "lt": (Decimal(1), "l"),
+    "lts": (Decimal(1), "l"),
     **_NEW_UNIT_FACTORS,
 }
 # Longest words first; the bare `u` ("6u", "6 u") must come last.
@@ -104,7 +106,13 @@ _COUNT_THEN_SIZE = re.compile(
 # (`"pack 3 unidades 129 g"`, `"5 ud.124 g"`) it is the package total.
 _COUNT_THEN_WEIGHT = re.compile(
     r"(?P<pack>\d+)\s*(?:unidades|unidad|unds|und|uds|ud|u)\.?\s*(?P<sep>[x×]|de)?\s*"
-    r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|l|ml|cl)\b",
+    r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|lts?|l|ml|cl)\b",
+    re.IGNORECASE,
+)
+# Any weight or volume in the name, for a pack declared only by its count
+# (`"Arroz 125 grs. pack 2"`, `"Refresco pack 2 x 1,5 Lt."`): the weight is per unit.
+_WEIGHT_ANYWHERE = re.compile(
+    r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|lts?|l|ml|cl)\b",
     re.IGNORECASE,
 )
 _NEW_UNIT_SIZE = re.compile(
@@ -142,6 +150,12 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     weighed = _count_then_weight(text)
     if weighed is not None:
         return weighed
+    if quantity == 1 and unit == "ud" and pack_count > 1:
+        match = _WEIGHT_ANYWHERE.search(text)
+        if match is not None:
+            per_unit, weight_unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+            if per_unit is not None:
+                return (per_unit, weight_unit, pack_count)
     if quantity is not None:
         return (quantity, unit, pack_count)
     match = _NEW_MULTIPACK.search(text)

@@ -131,6 +131,9 @@ def test_more_count_words_and_trailing_kilo(name, quantity, unit, pack):
         ("Marca Caramelos de eucalipto, 4 uds. 128 g.", D("0.1280"), "kg", 1),
         ("Marca Barritas de cereales sin gluten 5 ud.124 g.", D("0.1240"), "kg", 1),
         ("Pan de leche Marca 12 Unds 480 Grs", D("0.4800"), "kg", 1),
+        # A pack declared only by its count takes the weight written elsewhere in the name.
+        ("Arroz basmati guarnición 125 grs. pack 2 Marca", D("0.1250"), "kg", 2),
+        ("Refresco Marca Naranja Pack 2 X 1,5 Lt.", D("1.5000"), "l", 2),
         # A count with no weight or volume stays a count.
         ("Supremas de salmón sin piel 2 unidades Marca", D("2"), "ud", 1),
         ("Marca Caldo de pollo pack 4", D("1"), "ud", 4),
