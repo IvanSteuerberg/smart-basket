@@ -85,6 +85,12 @@ def parse_product_or_reason(
     base_quantity, base_unit = normalize_size(
         instructions.get("unit_size"), instructions.get("size_format")
     )
+    pack_count = _pack_count(instructions)
+    if base_quantity is not None and pack_count > 1:
+        # `unit_size` is the whole pack (6 x 125 g arrives as 0.75 kg), while `base_quantity`
+        # is the size of one item. `pack_size` is not used: in canned fish it is the drained
+        # weight, which would not add up to the pack.
+        base_quantity = (base_quantity / pack_count).quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP)
     observation = ProductObservation(
         sku=str(sku),
         name=str(name),
@@ -93,7 +99,7 @@ def parse_product_or_reason(
         category_code=category_code,
         base_quantity=base_quantity,
         base_unit=base_unit,
-        pack_count=_pack_count(instructions),
+        pack_count=pack_count,
         price=price,
         price_per_unit=_decimal(instructions.get("bulk_price"), PER_UNIT_STEP),
         image_url=valid_image_url(raw.get("thumbnail")),
