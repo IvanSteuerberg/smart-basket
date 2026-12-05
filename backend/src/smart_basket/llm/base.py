@@ -22,7 +22,20 @@ def is_quota_429(response: httpx.Response) -> bool:
     if response.status_code != 429:
         return False
     text = response.text.lower()
+    if is_rate_limit_text(text):
+        return False
     return "billing" in text or "exceeded your current quota" in text
+
+
+def is_rate_limit_text(text: str) -> bool:
+    """Whether an error body describes a short-window rate limit (per minute or per second).
+
+    Gemini words its per-minute limits as "exceeded your current quota" too; the quota id
+    (`...PerMinute...`) is what tells them apart from an exhausted balance.
+    """
+    lowered = text.lower()
+    markers = ("perminute", "per minute", "persecond", "per second")
+    return any(marker in lowered for marker in markers)
 
 
 class LLMProvider(Protocol):

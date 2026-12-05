@@ -248,3 +248,35 @@ def test_provider_from_settings_rejects_unknown_provider():
 
     with pytest.raises(LLMError, match="unknown embedding provider"):
         embedding_provider_from_settings(settings)
+
+
+def test_gemini_retries_a_per_minute_quota_429():
+    requests: list[httpx.Request] = []
+    per_minute = {
+        "error": {
+            "message": "You exceeded your current quota, please check your plan and billing.",
+            "details": [{"violations": [{"quotaId": "EmbedRequestsPerMinutePerProject"}]}],
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, json=per_minute)
+        return httpx.Response(200, json={"embeddings": [{"values": _vector()}]})
+
+    vectors = _gemini(handler, retry_delays=(0.0,)).embed(["x"])
+
+    assert len(vectors) == 1
+    assert len(requests) == 2
+
+
+def test_opencode_go_rejects_a_model_it_does_not_serve():
+    settings = Settings(
+        embedding_provider="opencode_go",
+        opencode_go_key="test-key",
+        embedding_model="gemini-embedding-001",
+    )
+
+    with pytest.raises(LLMError, match="not served by OpenCode Go"):
+        embedding_provider_from_settings(settings)

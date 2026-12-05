@@ -15,7 +15,7 @@ from typing import Protocol
 import httpx
 
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError, LLMQuotaError, is_quota_429
+from smart_basket.llm.base import LLMError, LLMQuotaError, is_quota_429, is_rate_limit_text
 from smart_basket.llm.usage import LlmUsage, record_usage, timed
 
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -28,6 +28,11 @@ BATCH_SIZE = 100
 DEFAULT_RETRY_DELAYS = (5.0, 15.0, 30.0, 60.0)
 #: Words in an error body that mean the account quota is exhausted, not a transient rate limit.
 _QUOTA_MARKERS = ("monthly", "quota", "billing", "insufficient")
+
+#: Embedding models OpenCode Go serves (checked on 2026-12-05).
+GO_EMBEDDING_MODELS = frozenset(
+    {"text-embedding-3-small", "gemini-embedding-2", "qwen3-embedding-8b"}
+)
 
 
 class EmbeddingProvider(Protocol):
@@ -206,7 +211,9 @@ class GoEmbeddingProvider:
                 raise LLMQuotaError(f"opencode go embeddings refused: HTTP {response.status_code}")
             if response.status_code == 429:
                 text = response.text.lower()
-                if any(marker in text for marker in _QUOTA_MARKERS):
+                if not is_rate_limit_text(text) and any(
+                    marker in text for marker in _QUOTA_MARKERS
+                ):
                     raise LLMQuotaError("opencode go embeddings quota exhausted (429)")
             if response.status_code != 429 or attempt >= len(self._retry_delays):
                 return response
@@ -311,6 +318,11 @@ def embedding_provider_from_settings(
     if settings.embedding_provider == "opencode_go":
         if not settings.opencode_go_key:
             raise LLMError("EMBEDDING_PROVIDER=opencode_go needs OPENCODE_GO_KEY")
+        if settings.embedding_model not in GO_EMBEDDING_MODELS:
+            raise LLMError(
+                f"EMBEDDING_MODEL={settings.embedding_model} is not served by OpenCode Go; "
+                f"use one of {', '.join(sorted(GO_EMBEDDING_MODELS))}"
+            )
         return GoEmbeddingProvider(
             settings.opencode_go_key,
             settings.embedding_model,

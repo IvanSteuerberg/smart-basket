@@ -35,7 +35,7 @@ from smart_basket.agent.catalog_policies import (
     _product_variants,
     mutex_compatible,
 )
-from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
 from smart_basket.preprocessor.text import fold, tokenize
 
@@ -448,6 +448,8 @@ def _generate_with_retry(
             time.sleep(delay)
         try:
             return provider.generate_json(CATALOG_EXPAND_SYSTEM_ES, user_prompt, schema)
+        except LLMQuotaError:
+            raise
         except LLMError as exc:
             if "429" not in str(exc):
                 raise
