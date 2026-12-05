@@ -576,16 +576,18 @@ class _DbProposeNewLeaf:
         if inactive:
             return f"products are inactive: {inactive}"
         parent_id = payload["parent_category_id"] or self._derive_parent(products)
-        if parent_id is not None:
-            parent = self.session.execute(
-                text("select id, level from category where id = :parent"),
-                {"parent": parent_id},
-            ).one_or_none()
-            if parent is None:
-                return f"parent category {parent_id} does not exist"
-            if parent.level >= 5:
-                return "cannot create a leaf below level 5"
-            payload["parent_level"] = parent.level
+        # A leaf without a parent would show up as a top-level section of the catalog.
+        if parent_id is None:
+            return "a new leaf needs a parent category, and none follows from the products"
+        parent = self.session.execute(
+            text("select id, level from category where id = :parent"),
+            {"parent": parent_id},
+        ).one_or_none()
+        if parent is None:
+            return f"parent category {parent_id} does not exist"
+        if parent.level >= 5:
+            return "cannot create a leaf below level 5"
+        payload["parent_level"] = parent.level
         existing = self.session.execute(
             text(
                 "select id from category "
@@ -603,7 +605,7 @@ class _DbProposeNewLeaf:
         products = list(payload["product_ids"])
         label = payload["label"]
         parent_id = payload["parent_category_id"]
-        level = payload["parent_level"] + 1 if parent_id is not None else 3
+        level = payload["parent_level"] + 1
         name = label
         unit = self._base_unit(products)
         with self.session.begin_nested():
@@ -629,15 +631,14 @@ class _DbProposeNewLeaf:
                 ),
                 {"category": category_id},
             )
-            if parent_id is not None:
-                self.session.execute(
-                    text(
-                        "insert into category_closure (ancestor_id, descendant_id, depth) "
-                        "select ancestor_id, :category, depth + 1 "
-                        "from category_closure where descendant_id = :parent"
-                    ),
-                    {"category": category_id, "parent": parent_id},
-                )
+            self.session.execute(
+                text(
+                    "insert into category_closure (ancestor_id, descendant_id, depth) "
+                    "select ancestor_id, :category, depth + 1 "
+                    "from category_closure where descendant_id = :parent"
+                ),
+                {"category": category_id, "parent": parent_id},
+            )
             canonical_id = self.session.execute(
                 text(
                     "insert into canonical_product "

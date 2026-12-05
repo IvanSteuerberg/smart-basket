@@ -622,6 +622,33 @@ def test_propose_new_leaf_enforces_signals_and_products(db):
     assert "products" in few_products
 
 
+def test_propose_new_leaf_refuses_a_leaf_without_a_parent(db):
+    world = db
+    # Products from two chain sections leave no single parent to derive.
+    products = [
+        add_product(world, "X1", "Parka acolchada"),
+        add_product(world, "X2", "Botas de nieve", chain_category="lacteos"),
+        add_product(world, "X3", "Jersey polar"),
+    ]
+
+    problem = validate_action(
+        world,
+        CatalogActionKind.PROPONER_HOJA_NUEVA,
+        {
+            "label": "Ropa de esquí",
+            "signals": ["embedding", "name_tokens"],
+            "product_ids": products,
+        },
+    )
+
+    assert problem is not None
+    assert "parent category" in problem
+    orphans = world.session.execute(
+        text("select count(*) from category where parent_id is null and level > 1")
+    ).scalar_one()
+    assert orphans == 0
+
+
 def test_propose_new_leaf_rejects_duplicate_product_ids(db):
     world = db
     product = add_product(world, "T1", "Tahini integral")
