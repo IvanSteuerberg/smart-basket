@@ -215,7 +215,7 @@ def test_no_separar_changes_nothing_and_notes_the_reason(db: World) -> None:
 )
 def test_invalid_proposals_are_rejected_and_change_nothing(db: World, kind: str) -> None:
     canonical, ids = _spread(db)
-    provider = FakeProvider(answers=[_invalid_answer(kind, ids)])
+    provider = FakeProvider(answers=[_invalid_answer(kind, ids), _invalid_answer(kind, ids)])
 
     results = run_segment_splits(db.session, provider)
 
@@ -494,3 +494,22 @@ def test_labels_lose_control_characters(db: World) -> None:
 
     assert len(results) == 1
     assert results[0].plan.groups[1].label == "para cocinar"
+
+
+def test_an_invalid_answer_gets_one_corrective_retry(db: World) -> None:
+    canonical, ids = _spread(db)
+    provider = FakeProvider(
+        answers=[
+            _invalid_answer("incomplete", ids),
+            _proposal([("reserva", ids[:4]), ("para cocinar", ids[4:6])]),
+        ]
+    )
+
+    results = run_segment_splits(db.session, provider)
+
+    assert len(results) == 1
+    assert len(provider.prompts) == 2
+    _, retry, _ = provider.prompts[1]
+    assert "no era válida" in retry
+    assert "misses products" in retry
+    assert [_product_canonical(db, product_id) for product_id in ids[:4]] == [canonical] * 4
