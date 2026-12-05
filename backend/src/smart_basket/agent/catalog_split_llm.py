@@ -18,7 +18,6 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from smart_basket.agent import trace
@@ -34,7 +33,7 @@ from smart_basket.agent.catalog_split import (
     detect_broad_canonicals,
     validate_plan,
 )
-from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
+from smart_basket.llm.base import LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
 
 MAX_PRODUCTS_PER_PROMPT = 150  # larger canonicals are skipped as `too_large`
@@ -157,8 +156,9 @@ def run_segment_splits(
         except LLMQuotaError as error:
             outcome = _Outcome(action="error", error=str(error))
             stopped_early = True
-        except (LLMError, ValueError, DBAPIError) as error:
-            outcome = _Outcome(action="error", error=str(error))
+        # One odd answer must not undo the whole run.
+        except Exception as error:
+            outcome = _Outcome(action="error", error=str(error) or type(error).__name__)
 
         if outcome.result is not None:
             results.append(outcome.result)
@@ -173,7 +173,7 @@ def run_segment_splits(
                 chosen_action=outcome.action,
                 action_args_json={"canonical_id": candidate.canonical_id},
                 result_json=_step_result(outcome),
-                error=outcome.error,
+                error=_without_nul(outcome.error),
             )
         if stopped_early:
             break
@@ -271,6 +271,11 @@ def _split_candidate(
             reason=(
                 f"{len(sized)} products exceed the {MAX_PRODUCTS_PER_PROMPT}-product prompt limit"
             ),
+        )
+    if len(sized) < MIN_SEGMENTS * MIN_PRODUCTS_PER_SEGMENT:
+        return _Outcome(
+            action="too_small",
+            reason=f"{len(sized)} sized products cannot form {MIN_SEGMENTS} segments",
         )
 
     user = _user_message(candidate, sized)
@@ -394,6 +399,8 @@ def _build_plan(
                 f"invalid: group {index} ({label!r}) needs at least "
                 f"{MIN_PRODUCTS_PER_SEGMENT} products"
             )
+        if label.casefold() in {existing.casefold() for existing, _ in parsed}:
+            raise _InvalidProposal(f"invalid: label {label!r} is used by two groups")
         parsed.append((label, tuple(sorted(ids))))
 
     if seen != offered:
@@ -464,7 +471,8 @@ def _clean_label(value: object) -> str:
     """A single-line label without brackets, cut to `MAX_LABEL_LENGTH` characters."""
     if not isinstance(value, str):
         return ""
-    single = " ".join(value.replace("[", " ").replace("]", " ").split())
+    printable = "".join(char if char.isprintable() else " " for char in value)
+    single = " ".join(printable.replace("[", " ").replace("]", " ").split())
     return single[:MAX_LABEL_LENGTH].strip()
 
 
@@ -472,7 +480,7 @@ def _answer_reason(answer: object) -> str:
     if isinstance(answer, dict):
         reason = answer.get("reason")
         if isinstance(reason, str):
-            return " ".join(reason.split())[:500]
+            return " ".join(_without_nul(reason).split())[:500]
     return ""
 
 
@@ -497,6 +505,17 @@ def _proposed_groups(answer: object) -> list[dict[str, Any]]:
     return proposed
 
 
+def _without_nul(value: Any) -> Any:
+    """Drop NUL characters, which Postgres text and jsonb reject, from model output."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    return value
+
+
 def _step_result(outcome: _Outcome) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "response": outcome.raw,
@@ -510,7 +529,7 @@ def _step_result(outcome: _Outcome) -> dict[str, Any]:
             {"canonical_id": canonical_id} for canonical_id in outcome.result.created_canonical_ids
         ]
         payload["moved_products"] = outcome.result.moved_products
-    return payload
+    return _without_nul(payload)
 
 
 def _report_entry(candidate: _Candidate, outcome: _Outcome) -> dict[str, Any]:
@@ -529,4 +548,4 @@ def _write_report(path: Path, entries: Sequence[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
         for entry in entries:
-            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(entry, ensure_ascii=True) + "\n")

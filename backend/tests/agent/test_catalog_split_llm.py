@@ -126,6 +126,8 @@ def _invalid_answer(kind: str, ids: list[int]) -> dict:
         return _proposal([("a", ids[:2]), *[(f"g{i}", [ids[2 + i]]) for i in range(4)]])
     if kind == "shape":
         return {"decision": "separar"}
+    if kind == "same_label":
+        return _proposal([("Cocina", ids[:3]), ("cocina", ids[3:])])
     raise AssertionError(f"unknown invalid kind {kind}")
 
 
@@ -209,7 +211,7 @@ def test_no_separar_changes_nothing_and_notes_the_reason(db: World) -> None:
 
 
 @pytest.mark.parametrize(
-    "kind", ["incomplete", "duplicate", "single", "unknown", "too_many", "shape"]
+    "kind", ["incomplete", "duplicate", "single", "unknown", "too_many", "shape", "same_label"]
 )
 def test_invalid_proposals_are_rejected_and_change_nothing(db: World, kind: str) -> None:
     canonical, ids = _spread(db)
@@ -452,3 +454,43 @@ def test_too_large_canonicals_are_skipped(db: World, monkeypatch: pytest.MonkeyP
     steps = _steps(db)
     assert [step.chosen_action for step in steps] == ["too_large"]
     assert "2-product prompt limit" in steps[0].result_json["reason"]
+
+
+def test_an_unexpected_error_skips_the_canonical_and_continues(db: World) -> None:
+    first, first_ids = _spread(db, "Cognac")
+    second, second_ids = _spread(db, "Brandy")
+    provider = FakeProvider(
+        answers=[
+            KeyError("odd answer"),
+            _proposal([("reserva", second_ids[:4]), ("para cocinar", second_ids[4:6])]),
+        ]
+    )
+
+    results = run_segment_splits(db.session, provider)
+
+    assert [result.plan.source_canonical_id for result in results] == [second]
+    assert all(_product_canonical(db, product_id) == first for product_id in first_ids)
+    assert [step.chosen_action for step in _steps(db)] == ["error", "split_segment"]
+    assert _run_row(db).status == "completed"
+
+
+def test_canonicals_too_small_to_segment_are_not_sent(db: World) -> None:
+    canonical, _ = _spread(db, prices=("1", "1", "10"))
+    provider = FakeProvider(answers=[])
+
+    results = run_segment_splits(db.session, provider, canonical_ids=[canonical])
+
+    assert results == []
+    assert provider.prompts == []
+    assert [step.chosen_action for step in _steps(db)] == ["too_small"]
+
+
+def test_labels_lose_control_characters(db: World) -> None:
+    _, ids = _spread(db)
+    label = "para\x00 cocinar"
+    provider = FakeProvider(answers=[_proposal([("reserva", ids[:4]), (label, ids[4:6])])])
+
+    results = run_segment_splits(db.session, provider)
+
+    assert len(results) == 1
+    assert results[0].plan.groups[1].label == "para cocinar"
