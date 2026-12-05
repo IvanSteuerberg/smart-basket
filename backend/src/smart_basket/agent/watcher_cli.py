@@ -12,6 +12,7 @@ from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.agent.watcher_policies import watcher_policy_from_settings
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
+from smart_basket.llm.usage import install_db_usage_sink
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Command line entry point of `smart-basket-watcher`."""
+    install_db_usage_sink()
     args = build_parser().parse_args(argv)
     settings = get_settings()
     policy = watcher_policy_from_settings(

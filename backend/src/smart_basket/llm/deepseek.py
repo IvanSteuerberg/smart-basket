@@ -15,9 +15,30 @@ from typing import Any
 import httpx
 
 from smart_basket.llm.base import LLMError, LLMQuotaError
+from smart_basket.llm.usage import LlmUsage, current_component, record_usage, timed
 
 API = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
+
+
+def _error_label(exc: BaseException, response: httpx.Response | None) -> str:
+    label = type(exc).__name__
+    return f"{label}: HTTP {response.status_code}" if response is not None else label
+
+
+def deepseek_usage_fields(raw: object) -> dict[str, int]:
+    """Token fields of a DeepSeek `usage` object; reasoning is split out of completion."""
+    usage = raw if isinstance(raw, Mapping) else {}
+    completion = int(usage.get("completion_tokens") or 0)
+    details = usage.get("completion_tokens_details")
+    reasoning = int(details.get("reasoning_tokens") or 0) if isinstance(details, Mapping) else 0
+    output = completion - reasoning if reasoning > 0 else completion
+    return {
+        "input_tokens": int(usage.get("prompt_tokens") or 0),
+        "cached_input_tokens": int(usage.get("prompt_cache_hit_tokens") or 0),
+        "output_tokens": max(output, 0),
+        "thinking_tokens": reasoning,
+    }
 
 
 def json_instruction(schema: Mapping[str, Any]) -> str:
@@ -39,6 +60,7 @@ def chat(
     json_mode: bool = True,
     max_tokens: int = 512,
     thinking: bool = False,
+    component: str | None = None,
 ) -> str:
     """One chat completion; returns the message content or raises `LLMError`."""
     body: dict[str, Any] = {
@@ -50,18 +72,39 @@ def chat(
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    try:
-        response = client.post(
-            f"{API}/chat/completions",
-            json=body,
-            headers={"Authorization": f"Bearer {api_key}"},
-        )
-        if response.status_code == 402:
-            raise LLMQuotaError("deepseek: insufficient balance (402)")
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise LLMError(f"deepseek request failed: {exc}") from exc
+    response: httpx.Response | None = None
+    tokens: dict[str, int] = {}
+    error: str | None = None
+    with timed() as elapsed:
+        try:
+            response = client.post(
+                f"{API}/chat/completions",
+                json=body,
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+            if response.status_code == 402:
+                raise LLMQuotaError("deepseek: insufficient balance (402)")
+            response.raise_for_status()
+            payload = response.json()
+            content = payload["choices"][0]["message"]["content"]
+            tokens = deepseek_usage_fields(payload.get("usage"))
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+            error = _error_label(exc, response)
+            raise LLMError(f"deepseek request failed: {exc}") from exc
+        except Exception as exc:
+            error = _error_label(exc, response)
+            raise
+        finally:
+            record_usage(
+                LlmUsage(
+                    component=component or current_component(),
+                    provider="deepseek",
+                    model=model,
+                    latency_ms=elapsed(),
+                    error=error,
+                    **tokens,
+                )
+            )
     if not isinstance(content, str) or not content.strip():
         # The JSON mode may answer blank content with finish_reason "stop".
         raise LLMError("deepseek returned empty content")

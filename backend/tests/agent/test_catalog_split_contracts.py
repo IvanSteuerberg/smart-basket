@@ -15,7 +15,6 @@ from smart_basket.agent.catalog_split import (
     SplitPlan,
     SplitResult,
 )
-from smart_basket.matching.embeddings import reembed
 
 PLAN = SplitPlan(
     source_canonical_id=1,
@@ -62,5 +61,3 @@ def test_constants() -> None:
 def test_remaining_stubs_raise_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
         catalog_split_llm.run_segment_splits(None, None)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        reembed(None, None, model="gemini-embedding-001")  # type: ignore[arg-type]

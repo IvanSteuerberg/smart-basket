@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from smart_basket.llm.base import LLMError
+from smart_basket.llm.usage import LlmUsage, current_component, record_usage, timed
 
 
 class OllamaProvider:
@@ -30,12 +31,37 @@ class OllamaProvider:
         }
         if self.model.startswith(("qwen", "gemma")):
             payload["think"] = False  # as in the benchmark of decision 0005
-        try:
-            response = self._client.post("/api/chat", json=payload)
-            response.raise_for_status()
-            return response.json()["message"]["content"]
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            raise LLMError(f"ollama request failed: {exc}") from exc
+        response: httpx.Response | None = None
+        tokens: dict[str, int] = {}
+        error: str | None = None
+        with timed() as elapsed:
+            try:
+                response = self._client.post("/api/chat", json=payload)
+                response.raise_for_status()
+                data = response.json()
+                content = data["message"]["content"]
+                tokens = {
+                    "input_tokens": int(data.get("prompt_eval_count") or 0),
+                    "output_tokens": int(data.get("eval_count") or 0),
+                }
+            except (httpx.HTTPError, KeyError, ValueError) as exc:
+                error = type(exc).__name__
+                raise LLMError(f"ollama request failed: {exc}") from exc
+            except Exception as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                record_usage(
+                    LlmUsage(
+                        component=current_component(),
+                        provider="ollama",
+                        model=self.model,
+                        latency_ms=elapsed(),
+                        error=error,
+                        **tokens,
+                    )
+                )
+        return content
 
     def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         content = self._chat(

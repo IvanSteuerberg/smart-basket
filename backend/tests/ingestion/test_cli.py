@@ -8,6 +8,7 @@ from smart_basket.config import Settings
 from smart_basket.ingestion import ImageBackfillSummary, IngestSetupError
 from smart_basket.ingestion import __main__ as cli
 from smart_basket.ingestion.__main__ import ChainEntry
+from smart_basket.ingestion.resize import ResizeSummary
 
 
 class FakeAdapter:
@@ -158,6 +159,50 @@ def test_chain_choices_and_zones_come_from_the_registry(monkeypatch):
         cli.main(["alcampo"])
 
     assert exit_info.value.code == 2
+
+
+def test_resize_prints_the_summary_without_creating_an_adapter(monkeypatch, capsys):
+    summary = ResizeSummary(filled={"lupa": 2}, rejected={"lupa": 1}, still_missing={"lupa": 3})
+    calls = []
+
+    def fake_resize(database_url, *, dry_run=False):
+        calls.append((database_url, dry_run))
+        return summary
+
+    def no_adapter(**kwargs):
+        raise AssertionError("resize must not build a network adapter")
+
+    monkeypatch.setattr(
+        cli, "get_settings", lambda: Settings(_env_file=None, database_url="postgresql://test/db")
+    )
+    monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
+    monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
+
+    assert cli.main(["--resize"]) == 0
+    assert calls == [("postgresql://test/db", False)]
+    assert capsys.readouterr().out == summary.message() + "\n"
+
+
+def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch, capsys):
+    summary = ResizeSummary(filled={"lupa": 1}, dry_run=True)
+    calls = []
+
+    def fake_resize(database_url, *, dry_run=False):
+        calls.append((database_url, dry_run))
+        return summary
+
+    def no_adapter(**kwargs):
+        raise AssertionError("resize must not build a network adapter")
+
+    monkeypatch.setattr(
+        cli, "get_settings", lambda: Settings(_env_file=None, database_url="postgresql://test/db")
+    )
+    monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
+    monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
+
+    assert cli.main(["--resize-dry-run"]) == 0
+    assert calls == [("postgresql://test/db", True)]
+    assert capsys.readouterr().out == summary.message() + "\n"
 
 
 def test_dry_run_prints_each_zone_without_persisting(monkeypatch, capsys):
