@@ -466,6 +466,38 @@ def test_a_vague_line_is_rejected_before_calculating_the_basket(world):
     }
 
 
+def test_a_generic_line_that_accepts_any_canonical_buys_from_the_whole_category(world):
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("yogur", "vague_any", "1", "kg", accept="any")]),
+    ).json()
+    assert body["missing"] == []
+    line = body["stores"][0]["lines"][0]
+    # The cheapest canonical of the category is a variant ("griego"), not the plain one.
+    assert line["product_name"] == "Yogur griego Hacendado"
+    assert body["total_cost"] == "3.00"
+
+
+def test_accepting_any_product_on_a_concrete_line_is_rejected(world):
+    row = product_row(world, "L1")
+    response = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche", product_id=row["id"], quantity="1", unit="ud", accept="any")]),
+    )
+    assert response.status_code == 422
+    assert "a concrete product line cannot accept any product" in response.text
+
+
+def test_an_any_line_of_an_exact_only_category_is_rejected(world):
+    _make_exact_only(world, "leche")
+    response = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche", "leche", "1", "l", accept="any")]),
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "EXACT_ONLY"
+
+
 def _make_exact_only(world, key: str) -> None:
     world.connection.execute(
         text("update category set exact_only = true where key = :key"), {"key": key}

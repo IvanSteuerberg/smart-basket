@@ -186,6 +186,19 @@ def test_vague_line_pauses_then_resumes_and_keeps_steps_in_order(world):
     assert fetched["steps"] == final["steps"]
 
 
+def test_a_generic_line_that_accepts_any_canonical_does_not_pause(world):
+    response = world.client.post(
+        "/api/agent/runs",
+        json=run_body([item("yogur", "vague_any", "1", "kg", accept="any")], policy="default"),
+    )
+    assert response.status_code == 200
+    run = response.json()
+    assert run["status"] == "completed"
+    assert run["pending_question"] is None
+    assert run["recommendation"] is not None
+    assert [step["chosen_action"] for step in run["steps"]] != ["preguntar"]
+
+
 def test_unresolved_text_keeps_asking_and_appends_the_steps_in_order(world):
     paused = _pause_on_the_vague_line(world)
 

@@ -264,6 +264,36 @@ def _seed(connection: Connection) -> dict[str, int]:
         "1.60",
         canonical_id=yogur,
     )
+    # A vague category with two canonical products: one plain and one variant. A line that
+    # accepts any canonical (`accept: "any"`) may buy either; a plain vague line still asks.
+    # It has its own key so the frozen agent scenarios of the other vague category do not move.
+    ids["vague_any"] = _category(
+        connection, "vague_any", "Yogures", 1, base_unit="kg", is_vague=True
+    )
+    _closure(connection, ids["vague_any"], ids["vague_any"], 0)
+    ids["chain_vague_any"] = _chain_category(
+        connection, ids["chain"], "26", "Yogures", ids["vague_any"]
+    )
+    any_plain = _canonical(connection, ids["vague_any"], "Yogur", "", "kg")
+    any_griego = _canonical(connection, ids["vague_any"], "Yogur griego", "griego", "kg")
+    for sku, product_name, canonical_id, price in (
+        ("VA1", "Yogur natural Hacendado", any_plain, "5.00"),
+        ("VA2", "Yogur griego Hacendado", any_griego, "3.00"),
+    ):
+        _chain_product(
+            connection,
+            ids,
+            ids["vague_any"],
+            sku,
+            product_name,
+            "1",
+            "kg",
+            1,
+            price,
+            price,
+            canonical_id=canonical_id,
+            chain_category=ids["chain_vague_any"],
+        )
     for sku, product_name, price_one, price_two in (
         ("P1", "Pan de pueblo", "2.00", "2.10"),
         ("S1", "Sartén antiadherente", "10.00", "11.00"),

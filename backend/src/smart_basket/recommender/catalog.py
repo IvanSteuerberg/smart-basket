@@ -26,8 +26,9 @@ from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
 from smart_basket.seed import DEFAULT_DATA_DIR
 
-#: How strictly a concrete line accepts the products of its canonical product.
-Accept = Literal["exact", "equivalent"]
+#: How strictly a line accepts the products of its canonical product. A generic line ("yogur")
+#: with `any` accepts every canonical below its category, not only the plain ones.
+Accept = Literal["exact", "equivalent", "any"]
 
 #: Measured dimension of each base unit. A product measured by mass cannot satisfy a line
 #: measured by volume or the other way round; counted lines accept weighed products (bread by kg).
@@ -315,6 +316,10 @@ def _generic_entry(
             chosen_ids = {
                 canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
             }
+    elif item.accept == "any":
+        # A general product line ("yogur") accepts every canonical of the category, flavours
+        # and presentations included; explicit variants still narrow it above.
+        chosen_ids = set(groups)
     else:
         # Without a requested variant, the plain canonicals are the ordinary products: one
         # with no variant at all, or only variants that do not really change it.
