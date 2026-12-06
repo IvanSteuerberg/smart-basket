@@ -72,6 +72,13 @@ export const CART_TITLE = "Tu cesta";
 
 export const CART_ACCEPT_EXACT = "Este producto";
 export const CART_ACCEPT_ANY_PREFIX = "Cualquier";
+/** Chip of a generic line that accepts anything below its vague category. */
+export const ANY_CHOICE = "Cualquiera";
+/** Marks the choice that comes from the shopper's usual preference. */
+export const USUAL_CHOICE_PREFIX = "Tu habitual: ";
+/** «Cualquier yogur»: the line of a generic term with no option picked. */
+export const anyChoiceLine = (name: string) =>
+  `${CART_ACCEPT_ANY_PREFIX} ${name.trim().toLocaleLowerCase("es")}`;
 export const CART_ACCEPT_LABEL = "Qué acepta esta línea";
 export const CART_LOCK = "Fijar este producto";
 export const CART_UNLOCK = "Quitar fijación";

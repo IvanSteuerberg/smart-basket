@@ -33,6 +33,12 @@ export interface DraftItem {
   options: InterpretOption[];
   /** The category only sells concrete products (shades): the line needs a product to be sent. */
   exactOnly: boolean;
+  /** The line names a general product ("yogur"): any product below its category is accepted. */
+  generic: boolean;
+  /** The vague node a generic line accepts any product of ("yogures"); null for other lines. */
+  genericKey: string | null;
+  /** The chosen option came from the usual choice of the profile, not from this list. */
+  usual: boolean;
 }
 
 export function newId(): string {
@@ -57,6 +63,8 @@ export function draftFromInterpreted(item: InterpretedItem): DraftItem {
     imageUrl: item.image_url,
     options: item.options,
     exactOnly: item.exact_only,
+    generic: item.generic === true,
+    genericKey: item.generic === true ? item.category_key : null,
   };
 }
 
@@ -68,9 +76,20 @@ export const GENERIC_DEFAULTS = {
   imageUrl: null,
   options: [],
   exactOnly: false,
+  generic: false,
+  genericKey: null,
+  usual: false,
 } as const satisfies Pick<
   DraftItem,
-  "productId" | "accept" | "locked" | "imageUrl" | "options" | "exactOnly"
+  | "productId"
+  | "accept"
+  | "locked"
+  | "imageUrl"
+  | "options"
+  | "exactOnly"
+  | "generic"
+  | "genericKey"
+  | "usual"
 >;
 
 /** Lines saved before the concrete-product fields existed read as generic lines. */
@@ -106,6 +125,70 @@ export function chooseOption(item: DraftItem, option: InterpretOption): DraftIte
   };
 }
 
+/** The explicit usual choice of a term, as stored in the profile (`term_choice`). */
+export interface UsualChoice {
+  category_key: string;
+  name: string;
+}
+
+/** Fields the generic-line helpers touch; both `DraftItem` and `UnifiedLine` have them. */
+interface GenericChoiceFields {
+  generic: boolean;
+  genericKey: string | null;
+  categoryKey: string | null;
+  categoryName: string;
+  imageUrl: string | null;
+  exactOnly: boolean;
+  usual: boolean;
+  options: InterpretOption[];
+}
+
+/**
+ * A generic line ("Cualquier yogur") narrowed to one of its options: it still accepts
+ * the whole category of that option, and the chips stay so the shopper can change it.
+ */
+export function chooseGenericOption<T extends GenericChoiceFields>(
+  item: T,
+  option: InterpretOption,
+): T {
+  return {
+    ...item,
+    categoryKey: option.category_key,
+    categoryName: option.name,
+    imageUrl: option.image_url,
+    exactOnly: option.exact_only,
+    usual: false,
+  } as T;
+}
+
+/** A generic line back to "Cualquiera": any product below its vague node. */
+export function chooseAny<T extends GenericChoiceFields>(item: T): T {
+  return {
+    ...item,
+    categoryKey: item.genericKey,
+    categoryName: "",
+    imageUrl: null,
+    exactOnly: false,
+    usual: false,
+  } as T;
+}
+
+/**
+ * Preselects the usual choice of the shopper when it is still one of the options the server
+ * returned; otherwise the line stays on "Cualquiera".
+ */
+export function applyUsualChoice<T extends GenericChoiceFields>(
+  item: T,
+  usual: UsualChoice | null | undefined,
+): T {
+  if (!item.generic || !usual) return item;
+  const option = item.options?.find(
+    (candidate) => candidate.category_key === usual.category_key,
+  );
+  if (!option) return item;
+  return { ...chooseGenericOption(item, option), usual: true } as T;
+}
+
 /** A resolved category the user picked for an unknown line, as the fields of that line. */
 export function lineFromSearchResult(result: SearchResult): Partial<DraftItem> {
   return {
@@ -122,11 +205,22 @@ export function lineFromSearchResult(result: SearchResult): Partial<DraftItem> {
  */
 export function markChoiceRequired(item: DraftItem, code: ChoiceRequiredDetail["code"]): DraftItem {
   if (code === "EXACT_ONLY") return { ...item, productId: null, exactOnly: true };
-  return { ...item, categoryKey: null, productId: null, options: [] };
+  // The server does not take «any»: back to the old vague line, which blocks until a choice.
+  return {
+    ...item,
+    categoryKey: null,
+    productId: null,
+    options: [],
+    generic: false,
+    genericKey: null,
+    usual: false,
+  };
 }
 
 export function isResolved(item: DraftItem): boolean {
   if (item.exactOnly && item.productId === null) return false;
+  // A generic line accepts whatever hangs below its vague node, so it can be sent as is.
+  if (item.generic && item.categoryKey !== null) return true;
   return item.options.length === 0 && (item.productId !== null || item.categoryKey !== null);
 }
 
@@ -153,10 +247,15 @@ export function normalizeQuantity(value: string): string {
 
 export function toRequestItem(item: DraftItem): RecommendationItemRequest {
   const brand = item.brand.trim();
+  // A generic line with no option picked accepts anything below its vague node.
+  const anyOfGeneric =
+    item.generic && item.genericKey !== null && item.categoryKey === item.genericKey;
   const target =
     item.productId !== null
       ? { product_id: item.productId, accept: item.accept, unit: "ud" as const }
-      : { category_key: item.categoryKey, accept: "equivalent" as const, unit: item.unit };
+      : anyOfGeneric
+        ? { category_key: item.genericKey, accept: "any" as const, unit: item.unit }
+        : { category_key: item.categoryKey, accept: "equivalent" as const, unit: item.unit };
   return {
     text: item.text,
     ...target,

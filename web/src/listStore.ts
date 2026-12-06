@@ -26,8 +26,14 @@ export interface UnifiedLine {
   pinBrand: boolean;
   /** The category only sells concrete products (shades): the line is always pinned. */
   exactOnly: boolean;
-  /** Choices for a vague line ("¿Qué pollo?"); empty once resolved. */
+  /** Choices for a vague line ("¿Qué pollo?"); a generic line keeps them as refinements. */
   options: InterpretOption[];
+  /** The line names a general product ("yogur"): any product below its category is accepted. */
+  generic: boolean;
+  /** The vague node a generic line accepts any product of ("yogures"); null for other lines. */
+  genericKey: string | null;
+  /** The chosen option came from the usual choice of the profile, not from this list. */
+  usual: boolean;
 }
 
 export type ListAction =
@@ -121,6 +127,9 @@ function fromCartLine(line: CartLine): UnifiedLine {
     pinBrand: concrete && (line.locked || line.accept === "exact"),
     exactOnly: line.exact_only,
     options: [],
+    generic: false,
+    genericKey: null,
+    usual: false,
   };
 }
 
@@ -141,6 +150,9 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     pinBrand: concrete && (item.locked || item.accept === "exact"),
     exactOnly: item.exactOnly,
     options: item.options,
+    generic: item.generic,
+    genericKey: item.genericKey,
+    usual: item.usual,
   };
 }
 
@@ -172,6 +184,9 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       imageUrl: line.imageUrl,
       options: line.options,
       exactOnly: line.exactOnly,
+      generic: line.generic,
+      genericKey: line.genericKey,
+      usual: line.usual,
     };
   });
 }
