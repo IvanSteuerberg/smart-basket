@@ -76,6 +76,8 @@ select
     coalesce((
         select sum(jsonb_array_length(source -> 'product_ids'))
         from jsonb_array_elements(m.sources) as source
+        -- A malformed source must not break the whole view.
+        where jsonb_typeof(source -> 'product_ids') = 'array'
     ), 0)::integer as products_moved,
     m.target_created,
     m.created_at,
