@@ -17,7 +17,11 @@ from smart_basket.llm.base import LLMError
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
-from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
+from smart_basket.matching.embeddings import (
+    embed_missing_canonicals,
+    embed_missing_products,
+    refresh_centroids,
+)
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +71,10 @@ def _run_catalog_agent_step(settings: Settings) -> None:
         with session_scope() as session:
             embedded_canonicals = embed_missing_canonicals(session, provider)
             embedded_products = embed_missing_products(session, provider)
+            try:
+                refresh_centroids(session, model=provider.model)
+            except Exception:
+                log.exception("canonical centroid refresh failed; the catalog agent keeps running")
             summary = run_catalog_agent(session)
     except (LLMError, ValueError) as error:
         log.warning("catalog agent step skipped: %s", error)

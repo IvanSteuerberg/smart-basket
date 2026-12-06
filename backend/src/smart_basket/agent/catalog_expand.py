@@ -28,7 +28,6 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.agent.catalog_executors import nearest_canonicals
 from smart_basket.agent.catalog_policies import (
     DEFAULT_RETRY_DELAYS,
     _preprocessor,
@@ -38,6 +37,7 @@ from smart_basket.agent.catalog_policies import (
 from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
 from smart_basket.matching.catalog import split_routes
+from smart_basket.matching.embeddings import nearest_canonicals
 from smart_basket.preprocessor.text import fold, tokenize
 
 CATALOG_EXPAND_SYSTEM_ES = (

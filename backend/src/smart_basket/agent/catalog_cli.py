@@ -24,6 +24,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from smart_basket.agent import trace
 from smart_basket.agent.catalog_executors import (
@@ -54,6 +55,7 @@ from smart_basket.matching.embeddings import (
     embed_missing_canonicals,
     embed_missing_products,
     reembed,
+    refresh_centroids,
 )
 
 
@@ -419,10 +421,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command in ("merge-keys", "merge-judged", "undo-merge"):
         return _not_implemented(args.command, "E2")
     elif args.command == "centroids":
-        return _not_implemented(args.command, "E3")
+        provider = embedding_provider_from_settings(get_settings())
+        with session_scope() as session:
+            canonical_ids = (
+                None if args.limit is None else _canonical_ids_with_products(session, args.limit)
+            )
+            if args.dry_run:
+                nested = session.begin_nested()
+                changed = refresh_centroids(session, canonical_ids, model=provider.model)
+                nested.rollback()
+                print(f"canonicals that would change: {changed}")
+            else:
+                changed = refresh_centroids(session, canonical_ids, model=provider.model)
+                print(f"canonicals updated: {changed}")
+        return 0
     elif args.command in ("audit-auto", "metrics"):
         return _not_implemented(args.command, "E4")
     return 0
+
+
+def _canonical_ids_with_products(session: Session, limit: int) -> list[int]:
+    """The first `limit` canonicals that have an embedded active product (I21 E3)."""
+    return list(
+        session.execute(
+            text(
+                "select distinct cp.canonical_id from chain_product cp "
+                "where cp.canonical_id is not null and cp.is_active "
+                "  and cp.embedding is not null "
+                "order by cp.canonical_id limit :limit"
+            ),
+            {"limit": limit},
+        ).scalars()
+    )
 
 
 def _not_implemented(command: str, delivery: str) -> int:

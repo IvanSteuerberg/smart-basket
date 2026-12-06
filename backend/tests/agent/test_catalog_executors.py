@@ -153,13 +153,15 @@ def add_product(
     canonical_id: int | None = None,
     match_method: str | None = None,
     embedding: Sequence[float] | None = None,
+    base_unit: str | None = None,
 ) -> int:
     return world.session.execute(
         text(
             "insert into chain_product "
             "  (chain_id, chain_sku, name, chain_category_id, canonical_id, match_method, "
-            "   embedding) "
-            "values (:chain, :sku, :name, :category, :canonical, :method, cast(:vec as vector)) "
+            "   base_quantity, base_unit, embedding) "
+            "values (:chain, :sku, :name, :category, :canonical, :method, :quantity, :unit, "
+            "        cast(:vec as vector)) "
             "returning id"
         ),
         {
@@ -169,6 +171,8 @@ def add_product(
             "category": world.chain_categories[chain_category],
             "canonical": canonical_id,
             "method": match_method,
+            "quantity": None if base_unit is None else 1,
+            "unit": base_unit,
             "vec": None if embedding is None else _literal(embedding),
         },
     ).scalar_one()
@@ -805,6 +809,55 @@ def test_run_catalog_agent_never_assigns_across_variants(db):
         {"product": product},
     ).scalar_one()
     assert canonical is None
+
+
+def test_run_catalog_agent_keeps_the_products_base_unit(db):
+    world = db
+    litre = add_canonical(world, "leche", "Leche entera", base_unit="l", embedding=vector(0.6, 0.8))
+    add_canonical(world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0))
+    product = add_product(
+        world,
+        "L1",
+        "Leche entera 1 l",
+        chain_category="lacteos",
+        base_unit="l",
+        embedding=vector(1, 0, 0),
+    )
+
+    summary = run_catalog_agent(world.session, tau_high=0.5, top_k=5)
+
+    assert summary["assigned"] == 1
+    canonical_id = world.session.execute(
+        text("select canonical_id from chain_product where id = :product"),
+        {"product": product},
+    ).scalar_one()
+    assert canonical_id == litre
+
+
+def test_send_to_review_suggests_only_canonicals_of_the_products_base_unit(db):
+    world = db
+    litre = add_canonical(world, "leche", "Leche entera", base_unit="l", embedding=vector(0.6, 0.8))
+    add_canonical(world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0))
+    product = add_product(
+        world,
+        "L1",
+        "Leche entera 1 l",
+        chain_category="lacteos",
+        base_unit="l",
+        embedding=vector(1, 0, 0),
+    )
+
+    run_action(
+        world,
+        CatalogActionKind.ENVIAR_A_REVISION,
+        {"product_id": product, "reason": "duda"},
+    )
+
+    candidates = world.session.execute(
+        text("select candidates from match_review where chain_product_id = :product"),
+        {"product": product},
+    ).scalar_one()
+    assert [candidate["canonical_id"] for candidate in candidates] == [litre]
 
 
 def test_run_catalog_agent_applies_a_low_cosine_match_verified_by_the_model(db):
