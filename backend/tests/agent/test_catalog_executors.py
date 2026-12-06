@@ -36,6 +36,7 @@ from smart_basket.agent.catalog_executors import (
 from smart_basket.agent.catalog_gate import GatedCatalogPolicy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.db.migrate import alembic_config
+from smart_basket.llm.offline import OfflineProvider
 from smart_basket.matching.embeddings import (
     EMBEDDING_DIMENSIONS,
     build_canonical_text,
@@ -942,6 +943,41 @@ def test_run_catalog_agent_sends_a_second_candidate_choice_to_review(db):
     )
     assert row["canonical_id"] is None
     assert row["match_method"] is None
+
+
+def test_an_offline_verifier_answers_on_the_second_pass(db, tmp_path):
+    # First pass: the request is written and the product degrades to review; the CLI runs this
+    # pass with --dry-run. Second pass: the same prompt reads the answer and the gate assigns.
+    world = db
+    add_canonical(world, "leche", "Leche entera", embedding=vector(1, 0.5))
+    product = add_product(
+        world, "OFF1", "Leche entera Dia 1 l", chain_category="lacteos", embedding=vector(1, 0.6)
+    )
+
+    def gated() -> GatedCatalogPolicy:
+        offline = OfflineProvider(tmp_path)
+        return GatedCatalogPolicy(LLMVerifiedCatalogPolicy(offline, model_name="offline"), tau=0.85)
+
+    savepoint = world.session.begin_nested()
+    first = run_catalog_agent(world.session, top_k=5, policy=gated())
+    savepoint.rollback()
+    (request,) = tmp_path.glob("*.request.json")
+    payload = json.loads(request.read_text(encoding="utf-8"))
+    keys = payload["schema"]["properties"]["action_key"]["enum"]
+    top = next(key for key in keys if key.startswith("asignar_canonico"))
+    answer = tmp_path / request.name.replace(".request.", ".answer.")
+    answer.write_text(json.dumps({"action_key": top}), encoding="utf-8")
+
+    second = run_catalog_agent(world.session, top_k=5, policy=gated())
+
+    assert first["assigned"] == 0
+    assert second["assigned"] == 1
+    assert (
+        world.session.execute(
+            text("select match_method from chain_product where id = :id"), {"id": product}
+        ).scalar_one()
+        == "embedding"
+    )
 
 
 def test_a_gated_policy_keeps_the_verifier_floor_and_budgets(db):

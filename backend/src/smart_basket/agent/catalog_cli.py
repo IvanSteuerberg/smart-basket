@@ -139,6 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Gemini model of `--policy llm` (settings decide the Ollama model)",
     )
     run.add_argument("--output", type=Path, default=None, help="write the JSON summary")
+    run.add_argument(
+        "--offline",
+        type=Path,
+        default=None,
+        help="verify from answer files instead of the paid API (llm/offline.py); needs --dry-run "
+        "until every request is answered, because a pending call sends the product to review",
+    )
+    run.add_argument(
+        "--dry-run", action="store_true", help="run the agent and roll everything back"
+    )
 
     undo = commands.add_parser("undo-leaf", help="reverse an applied leaf proposal")
     undo.add_argument("proposal_id", type=int, help="catalog_leaf_proposal id")
@@ -365,10 +375,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "run":
         with session_scope() as session:
             policy = None
+            offline = OfflineProvider(args.offline) if args.offline is not None else None
+            verifier = None
+            if args.policy in ("llm", "gated"):
+                verifier = (
+                    LLMVerifiedCatalogPolicy(offline, model_name="offline")
+                    if offline is not None
+                    else _llm_policy(args.model)
+                )
             if args.policy == "llm":
-                policy = _llm_policy(args.model)
+                policy = verifier
             elif args.policy == "gated":
-                policy = GatedCatalogPolicy(_llm_policy(args.model), tau=load_auto_tau(session))
+                policy = GatedCatalogPolicy(verifier, tau=load_auto_tau(session))
             summary = run_catalog_agent(
                 session,
                 chain_code=args.chain,
@@ -377,6 +395,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 limit=args.limit,
                 policy=policy,
             )
+            if args.dry_run:
+                session.rollback()
+        _report_offline(offline)
         printable = {**summary, "run_id": str(summary["run_id"])}
         if args.output is not None:
             _write_json(args.output, printable)
