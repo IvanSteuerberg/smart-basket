@@ -175,7 +175,6 @@ def test_rule_marks_lexicon_variants_as_identity() -> None:
     "token",
     [
         "24_unidades",
-        "24",
         "4u",
         "12uds",
         "6_piezas",
@@ -195,6 +194,14 @@ def test_rule_marks_size_tokens(token: str) -> None:
 
     assert attribute is not None
     assert attribute.cls is AttributeClass.SIZE
+
+
+@pytest.mark.parametrize("token", ["1", "3", "38", "2025"])
+def test_rule_keeps_bare_numbers_as_identity(token: str) -> None:
+    attribute = attributes.rule_attribute(token, ())
+
+    assert attribute is not None
+    assert attribute.cls is AttributeClass.IDENTITY
 
 
 @pytest.mark.parametrize("token", ["0", "00", "000"])

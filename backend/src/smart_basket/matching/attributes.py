@@ -132,9 +132,10 @@ _SIZE_WORDS: frozenset[str] = frozenset(
     }
 )
 _COUNT_RE = re.compile(
-    r"\d+(_?(unidades|uds?|u|piezas|bolsitas|capsulas|rollos|lavados|dosis|sobres|latas|"
-    r"botellas|bricks))?"
+    r"\d+_?(unidades|uds?|u|piezas|bolsitas|capsulas|rollos|lavados|dosis|sobres|latas|"
+    r"botellas|bricks)"
 )
+_BARE_NUMBER_RE = re.compile(r"\d+")
 _PAIR_RE = re.compile(r"\d+x\d+")
 _MEASURE_RE = re.compile(r"\d+(g|gr|kg|ml|cl|l)\b")
 _ZERO_ONLY_RE = re.compile(r"0+")
@@ -151,6 +152,10 @@ def rule_attribute(token: str, lexicon_variants: Collection[str]) -> Attribute |
     if _ZERO_ONLY_RE.fullmatch(token):
         # The «00» of «harina 00» is a kind of flour, not a count: let the model decide.
         return None
+    if _BARE_NUMBER_RE.fullmatch(token):
+        # A bare number in a variant key names the product, not its size: the stage of an infant
+        # milk (1, 2, 3), a hair-dye shade, a brandy's years, a CR2025 battery, 80 % cocoa.
+        return Attribute(token, AttributeClass.IDENTITY, AttributeSource.RULE)
     if (
         _COUNT_RE.fullmatch(token)
         or _PAIR_RE.search(token)
