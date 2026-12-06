@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   allResolved,
   applyAnyBrand,
+  applyUsualChoice,
+  chooseAny,
+  chooseGenericOption,
   chooseOption,
   isResolved,
   markChoiceRequired,
@@ -104,6 +107,101 @@ describe("draftFromInterpreted", () => {
 
     expect(draft.categoryKey).toBeNull();
     expect(draft.categoryName).toBe("");
+  });
+});
+
+describe("generic lines", () => {
+  const yogur = {
+    category_key: "yogur_natural",
+    name: "Yogur natural",
+    image_url: null,
+    from_unit_price: "1.20",
+    base_unit: "kg" as const,
+    exact_only: false,
+  };
+
+  function genericItem(overrides: Partial<DraftItem> = {}): DraftItem {
+    return baseItem({
+      text: "yogur",
+      categoryKey: "yogures",
+      categoryName: "Yogur",
+      unit: "ud",
+      quantity: "1",
+      generic: true,
+      genericKey: "yogures",
+      options: [yogur],
+      ...overrides,
+    });
+  }
+
+  it("reads the vague node of a generic line and resolves it as is", () => {
+    const draft = draftFromInterpreted({
+      line: 1,
+      text: "yogur",
+      item: "yogur",
+      quantity: "1",
+      unit: "ud",
+      category_key: "yogures",
+      category_name: "Yogur",
+      brand: null,
+      alternatives: [],
+      resolved: false,
+      needs_llm: false,
+      exact_only: false,
+      image_url: null,
+      generic: true,
+      options: [yogur],
+    });
+
+    expect(draft.generic).toBe(true);
+    expect(draft.genericKey).toBe("yogures");
+    expect(isResolved(draft)).toBe(true);
+    expect(toRequestItem(draft)).toMatchObject({ category_key: "yogures", accept: "any" });
+  });
+
+  it("leaves a vague line without `generic` unresolved, as before", () => {
+    const vague = baseItem({ categoryKey: "pollo", options: [yogur] });
+    expect(isResolved(vague)).toBe(false);
+    expect(toRequestItem(vague).accept).toBe("equivalent");
+  });
+
+  it("falls back to a vague line when the server refuses «any»", () => {
+    const degraded = markChoiceRequired(genericItem(), "VAGUE_LINE");
+    expect(degraded.generic).toBe(false);
+    expect(degraded.genericKey).toBeNull();
+    expect(isResolved(degraded)).toBe(false);
+  });
+
+  it("narrows the line to an option and back to any product", () => {
+    const chosen = chooseGenericOption(genericItem(), yogur);
+    expect(chosen.categoryKey).toBe("yogur_natural");
+    expect(chosen.categoryName).toBe("Yogur natural");
+    expect(chosen.usual).toBe(false);
+    expect(isResolved(chosen)).toBe(true);
+    expect(toRequestItem(chosen)).toMatchObject({
+      category_key: "yogur_natural",
+      accept: "equivalent",
+    });
+
+    const back = chooseAny(chosen);
+    expect(back.categoryKey).toBe("yogures");
+    expect(back.usual).toBe(false);
+    expect(toRequestItem(back)).toMatchObject({ category_key: "yogures", accept: "any" });
+  });
+
+  it("preselects the usual choice only while its category is an option", () => {
+    const usual = applyUsualChoice(genericItem(), {
+      category_key: "yogur_natural",
+      name: "Yogur natural",
+    });
+    expect(usual.categoryKey).toBe("yogur_natural");
+    expect(usual.usual).toBe(true);
+    expect(toRequestItem(usual).accept).toBe("equivalent");
+
+    expect(
+      applyUsualChoice(genericItem(), { category_key: "yogur_griego", name: "Yogur griego" }),
+    ).toMatchObject({ categoryKey: "yogures", usual: false });
+    expect(applyUsualChoice(genericItem(), null).categoryKey).toBe("yogures");
   });
 });
 

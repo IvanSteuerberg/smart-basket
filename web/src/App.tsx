@@ -19,12 +19,20 @@ import {
   type CatalogSection,
   type HabitInput,
   type Health,
+  type InterpretOption,
   type Product,
   type Recommendation,
   type RecommendationRequest,
 } from "./api";
 import { canonicalLine, genericLine, specificLine, type CartLine } from "./cart";
-import { draftFromInterpreted, toRequestItem } from "./draft";
+import {
+  applyUsualChoice,
+  chooseAny,
+  chooseGenericOption,
+  draftFromInterpreted,
+  toRequestItem,
+  type UsualChoice,
+} from "./draft";
 import {
   listReducer,
   migrateCartToUnified,
@@ -242,6 +250,25 @@ function deriveDietaryRulesFromProfile(profile: Profile): string[] {
     if (rule && !rules.includes(rule)) rules.push(rule);
   }
   return rules;
+}
+
+/**
+ * The usual choice the shopper made for a term («yogur»), read from the profile with the same
+ * lowercased key. Only the explicit `{category_key, name}` value is used.
+ */
+function usualChoiceOf(profile: Profile, term: string): UsualChoice | null {
+  const key = term.trim().toLowerCase();
+  if (!key) return null;
+  for (const pref of livePreferences(profile)) {
+    if (pref.kind !== "term_choice" || pref.scope_kind !== "term") continue;
+    if (pref.scope_key.trim().toLowerCase() !== key) continue;
+    if (pref.value === null || typeof pref.value !== "object") continue;
+    const record = pref.value as Record<string, unknown>;
+    if (typeof record.category_key === "string" && typeof record.name === "string") {
+      return { category_key: record.category_key, name: record.name };
+    }
+  }
+  return null;
 }
 
 function HealthFooter() {
@@ -532,6 +559,37 @@ export default function App() {
     );
   }
 
+  /**
+   * Narrows a generic line to one of its options, or back to «Cualquiera», and remembers the
+   * shopper's usual choice for the term. Choosing «Cualquiera» forgets it.
+   */
+  function handleChooseGeneric(id: string, option: InterpretOption | null) {
+    const line = lines.find((candidate) => candidate.id === id);
+    if (!line || !line.generic) return;
+
+    dispatchList({
+      type: "update",
+      id,
+      patch: option === null ? chooseAny(line) : chooseGenericOption(line, option),
+    });
+
+    const term = line.text.trim().toLowerCase();
+    if (!term) return;
+    const now = new Date();
+    const key = { scope_kind: "term", scope_key: term, kind: "term_choice" } as const;
+    if (option === null) {
+      void commitProfile((profile) => removePreference(profile, key, now));
+      return;
+    }
+    void commitProfile((profile) =>
+      setPreference(
+        profile,
+        { ...key, value: { category_key: option.category_key, name: option.name } },
+        now,
+      ),
+    );
+  }
+
   function handleToggleDietaryRule(rule: string) {
     const now = new Date();
     const key = { scope_kind: "global", scope_key: rule, kind: "dietary_rule" } as const;
@@ -738,7 +796,16 @@ export default function App() {
           if (code === "EXACT_ONLY") {
             return { ...line, productId: null, exactOnly: true };
           }
-          return { ...line, categoryKey: null, productId: null, options: [] };
+          // A server that does not take «any» falls back to the old vague line.
+          return {
+            ...line,
+            categoryKey: null,
+            productId: null,
+            options: [],
+            generic: false,
+            genericKey: null,
+            usual: false,
+          };
         });
         dispatchList({ type: "replace", lines: marked });
         setCalcError(message);
@@ -771,7 +838,15 @@ export default function App() {
     setInterpreting(true);
     try {
       const response = await interpretText(trimmed);
-      const added = migrateCartToUnified([], response.items.map(draftFromInterpreted));
+      await profileLoaded.current.catch(() => undefined);
+      // A generic line starts on the shopper's usual choice for that term, when there is one.
+      const items = response.items.map((item) => {
+        const draft = draftFromInterpreted(item);
+        return draft.generic
+          ? applyUsualChoice(draft, usualChoiceOf(profileRef.current, draft.text))
+          : draft;
+      });
+      const added = migrateCartToUnified([], items);
       const next = added.reduce(
         (current, line) => listReducer(current, { type: "add", line }),
         lines,
@@ -1055,6 +1130,7 @@ export default function App() {
           onRemoveLine={handleRemoveLine}
           onUpdateLine={handleUpdateLine}
           onSetPinBrand={handleSetPinBrand}
+          onChooseGeneric={handleChooseGeneric}
           onChooseInCatalog={handleSearch}
           text={text}
           onTextChange={setText}

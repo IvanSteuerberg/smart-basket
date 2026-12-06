@@ -233,13 +233,17 @@ export interface LatLon {
   lon: number;
 }
 
-/** "exact": that product; "equivalent": any product of its canonical. */
-export type Accept = "exact" | "equivalent";
+/**
+ * "exact": that product; "equivalent": any product of its canonical; "any": any product below
+ * the vague category of a generic line (`category_key` names that category).
+ */
+export type Accept = "exact" | "equivalent" | "any";
 
 /**
  * A list line. It carries either `category_key` (generic) or `product_id`
  * (concrete), never both. With `product_id`, `quantity` is the number of packs
- * and `unit` is "ud". A generic line only accepts "equivalent".
+ * and `unit` is "ud". A generic line accepts "equivalent" (or "any" when
+ * `category_key` is the vague node and the shopper accepts whatever hangs below it).
  */
 export interface RecommendationItemRequest {
   text: string;

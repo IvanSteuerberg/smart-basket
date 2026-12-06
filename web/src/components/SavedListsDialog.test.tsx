@@ -30,6 +30,9 @@ function list(id: string, name: string, count: number): SavedList {
       imageUrl: null,
       options: [],
       exactOnly: false,
+      generic: false,
+      genericKey: null,
+      usual: false,
     })),
   };
 }
