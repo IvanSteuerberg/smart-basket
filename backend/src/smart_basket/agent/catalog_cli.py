@@ -514,6 +514,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"wrong={result.wrong}, unsure={result.unsure}, "
             f"window_precision={precision}, "
             f"tau={result.tau_before:.2f}->{result.tau_after:.2f}"
+            + (" (dry-run)" if result.dry_run else "")
         )
         reports_dir = settings.data_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
