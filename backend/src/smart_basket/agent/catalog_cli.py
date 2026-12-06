@@ -55,6 +55,7 @@ from smart_basket.agent.catalog_merge import (
     MergeVerdict,
     apply_merge,
     drops_model_classified_tokens,
+    effective_unit_sql,
     judge_candidates,
     judged_candidates,
     plan_key_merges,
@@ -1159,7 +1160,9 @@ def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGr
             continue
         target = session.execute(
             text(
-                "select category_id, base_unit, coalesce(variant_key, '') as variant_key "
+                "select category_id, "
+                f"{effective_unit_sql('canonical_product')} as base_unit, "
+                "coalesce(variant_key, '') as variant_key "
                 "from canonical_product where id = :id"
             ),
             {"id": target_id},

@@ -150,7 +150,7 @@ class UndoMergeResult:
 _MIXED_UNIT = "mixed"
 
 
-def _effective_unit_sql(alias: str) -> str:
+def effective_unit_sql(alias: str) -> str:
     """SQL for the unit a canonical's products are sold in, which can differ from its stale
     `base_unit`: the one unit of its active sized products, `'mixed'` when they disagree, or
     the canonical's own `base_unit` when none has a size. Grouping by the stored unit merged
@@ -610,7 +610,7 @@ def _source_products(session: Session, group: MergeGroup) -> tuple[MergeSource, 
         row = session.execute(
             text(
                 "select category_id, merged_into, "
-                f"{_effective_unit_sql('canonical_product')} as base_unit "
+                f"{effective_unit_sql('canonical_product')} as base_unit "
                 "from canonical_product where id = :id"
             ),
             {"id": source_id},
@@ -641,7 +641,7 @@ def _resolve_target(session: Session, group: MergeGroup) -> tuple[int | None, bo
         row = session.execute(
             text(
                 "select category_id, merged_into, "
-                f"{_effective_unit_sql('canonical_product')} as base_unit "
+                f"{effective_unit_sql('canonical_product')} as base_unit "
                 "from canonical_product where id = :id"
             ),
             {"id": group.target_canonical_id},
@@ -662,7 +662,7 @@ def _resolve_target(session: Session, group: MergeGroup) -> tuple[int | None, bo
     existing = session.execute(
         text(
             "select id, merged_into, "
-            f"{_effective_unit_sql('canonical_product')} as base_unit "
+            f"{effective_unit_sql('canonical_product')} as base_unit "
             "from canonical_product "
             "where category_id = :category and name = :name and variant_key = :variant"
         ),

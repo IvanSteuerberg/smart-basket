@@ -689,6 +689,24 @@ def test_judged_components_never_merge_by_transitivity(db: World) -> None:
     assert groups[0].source_canonical_ids == (ids[1],)
 
 
+def test_judged_groups_use_the_unit_the_products_are_sold_in(db: World) -> None:
+    # The stored unit says litres, but every product is sold by the kilo: the group must carry
+    # the kilo, or applying it fails with "another base unit".
+    ids = [add_canonical(db, f"Queso {index}", base_unit="l") for index in range(2)]
+    add_product(db, "u-0", "Queso", canonical_id=ids[0], base_unit="kg")
+    for index in range(2):
+        add_product(db, f"u-1-{index}", "Queso", canonical_id=ids[1], base_unit="kg")
+    candidate = MergeCandidate(ids[0], ids[1], db.categories["hogar"], "kg", 1.0, 0.8)
+
+    (group,) = catalog_cli._judged_groups(
+        db.session, classes(), [MergeVerdict(candidate, True, "s")]
+    )
+    result = apply_merge(db.session, group, run_id=None, dry_run=True)
+
+    assert group.base_unit == "kg"
+    assert result.moved_products == 1
+
+
 def test_merge_keys_cli_dry_run_writes_the_report(
     db: World, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
