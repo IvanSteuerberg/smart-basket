@@ -57,7 +57,7 @@ from smart_basket.agent.core import (
 from smart_basket.matching.catalog import PROTECTED_METHODS, SplitRoutes, split_routes
 from smart_basket.matching.embeddings import (
     cluster_unmatched_products,
-    nearest_canonicals,
+    nearest_canonicals_hybrid,
 )
 
 #: Selective-classification threshold: above it an assignment is applied without review.
@@ -175,10 +175,12 @@ def run_catalog_agent(
                         "variant_key": match.variant_key,
                         "confidence": _clamp_similarity(match.similarity),
                     }
-                    for match in nearest_canonicals(
+                    for match in nearest_canonicals_hybrid(
                         session,
                         row["embedding"],
+                        row["name"],
                         model=row["embedding_model"],
+                        base_unit=row["base_unit"],
                         top_k=top_k,
                     )
                     if attributes_compatible(row["name"], match.name, match.variant_key)
@@ -797,7 +799,7 @@ class _DbSendToReview:
     def _suggestions(self, product_id: int) -> list[dict[str, Any]]:
         row = self.session.execute(
             text(
-                "select embedding::real[] as embedding, embedding_model "
+                "select name, base_unit, embedding::real[] as embedding, embedding_model "
                 "from chain_product where id = :product"
             ),
             {"product": product_id},
@@ -811,8 +813,13 @@ class _DbSendToReview:
                 "name": match.name,
                 "similarity": round(match.similarity, 4),
             }
-            for match in nearest_canonicals(
-                self.session, row.embedding, model=row.embedding_model, top_k=DEFAULT_TOP_K
+            for match in nearest_canonicals_hybrid(
+                self.session,
+                row.embedding,
+                row.name,
+                model=row.embedding_model,
+                base_unit=row.base_unit,
+                top_k=DEFAULT_TOP_K,
             )
         ]
 
@@ -827,7 +834,7 @@ def _load_unmatched_products(
         params["chain"] = chain_code
     sql = (
         "select cp.id, cp.name, cp.embedding::real[] as embedding, cp.embedding_model, "
-        "  cc.name as category_name "
+        "  cp.base_unit, cc.name as category_name "
         "from chain_product cp "
         "join chain ch on ch.id = cp.chain_id "
         "left join chain_category cc on cc.id = cp.chain_category_id "
