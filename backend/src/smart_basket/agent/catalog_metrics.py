@@ -81,17 +81,14 @@ def _r1(session: Session) -> Ratio:
     """Matched active products whose canonical is comparable across two or more chains."""
     row = session.execute(
         text(
-            "with target as ("
-            "  select cp.canonical_id from chain_product cp"
-            "  where cp.is_active and cp.canonical_id is not null"
-            "), scored as ("
-            "  select ("
-            "    select count(distinct other.chain_id) from chain_product other"
-            "    where other.canonical_id = target.canonical_id and other.is_active"
-            "  ) as chains"
-            "  from target"
+            "with per_canonical as ("
+            "  select canonical_id, count(*) as products, count(distinct chain_id) as chains"
+            "  from chain_product"
+            "  where is_active and canonical_id is not null"
+            "  group by canonical_id"
             ") "
-            "select count(*) filter (where chains >= 2) as hit, count(*) as total from scored"
+            "select coalesce(sum(products) filter (where chains >= 2), 0) as hit,"
+            "  coalesce(sum(products), 0) as total from per_canonical"
         )
     ).one()
     return _ratio(int(row.hit), int(row.total))
