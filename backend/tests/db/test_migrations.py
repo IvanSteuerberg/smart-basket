@@ -101,6 +101,10 @@ def test_upgrade_creates_both_schemas(conn):
         "public.catalog_leaf_proposal",
         "public.canonical_split",
         "public.llm_usage",
+        "public.canonical_merge",
+        "public.variant_attribute",
+        "public.catalog_auto_audit",
+        "public.agent_threshold",
         "bi.dim_date",
         "bi.dim_product",
         "bi.fact_price_category_daily",
@@ -118,10 +122,11 @@ def test_upgrade_creates_both_schemas(conn):
         "bi.v_price_current_canonical",
         "bi.v_catalog_split",
         "bi.v_llm_usage_daily",
+        "bi.v_catalog_merge",
     ]:
         assert name in tables, name
     exts = set(conn.execute(text("select extname from pg_extension")).scalars())
-    assert {"postgis", "vector", "btree_gist"} <= exts
+    assert {"postgis", "vector", "btree_gist", "pg_trgm"} <= exts
     assert scalar(conn, "select count(*) from bi.dim_date") == 2191  # 2025-2030
     assert scalar(conn, "select day_name from bi.dim_date where date = '2026-11-03'") == "martes"
 
@@ -284,6 +289,7 @@ def test_bi_reader_reads_bi_only(conn):
     assert scalar(conn, "select count(*) from bi.v_price_asof") >= 0
     assert scalar(conn, "select count(*) from bi.v_catalog_split") >= 0
     assert scalar(conn, "select count(*) from bi.v_llm_usage_daily") >= 0
+    assert scalar(conn, "select count(*) from bi.v_catalog_merge") >= 0
 
 
 def test_category_seed_columns_downgrade_and_upgrade(engine):
@@ -298,7 +304,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -347,7 +353,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -361,7 +367,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -373,7 +379,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -385,7 +391,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -400,7 +406,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -423,7 +429,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -627,7 +633,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_market_event_view_exposes_confirmed_events(engine):
@@ -825,7 +831,7 @@ def test_canonical_split_and_llm_usage_downgrade_and_upgrade(engine):
         assert scalar(c, columns_sql) == 2
         assert scalar(c, "select count(*) from canonical_split") == 0
         assert scalar(c, "select count(*) from llm_usage") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"
 
 
 def test_embedding_model_backfill(engine):
@@ -965,6 +971,199 @@ def test_catalog_split_view_counts_products(engine):
         c.rollback()
 
 
+def test_canonical_merge_tables_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    tables_sql = (
+        "select table_name from information_schema.tables where table_schema = 'public' "
+        "and table_name in ('canonical_merge', 'variant_attribute', 'catalog_auto_audit', "
+        "'agent_threshold')"
+    )
+    columns_sql = (
+        "select table_name || '.' || column_name from information_schema.columns "
+        "where (table_name = 'chain_product' and column_name = 'preference_tags') "
+        "or (table_name = 'canonical_product' and column_name = 'name_embedding')"
+    )
+    index_sql = (
+        "select indexname from pg_indexes where schemaname = 'public' "
+        "and indexname = 'canonical_product_name_trgm_idx'"
+    )
+    expected_tables = {
+        "canonical_merge",
+        "variant_attribute",
+        "catalog_auto_audit",
+        "agent_threshold",
+    }
+    expected_columns = {"chain_product.preference_tags", "canonical_product.name_embedding"}
+
+    with engine.begin() as c:
+        category = scalar(
+            c,
+            "insert into category (key, name, level) values ('merge', 'Merge', 1) returning id",
+        )
+        canonical = scalar(
+            c,
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "values (:cat, 'con fusión', 'a', 'l') returning id",
+            cat=category,
+        )
+        c.execute(
+            text(
+                "insert into canonical_merge (target_canonical_id, kind, sources, reason) "
+                "values (:canonical, 'key', '[]'::jsonb, 'synthetic')"
+            ),
+            {"canonical": canonical},
+        )
+        c.execute(
+            text(
+                "insert into variant_attribute (token, class, source) "
+                "values ('sabor:chocolate', 'identity', 'rule')"
+            )
+        )
+        c.execute(
+            text(
+                "insert into catalog_auto_audit (day, sample_size, correct, tau, judge_model) "
+                "values ('2026-12-06', 4, 3, 0.7500, 'judge')"
+            )
+        )
+        c.execute(
+            text(
+                "insert into agent_threshold (name, value, reason) "
+                "values ('catalog_auto', 0.7500, 'synthetic')"
+            )
+        )
+
+    command.downgrade(cfg, "0015")
+    with engine.connect() as c:
+        assert set(c.execute(text(tables_sql)).scalars()) == set()
+        assert set(c.execute(text(columns_sql)).scalars()) == set()
+        assert set(c.execute(text(index_sql)).scalars()) == set()
+        assert scalar(c, "select count(*) from pg_extension where extname = 'pg_trgm'") == 0
+        assert scalar(c, "select version_num from alembic_version") == "0015"
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert set(c.execute(text(tables_sql)).scalars()) == expected_tables
+        assert set(c.execute(text(columns_sql)).scalars()) == expected_columns
+        assert set(c.execute(text(index_sql)).scalars()) == {"canonical_product_name_trgm_idx"}
+        assert scalar(c, "select count(*) from pg_extension where extname = 'pg_trgm'") == 1
+        assert scalar(c, "select count(*) from canonical_merge") == 0
+        assert scalar(c, "select version_num from alembic_version") == "0016"
+
+
+def test_name_embedding_backfill(engine):
+    cfg = alembic_config(URL)
+    command.downgrade(cfg, "0015")
+    with engine.begin() as c:
+        category = scalar(
+            c,
+            "insert into category (key, name, level) "
+            "values ('backfill16', 'Backfill 16', 1) returning id",
+        )
+        chain = scalar(
+            c, "insert into chain (code, name) values ('backfill16', 'Backfill 16') returning id"
+        )
+        with_embedding = c.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit, "
+                "embedding) values (:cat, 'con embedding', 'a', 'l', "
+                "array_fill(0.1::real, array[768])::vector) returning id"
+            ),
+            {"cat": category},
+        ).scalar_one()
+        without_embedding = c.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:cat, 'sin embedding', 'b', 'l') returning id"
+            ),
+            {"cat": category},
+        ).scalar_one()
+        product = c.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit) "
+                "values (:chain, 'SKU-16', 'Sin preferencias', 1, 'l') returning id"
+            ),
+            {"chain": chain},
+        ).scalar_one()
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        rows = {
+            row.id: row
+            for row in c.execute(
+                text(
+                    "select id, embedding::text as embedding, "
+                    "name_embedding::text as name_embedding "
+                    "from canonical_product where id in (:a, :b)"
+                ),
+                {"a": with_embedding, "b": without_embedding},
+            )
+        }
+        tags = scalar(c, "select preference_tags from chain_product where id = :id", id=product)
+        assert scalar(c, "select version_num from alembic_version") == "0016"
+    assert rows[with_embedding].name_embedding == rows[with_embedding].embedding
+    assert rows[with_embedding].name_embedding is not None
+    assert rows[without_embedding].name_embedding is None
+    assert tags == []
+
+
+def test_catalog_merge_view_counts_products(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    sources = [
+        {"canonical_id": 1, "product_ids": [1, 2]},
+        {"canonical_id": 2, "product_ids": [3, 4, 5]},
+    ]
+    with engine.connect() as c:
+        category = scalar(
+            c,
+            "insert into category (key, name, level) "
+            "values ('mergeview', 'Merge View', 1) returning id",
+        )
+        canonical = scalar(
+            c,
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "values (:cat, 'con fusión vista', 'a', 'l') returning id",
+            cat=category,
+        )
+        merge = c.execute(
+            text(
+                "insert into canonical_merge (target_canonical_id, kind, sources) "
+                "values (:canonical, 'judged', cast(:sources as jsonb)) returning id"
+            ),
+            {"canonical": canonical, "sources": json.dumps(sources)},
+        ).scalar_one()
+        row = c.execute(
+            text(
+                "select sources_count, products_moved, active from bi.v_catalog_merge "
+                "where id = :id"
+            ),
+            {"id": merge},
+        ).one()
+        assert row.sources_count == 2
+        assert row.products_moved == 5
+        assert row.active is True
+        c.execute(text("set local role bi_reader"))
+        assert (
+            scalar(c, "select products_moved from bi.v_catalog_merge where id = :id", id=merge) == 5
+        )
+        c.rollback()
+
+
+def test_variant_attribute_rejects_unknown_class(conn):
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(
+            text(
+                "insert into variant_attribute (token, class, source) "
+                "values ('marca:demo', 'brand', 'rule')"
+            )
+        )
+
+
+def test_trigram_similarity_available(conn):
+    assert scalar(conn, "select similarity('yogur natural', 'yogur natural azucarado') > 0.3")
+
+
 def test_downgrade_and_upgrade_again(engine):
     cfg = alembic_config(URL)
     command.downgrade(cfg, "base")
@@ -973,4 +1172,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0015"
+        assert scalar(c, "select version_num from alembic_version") == "0016"

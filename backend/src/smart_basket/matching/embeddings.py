@@ -207,6 +207,39 @@ def nearest_canonicals(
     ]
 
 
+#: Reciprocal rank fusion constant; 60 is the usual default from the RRF literature.
+RRF_K: int = 60
+#: Nearest candidates pulled from each of the two rankings before fusing them.
+HYBRID_POOL: int = 50
+
+
+def nearest_canonicals_hybrid(
+    session: Session,
+    embedding: Sequence[float],
+    name: str,
+    *,
+    model: str | None,
+    base_unit: str | None = None,
+    top_k: int = 8,
+    pool: int = HYBRID_POOL,
+    rrf_k: int = RRF_K,
+) -> list[CanonicalMatch]:
+    """Reciprocal rank fusion of the `pool` nearest canonicals by vector and by pg_trgm name
+    similarity, filtered by base unit; `similarity` stays the cosine."""
+    raise NotImplementedError("I21 E3")
+
+
+def refresh_centroids(
+    session: Session,
+    canonical_ids: Sequence[int] | None = None,
+    *,
+    model: str | None,
+) -> int:
+    """Set each canonical's embedding to the normalized mean of its active products' vectors of
+    the same model, or to its name_embedding when it has none; returns how many changed."""
+    raise NotImplementedError("I21 E3")
+
+
 def cluster_unmatched_products(
     session: Session,
     *,

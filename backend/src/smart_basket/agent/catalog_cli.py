@@ -148,6 +148,73 @@ def build_parser() -> argparse.ArgumentParser:
     reembed.add_argument("--batch-size", type=int, default=256, help="rows per provider call")
     reembed.add_argument("--limit", type=int, default=None, help="maximum rows to re-embed")
 
+    # I21 reserved subcommands; each is implemented by its own delivery.
+    classify_attributes = commands.add_parser(
+        "classify-attributes", help="classify the canonicals' variant tokens (I21)"
+    )
+    classify_attributes.add_argument(
+        "--dry-run", action="store_true", help="classify without writing the attributes"
+    )
+    classify_attributes.add_argument(
+        "--limit", type=int, default=None, help="maximum canonicals to classify"
+    )
+    classify_attributes.add_argument(
+        "--batch-size", type=int, default=150, help="tokens per model call"
+    )
+    classify_attributes.add_argument(
+        "--report", type=Path, default=None, help="write the classification report"
+    )
+
+    merge_keys = commands.add_parser(
+        "merge-keys", help="merge canonicals with the same identity key (I21)"
+    )
+    merge_keys.add_argument("--dry-run", action="store_true", help="plan without applying")
+    merge_keys.add_argument("--section", default=None, help="only canonicals of this section")
+    merge_keys.add_argument("--limit", type=int, default=None, help="maximum merge groups to apply")
+    merge_keys.add_argument("--report", type=Path, default=None, help="write the merge report")
+
+    merge_judged = commands.add_parser(
+        "merge-judged", help="merge near-duplicate canonicals accepted by the model (I21)"
+    )
+    merge_judged.add_argument("--dry-run", action="store_true", help="plan without applying")
+    merge_judged.add_argument("--section", default=None, help="only canonicals of this section")
+    merge_judged.add_argument(
+        "--limit", type=int, default=None, help="maximum merge groups to apply"
+    )
+    merge_judged.add_argument(
+        "--tau", type=float, default=0.90, help="minimum centroid cosine of a candidate"
+    )
+    merge_judged.add_argument(
+        "--min-trigram", type=float, default=0.40, help="minimum name trigram similarity"
+    )
+    merge_judged.add_argument("--report", type=Path, default=None, help="write the merge report")
+
+    undo_merge = commands.add_parser("undo-merge", help="reverse one applied merge (I21)")
+    undo_merge_target = undo_merge.add_mutually_exclusive_group(required=True)
+    undo_merge_target.add_argument("--merge-id", type=int, default=None, help="canonical_merge id")
+    undo_merge_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
+
+    centroids = commands.add_parser(
+        "centroids", help="refresh the canonicals' centroid embeddings (I21)"
+    )
+    centroids.add_argument(
+        "--dry-run", action="store_true", help="compute without writing the embeddings"
+    )
+    centroids.add_argument("--limit", type=int, default=None, help="maximum canonicals to refresh")
+
+    audit_auto = commands.add_parser(
+        "audit-auto", help="audit a sample of automatic assignments (I21)"
+    )
+    audit_auto.add_argument("--dry-run", action="store_true", help="audit without recording")
+    audit_auto.add_argument("--sample", type=int, default=50, help="products to sample")
+    audit_auto.add_argument("--window-days", type=int, default=1, help="look back this many days")
+
+    metrics = commands.add_parser(
+        "metrics", help="merge precision and recall against a gold set (I21)"
+    )
+    metrics.add_argument("--gold", type=Path, default=None, help="gold-standard file")
+    metrics.add_argument("--json", action="store_true", help="print the metrics as JSON")
+
     return parser
 
 
@@ -347,7 +414,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 limit=args.limit,
             )
         print(f"reembedded canonicals: {canonicals}; products: {products}")
+    elif args.command == "classify-attributes":
+        return _not_implemented(args.command, "E1")
+    elif args.command in ("merge-keys", "merge-judged", "undo-merge"):
+        return _not_implemented(args.command, "E2")
+    elif args.command == "centroids":
+        return _not_implemented(args.command, "E3")
+    elif args.command in ("audit-auto", "metrics"):
+        return _not_implemented(args.command, "E4")
     return 0
+
+
+def _not_implemented(command: str, delivery: str) -> int:
+    """Report a reserved subcommand whose delivery is still pending."""
+    print(f"{command}: not implemented yet (I21 {delivery})", file=sys.stderr)
+    return 2
 
 
 def _report_counts(report_path: Path) -> dict[str, int]:
