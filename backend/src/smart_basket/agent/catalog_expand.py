@@ -35,7 +35,9 @@ from smart_basket.agent.catalog_policies import (
     _product_variants,
     mutex_compatible,
 )
-from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
+from smart_basket.llm.usage import usage_component
+from smart_basket.matching.catalog import split_routes
 from smart_basket.preprocessor.text import fold, tokenize
 
 CATALOG_EXPAND_SYSTEM_ES = (
@@ -96,7 +98,7 @@ def expand_catalog_taxonomy(
             text(
                 "select cp.id, cp.name, cp.base_unit, cp.chain_category_id, "
                 "  cc.name as section_l2, pcc.name as section_l1, "
-                "  cp.embedding::real[] as embedding "
+                "  cp.embedding::real[] as embedding, cp.embedding_model "
                 "from chain_product cp "
                 "join chain ch on ch.id = cp.chain_id "
                 "left join chain_category cc on cc.id = cp.chain_category_id "
@@ -130,7 +132,9 @@ def expand_catalog_taxonomy(
         item = dict(row)
         near_keys: list[str] = []
         if item["embedding"] is not None:
-            for match in nearest_canonicals(session, item["embedding"], top_k=4):
+            for match in nearest_canonicals(
+                session, item["embedding"], model=item["embedding_model"], top_k=4
+            ):
                 if match.category_key not in near_keys and match.category_key in leaf_by_key:
                     near_keys.append(match.category_key)
         item["near_keys"] = near_keys
@@ -186,7 +190,8 @@ def expand_catalog_taxonomy(
                 f"PRODUCTOS A CLASIFICAR ({len(chunk)}):\n" + "\n".join(prod_lines)
             )
             schema = _expand_schema()
-            response = _generate_with_retry(provider, user_prompt, schema, retry_delays)
+            with usage_component("catalog_expand"):
+                response = _generate_with_retry(provider, user_prompt, schema, retry_delays)
             by_pid = {int(it["id"]): it for it in chunk}
             for entry in (response or {}).get("items", ()):
                 pid = int(entry["product_id"])
@@ -282,6 +287,7 @@ def _persist_expansions(
         for r in session.execute(text("select id, key, name, base_unit from category")).mappings()
     }
 
+    routes = split_routes(session)
     new_leaves = 0
     new_variants = 0
     assigned = 0
@@ -391,6 +397,8 @@ def _persist_expansions(
             if dec["mode"] == "existing_category_variant":
                 new_variants += 1
 
+        # A split canonical keeps each other unit or segment in a child.
+        can_id = routes.follow(can_id, pid, item["base_unit"])
         session.execute(
             text(
                 "update chain_product "
@@ -444,6 +452,8 @@ def _generate_with_retry(
             time.sleep(delay)
         try:
             return provider.generate_json(CATALOG_EXPAND_SYSTEM_ES, user_prompt, schema)
+        except LLMQuotaError:
+            raise
         except LLMError as exc:
             if "429" not in str(exc):
                 raise

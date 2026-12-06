@@ -1,12 +1,12 @@
 ---
 type: Evaluation
-title: Catalog agent calibration and live Dia blind audit (I14–I15)
-description: Calibration of pgvector cosine similarity on Mercadona (I14) and independent 250-product blind audit of the LLM-verified Catalog Agent over the full 5,438-product live Dia León catalog (I15).
+title: Catalog agent calibration, audits and canonical split (I14–I20)
+description: Calibration of pgvector cosine similarity on Mercadona (I14), blind audits of the LLM-verified Catalog Agent (I15–I17), and the I20 measurements of the size parser, the unit and segment splits and the OpenCode Go embedding selection.
 tags: [evaluation, agents, pgvector, embeddings, matching]
 status: draft
 generated:
-  by: antigravity/gemini-4-neon-high
-  at: 2026-11-21T14:36:00+01:00
+  by: claude-code/claude-opus-5-5
+  at: 2026-12-05T23:30:00+01:00
 sources:
   - id: adr0020
     resource: /decisions/0020-rule-based-canonical-matching.md
@@ -109,3 +109,61 @@ Using the productionized `attributes_compatible` + `LLMVerifiedCatalogPolicy` (`
   * **Classifier hardening (`catalog_expand.py`, `catalog_policies.py`, `taxonomy_es.json`):** after the initial exhaustive audit over Froiz, Aldi, Lidl, E.Leclerc, and El Corte Inglés (`30,749` products, 206 batches alternating DeepSeek V4.1 Flash + GLM 5.3) surfaced **1,019 (`3.31 %`)** hard negatives, we fixed four root causes directly in production code: per-chunk top-32 nearest leaf candidates instead of 12 per section bucket; blocking generic section/brochure labels (`Alimentación General general`, `FOLLETO...`); `mutex_compatible` guard expanded across fish/meats/plant-drinks/wine-ageing/reduced-salt/household tools; deterministic brand & leading ALL-CAPS prefix stripping + bag-of-content-words `_norm_leaf_key` deduplication. Re-running on the flagged items dropped hard negatives by **96.7 %** in one pass and down to **0 / 30,749** after iterative verification.
   * **Exhaustive audit of Carrefour + Alcampo (`n = 29,184`, 195 / 195 batches alternating DeepSeek V4.1 Flash + native Gemini 4 Hydrogen Medium):** with the hardened classifier in production, first-pass hard negatives dropped to **542 / 29,184 (`1.86 %`)** (**Carrefour `1.18 %`**, **Alcampo `1.97 %`**, already well below NFR-14's `<= 3 %` target); all 542 were repaired (`209` new leaves, `358` new canonicals embedded) and re-verified by Gemini 4 Hydrogen (`0` unresolved hard negatives across all **96,197 products**).
   * **Taxonomy duplicate-leaf consolidation:** deterministic Layer-1 (`981` singular/accent duplicate leaves) + bag-of-content-words (`238` word-order/preposition duplicate leaves) + Layer-2 semantic synonym audit (DeepSeek V4.1 Flash + native Gemini 4 Hydrogen Medium over `3,521` cosine `>= 0.94` pairs, `760` approved merges → `689` synonym leaves consolidated, `1,034` canonicals merged, `2,432` products re-pointed) eliminated **`1,908` duplicate level-3 leaves** across the catalog (reducing active leaves to `5,876`).
+
+# Splitting Broad Canonicals, Sizes and Go Embeddings (I20, 2026-12-05)
+
+Decision: [0027](/decisions/0027-canonical-split-and-go-embeddings.md). Targets frozen before measuring in the Spanish plan (§6). Everything below was measured on the live database; audit samples were drawn with the seeds given and judged by Claude Opus by hand. The raw reports and samples stay outside the repo (DATA_DIR) because they contain chain data.
+
+## Baseline (before any change)
+
+* Active products without size: 11,815 / 96,257 (12.27 %); Lupa 58.8 %, E.Leclerc 65.4 %, Lidl 100 %.
+* Canonicals mixing units among sized products: 1,375. `price_spread` canonicals (≥ 5 products, p90/p10 > 5): 379 by the plan's count, 438 by the detector after re-embedding.
+* Watcher unit-price outliers: 3,083, of which 395 above 10× the median.
+* Embedding calibration with `gemini-embedding-001` on today's catalog (Mercadona, n = 298, 40,530 canonicals): top-1 31.5 % at τ = 0.75 (coverage 100 %), against 75.7 % in I14 with 2,185 canonicals.
+
+## Sizes
+
+* `--resize`: 5,955 sizes filled, 289 rejected by the price-per-unit sanitizer; then 1,776 + 69 `ud` products whose name carries a weight converted to kg / l. Products without size 12.27 % → **6.09 %** (target ≤ 5 %, missed); Lupa 58.8 % → **9.68 %** (met).
+* Audit of 50 products sized only by the new rules (seed `20261205`): **49 / 50** correct; the error read «2+1 u» as 2 units.
+* Residual without size: El Corte Inglés non-food (1,973), Alcampo fresh produce by the piece (824), Gadis (694), Lidl names without size (331), E.Leclerc flyer entries (314), Aldi non-food (235).
+
+## Embedding model selection (OpenCode Go)
+
+| Model (Mercadona n = 298, 37,692 canonicals) | top-1 at τ = 0 |
+| --- | --- |
+| `text-embedding-3-small` | **33.6 %** |
+| `gemini-embedding-001` (previous) | 31.5 % |
+| `qwen3-embedding-8b` | 27.5 % |
+| `gemini-embedding-2` | dominated (19.6 % at τ = 0.75, coverage 62 %, against 41.5 % / 73 % for 3-small) |
+
+* Winner `text-embedding-3-small`: recall top-3 57.7 %, top-5 74.2 %, top-10 84.2 %; τ = 0.88 gives precision 100 % at coverage 3.4 %, τ = 0.85 gives 80.6 % at 10.4 %. `tau_high` stays at 0.88.
+* Leave-one-out with product **centroids** instead of the canonical name: top-1 48.0 % (vs 33.6 %), top-5 84.2 %, top-8 90.9 %, top-10 93.3 %; 51 of 298 canonicals have no other product to average.
+* 98 % of the sampled canonicals have a same-category sibling whose name extends theirs, and 74 % of the 35,791 canonicals with products are singletons: the low top-1 measures fragmentation more than the model. Target «top-1 ≥ 75.7 %» **missed**.
+* Full re-embed: 95,957 products and 37,692 canonicals, 1,720 calls, 4.07 M tokens, 0 errors.
+
+## Unit split
+
+* First run: 1,422 canonicals, 1,566 children, 5,458 products moved. Its audit (n = 30, seed `0.20261205`) found the splits mechanically right but about 13 / 30 moved products were multipacks stored as `ud` («pack 3 uds x 52 g»); 2,180 active `ud` products carried a weight in their name. **Undone live** with `undo-split`, then the parser learnt count-then-weight, count-only packs and «Lt», and `resize-counts` converted those products (2,180 → 336 `ud` products with a weight in the name, 54 of them Mercadona / El Corte Inglés, excluded on purpose).
+* Final run `01a24832-de06-7ff1-ad05-ae135baf052a`: 1,113 canonicals, 4,740 products moved, 0 errors; **0 canonicals mixing units** (met).
+* Audit (n = 30, same seed): **29 / 30** products in their real unit (met); the failure read «Azúcar 80 Sobres X 5 Grs» as 80 units. Quantity errors inside the right unit remain («14 g. 12 uds», «Pack- 4 Unds. X 120 Ml.»): they skew the price per unit, not the split.
+
+## Segment split (DeepSeek `deepseek-flash`)
+
+* Dry run on the 10 largest: 1 split, 3 invalid, 1 conflict, 5 too large; with one corrective retry 3 / 1 / 1 / 5.
+* Run 1 (prompt listed «formato» as a reason): 434 seen, 171 split, 53 no split, 151 invalid (120 of them a one-product group), 49 conflicts, 10 too large; 688 calls. Audit ~24–25 / 30: four splits by pack or format (strawberry yogurt cup / pack / family size). **Undone live** (1,638 products restored) and the prompt fixed to forbid brand, package size, count, pack and format.
+* Run 2 `01a24845-4764-77ef-a352-91e7dcf4c89c`: 434 seen, 156 split, 109 no split, 122 invalid, 37 conflicts, 10 too large; 606 calls, 1.48 M input (0.58 M cached), 0.18 M output, 0 errors. Audit (seed `0.20261205`) 26–27 / 30. A keyword search over the 156 found 22 format-named children; 10 format-only or mixed splits were undone by id. Fresh audit (n = 30, seed `0.31415926`): **28–30 / 30** (met); the doubtful cases are a coconut rum with an aged rum, and overlapping wine tiers. 146 segment splits remain.
+* `price_spread` canonicals 438 → **335** (target ≤ 150, missed). Watcher outliers above 10× the median 395 → **300** (target ≤ 197, missed).
+
+## Recommender and spend
+
+* No canonical used by the reference baskets (26) or by saved recommendations (92) lost its products: 40 of them were split sources and all kept their `id` with the majority group (met). Before / after basket diffs were not measured.
+* `llm_usage` logged every call of the day: DeepSeek 1,294 calls for the segment split (3.36 M input, 1.55 M cached, 0.40 M output, ≈ USD 1.03), Go embeddings 2,480 calls (≈ USD 0.24 at list price), 0 errors, 0 thinking tokens.
+
+## Final QA in the browser (Claude Opus, *Find, Never Fix*)
+
+* Search, a split canonical's page («Yogur natural» and its child «— bífidus y fermentados probióticos») and a plan with that line work: one store, Dia, 1.00 €, 4 min.
+* Fixed on 2026-12-06 (details in 0027):
+  * `smart-basket-match sync`, run by every `docker compose up`, had pulled 477 split products back into their sources (112 canonicals mixing units again). With split routes in the rules and in the imported decisions, two live runs left 0 canonicals mixing units and 0 moved products in their source.
+  * Mercadona packs showed their price per unit divided by the pack count (401 active products); adapter and stored rows corrected. Re-measured afterwards: `price_spread` 335 and outliers above 10× 300, unchanged, because both detectors use the chain's price per unit.
+  * 8 leaves without a parent created by the catalog agent on 1 December showed up as top-level sections; the action now refuses them and the proposals were undone (56 products back to review). The home page lists the 13 real sections.
+* Still open: stored sizes improve only on each chain's next ingestion (98 Alimerka products still miss their pack, «Yogur natural 120 g. pack 4» shows 24.08 €/kg); split children can duplicate an existing sibling (19 of 1,519 by exact name, plus near names such as «— yogur natural azucarado» next to «— azucarado»); a flavoured bífidus sits in the natural yogurt bífidus child. The console error «An unknown error occurred when fetching the script» is the service worker registration failing in the desktop app's built-in browser, not in the app.

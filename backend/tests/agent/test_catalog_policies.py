@@ -23,7 +23,7 @@ from smart_basket.agent.catalog_policies import (
     variants_compatible,
 )
 from smart_basket.agent.core import HarnessConfig
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 
 class FakeVerifier:
@@ -353,3 +353,18 @@ def test_clusters_keep_the_deterministic_leaf_path():
     assert decision.action_key == "proponer_hoja_nueva:0"
     assert decision.model_name is None
     assert provider.calls == []
+
+
+def test_a_quota_error_is_never_retried(monkeypatch: pytest.MonkeyPatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr(
+        "smart_basket.agent.catalog_policies.time.sleep", lambda delay: sleeps.append(delay)
+    )
+    provider = FakeVerifier(errors=[LLMQuotaError("gemini chat quota exhausted (429)")])
+    policy = LLMVerifiedCatalogPolicy(provider, retry_delays=(5.0, 15.0))
+
+    with pytest.raises(LLMQuotaError):
+        policy._verify(_observation(), _candidates())
+
+    assert len(provider.calls) == 1
+    assert sleeps == []

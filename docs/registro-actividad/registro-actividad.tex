@@ -322,11 +322,25 @@
 		\actividad{Análisis}{Revisión del gasto en la API de Gemini: la mayor parte salió de clasificar todo el catálogo de una vez el 20 de noviembre, y más de la mitad corresponde a tokens de salida y de razonamiento que el código no limita. Revisión de precios oficiales y de las condiciones de OpenCode Go para usarlo en producción.}{Se aprueban tres medidas de ahorro; el modelo local y el nivel gratuito quedan para una Señal de Tiempo.}
 	\end{description}
 
+	\subsection*{Sábado 5 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Análisis}{Revisión de lo que falta para terminar el proyecto frente a los requisitos y las entregas de la asignatura (informe, presentación, vídeo y README, con fecha límite el 11 de enero), y medición en la base de datos del estado del catálogo: 1.375 canónicos mezclan unidades, 379 tienen precios muy dispersos y el 12,4~\% de los productos no tiene tamaño (el 59~\% en Lupa).}{Plan de la Iteración~20 en \texttt{docs/planes/i20-separar-canonicos-y-tamanos.md}; plan de la Iteración~21 ajustado.}
+		\actividad{Decisión}{Alcance de la Iteración~20: separar los canónicos mezclados y completar los tamaños; unir los canónicos fragmentados queda fuera. Las dos primeras medidas de ahorro en modelos entran en su Ola~0.}{Sección~7 del plan de la Iteración~20.}
+		\actividad{Tarea}{Sin créditos de Gemini, se añade DeepSeek V4.1 Flash por su API oficial como proveedor de los agentes y se mide con los mismos escenarios congelados ($k=3$): cumple todos los objetivos preregistrados, con resultados iguales o mejores que Flash-Lite en el recomendador y el vigilante. Pasa a ser el modelo configurado; los embeddings pasarán a OpenCode Go en la Iteración~20.}{Decisión~0026; resultados en \texttt{experiments/agent-eval-i20-deepseek/}; 2.411 pruebas del backend superadas.}
+		\actividad{Tarea}{Iteración~20 en entregas paralelas (DeepSeek implementa, Claude Sonnet revisa): parser de tamaños compartido, separación de canónicos por unidad y por segmento con registro para deshacer, registro de tokens de cada llamada a un modelo y paso inmediato a reglas sin saldo, y embeddings por OpenCode Go.}{Migración~0015; rama \texttt{feat/i20-separar-canonicos}, pendiente de integrar; 2.615 pruebas del backend superadas.}
+		\actividad{Análisis}{Ejecución en la base de datos real y auditoría a mano de muestras de 30 y 50: productos sin tamaño del 12,3~\% al 6,1~\%, ningún canónico con unidades mezcladas, separaciones correctas en 29/30 y 28--30/30. Se deshicieron una tanda por unidad y otra por segmento al ver errores en su auditoría. Quedan sin cumplir cuatro objetivos (tamaños, dispersión, precios extremos y precisión de los embeddings), por la fragmentación del catálogo.}{Decisión~0027 y \texttt{knowledge/evaluation/catalog-agent-evaluation.md}.}
+		\actividad{Análisis}{Revisión de lo que falta para que el catálogo sea comparable y el emparejado funcione solo, con objetivos medibles.}{Plan de la Iteración~22 en \texttt{docs/planes/i22-catalogo-comparable-y-emparejado-autonomo.md}, pendiente de las respuestas del autor.}
+	\end{description}
+
+	\subsection*{Domingo 6 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Tarea}{Corrección de los fallos de la QA final de la Iteración~20: el emparejado por reglas, que se ejecuta al arrancar la aplicación, devolvía a su canónico de origen productos ya separados; los packs de Mercadona mostraban el precio por kilo dividido por el número de unidades; y el agente catalogador creaba categorías sin padre que aparecían como secciones en la portada.}{Decisión~0027 y evaluación del agente catalogador actualizadas; datos corregidos en la base de datos.}
+		\actividad{Decisión}{Granularidad del canónico: el sabor separa; la línea de marca, el tamaño, el pack y el número de unidades no separan; «yogur» a secas acepta cualquiera, con la preferencia habitual del usuario por defecto.}{Plan de la Iteración~22, sección~3.}
+	\end{description}
+
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Iteración~20: separar en el catálogo los canónicos demasiado amplios que detecta el vigilante. Después, Iteración~21: precio de referencia y caducidad de las ofertas, y respaldo de los eventos de mercado.
-		\item Bajar el gasto de la API de Gemini: registrar los tokens por paso, quitar el razonamiento y limitar la respuesta en el catalogador y el vigilante (volviendo a pasar sus escenarios congelados) y usar la Batch API en los agentes que trabajan por lotes.
-		\item Señal de Tiempo sobre el modelo local y el nivel gratuito de Gemini como alternativas, con Gemini~4~Neon como segunda fuente.
+		\item Integrar la Iteración~20 en \texttt{main}. Después, Iteración~21 (precio de referencia y caducidad de las ofertas, respaldo de los eventos de mercado) o Iteración~22 (catálogo comparable y emparejado autónomo).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
 	

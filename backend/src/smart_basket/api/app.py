@@ -11,9 +11,11 @@ from smart_basket.api.chains import router as chains_router
 from smart_basket.api.health import router as health_router
 from smart_basket.api.products import router as products_router
 from smart_basket.api.recommendations import router as recommendations_router
+from smart_basket.llm.usage import install_db_usage_sink
 
 
 def create_app() -> FastAPI:
+    install_db_usage_sink()
     app = FastAPI(
         title="Smart Basket API",
         version=__version__,

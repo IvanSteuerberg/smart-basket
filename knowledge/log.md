@@ -1,5 +1,25 @@
 # Log
 
+## 2026-12-06
+
+* **Update** Decision 0027 and Evaluation `catalog-agent-evaluation.md` with the fixes of the I20 final QA:
+  * `smart-basket-match sync` (run by every `docker compose up`) pulled split products back into their sources; the rules and the imported decisions now follow the active splits, and exported decisions keep the canonical the human chose.
+  * The Mercadona adapter stored the whole pack as the size of one item (401 packs with their price per unit divided by the pack count); adapter and stored rows corrected.
+  * The catalog agent no longer creates a leaf without a parent; the 8 orphan leaves of 1 December were undone.
+  * Iteration 22 plan: the author fixed the canonical granularity (flavour separates; brand line, size, pack and count do not; a bare «yogur» accepts any, with the shopper's usual choice first).
+
+## 2026-12-05
+
+* **Create** Decision 0027 (splitting broad canonicals, shared size parser and OpenCode Go embeddings, draft); **Update** Evaluation `catalog-agent-evaluation.md` — Iteration 20 (`feat/i20-separar-canonicos`, pending merge):
+  * Migration `0015` (`canonical_split`, `llm_usage`, `embedding_model`, two BI views); `ingestion/sizes.py` with `--resize`; `split-units`, `split-segments` and `undo-split` in the catalog agent CLI; `llm_usage` rows for every model call and immediate rule fallback on quota or billing errors; `GoEmbeddingProvider` and per-model vector search.
+  * Live results: products without size 12.27 % → 6.09 % (Lupa 58.8 % → 9.68 %), 0 canonicals mixing units, unit and segment split audits 29/30 and 28–30/30, `price_spread` 438 → 335, outliers > 10× 395 → 300, embedding top-1 33.6 % with `text-embedding-3-small`. Four targets missed and reported in 0027; one unit run and one segment run were undone live after their audits.
+  * Final QA findings (fixed the next day, see 2026-12-06): splits undone by the rule matcher, Mercadona pack sizes, orphan top-level leaves; left open: stale sizes until re-ingestion, duplicate children. Fragmentation is planned for iteration 22 (`docs/planes/i22-catalogo-comparable-y-emparejado-autonomo.md`, not knowledge yet).
+  * Verification: 2,615 backend `--db` tests, web typecheck, build, 365 Vitest and 31 E2E; per-delivery review by Claude Sonnet.
+* **Create** Decision 0026 (DeepSeek V4.1 Flash as the agents' model, draft); **Update** Evaluations `agent-evaluation.md` and `watcher-evaluation.md` and Decisions 0023 and 0025:
+  * The author's Gemini credits ran out. `llm/deepseek.py` adds DeepSeek's own API (`deepseek-flash`, JSON mode, thinking off, enum in the prompt and checked in code) as the `deepseek_chat` policy for the recommender and the watcher and as `LLM_PROVIDER=deepseek`. OpenCode Go is not used from the app: it is meant for coding-agent traffic.
+  * On the unchanged frozen sets (k = 3, no fallback): recommender A 93.9 % exceptions solved, B 100 %, 0 unrequested changes; watcher 89.3 % solved, 21/21 critical safety. Every pre-registered target is met, so it replaces Flash-Lite in the configuration; requests now leave the EEA (NFR-06 note in 0026).
+  * Planning of iterations 20 and 21 lives in `docs/planes/` (not knowledge yet).
+
 ## 2026-12-02
 
 * **Update** Decisions 0016 and 0025: the ingestion of the 12 chains no longer fit before the fixed 07:07–07:37 jobs, so the worker now runs one `daily_pipeline` at 05:07: ingestion → matching → catalog agent → watcher → BI refresh, each step isolated, and the watcher and BI still run when the ingestion fails. Day-by-day planning lives in `docs/planes/i21-precio-de-referencia-y-respaldo.md` (not knowledge yet).

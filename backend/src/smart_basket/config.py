@@ -20,11 +20,17 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Europe/Madrid"
 
-    llm_provider: Literal["ollama", "gemini", "none"] = "ollama"
+    llm_provider: Literal["ollama", "gemini", "deepseek", "none"] = "ollama"
     ollama_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen3.5:0.8b"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+    #: Optional Gemini thinking budget ("minimal", "low", "medium", "high") and output cap.
+    #: `None` means the request keeps its current shape (both keys omitted).
+    gemini_thinking_level: str | None = None
+    gemini_max_output_tokens: int | None = None
+    deepseek_api_key: str | None = None
+    deepseek_model: str = "deepseek-flash"
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.
@@ -59,6 +65,8 @@ class Settings(BaseSettings):
     embedding_provider: str = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dimensions: int = 768
+    #: OpenCode Go key for EMBEDDING_PROVIDER=opencode_go (decision 0026, plan I20 §3.8).
+    opencode_go_key: str | None = None
 
     valhalla_url: str = "http://routing:8002"
     routing_timeout_seconds: float = 10.0
@@ -86,6 +94,12 @@ class Settings(BaseSettings):
     carrefour_zones: str = "0000GV"
     alcampo_zones: str = "24003"
     ingest_delay_seconds: float = 1.5
+
+    @field_validator("gemini_thinking_level", "gemini_max_output_tokens", mode="before")
+    @classmethod
+    def _blank_option_as_none(cls, v: Any) -> Any:
+        """An empty environment variable (compose always sets it) means "not configured"."""
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("match_decisions_file", mode="before")
     @classmethod

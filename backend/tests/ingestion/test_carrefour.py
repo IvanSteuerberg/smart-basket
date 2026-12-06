@@ -131,3 +131,23 @@ def test_carrefour_adapter_crawls_paginated_categories():
         "aceite-girasol-5-l-carrefour",
     ]
     assert prods[1].price_per_unit == Decimal("2.8500")
+
+
+def test_a_count_with_a_weight_in_the_name_is_stored_by_weight() -> None:
+    from smart_basket.ingestion.carrefour import _normalize_size
+
+    assert _normalize_size("3", "ud", "Marca Barritas pack 3 unidades 129 g") == (
+        "kg",
+        Decimal("0.1290"),
+        1,
+    )
+    assert _normalize_size("3", "ud", "Marca Atún pack 3 uds. x 52 g.") == (
+        "kg",
+        Decimal("0.0520"),
+        3,
+    )
+    assert _normalize_size("2", "ud", "Supremas de salmón 2 unidades Marca") == (
+        "ud",
+        Decimal("2.0000"),
+        1,
+    )

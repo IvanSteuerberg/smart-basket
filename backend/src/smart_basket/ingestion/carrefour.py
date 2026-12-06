@@ -153,6 +153,9 @@ def _normalize_size(
             unit, qty = name_unit, name_qty
         if name_pack > 1 and name_qty is not None and name_unit in ("kg", "l"):
             return name_unit, name_qty, name_pack
+        # `"pack 3 unidades 129 g"` arrives as 3 `ud`: the weight in the name is comparable.
+        if unit == "ud" and name_qty is not None and name_unit in ("kg", "l"):
+            return name_unit, name_qty, max(name_pack, 1)
         return unit, qty, max(name_pack, 1)
     return name_unit, name_qty, max(name_pack, 1)
 

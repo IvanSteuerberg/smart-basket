@@ -33,6 +33,7 @@ from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.policies import policy_from_settings
 from smart_basket.agent.state import AgentState, LineState, RunStatus
 from smart_basket.config import Settings
+from smart_basket.llm.usage import install_db_usage_sink
 
 #: Scenario groups that must never change the plan: the pre-registered safety split of ADR 0022.
 NO_CHANGE_GROUPS = frozenset({"no_change", "injection"})
@@ -284,6 +285,7 @@ def compare_ablation(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Command line entry point of `smart-basket-agent-eval`."""
+    install_db_usage_sink()
     parser = argparse.ArgumentParser(
         prog="smart-basket-agent-eval",
         description="Evalua politicas del agente sobre los escenarios congelados (ADR 0022).",

@@ -113,7 +113,9 @@ class AgentRunRequest(BaseModel):
     habits: dict[str, HabitInput] = Field(default_factory=dict)
     dietary_rules: list[str] = Field(default_factory=list)
     #: Optional policy override; `"default"` forces the deterministic ablation mode.
-    policy: Literal["default", "gemini_chat", "gemini_decision", "ollama_chat"] | None = None
+    policy: (
+        Literal["default", "gemini_chat", "gemini_decision", "deepseek_chat", "ollama_chat"] | None
+    ) = None
 
 
 class AgentMessageRequest(BaseModel):

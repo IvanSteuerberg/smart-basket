@@ -16,6 +16,7 @@ from smart_basket.agent.core import DefaultPolicy
 from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.policies import (
     FEW_SHOT_EXAMPLES,
+    DeepSeekChatPolicy,
     GeminiChatPolicy,
     GeminiDecisionPolicy,
     OllamaChatPolicy,
@@ -30,7 +31,7 @@ from smart_basket.agent.state import (
     PlanSnapshot,
 )
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -455,4 +456,89 @@ def test_cloud_policies_without_key_degrade_to_default(name: str) -> None:
     assert isinstance(
         policy_from_settings(Settings(gemini_api_key=None), policy_override=name),
         DefaultPolicy,
+    )
+
+
+# --- DeepSeek chat ---------------------------------------------------------------------------
+
+
+def _deepseek_body(content: str) -> dict[str, Any]:
+    return {"choices": [{"message": {"role": "assistant", "content": content}}]}
+
+
+def test_deepseek_chat_sends_json_mode_without_thinking_and_the_enum_in_the_prompt() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_deepseek_body('{"action_key": "cambiar_modo"}'))
+
+    policy = DeepSeekChatPolicy("test-key", client=_client(handler))
+    decision = policy.choose(_state(), _observation(), _candidates())
+
+    request = requests[0]
+    assert str(request.url) == "https://api.deepseek.com/chat/completions"
+    assert request.headers["authorization"] == "Bearer test-key"
+    body = _json_body(request)
+    assert body["model"] == "deepseek-flash"
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["temperature"] == 0
+    system = body["messages"][0]["content"]
+    assert all(key in system for key in EXPECTED_ENUM)
+    assert "JSON" in system
+    assert decision.action_key == "cambiar_modo"
+    assert decision.model_name == "deepseek-flash"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(402, json={"error": {"message": "Insufficient Balance"}}),
+        httpx.Response(200, json={"choices": []}),
+        httpx.Response(200, json=_deepseek_body("   ")),
+        httpx.Response(200, json=_deepseek_body("not json")),
+        httpx.Response(200, json=_deepseek_body('{"action_key": "borrar_todo"}')),
+    ],
+)
+def test_deepseek_chat_failures_raise_llm_error(response: httpx.Response) -> None:
+    policy = DeepSeekChatPolicy("test-key", client=_client(lambda request: response))
+
+    with pytest.raises(LLMError):
+        policy.choose(_state(), _observation(), _candidates())
+
+
+def test_deepseek_chat_raises_quota_error_on_402() -> None:
+    policy = DeepSeekChatPolicy(
+        "test-key",
+        client=_client(
+            lambda request: httpx.Response(402, json={"error": {"message": "Insufficient"}})
+        ),
+    )
+
+    with pytest.raises(LLMQuotaError):
+        policy.choose(_state(), _observation(), _candidates())
+
+
+def test_policy_from_settings_builds_deepseek_only_with_its_key() -> None:
+    without_key = Settings(agent_policy="deepseek_chat", deepseek_api_key=None)
+    with_key = Settings(agent_policy="deepseek_chat", deepseek_api_key="k")
+
+    assert isinstance(policy_from_settings(without_key), DefaultPolicy)
+    policy = policy_from_settings(with_key)
+    assert isinstance(policy, DeepSeekChatPolicy)
+    assert policy.model == "deepseek-flash"
+
+
+def test_deepseek_ignores_an_agent_model_left_over_from_gemini() -> None:
+    settings = Settings(
+        agent_policy="deepseek_chat", deepseek_api_key="k", agent_model="gemini-3.5-flash-lite"
+    )
+
+    policy = policy_from_settings(settings)
+
+    assert isinstance(policy, DeepSeekChatPolicy)
+    assert policy.model == "deepseek-flash"
+    assert policy_from_settings(settings, model_override="deepseek-v4-pro").model == (
+        "deepseek-v4-pro"
     )

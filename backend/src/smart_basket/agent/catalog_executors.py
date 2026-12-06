@@ -54,7 +54,7 @@ from smart_basket.agent.core import (
     Proposal,
     RunResult,
 )
-from smart_basket.matching.catalog import PROTECTED_METHODS
+from smart_basket.matching.catalog import PROTECTED_METHODS, SplitRoutes, split_routes
 from smart_basket.matching.embeddings import (
     cluster_unmatched_products,
     nearest_canonicals,
@@ -175,7 +175,12 @@ def run_catalog_agent(
                         "variant_key": match.variant_key,
                         "confidence": _clamp_similarity(match.similarity),
                     }
-                    for match in nearest_canonicals(session, row["embedding"], top_k=top_k)
+                    for match in nearest_canonicals(
+                        session,
+                        row["embedding"],
+                        model=row["embedding_model"],
+                        top_k=top_k,
+                    )
                     if attributes_compatible(row["name"], match.name, match.variant_key)
                     and (not is_llm_policy or _clamp_similarity(match.similarity) >= floor)
                 ],
@@ -328,16 +333,20 @@ def calibrate_thresholds(
                 "  (select max(1 - (s.embedding <=> c.embedding)) "
                 "     from canonical_product c "
                 "    where c.embedding is not null and c.merged_into is null "
-                "      and c.id <> s.canonical_id) as best_other "
+                "      and c.id <> s.canonical_id "
+                "      and c.embedding_model is not distinct from s.embedding_model) "
+                "    as best_other "
                 "from ("
-                "  select cp.id as product_id, cp.canonical_id, cp.embedding "
+                "  select cp.id as product_id, cp.canonical_id, cp.embedding, "
+                "    cp.embedding_model "
                 "  from chain_product cp "
                 "  join chain ch on ch.id = cp.chain_id "
                 f"  where {' and '.join(where)} "
                 "  order by cp.id limit :sample_size"
                 ") s "
                 "join canonical_product oc on oc.id = s.canonical_id "
-                "  and oc.embedding is not null and oc.merged_into is null"
+                "  and oc.embedding is not null and oc.merged_into is null "
+                "  and oc.embedding_model is not distinct from s.embedding_model"
             ),
             params,
         ).mappings()
@@ -409,6 +418,17 @@ class _DbAssignCanonical:
     def __init__(self, session: Session, *, min_auto_confidence: float) -> None:
         self.session = session
         self.min_auto_confidence = min_auto_confidence
+        self._routes: SplitRoutes | None = None
+
+    def _routed(self, canonical_id: int, product_id: int) -> int:
+        """The split child the product belongs to when `canonical_id` was split."""
+        if self._routes is None:
+            self._routes = split_routes(self.session)
+        unit = self.session.execute(
+            text("select base_unit from chain_product where id = :product"),
+            {"product": product_id},
+        ).scalar_one_or_none()
+        return self._routes.follow(canonical_id, product_id, unit)
 
     def propose(self, state: CatalogState, action: CatalogCandidate) -> Proposal:
         payload = {
@@ -463,6 +483,10 @@ class _DbAssignCanonical:
     def apply(self, state: CatalogState, proposal: Proposal) -> CatalogState:
         payload = proposal.payload
         canonical_name = payload["canonical_name"]
+        routed = self._routed(payload["canonical_id"], payload["product_id"])
+        if routed != payload["canonical_id"]:
+            payload["canonical_id"] = routed
+            canonical_name = None
         with self.session.begin_nested():
             updated = self.session.execute(
                 text(
@@ -567,16 +591,18 @@ class _DbProposeNewLeaf:
         if inactive:
             return f"products are inactive: {inactive}"
         parent_id = payload["parent_category_id"] or self._derive_parent(products)
-        if parent_id is not None:
-            parent = self.session.execute(
-                text("select id, level from category where id = :parent"),
-                {"parent": parent_id},
-            ).one_or_none()
-            if parent is None:
-                return f"parent category {parent_id} does not exist"
-            if parent.level >= 5:
-                return "cannot create a leaf below level 5"
-            payload["parent_level"] = parent.level
+        # A leaf without a parent would show up as a top-level section of the catalog.
+        if parent_id is None:
+            return "a new leaf needs a parent category, and none follows from the products"
+        parent = self.session.execute(
+            text("select id, level from category where id = :parent"),
+            {"parent": parent_id},
+        ).one_or_none()
+        if parent is None:
+            return f"parent category {parent_id} does not exist"
+        if parent.level >= 5:
+            return "cannot create a leaf below level 5"
+        payload["parent_level"] = parent.level
         existing = self.session.execute(
             text(
                 "select id from category "
@@ -594,7 +620,7 @@ class _DbProposeNewLeaf:
         products = list(payload["product_ids"])
         label = payload["label"]
         parent_id = payload["parent_category_id"]
-        level = payload["parent_level"] + 1 if parent_id is not None else 3
+        level = payload["parent_level"] + 1
         name = label
         unit = self._base_unit(products)
         with self.session.begin_nested():
@@ -620,15 +646,14 @@ class _DbProposeNewLeaf:
                 ),
                 {"category": category_id},
             )
-            if parent_id is not None:
-                self.session.execute(
-                    text(
-                        "insert into category_closure (ancestor_id, descendant_id, depth) "
-                        "select ancestor_id, :category, depth + 1 "
-                        "from category_closure where descendant_id = :parent"
-                    ),
-                    {"category": category_id, "parent": parent_id},
-                )
+            self.session.execute(
+                text(
+                    "insert into category_closure (ancestor_id, descendant_id, depth) "
+                    "select ancestor_id, :category, depth + 1 "
+                    "from category_closure where descendant_id = :parent"
+                ),
+                {"category": category_id, "parent": parent_id},
+            )
             canonical_id = self.session.execute(
                 text(
                     "insert into canonical_product "
@@ -771,7 +796,10 @@ class _DbSendToReview:
 
     def _suggestions(self, product_id: int) -> list[dict[str, Any]]:
         row = self.session.execute(
-            text("select embedding::real[] as embedding from chain_product where id = :product"),
+            text(
+                "select embedding::real[] as embedding, embedding_model "
+                "from chain_product where id = :product"
+            ),
             {"product": product_id},
         ).one_or_none()
         if row is None or row.embedding is None:
@@ -783,7 +811,9 @@ class _DbSendToReview:
                 "name": match.name,
                 "similarity": round(match.similarity, 4),
             }
-            for match in nearest_canonicals(self.session, row.embedding, top_k=DEFAULT_TOP_K)
+            for match in nearest_canonicals(
+                self.session, row.embedding, model=row.embedding_model, top_k=DEFAULT_TOP_K
+            )
         ]
 
 
@@ -796,7 +826,7 @@ def _load_unmatched_products(
         where.append("ch.code = :chain")
         params["chain"] = chain_code
     sql = (
-        "select cp.id, cp.name, cp.embedding::real[] as embedding, "
+        "select cp.id, cp.name, cp.embedding::real[] as embedding, cp.embedding_model, "
         "  cc.name as category_name "
         "from chain_product cp "
         "join chain ch on ch.id = cp.chain_id "

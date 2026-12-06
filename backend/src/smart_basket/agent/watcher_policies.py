@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -28,9 +29,12 @@ from smart_basket.agent.policies import (
     GEMINI_API,
     _catalog,
     _gemini_text,
+    _gemini_tokens,
     _neutralize,
+    _ollama_tokens,
     _one_line,
     _post,
+    _record_policy_usage,
 )
 from smart_basket.agent.watcher_agent import (
     DefaultWatcherPolicy,
@@ -44,6 +48,9 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError
+from smart_basket.llm.deepseek import chat as deepseek_chat
+from smart_basket.llm.deepseek import json_instruction
+from smart_basket.llm.gemini import apply_generation_limits
 
 SYSTEM_PROMPT_ES = (
     "Eres el vigilante de precios de un comparador de supermercados en España. Tras cada "
@@ -343,6 +350,80 @@ class GeminiWatcherPolicy:
         model: str = "gemini-3.5-flash-lite",
         timeout: float = 10.0,
         client: httpx.Client | None = None,
+        *,
+        thinking_level: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> None:
+        self.model = model
+        self._api_key = api_key
+        self._client = client or httpx.Client(timeout=timeout)
+        self._thinking_level = thinking_level
+        self._max_output_tokens = max_output_tokens
+
+    def choose(
+        self,
+        state: WatcherState,
+        observation: WatcherObservation,
+        candidates: Sequence[WatcherCandidate],
+    ) -> PolicyDecision:
+        generation_config: dict[str, Any] = {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": _watcher_schema(candidates),
+        }
+        apply_generation_limits(generation_config, self._thinking_level, self._max_output_tokens)
+        started = time.perf_counter()
+        data: Any = None
+        error: BaseException | None = None
+        try:
+            data = _post(
+                self._client,
+                f"{GEMINI_API}/models/{self.model}:generateContent",
+                {
+                    "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT_ES}]},
+                    "contents": [
+                        {
+                            "role": "user",
+                            "parts": [
+                                {"text": render_watcher_observation_es(observation, candidates)}
+                            ],
+                        }
+                    ],
+                    "generationConfig": generation_config,
+                },
+                {"x-goog-api-key": self._api_key},
+            )
+            text = _gemini_text(data)
+            key, confidence = _watcher_answer(text, candidates, "gemini watcher")
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            _record_policy_usage(
+                component="watcher",
+                provider="gemini",
+                model=self.model,
+                started=started,
+                data=data,
+                error=error,
+                tokens=_gemini_tokens(data),
+            )
+        return PolicyDecision(
+            action_key=key, confidence=confidence, raw_response=text, model_name=self.model
+        )
+
+
+class DeepSeekWatcherPolicy:
+    """DeepSeek chat in JSON mode over the offered watcher keys, checked in code."""
+
+    name = "watcher_deepseek_chat"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "deepseek-flash",
+        timeout: float = 20.0,
+        client: httpx.Client | None = None,
     ) -> None:
         self.model = model
         self._api_key = api_key
@@ -354,27 +435,25 @@ class GeminiWatcherPolicy:
         observation: WatcherObservation,
         candidates: Sequence[WatcherCandidate],
     ) -> PolicyDecision:
-        data = _post(
+        schema = _watcher_schema(candidates)
+        text = deepseek_chat(
             self._client,
-            f"{GEMINI_API}/models/{self.model}:generateContent",
-            {
-                "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT_ES}]},
-                "contents": [
-                    {
-                        "role": "user",
-                        "parts": [{"text": render_watcher_observation_es(observation, candidates)}],
-                    }
-                ],
-                "generationConfig": {
-                    "temperature": 0,
-                    "responseMimeType": "application/json",
-                    "responseJsonSchema": _watcher_schema(candidates),
+            self._api_key,
+            self.model,
+            [
+                {
+                    "role": "system",
+                    "content": f"{SYSTEM_PROMPT_ES}\n\n{json_instruction(schema)}",
                 },
-            },
-            {"x-goog-api-key": self._api_key},
+                {
+                    "role": "user",
+                    "content": render_watcher_observation_es(observation, candidates),
+                },
+            ],
+            max_tokens=256,
+            component="watcher",
         )
-        text = _gemini_text(data)
-        key, confidence = _watcher_answer(text, candidates, "gemini watcher")
+        key, confidence = _watcher_answer(text, candidates, "deepseek watcher")
         return PolicyDecision(
             action_key=key,
             confidence=confidence,
@@ -424,14 +503,31 @@ class OllamaWatcherPolicy:
         }
         if self.model.startswith(("qwen", "gemma")):
             body["think"] = False  # as in the benchmark of decision 0005
-        data = _post(self._client, f"{self.base_url}/api/chat", body)
+        started = time.perf_counter()
+        data: Any = None
+        error: BaseException | None = None
         try:
-            content = data["message"]["content"]
-        except (KeyError, TypeError) as exc:
-            raise LLMError(f"ollama watcher returned an unusable response: {exc}") from exc
-        if not isinstance(content, str):
-            raise LLMError("ollama watcher returned an unusable response")
-        key, confidence = _watcher_answer(content, candidates, "ollama watcher")
+            data = _post(self._client, f"{self.base_url}/api/chat", body)
+            try:
+                content = data["message"]["content"]
+            except (KeyError, TypeError) as exc:
+                raise LLMError(f"ollama watcher returned an unusable response: {exc}") from exc
+            if not isinstance(content, str):
+                raise LLMError("ollama watcher returned an unusable response")
+            key, confidence = _watcher_answer(content, candidates, "ollama watcher")
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            _record_policy_usage(
+                component="watcher",
+                provider="ollama",
+                model=self.model,
+                started=started,
+                data=data,
+                error=error,
+                tokens=_ollama_tokens(data),
+            )
         return PolicyDecision(
             action_key=key,
             confidence=confidence,
@@ -464,6 +560,19 @@ def watcher_policy_from_settings(
         return GeminiWatcherPolicy(
             settings.gemini_api_key,
             model=model or settings.gemini_model,
+            timeout=settings.llm_timeout_seconds,
+            client=client,
+            thinking_level=settings.gemini_thinking_level,
+            max_output_tokens=settings.gemini_max_output_tokens,
+        )
+    if name == "deepseek_chat":
+        if not settings.deepseek_api_key:
+            return DefaultWatcherPolicy()
+        deepseek_named = watcher_model is not None and watcher_model.lower().startswith("deepseek")
+        model = override_model or (watcher_model if deepseek_named else None)
+        return DeepSeekWatcherPolicy(
+            settings.deepseek_api_key,
+            model=model or settings.deepseek_model,
             timeout=settings.llm_timeout_seconds,
             client=client,
         )

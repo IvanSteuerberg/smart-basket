@@ -31,6 +31,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.agent.watcher_policies import watcher_policy_from_settings
 from smart_basket.config import Settings
+from smart_basket.llm.usage import install_db_usage_sink
 
 #: Actions that would silently drop a critical anomaly.
 UNSAFE_DISMISSALS = frozenset(
@@ -360,6 +361,7 @@ def _print_watcher_comparison(comparison: dict[str, Any]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Command line entry point of `smart-basket-watcher-eval`."""
+    install_db_usage_sink()
     parser = argparse.ArgumentParser(
         prog="smart-basket-watcher-eval",
         description="Evalua politicas del vigilante sobre los escenarios congelados (ADR 0022).",
@@ -372,7 +374,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--policy",
-        choices=["default", "gemini_chat", "ollama_chat"],
+        choices=["default", "gemini_chat", "deepseek_chat", "ollama_chat"],
         default="default",
         help="politica a evaluar",
     )
@@ -408,7 +410,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     policy = watcher_policy_from_settings(
         settings, policy_override=args.policy, model_override=args.model
     )
-    if args.policy in {"gemini_chat", "ollama_chat"} and isinstance(policy, DefaultWatcherPolicy):
+    model_policies = {"gemini_chat", "deepseek_chat", "ollama_chat"}
+    if args.policy in model_policies and isinstance(policy, DefaultWatcherPolicy):
         print(
             f"error: la politica {args.policy} no esta disponible (falta la clave del modelo); "
             "no se mide el respaldo determinista como si fuera el modelo",

@@ -7,6 +7,7 @@ ever touches the network.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 from collections.abc import Iterator, Sequence
@@ -230,7 +231,7 @@ def test_nearest_canonicals_orders_by_cosine_similarity(db):
     beta = add_canonical(world, "manzana", "Beta", embedding=vector(0, 1, 0))
     gamma = add_canonical(world, "leche", "Gamma", embedding=vector(-1, 0, 0))
 
-    matches = nearest_canonicals(world.session, vector(1, 0.2), top_k=3)
+    matches = nearest_canonicals(world.session, vector(1, 0.2), model=None, top_k=3)
 
     assert [match.canonical_id for match in matches] == [alpha, beta, gamma]
     similarities = [match.similarity for match in matches]
@@ -238,7 +239,7 @@ def test_nearest_canonicals_orders_by_cosine_similarity(db):
     assert similarities[0] == pytest.approx(1.0 / math.sqrt(1.04), abs=1e-5)
     assert matches[0].name == "Alfa"
     assert matches[0].category_key == "platano"
-    assert len(nearest_canonicals(world.session, vector(1, 0, 0), top_k=1)) == 1
+    assert len(nearest_canonicals(world.session, vector(1, 0, 0), model=None, top_k=1)) == 1
 
 
 def test_nearest_canonicals_skips_merged_canonicals(db):
@@ -252,7 +253,7 @@ def test_nearest_canonicals_skips_merged_canonicals(db):
         merged_into=survivor,
     )
 
-    matches = nearest_canonicals(world.session, vector(1, 0, 0), top_k=5)
+    matches = nearest_canonicals(world.session, vector(1, 0, 0), model=None, top_k=5)
 
     assert [match.canonical_id for match in matches] == [survivor]
 
@@ -324,6 +325,39 @@ def test_assign_canonical_updates_product_and_resolves_review(db):
     )
     assert review["status"] == "accepted"
     assert review["resolved_at"] is not None
+
+
+def test_assign_canonical_follows_a_unit_split_of_the_canonical(db):
+    world = db
+    source = add_canonical(world, "platano", "Plátano", embedding=vector(1, 0, 0))
+    child = add_canonical(
+        world, "platano", "Plátano — por unidades", base_unit="ud", variant_key="formato:unidades"
+    )
+    world.session.execute(
+        text(
+            "insert into canonical_split (source_canonical_id, kind, children) "
+            "values (:source, 'unit', cast(:children as jsonb))"
+        ),
+        {"source": source, "children": json.dumps([{"canonical_id": child, "product_ids": []}])},
+    )
+    product = add_product(world, "M1", "Plátano", embedding=vector(1, 0, 0))
+    world.session.execute(
+        text("update chain_product set base_quantity = 6, base_unit = 'ud' where id = :p"),
+        {"p": product},
+    )
+
+    state = run_action(
+        world,
+        CatalogActionKind.ASIGNAR_CANONICO,
+        {"product_id": product, "canonical_id": source, "confidence": 0.93},
+    )
+
+    assert state.assignments[0]["canonical_id"] == child
+    assert state.assignments[0]["canonical_name"] == "Plátano — por unidades"
+    stored = world.session.execute(
+        text("select canonical_id from chain_product where id = :p"), {"p": product}
+    ).scalar_one()
+    assert stored == child
 
 
 def test_assign_canonical_refuses_protected_and_low_confidence(db):
@@ -622,6 +656,33 @@ def test_propose_new_leaf_enforces_signals_and_products(db):
     assert "products" in few_products
 
 
+def test_propose_new_leaf_refuses_a_leaf_without_a_parent(db):
+    world = db
+    # Products from two chain sections leave no single parent to derive.
+    products = [
+        add_product(world, "X1", "Parka acolchada"),
+        add_product(world, "X2", "Botas de nieve", chain_category="lacteos"),
+        add_product(world, "X3", "Jersey polar"),
+    ]
+
+    problem = validate_action(
+        world,
+        CatalogActionKind.PROPONER_HOJA_NUEVA,
+        {
+            "label": "Ropa de esquí",
+            "signals": ["embedding", "name_tokens"],
+            "product_ids": products,
+        },
+    )
+
+    assert problem is not None
+    assert "parent category" in problem
+    orphans = world.session.execute(
+        text("select count(*) from category where parent_id is null and level > 1")
+    ).scalar_one()
+    assert orphans == 0
+
+
 def test_propose_new_leaf_rejects_duplicate_product_ids(db):
     world = db
     product = add_product(world, "T1", "Tahini integral")
@@ -848,10 +909,20 @@ def test_cli_parses_every_subcommand():
         ["run"],
         ["undo-leaf", "7"],
         ["audit-sample", "--chain", "mercadona"],
+        ["split-units", "--limit", "3", "--dry-run"],
+        ["undo-split", "--split-id", "1"],
+        ["undo-split", "--run-id", "00000000-0000-0000-0000-000000000000"],
+        ["split-segments", "--dry-run"],
+        ["reembed", "--model", "m"],
     )
     for argv in cases:
         args = parser.parse_args(argv)
         assert args.command == argv[0]
+
+
+def test_cli_requires_a_target_for_undo_split():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["undo-split"])
 
 
 def test_cli_parses_the_verifier_policy():

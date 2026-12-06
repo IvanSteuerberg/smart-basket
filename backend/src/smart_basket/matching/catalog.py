@@ -146,6 +146,7 @@ class Product:
     match_method: str | None
     section_id: int | None
     category_id: int | None
+    base_unit: str | None = None
 
 
 class Taxonomy:
@@ -240,11 +241,12 @@ def load_products(session: Session) -> list[Product]:
             match_method=row["match_method"],
             section_id=row["chain_category_id"],
             category_id=row["category_id"],
+            base_unit=row["base_unit"],
         )
         for row in session.execute(
             text(
                 "select cp.id, cp.chain_sku, cp.name, cp.canonical_id, cp.match_method, "
-                "  cp.chain_category_id, cc.category_id "
+                "  cp.chain_category_id, cc.category_id, cp.base_unit "
                 "from chain_product cp "
                 "left join chain_category cc on cc.id = cp.chain_category_id "
                 "where cp.is_active order by cp.id"
@@ -265,6 +267,7 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
         ).scalars()
     )
     sections = section_paths(session)
+    routes = split_routes(session)
     reviews_before = pending_reviews(session, sections) if dry_run else ()
 
     products = load_products(session)
@@ -314,6 +317,7 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
                 canonical_id = _insert_canonical(session, leaf, name, key[2])
                 canonical_ids[key] = canonical_id
         else:
+            canonical_id = routes.follow(canonical_id, product.id, product.base_unit)
             changed = canonical_id != product.canonical_id
         if changed:
             assigned += 1
@@ -404,7 +408,7 @@ def import_decisions(
     rows = (
         session.execute(
             text(
-                "select cp.id, cp.name, ch.code, cp.chain_sku "
+                "select cp.id, cp.name, ch.code, cp.chain_sku, cp.base_unit "
                 "from chain_product cp "
                 "join chain ch on ch.id = cp.chain_id"
             )
@@ -413,6 +417,8 @@ def import_decisions(
         .all()
     )
     names_by_id = {row["id"]: row["name"] for row in rows}
+    units_by_id = {row["id"]: row["base_unit"] for row in rows}
+    routes = split_routes(session)
     products_by_sku = {(row["code"], row["chain_sku"]): (row["id"], row["name"]) for row in rows}
     canonical_ids = _load_canonicals(session)
     preprocessor: Preprocessor | None = None
@@ -464,6 +470,8 @@ def import_decisions(
         if canonical_id is None:
             canonical_id = _insert_canonical(session, leaf, name, key[2])
             canonical_ids[key] = canonical_id
+        # A split child is the same product the human chose, in another unit or segment.
+        canonical_id = routes.follow(canonical_id, product_id, units_by_id[product_id])
         _assign(session, product_id, canonical_id, 1.0, method="review")
         session.execute(
             text(
@@ -477,15 +485,39 @@ def import_decisions(
 
 
 def export_decisions(session: Session, path: Path) -> int:
-    """Export all `review` assignments as reproducible decision objects."""
+    """Export all `review` assignments as reproducible decision objects.
+
+    A product in a split child exports the canonical the human chose, the split source: the
+    child's key is not a variant the rules know, and the import follows the split again.
+    """
     rows = (
         session.execute(
             text(
+                # Walk up the active splits (a unit child can be split again by segment) to
+                # the first canonical no split created.
+                "with recursive parent as ("
+                "  select distinct on ((x ->> 'canonical_id')::bigint) "
+                "    (x ->> 'canonical_id')::bigint as child, s.source_canonical_id as source "
+                "  from canonical_split s "
+                "  cross join jsonb_array_elements(s.children) x "
+                "  where s.undone_at is null "
+                "  order by (x ->> 'canonical_id')::bigint, s.id"
+                "), up as ("
+                "  select distinct cp.canonical_id as start, cp.canonical_id as node, 0 as depth "
+                "  from chain_product cp where cp.match_method = 'review' "
+                "  union all "
+                "  select up.start, p.source, up.depth + 1 "
+                "  from up join parent p on p.child = up.node "
+                "  where up.depth < 16"
+                "), root as ("
+                "  select distinct on (start) start, node from up order by start, depth desc"
+                ") "
                 "select ch.code as chain, cp.chain_sku as sku, cat.key as category_key, "
                 "  c.variant_key "
                 "from chain_product cp "
                 "join chain ch on ch.id = cp.chain_id "
-                "join canonical_product c on c.id = cp.canonical_id "
+                "join root r on r.start = cp.canonical_id "
+                "join canonical_product c on c.id = r.node "
                 "join category cat on cat.id = c.category_id "
                 "where cp.match_method = 'review' "
                 "order by ch.code, cp.chain_sku"
@@ -551,6 +583,57 @@ def section_paths(session: Session) -> dict[int, str]:
             current = parent
         paths[row["id"]] = " > ".join(reversed(names))
     return paths
+
+
+@dataclass(frozen=True, slots=True)
+class SplitRoutes:
+    """Where the active canonical splits send a product the rules place in their source.
+
+    The rules derive a canonical from the product name and know nothing of a later split, so
+    without these routes every run would pull the moved products back into the source.
+    """
+
+    #: `(source, unit) -> child`: a unit split keeps each other unit in its own child.
+    unit_children: dict[tuple[int, str], int]
+    #: `(source, product) -> child`: a segment split moved exactly these products.
+    moved: dict[tuple[int, int], int]
+
+    def follow(self, canonical_id: int, product_id: int, base_unit: str | None) -> int:
+        """The canonical the product belongs to after the splits of `canonical_id`, if any."""
+        seen = {canonical_id}
+        while True:
+            child = self.moved.get((canonical_id, product_id))
+            if child is None and base_unit is not None:
+                child = self.unit_children.get((canonical_id, base_unit))
+            if child is None or child in seen:
+                return canonical_id
+            seen.add(child)
+            canonical_id = child
+
+
+def split_routes(session: Session) -> SplitRoutes:
+    """The routes of every split that is not undone, to children that were not merged away."""
+    unit_children: dict[tuple[int, str], int] = {}
+    moved: dict[tuple[int, int], int] = {}
+    rows = session.execute(
+        text(
+            "select s.source_canonical_id as source, s.kind, c.id as child, c.base_unit, "
+            "  x -> 'product_ids' as product_ids "
+            "from canonical_split s "
+            "cross join jsonb_array_elements(s.children) x "
+            "join canonical_product c on c.id = (x ->> 'canonical_id')::bigint "
+            "where s.undone_at is null and c.merged_into is null "
+            "order by s.id"
+        )
+    )
+    for row in rows:
+        if row.kind == "unit":
+            if row.base_unit is not None:
+                unit_children.setdefault((row.source, row.base_unit), row.child)
+            continue
+        for product_id in row.product_ids or ():
+            moved[(row.source, int(product_id))] = row.child
+    return SplitRoutes(unit_children=unit_children, moved=moved)
 
 
 def _load_canonicals(session: Session) -> dict[tuple[int, str, str], int]:

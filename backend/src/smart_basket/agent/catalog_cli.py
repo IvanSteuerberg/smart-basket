@@ -6,17 +6,26 @@ Every subcommand opens the configured database for the duration of one operation
 * `calibrate` reports precision and coverage per similarity threshold;
 * `run` lets the agent assign, propose leaves and queue reviews over unmatched products;
 * `undo-leaf` reverses one applied `catalog_leaf_proposal`;
-* `audit-sample` produces a blind, deterministic sample of matched products.
+* `split-units` separates broad canonicals by unit and `undo-split` reverses that split;
+* `split-segments` asks the model for comparable segments inside a broad canonical;
+* `audit-sample` produces a blind, deterministic sample of matched products;
+* `reembed` recomputes every vector with a new embedding model, resumably.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
+from sqlalchemy import text
+
+from smart_basket.agent import trace
 from smart_basket.agent.catalog_executors import (
     calibrate_thresholds,
     export_audit_sample,
@@ -25,12 +34,27 @@ from smart_basket.agent.catalog_executors import (
 )
 from smart_basket.agent.catalog_expand import expand_catalog_taxonomy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
+from smart_basket.agent.catalog_split import (
+    BroadClass,
+    apply_split,
+    detect_broad_canonicals,
+    plan_unit_split,
+    run_unit_splits,
+    undo_split_detail,
+)
+from smart_basket.agent.catalog_split_llm import run_segment_splits
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.llm.base import provider_from_settings
+from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
-from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
+from smart_basket.llm.usage import install_db_usage_sink
+from smart_basket.matching.embeddings import (
+    embed_missing_canonicals,
+    embed_missing_products,
+    reembed,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -96,10 +120,39 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--seed", type=int, default=42, help="sampling seed")
     audit.add_argument("--output", type=Path, default=None, help="write the JSON sample")
 
+    split_units = commands.add_parser("split-units", help="split broad canonicals by unit")
+    split_units.add_argument("--limit", type=int, default=None, help="maximum canonicals to split")
+    split_units.add_argument("--dry-run", action="store_true", help="plan without applying")
+    split_units.add_argument(
+        "--canonical-id", type=int, default=None, help="split only this canonical"
+    )
+
+    undo_split = commands.add_parser("undo-split", help="reverse one applied split")
+    undo_target = undo_split.add_mutually_exclusive_group(required=True)
+    undo_target.add_argument("--split-id", type=int, default=None, help="canonical_split id")
+    undo_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
+
+    split_segments = commands.add_parser(
+        "split-segments", help="split broad canonicals into LLM-proposed segments"
+    )
+    split_segments.add_argument(
+        "--limit", type=int, default=None, help="maximum canonicals to split"
+    )
+    split_segments.add_argument("--dry-run", action="store_true", help="plan without applying")
+    split_segments.add_argument(
+        "--canonical-id", type=int, default=None, help="split only this canonical"
+    )
+
+    reembed = commands.add_parser("reembed", help="recompute embeddings of an older model")
+    reembed.add_argument("--model", required=True, help="embedding model to re-embed with")
+    reembed.add_argument("--batch-size", type=int, default=256, help="rows per provider call")
+    reembed.add_argument("--limit", type=int, default=None, help="maximum rows to re-embed")
+
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    install_db_usage_sink()
     args = build_parser().parse_args(argv)
     if args.command == "embed":
         provider = embedding_provider_from_settings(get_settings())
@@ -180,22 +233,217 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.output is not None:
             _write_json(args.output, sample)
         print(f"{args.chain}: {len(sample)} products sampled for audit")
+    elif args.command == "split-units":
+        # I20 E2
+        error_message: str | None = None
+        with session_scope() as session:
+            detected = detect_broad_canonicals(session)
+            counts: dict[str, int] = {}
+            for canonical in detected:
+                counts[canonical.classification.value] = (
+                    counts.get(canonical.classification.value, 0) + 1
+                )
+            print(
+                "detector: "
+                f"mixed_units={counts.get(BroadClass.MIXED_UNITS.value, 0)}, "
+                f"price_spread={counts.get(BroadClass.PRICE_SPREAD.value, 0)}"
+            )
+            if args.canonical_id is not None:
+                try:
+                    results = _split_one(session, args.canonical_id, dry_run=args.dry_run)
+                except ValueError as error:
+                    results = []
+                    error_message = str(error)
+            else:
+                results = run_unit_splits(session, limit=args.limit, dry_run=args.dry_run)
+            for result in results:
+                labels = [group.label for group in result.plan.groups if not group.keeps_source]
+                split_id = result.split_id if result.split_id is not None else "dry-run"
+                print(
+                    f"canonical {result.plan.source_canonical_id}: split {split_id} "
+                    f"into {', '.join(labels)} ({result.moved_products} products moved)"
+                )
+            created = sum(len(result.created_canonical_ids) for result in results)
+            moved = sum(result.moved_products for result in results)
+            summary = (
+                f"split {len(results)} canonicals, created {created} children, "
+                f"moved {moved} products"
+            )
+            run_id = next((result.run_id for result in results if result.run_id is not None), None)
+            if run_id is not None:
+                summary += f", run_id {run_id}"
+            print(summary)
+        if error_message is not None:
+            print(f"split-units: {error_message}", file=sys.stderr)
+            return 1
+        return 0
+    elif args.command == "undo-split":
+        # I20 E2
+        with session_scope() as session:
+            try:
+                if args.split_id is not None:
+                    details = [undo_split_detail(session, args.split_id)]
+                else:
+                    split_ids = (
+                        session.execute(
+                            text(
+                                "select id from canonical_split "
+                                "where run_id = :run and undone_at is null order by id desc"
+                            ),
+                            {"run": UUID(args.run_id)},
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    details = [undo_split_detail(session, split_id) for split_id in split_ids]
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
+        restored = sum(detail.products_returned for detail in details)
+        kept_active = sorted({child for detail in details for child in detail.kept_active})
+        print(f"products restored: {restored}")
+        if kept_active:
+            print(f"kept active: {', '.join(str(child) for child in kept_active)}")
+        return 0
+    elif args.command == "split-segments":
+        # I20 E3
+        settings = get_settings()
+        provider = provider_from_settings(settings)
+        if provider is None:
+            raise SystemExit("split-segments needs LLM_PROVIDER (deepseek)")
+        reports_dir = settings.data_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        report_path = reports_dir / f"split-segments-{stamp}.jsonl"
+        canonical_ids = [args.canonical_id] if args.canonical_id is not None else None
+        with session_scope() as session:
+            results = run_segment_splits(
+                session,
+                provider,
+                canonical_ids=canonical_ids,
+                limit=args.limit,
+                dry_run=args.dry_run,
+                report_path=report_path,
+            )
+        counts = _report_counts(report_path)
+        print(
+            "segments: "
+            f"seen={counts.get('seen', 0)}, split={counts.get('split_segment', 0)}, "
+            f"no_split={counts.get('no_split', 0)}, invalid={counts.get('invalid', 0)}, "
+            f"conflicts={counts.get('conflict', 0)}, errors={counts.get('error', 0)}"
+        )
+        print(f"report: {report_path}")
+        run_id = next((result.run_id for result in results if result.run_id is not None), None)
+        if run_id is not None:
+            print(f"run_id {run_id}")
+    elif args.command == "reembed":
+        settings = get_settings().model_copy(update={"embedding_model": args.model})
+        provider = embedding_provider_from_settings(settings)
+        with session_scope() as session:
+            canonicals, products = reembed(
+                session,
+                provider,
+                model=args.model,
+                batch_size=args.batch_size,
+                limit=args.limit,
+            )
+        print(f"reembedded canonicals: {canonicals}; products: {products}")
     return 0
 
 
+def _report_counts(report_path: Path) -> dict[str, int]:
+    """Count the outcomes of the segment report, one JSON line per canonical."""
+    counts: dict[str, int] = {}
+    with report_path.open(encoding="utf-8") as handle:
+        for line in handle:
+            entry = json.loads(line)
+            outcome = entry.get("outcome", "unknown")
+            counts[outcome] = counts.get(outcome, 0) + 1
+            counts["seen"] = counts.get("seen", 0) + 1
+    return counts
+
+
+def _split_one(session, canonical_id: int, *, dry_run: bool):
+    """Plan and apply the unit split of one canonical, tracing the step unless `dry_run`."""
+    plan = plan_unit_split(session, canonical_id)
+    if plan is None:
+        if not dry_run:
+            run_id = trace.create_run(session, agent_name="catalog_split", policy_name="unit_rules")
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=0,
+                finished_at=datetime.now(UTC),
+            )
+        return []
+    if dry_run:
+        return [apply_split(session, plan, dry_run=True)]
+    run_id = trace.create_run(session, agent_name="catalog_split", policy_name="unit_rules")
+    try:
+        result = apply_split(session, plan, run_id=run_id)
+    except ValueError as error:
+        trace.append_step(
+            session,
+            run_id=run_id,
+            step_number=1,
+            observation_json={"canonical_id": canonical_id},
+            candidates_json=[],
+            chosen_action="split_unit",
+            action_args_json={"canonical_id": canonical_id},
+            result_json={},
+            error=str(error),
+        )
+        trace.update_run(
+            session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
+        )
+        raise
+    trace.append_step(
+        session,
+        run_id=run_id,
+        step_number=1,
+        observation_json={"canonical_id": canonical_id},
+        candidates_json=[],
+        chosen_action="split_unit",
+        action_args_json={"canonical_id": canonical_id},
+        result_json={
+            "split_id": result.split_id,
+            "children": [
+                {"canonical_id": created_id} for created_id in result.created_canonical_ids
+            ],
+            "moved_products": result.moved_products,
+        },
+    )
+    trace.update_run(
+        session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
+    )
+    return [result]
+
+
 def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:
-    """The verifier's provider: Gemini with `--model` when available, or local Ollama.
+    """The verifier's provider: DeepSeek or Gemini with `--model` when available, or Ollama.
 
     When `GEMINI_API_KEY` is configured and `--model` names a Gemini model (or
     `LLM_PROVIDER=gemini`), Gemini is used with the requested `--model`. Otherwise, if
     `LLM_PROVIDER=ollama`, the local Ollama provider is used.
     """
     settings = get_settings()
+    if model.startswith("deepseek") or settings.llm_provider == "deepseek":
+        if not settings.deepseek_api_key:
+            raise SystemExit("--policy llm with DeepSeek needs DEEPSEEK_API_KEY")
+        deepseek_model = model if model.startswith("deepseek") else settings.deepseek_model
+        deepseek = DeepSeekProvider(
+            settings.deepseek_api_key, deepseek_model, timeout=settings.llm_timeout_seconds
+        )
+        return LLMVerifiedCatalogPolicy(deepseek, model_name=deepseek_model)
     if settings.gemini_api_key and (
         settings.llm_provider == "gemini" or model.startswith("gemini")
     ):
         gemini = GeminiProvider(
-            settings.gemini_api_key, model, timeout=settings.llm_timeout_seconds
+            settings.gemini_api_key,
+            model,
+            timeout=settings.llm_timeout_seconds,
+            thinking_level=settings.gemini_thinking_level,
+            max_output_tokens=settings.gemini_max_output_tokens,
         )
         return LLMVerifiedCatalogPolicy(gemini, model_name=model)
     if settings.llm_provider == "ollama":

@@ -80,14 +80,47 @@ def test_padded_price_strings_are_parsed():
     assert observation.price_per_unit == D("3.35")
 
 
-def test_pack_sets_pack_count_and_per_item_size():
+@pytest.mark.parametrize(
+    ("unit_size", "size_format", "total_units", "quantity", "unit"),
+    [
+        # `unit_size` is the whole pack: 6 yogurts of 125 g arrive as 0.75 kg.
+        (0.75, "kg", 6, D("0.125"), "kg"),
+        (1000, "ml", 4, D("0.25"), "l"),
+        # Canned fish: 6 cans weigh 0.48 kg, whatever the drained `pack_size` says.
+        (0.48, "kg", 6, D("0.08"), "kg"),
+        (1, "kg", 3, D("0.3333"), "kg"),
+    ],
+)
+def test_pack_sets_pack_count_and_per_item_size(
+    unit_size, size_format, total_units, quantity, unit
+):
     observation = parse_product(
-        make_product(unit_size=250, size_format="ml", is_pack=True, total_units=4), "420"
+        make_product(
+            unit_size=unit_size, size_format=size_format, is_pack=True, total_units=total_units
+        ),
+        "420",
     )
     assert observation is not None
-    assert observation.base_quantity == D("0.25")
-    assert observation.base_unit == "l"
-    assert observation.pack_count == 4
+    assert observation.base_quantity == quantity
+    assert observation.base_unit == unit
+    assert observation.pack_count == total_units
+
+
+def test_a_pack_size_per_item_is_kept_when_the_price_per_litre_says_so():
+    # 4 x 250 ml at 9.00 € and 9.00 €/l: the 250 ml are one item, the pack is one litre.
+    observation = parse_product(
+        make_product(
+            unit_size=250,
+            size_format="ml",
+            is_pack=True,
+            total_units=4,
+            unit_price="9.00",
+            bulk_price="9.00",
+        ),
+        "420",
+    )
+    assert observation is not None
+    assert (observation.base_quantity, observation.pack_count) == (D("0.25"), 4)
 
 
 def test_product_without_pack_is_one_unit():

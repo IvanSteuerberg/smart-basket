@@ -47,3 +47,4 @@ The `k = 3` evaluation ([agent-evaluation.md](/evaluation/agent-evaluation.md)) 
 * Any local option (discrete GPU, Intel Arc measured with OpenVINO/INT4, or a new small Spanish model) meets the pre-registered rule on the frozen 41×3 harness (lower 95 % Wilson bound within 3 pp of the best option and p95 <= 800 ms).
 * Gemini Decisions API adds a system-prompt channel or reaches 100 % on the frozen injection split.
 * A cheaper equivalent cloud model (e.g. `gemini-3.1-flash-lite`) or a mandatory model deprecation triggers a quarterly re-baseline.
+* **Superseded in practice by [0026](/decisions/0026-deepseek-agent-model.md) (2026-12-05):** with the Gemini credits exhausted, `deepseek-flash` met the same four targets and is the configured model; Flash-Lite stays available as `gemini_chat`.

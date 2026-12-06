@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from smart_basket.config import Settings
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.embeddings import (
     GeminiEmbeddingProvider,
     OllamaEmbeddingProvider,
@@ -23,10 +23,18 @@ def _vector(seed: float = 0.0) -> list[float]:
     return [seed] * DIMENSIONS
 
 
-def _gemini(handler: Any, api_key: str = "secret") -> GeminiEmbeddingProvider:
+def _gemini(
+    handler: Any,
+    api_key: str = "secret",
+    retry_delays: tuple[float, ...] = (0.0,),
+) -> GeminiEmbeddingProvider:
     client = httpx.Client(transport=httpx.MockTransport(handler))
     return GeminiEmbeddingProvider(
-        api_key=api_key, model="gemini-embedding-001", dimensions=DIMENSIONS, client=client
+        api_key=api_key,
+        model="gemini-embedding-001",
+        dimensions=DIMENSIONS,
+        client=client,
+        retry_delays=retry_delays,
     )
 
 
@@ -125,6 +133,45 @@ def test_gemini_raises_llm_error_on_network_failure():
         _gemini(handler).embed(["x"])
 
 
+def test_gemini_raises_quota_error_on_403_without_retrying():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(403, json={"error": {"message": "API key disabled"}})
+
+    with pytest.raises(LLMQuotaError):
+        _gemini(handler).embed(["x"])
+    assert len(requests) == 1
+
+
+def test_gemini_raises_quota_error_on_billing_429_without_retrying():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(429, json={"error": {"message": "billing not enabled"}})
+
+    with pytest.raises(LLMQuotaError):
+        _gemini(handler).embed(["x"])
+    assert len(requests) == 1
+
+
+def test_gemini_retries_a_plain_429_then_succeeds():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return httpx.Response(200, json={"embeddings": [{"values": _vector()}]})
+
+    vectors = _gemini(handler, retry_delays=(0.0,)).embed(["x"])
+
+    assert len(vectors) == 1
+    assert len(requests) == 2
+
+
 def test_ollama_posts_to_api_embed():
     seen: list[httpx.Request] = []
 
@@ -200,4 +247,36 @@ def test_provider_from_settings_rejects_unknown_provider():
     settings = Settings(embedding_provider="bogus")
 
     with pytest.raises(LLMError, match="unknown embedding provider"):
+        embedding_provider_from_settings(settings)
+
+
+def test_gemini_retries_a_per_minute_quota_429():
+    requests: list[httpx.Request] = []
+    per_minute = {
+        "error": {
+            "message": "You exceeded your current quota, please check your plan and billing.",
+            "details": [{"violations": [{"quotaId": "EmbedRequestsPerMinutePerProject"}]}],
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, json=per_minute)
+        return httpx.Response(200, json={"embeddings": [{"values": _vector()}]})
+
+    vectors = _gemini(handler, retry_delays=(0.0,)).embed(["x"])
+
+    assert len(vectors) == 1
+    assert len(requests) == 2
+
+
+def test_opencode_go_rejects_a_model_it_does_not_serve():
+    settings = Settings(
+        embedding_provider="opencode_go",
+        opencode_go_key="test-key",
+        embedding_model="gemini-embedding-001",
+    )
+
+    with pytest.raises(LLMError, match="not served by OpenCode Go"):
         embedding_provider_from_settings(settings)
