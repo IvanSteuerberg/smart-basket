@@ -36,6 +36,7 @@ from smart_basket.agent.catalog_policies import (
 )
 from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
+from smart_basket.matching.attributes import load_attribute_classes
 from smart_basket.matching.catalog import split_routes
 from smart_basket.matching.embeddings import nearest_canonicals
 from smart_basket.preprocessor.text import fold, tokenize
@@ -288,6 +289,7 @@ def _persist_expansions(
     }
 
     routes = split_routes(session)
+    classes = load_attribute_classes(session)
     new_leaves = 0
     new_variants = 0
     assigned = 0
@@ -309,6 +311,8 @@ def _persist_expansions(
                     sorted(k for k in _product_variants(item["name"]) if not k.startswith("sabor:"))
                 )
             )
+        prefs = classes.preference_tokens(vk)
+        vk = classes.identity_key(vk)
         unit = item["base_unit"] or "ud"
 
         use_existing = False
@@ -402,10 +406,12 @@ def _persist_expansions(
         session.execute(
             text(
                 "update chain_product "
-                "set canonical_id = :can, match_method = 'embedding', match_confidence = 0.90 "
+                "set canonical_id = :can, match_method = 'embedding', match_confidence = 0.90, "
+                "  preference_tags = array("
+                "    select distinct unnest(preference_tags || cast(:prefs as text[]))) "
                 "where id = :pid and canonical_id is null"
             ),
-            {"can": can_id, "pid": pid},
+            {"can": can_id, "pid": pid, "prefs": list(prefs)},
         )
         session.execute(
             text(

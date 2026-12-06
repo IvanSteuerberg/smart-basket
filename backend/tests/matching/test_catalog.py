@@ -68,6 +68,64 @@ def test_a_flavour_gets_its_own_canonical(catalog):
     assert row["canonical_name"] == "Petit suisse — sabor fresa"
 
 
+def test_a_size_variant_never_reaches_the_canonical_key(catalog):
+    catalog.session.execute(
+        text(
+            "insert into variant_attribute (token, class, source) "
+            "values ('sin_lactosa', 'size', 'rule')"
+        )
+    )
+
+    run(catalog.session)
+
+    row = assignment(catalog.session, "M2")
+    assert row["variant_key"] == ""
+    assert row["canonical_name"] == "Leche"
+
+
+def test_an_identity_variant_is_normalized_in_the_canonical_key(catalog):
+    catalog.session.execute(
+        text(
+            "insert into variant_attribute (token, class, normalized_to, source) "
+            "values ('sabor:fresa', 'identity', 'fresa', 'rule')"
+        )
+    )
+
+    run(catalog.session)
+
+    row = assignment(catalog.session, "M3")
+    assert row["variant_key"] == "fresa"
+    assert row["canonical_name"] == "Petit suisse — fresa"
+
+
+def test_import_decisions_keys_the_canonical_by_identity(catalog, tmp_path):
+    catalog.session.execute(
+        text(
+            "insert into variant_attribute (token, class, source) "
+            "values ('sin_lactosa', 'size', 'rule')"
+        )
+    )
+    path = tmp_path / "decisions.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "product_id": catalog.products["M2"],
+                    "category_key": "leche",
+                    "variant_key": "sin_lactosa",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert import_decisions(catalog.session, path).applied == 1
+
+    row = assignment(catalog.session, "M2")
+    assert row["variant_key"] == ""
+    assert row["canonical_name"] == "Leche"
+
+
 def test_the_longest_leaf_form_wins(catalog):
     run(catalog.session)
     assert assignment(catalog.session, "M9")["category_key"] == "leche_condensada"

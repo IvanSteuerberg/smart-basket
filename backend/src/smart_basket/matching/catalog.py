@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 if TYPE_CHECKING:
     from smart_basket.config import Settings
 
+from smart_basket.matching.attributes import load_attribute_classes
 from smart_basket.matching.names import canonical_name, name_match, variant_key
 from smart_basket.matching.rules import Candidate, Section, decide
 from smart_basket.preprocessor import Preprocessor
@@ -261,6 +262,7 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
     preprocessor = Preprocessor(build_lexicon(session))
     variant_names = {term.key: term.name for _form, term in preprocessor.variant_forms}
     canonical_ids = _load_canonicals(session)
+    classes = load_attribute_classes(session)
     pending = set(
         session.execute(
             text("select chain_product_id from match_review where status = 'pending'")
@@ -308,6 +310,7 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
         assert decision.category_key is not None  # not in review
         leaf = taxonomy.by_key[decision.category_key]
         keys = match.variant_keys
+        keys = tuple(classes.split(classes.identity_key(variant_key(keys))))
         name = canonical_name(leaf.name, keys, variant_names)
         key = (leaf.id, name, variant_key(keys))
         canonical_id = canonical_ids.get(key)
@@ -421,6 +424,7 @@ def import_decisions(
     routes = split_routes(session)
     products_by_sku = {(row["code"], row["chain_sku"]): (row["id"], row["name"]) for row in rows}
     canonical_ids = _load_canonicals(session)
+    classes = load_attribute_classes(session)
     preprocessor: Preprocessor | None = None
     applied = 0
     skipped = 0
@@ -464,6 +468,7 @@ def import_decisions(
             if preprocessor is None:
                 preprocessor = Preprocessor(build_lexicon(session))
             keys = name_match(preprocessor, product_name).variant_keys
+        keys = tuple(classes.split(classes.identity_key(variant_key(keys))))
         name = canonical_name(leaf.name, keys, variant_names)
         key = (leaf.id, name, variant_key(keys))
         canonical_id = canonical_ids.get(key)
