@@ -26,7 +26,7 @@ from smart_basket.matching.attributes import load_attribute_classes
 from smart_basket.matching.names import canonical_name, name_match, variant_key
 from smart_basket.matching.rules import Candidate, Section, decide
 from smart_basket.preprocessor import Preprocessor
-from smart_basket.vocabulary import build_lexicon
+from smart_basket.vocabulary import build_lexicon, variant_terms
 
 #: Methods a run never overwrites: a human decision and the stronger EAN or embedding matches.
 PROTECTED_METHODS = ("review", "ean", "embedding")
@@ -754,7 +754,7 @@ def _clear_rule_assignment(session: Session, product_id: int) -> None:
 
 
 def _variant_names(session: Session) -> dict[str, str]:
-    return {term.key: term.name for term in build_lexicon(session).variants()}
+    return {term.key: term.name for term in variant_terms()}
 
 
 def _variant_keys(raw: Any, line: int, names: dict[str, str]) -> tuple[str, ...]:

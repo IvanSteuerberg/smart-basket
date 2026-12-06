@@ -543,3 +543,88 @@ def test_classify_variant_tokens_keeps_a_valid_model_synonym(db: Session) -> Non
         text("select normalized_to from variant_attribute where token = 'relleno:queso'")
     ).scalar_one()
     assert row == "sabor:queso"
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("sin gluten", "sin_gluten"),
+        ("sin_azucar", "sin_azúcar"),
+        ("almendras", "con_almendras"),
+        ("almendra", "almendras"),
+        ("en_aceite_de_oliva", "aceite_oliva"),
+        ("natural", "al_natural"),
+        ("limones", "limon"),
+        ("sabor:fresa", "fresas"),
+        ("sabor:pollo_e_higado", "pollo_higado"),
+        ("a_la_madrileña", "madrileña"),
+    ],
+)
+def test_spelling_key_joins_spelling_variants(left: str, right: str) -> None:
+    assert attributes.spelling_key(left) == attributes.spelling_key(right)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("azucar", "sin_azucar"),
+        ("zero", "zero_zero"),
+        ("pollo", "para:pollo"),
+        ("chocolate_blanco", "chocolate"),
+        ("vitamina_e", "vitaminas"),
+        ("vitamina_a", "vitamina"),
+        ("vitamina_a_d", "vitamina_d"),
+        ("cuna", "cuña"),
+        ("spf50", "spf50+"),
+        ("7_anos", "+7_anos"),
+        ("vegetal", "con_vegetales"),
+    ],
+)
+def test_spelling_key_keeps_different_attributes_apart(left: str, right: str) -> None:
+    assert attributes.spelling_key(left) != attributes.spelling_key(right)
+
+
+def test_spelling_synonyms_map_to_the_most_common_spelling() -> None:
+    frequency = {"almendra": 136, "almendras": 93, "con_almendras": 11, "talla:m": 5, "size": 3}
+    classes = {
+        "almendras": Attribute("almendras", AttributeClass.IDENTITY, AttributeSource.RULE),
+        "size": Attribute("size", AttributeClass.SIZE, AttributeSource.RULE),
+        "sizes": Attribute("sizes", AttributeClass.SIZE, AttributeSource.RULE),
+    }
+
+    synonyms = {a.token: a for a in attributes.spelling_synonyms(frequency, classes)}
+
+    assert set(synonyms) == {"almendras", "con_almendras"}
+    assert synonyms["almendras"].normalized_to == "almendra"
+    assert synonyms["almendras"].source is AttributeSource.RULE
+    assert synonyms["con_almendras"].cls is AttributeClass.IDENTITY
+
+
+def test_spelling_synonyms_leave_mapped_and_non_identity_tokens() -> None:
+    frequency = {"fresa": 10, "fresas": 2, "sabor:fresa": 5, "packs": 2, "pack": 1}
+    classes = {
+        "sabor:fresa": Attribute(
+            "sabor:fresa", AttributeClass.IDENTITY, AttributeSource.RULE, normalized_to="fresa"
+        ),
+        "pack": Attribute("pack", AttributeClass.SIZE, AttributeSource.RULE),
+        "packs": Attribute("packs", AttributeClass.SIZE, AttributeSource.RULE),
+    }
+
+    synonyms = attributes.spelling_synonyms(frequency, classes)
+
+    assert [(a.token, a.normalized_to) for a in synonyms] == [("fresas", "fresa")]
+
+
+@requires_db
+@pytest.mark.db
+def test_classify_variant_tokens_links_spelling_variants(db: Session) -> None:
+    category_id = _add_category(db)
+    _add_canonical(db, category_id, "Turrón — almendra", "almendra")
+    _add_canonical(db, category_id, "Turrón — con almendras", "con_almendras")
+
+    report = attributes.classify_variant_tokens(db, None, dry_run=False)
+
+    assert report.spelling_synonyms == 1
+    rows = dict(db.execute(text("select token, normalized_to from variant_attribute")).all())
+    assert rows["con_almendras"] == "almendra"
+    assert attributes.load_attribute_classes(db).identity_key("con_almendras") == "almendra"

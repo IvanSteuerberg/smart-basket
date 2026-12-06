@@ -7,6 +7,7 @@ variants, and hands the result over as an `InMemoryLexicon` (decision 0014).
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -39,20 +40,33 @@ _BRANDS_SQL = text(
 )
 
 
+_WEIGHT_SQL = text(
+    "select c.key, (select count(*) from category_closure cc "
+    "  join canonical_product cp on cp.category_id = cc.descendant_id and cp.merged_into is null "
+    "  join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "  where cc.ancestor_id = c.id or (c.is_vague and cc.ancestor_id in ("
+    "    select o.id from category o where o.key = any(c.options)))) as products "
+    "from category c where c.key = any(:keys)"
+)
+
+
 def build_lexicon(session: Session) -> InMemoryLexicon:
     """One generic term per seeded category with forms, plus brands and general variants."""
+    rows = list(session.execute(_CATEGORIES_SQL))
+    owners = _form_owners(session, rows)
     generic = [
         GenericTerm(
             key=row.key,
             name=row.name,
-            forms=tuple(row.forms),
+            forms=forms,
             base_unit=row.base_unit,
             default_quantity=row.default_quantity,
             canonical_id=None,
             category=row.root_key,
             vague=row.is_vague,
         )
-        for row in session.execute(_CATEGORIES_SQL)
+        for row in rows
+        if (forms := tuple(form for form in row.forms if row.key in owners.get(form, {row.key})))
     ]
     brands = [
         BrandTerm(
@@ -67,6 +81,31 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
     return InMemoryLexicon(generic, brands, _load_variants())
 
 
+def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:
+    """For every form two or more categories claim, the one whose products it should reach.
+
+    The catalog agent added thousands of leaves (I20), and some repeat a seeded form: «queso»
+    on the vague node «Quesos» and on a leaf «Queso» with three canonicals, «desatascador» on
+    an empty seeded leaf and on the leaf that holds the products. A shopping line then landed on
+    whichever the matcher met first. The form stays with the category with the most active
+    products under it (a vague node counts its refinements too); a tie keeps every claimant.
+    """
+    claims: dict[str, list[str]] = {}
+    for row in rows:
+        for form in row.forms:
+            claims.setdefault(form, []).append(row.key)
+    shared = {form: keys for form, keys in claims.items() if len(keys) > 1}
+    if not shared:
+        return {}
+    keys = sorted({key for keys in shared.values() for key in keys})
+    weight = {row.key: row.products for row in session.execute(_WEIGHT_SQL, {"keys": keys})}
+    owners: dict[str, set[str]] = {}
+    for form, claimants in shared.items():
+        best = max(weight.get(key, 0) for key in claimants)
+        owners[form] = {key for key in claimants if weight.get(key, 0) == best}
+    return owners
+
+
 def _brand_aliases(name: str, aliases: list[str] | None, match_name: bool) -> tuple[str, ...]:
     """The matchable spellings: the lowercased name unless it must not be matched, plus the
     explicit aliases, without duplicates."""
@@ -77,6 +116,11 @@ def _brand_aliases(name: str, aliases: list[str] | None, match_name: bool) -> tu
         if value and value not in unique:
             unique.append(value)
     return tuple(unique)
+
+
+def variant_terms() -> list[VariantTerm]:
+    """The packaged general variants alone, for callers that only name variants (no database)."""
+    return _load_variants()
 
 
 def _load_variants(path: Path = VARIANTS_FILE) -> list[VariantTerm]:

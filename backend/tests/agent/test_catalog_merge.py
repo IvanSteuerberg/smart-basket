@@ -584,7 +584,8 @@ def test_judged_candidates_filter_by_embedding_trigram_and_guards(db: World) -> 
     pairs = {(item.canonical_id, item.other_canonical_id) for item in candidates}
     assert (first, second) in pairs
     assert (first, same_identity) not in pairs
-    assert all(reviewed not in pair for pair in pairs)
+    # A reviewed canonical can be a target of an unlocked one, never paired with another locked.
+    assert (first, reviewed) in pairs
     candidate = next(item for item in candidates if item.other_canonical_id == second)
     assert candidate.cosine == pytest.approx(1.0)
     assert candidate.trigram >= 0.4
@@ -706,6 +707,27 @@ def test_merge_keys_cli_dry_run_writes_the_report(
     assert payload["groups"][0]["moved_products"] == 1
 
 
+def test_merge_keys_cli_skips_rejected_groups(
+    db: World, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_canonical(db, "Leche — integral", variant_key="integral")
+    source = add_canonical(db, "Leche — integral mini", variant_key="integral|mini")
+    add_product(db, "cli-skip", "Leche integral", canonical_id=source)
+    rejected = tmp_path / "rejected.json"
+    rejected.write_text(json.dumps([[db.categories["hogar"], "integral"]]), encoding="utf-8")
+    report = tmp_path / "merge.json"
+    monkeypatch.setattr(catalog_cli, "session_scope", lambda: contextlib.nullcontext(db.session))
+    monkeypatch.setattr(catalog_cli, "load_attribute_classes", lambda session: classes())
+
+    code = catalog_cli.main(
+        ["merge-keys", "--dry-run", "--skip-groups", str(rejected), "--report", str(report)]
+    )
+
+    assert code == 0
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert all(group["identity_key"] != "integral" for group in payload["groups"])
+
+
 def test_undo_merge_cli_restores_products(db: World, monkeypatch: pytest.MonkeyPatch) -> None:
     target = add_canonical(db, "Leche — integral", variant_key="integral")
     source = add_canonical(db, "Leche — integral mini", variant_key="integral|mini")
@@ -721,3 +743,61 @@ def test_undo_merge_cli_restores_products(db: World, monkeypatch: pytest.MonkeyP
     assert code == 0
     assert product_rows(db.session, (product,))[product].canonical_id == source
     assert canonical_row(db.session, target).merged_into is None
+
+
+def test_judged_candidates_never_pair_two_locked_canonicals(db: World) -> None:
+    ids = [
+        add_canonical(
+            db,
+            f"Bebida B {index}",
+            variant_key=variant,
+            embedding=vector(1.0),
+            embedding_model="fake",
+        )
+        for index, variant in enumerate(("desnatada", "entera"))
+    ]
+    add_product(db, "lock-0", "Bebida B", canonical_id=ids[0], match_method="review")
+    add_product(db, "lock-1", "Bebida B", canonical_id=ids[1], match_method="ean")
+
+    assert judged_candidates(db.session, classes()) == []
+
+
+def test_judged_components_never_move_a_locked_canonical(db: World) -> None:
+    ids = [
+        add_canonical(db, f"Bebida C {index}", variant_key=variant)
+        for index, variant in enumerate(("desnatada", "entera", "semi"))
+    ]
+    add_product(db, "lk-0", "Bebida", canonical_id=ids[0], match_method="review")
+    for index in range(3):
+        add_product(db, f"lk-1-{index}", "Bebida", canonical_id=ids[1])
+    add_product(db, "lk-2", "Bebida", canonical_id=ids[2])
+    candidates = [
+        MergeCandidate(ids[0], ids[1], db.categories["hogar"], "l", 1.0, 0.8),
+        MergeCandidate(ids[0], ids[2], db.categories["hogar"], "l", 1.0, 0.8),
+    ]
+    verdicts = [MergeVerdict(candidate, True, "same") for candidate in candidates]
+
+    groups = catalog_cli._judged_groups(db.session, classes(), verdicts)
+
+    assert [group.target_canonical_id for group in groups] == [ids[0]]
+    assert set(groups[0].source_canonical_ids) == {ids[1], ids[2]}
+
+
+def test_judge_rejects_a_batch_whose_call_fails(db: World) -> None:
+    from smart_basket.llm.base import LLMError
+
+    ids = [
+        add_canonical(db, f"Bebida D {index}", variant_key=variant)
+        for index, variant in enumerate(("desnatada", "entera"))
+    ]
+
+    class FailingProvider(FakeProvider):
+        def generate_json(self, system: str, user: str, schema: object):
+            raise LLMError("timeout")
+
+    candidates = [MergeCandidate(ids[0], ids[1], db.categories["hogar"], "l", 1.0, 0.8)]
+
+    verdicts = judge_candidates(FailingProvider([]), db.session, candidates)
+
+    assert [verdict.same_product for verdict in verdicts] == [False]
+    assert verdicts[0].reason.startswith("model error")

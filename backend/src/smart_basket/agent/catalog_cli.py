@@ -28,6 +28,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.agent import trace
+from smart_basket.agent.catalog_absorb import (
+    AbsorbCase,
+    AbsorbVerdict,
+    absorb_cases,
+    absorb_groups,
+    judge_absorb,
+    verify_absorb,
+)
 from smart_basket.agent.catalog_executors import (
     calibrate_thresholds,
     export_audit_sample,
@@ -41,8 +49,10 @@ from smart_basket.agent.catalog_gate import (
     load_auto_tau,
 )
 from smart_basket.agent.catalog_merge import (
+    MergeCandidate,
     MergeGroup,
     MergeKind,
+    MergeVerdict,
     apply_merge,
     drops_model_classified_tokens,
     judge_candidates,
@@ -62,12 +72,13 @@ from smart_basket.agent.catalog_split import (
     undo_split_detail,
 )
 from smart_basket.agent.catalog_split_llm import run_segment_splits
-from smart_basket.config import get_settings
+from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
-from smart_basket.llm.base import provider_from_settings
+from smart_basket.llm.base import LLMProvider, provider_from_settings
 from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
+from smart_basket.llm.offline import OfflineProvider
 from smart_basket.llm.usage import install_db_usage_sink
 from smart_basket.matching.attributes import (
     AttributeClasses,
@@ -192,6 +203,12 @@ def build_parser() -> argparse.ArgumentParser:
     classify_attributes.add_argument(
         "--report", type=Path, default=None, help="write the classification report"
     )
+    classify_attributes.add_argument(
+        "--offline",
+        type=Path,
+        default=None,
+        help="answer from files in this directory instead of the paid API (see llm/offline.py)",
+    )
 
     merge_keys = commands.add_parser(
         "merge-keys", help="merge canonicals with the same identity key (I21)"
@@ -204,6 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-model-drops",
         action="store_true",
         help="leave out groups that drop a preference or size token classified by a model",
+    )
+    merge_keys.add_argument(
+        "--skip-groups",
+        type=Path,
+        default=None,
+        help="JSON list of [category_id, identity_key] groups a verifier rejected",
     )
 
     merge_judged = commands.add_parser(
@@ -220,7 +243,67 @@ def build_parser() -> argparse.ArgumentParser:
     merge_judged.add_argument(
         "--min-trigram", type=float, default=0.40, help="minimum name trigram similarity"
     )
+    merge_judged.add_argument(
+        "--workers", type=int, default=8, help="concurrent judge calls (default 8)"
+    )
+    merge_judged.add_argument(
+        "--verdicts",
+        type=Path,
+        default=None,
+        help="apply the verdicts a previous run saved instead of judging again",
+    )
     merge_judged.add_argument("--report", type=Path, default=None, help="write the merge report")
+    merge_judged.add_argument(
+        "--offline",
+        type=Path,
+        default=None,
+        help="answer from files in this directory instead of the paid API (see llm/offline.py)",
+    )
+
+    absorb = commands.add_parser(
+        "merge-absorb",
+        help="absorb single-chain canonicals into the same product of other chains (I21)",
+    )
+    absorb.add_argument("--dry-run", action="store_true", help="judge and plan without applying")
+    absorb.add_argument("--section", default=None, help="only cases of this section")
+    absorb.add_argument("--limit", type=int, default=None, help="judge a spread sample of cases")
+    absorb.add_argument("--min-cosine", type=float, default=0.75, help="minimum candidate cosine")
+    absorb.add_argument(
+        "--seed-cosine", type=float, default=0.78, help="minimum cosine of the best candidate"
+    )
+    absorb.add_argument("--passes", type=int, default=1, help="independent judgements per case")
+    absorb.add_argument("--workers", type=int, default=16, help="concurrent judge calls")
+    absorb.add_argument(
+        "--no-verify",
+        dest="verify",
+        action="store_false",
+        help="skip the strict verifier that sees every product of the target",
+    )
+    absorb.add_argument(
+        "--verify-thinking",
+        action="store_true",
+        help="let the verifier reason before answering (slower; DeepSeek only)",
+    )
+    absorb.add_argument(
+        "--verdicts",
+        type=Path,
+        default=None,
+        help="apply the verdicts a previous run saved instead of judging again",
+    )
+    absorb.add_argument("--report", type=Path, default=None, help="write the merge report")
+    absorb.add_argument(
+        "--skip-judged",
+        type=Path,
+        action="append",
+        default=[],
+        help="leave out the canonicals a saved verdicts file already judged (repeatable)",
+    )
+    absorb.add_argument(
+        "--offline",
+        type=Path,
+        default=None,
+        help="answer from files in this directory instead of the paid API (see llm/offline.py)",
+    )
 
     undo_merge = commands.add_parser("undo-merge", help="reverse one applied merge (I21)")
     undo_merge_target = undo_merge.add_mutually_exclusive_group(required=True)
@@ -455,11 +538,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _merge_keys(args)
     elif args.command == "merge-judged":
         return _merge_judged(args)
+    elif args.command == "merge-absorb":
+        return _merge_absorb(args)
     elif args.command == "undo-merge":
         return _undo_merge(args)
     elif args.command == "classify-attributes":
         settings = get_settings()
-        provider = provider_from_settings(settings)
+        provider = _llm_provider(args, settings)
         reports_dir = settings.data_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -484,8 +569,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             "attributes: "
             f"tokens={report.tokens_total}, rule={report.by_rule}, llm={report.by_llm}, "
-            f"unclassified={report.unclassified}, calls={report.llm_calls}"
+            f"unclassified={report.unclassified}, calls={report.llm_calls}, "
+            f"spelling={report.spelling_synonyms}"
         )
+        _report_offline(provider)
         return 0
     elif args.command == "centroids":
         provider = embedding_provider_from_settings(get_settings())
@@ -669,6 +756,16 @@ def _merge_keys(args: argparse.Namespace) -> int:
             kept = [g for g in groups if not drops_model_classified_tokens(session, classes, g)]
             print(f"skipped groups that drop model-classified tokens: {len(groups) - len(kept)}")
             groups = kept
+        if args.skip_groups is not None:
+            rejected = {
+                (int(category_id), str(identity_key))
+                for category_id, identity_key in json.loads(
+                    args.skip_groups.read_text(encoding="utf-8")
+                )
+            }
+            kept = [g for g in groups if (g.category_id, g.identity_key) not in rejected]
+            print(f"skipped rejected groups: {len(groups) - len(kept)}")
+            groups = kept
         if groups and not args.dry_run:
             run_id = trace.create_run(
                 session, agent_name="catalog_merge", policy_name="identity_key"
@@ -706,26 +803,60 @@ def _merge_keys(args: argparse.Namespace) -> int:
     return 0
 
 
+def _llm_provider(args: argparse.Namespace, settings: Settings) -> LLMProvider | None:
+    """The offline file provider when `--offline` is given, else the configured one."""
+    if getattr(args, "offline", None) is not None:
+        return OfflineProvider(args.offline)
+    return provider_from_settings(settings)
+
+
+def _report_offline(provider: object) -> None:
+    if isinstance(provider, OfflineProvider):
+        print(
+            f"offline: answered={provider.answered}, pending={provider.pending} "
+            f"(requests in {provider.directory})"
+        )
+
+
 def _merge_judged(args: argparse.Namespace) -> int:
     """Judge near-duplicate canonicals, group the accepted pairs and merge each component."""
     settings = get_settings()
-    provider = provider_from_settings(settings)
+    provider = _llm_provider(args, settings)
     if provider is None:
-        raise SystemExit("merge-judged needs LLM_PROVIDER (deepseek)")
+        raise SystemExit("merge-judged needs LLM_PROVIDER (deepseek) or --offline")
     report_path = _merge_report_path(args.report, "merge-judged", settings)
     entries: list[dict[str, Any]] = []
     run_id: UUID | None = None
     steps = 0
     with session_scope() as session:
         classes = load_attribute_classes(session)
-        candidates = judged_candidates(
-            session,
-            classes,
-            tau=args.tau,
-            min_trigram=args.min_trigram,
-            section=args.section,
-        )
-        verdicts = judge_candidates(provider, session, candidates) if candidates else []
+        if args.verdicts is not None:
+            # Apply exactly the verdicts a dry run saved (and an audit sampled), never a new
+            # judgement: the model is not deterministic and every call is paid.
+            verdicts = _load_verdicts(args.verdicts)
+            candidates = [verdict.candidate for verdict in verdicts]
+        else:
+            candidates = judged_candidates(
+                session,
+                classes,
+                tau=args.tau,
+                min_trigram=args.min_trigram,
+                section=args.section,
+            )
+            print(f"merge-judged: {len(candidates)} candidate pairs", flush=True)
+
+            def progress(done: int, total: int) -> None:
+                if done == total or done % 25 == 0:
+                    print(f"judged batches {done}/{total}", flush=True)
+
+            verdicts = (
+                judge_candidates(
+                    provider, session, candidates, workers=args.workers, progress=progress
+                )
+                if candidates
+                else []
+            )
+            _write_verdicts(report_path.with_suffix(".verdicts.json"), verdicts)
         groups = _judged_groups(session, classes, verdicts)
         if args.limit is not None:
             groups = groups[: args.limit]
@@ -764,10 +895,141 @@ def _merge_judged(args: argparse.Namespace) -> int:
         f"merge-judged: candidates={len(candidates)}, accepted={accepted}, "
         f"groups={len(entries)}, merged={len(entries) - errors}, moved={moved}, errors={errors}"
     )
+    _report_offline(provider)
     print(f"report: {report_path}")
     if run_id is not None:
         print(f"run_id {run_id}")
     return 0
+
+
+def _merge_absorb(args: argparse.Namespace) -> int:
+    """Judge the single-chain canonicals against other chains' and apply unanimous choices."""
+    settings = get_settings()
+    report_path = _merge_report_path(args.report, "merge-absorb", settings)
+    entries: list[dict[str, Any]] = []
+    run_id: UUID | None = None
+    steps = 0
+    provider: LLMProvider | None = None
+    with session_scope() as session:
+        classes = load_attribute_classes(session)
+        if args.verdicts is not None:
+            verdicts = _load_absorb_verdicts(args.verdicts)
+        else:
+            provider = _llm_provider(args, settings)
+            if provider is None:
+                raise SystemExit("merge-absorb needs LLM_PROVIDER (deepseek) or --offline")
+            cases = absorb_cases(
+                session,
+                min_cosine=args.min_cosine,
+                seed_cosine=args.seed_cosine,
+                section=args.section,
+                limit=args.limit,
+            )
+            judged = {
+                verdict.case.canonical_id
+                for path in args.skip_judged
+                for verdict in _load_absorb_verdicts(path)
+            }
+            if judged:
+                kept = [case for case in cases if case.canonical_id not in judged]
+                print(f"skipped already judged: {len(cases) - len(kept)}", flush=True)
+                cases = kept
+            print(f"merge-absorb: {len(cases)} cases", flush=True)
+
+            def progress(done: int, total: int) -> None:
+                if done == total or done % 50 == 0:
+                    print(f"judged batches {done}/{total}", flush=True)
+
+            verdicts = judge_absorb(
+                provider,
+                session,
+                cases,
+                passes=args.passes,
+                workers=args.workers,
+                progress=progress,
+            )
+            if args.verify:
+                verifier = (
+                    provider.with_thinking()
+                    if args.verify_thinking and isinstance(provider, DeepSeekProvider)
+                    else provider
+                )
+                verdicts = verify_absorb(
+                    verifier, session, verdicts, workers=args.workers, progress=progress
+                )
+            _write_absorb_verdicts(report_path.with_suffix(".verdicts.json"), verdicts)
+        groups = absorb_groups(session, classes, verdicts)
+        if groups and not args.dry_run:
+            run_id = trace.create_run(
+                session,
+                agent_name="catalog_merge",
+                policy_name="deepseek_absorb",
+                model_name=settings.deepseek_model,
+            )
+        for group in groups:
+            steps += 1
+            result = None
+            error: str | None = None
+            try:
+                result = apply_merge(session, group, run_id=run_id, dry_run=args.dry_run)
+            except ValueError as exc:
+                error = str(exc)
+            entries.append(_merge_entry(group, result, error))
+            if run_id is not None:
+                _trace_merge_step(session, run_id, steps, group, result, error)
+        if run_id is not None:
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=steps,
+                finished_at=datetime.now(UTC),
+            )
+    _write_merge_report(report_path, entries, run_id)
+    moved = sum(entry["moved_products"] for entry in entries)
+    errors = sum(1 for entry in entries if entry["error"])
+    accepted = sum(1 for verdict in verdicts if verdict.target_canonical_id is not None)
+    print(
+        f"merge-absorb: cases={len(verdicts)}, accepted={accepted}, groups={len(entries)}, "
+        f"merged={len(entries) - errors}, moved={moved}, errors={errors}"
+    )
+    _report_offline(provider)
+    print(f"report: {report_path}")
+    if run_id is not None:
+        print(f"run_id {run_id}")
+    return 0
+
+
+def _write_absorb_verdicts(path: Path, verdicts: Sequence[AbsorbVerdict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {
+            "canonical_id": verdict.case.canonical_id,
+            "candidates": [list(candidate) for candidate in verdict.case.candidates],
+            "target_canonical_id": verdict.target_canonical_id,
+            "choices": list(verdict.choices),
+            "reasons": list(verdict.reasons),
+        }
+        for verdict in verdicts
+    ]
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"verdicts: {path}")
+
+
+def _load_absorb_verdicts(path: Path) -> list[AbsorbVerdict]:
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        AbsorbVerdict(
+            AbsorbCase(
+                int(row["canonical_id"]),
+                tuple((int(cid), float(cos)) for cid, cos in row["candidates"]),
+            ),
+            None if row["target_canonical_id"] is None else int(row["target_canonical_id"]),
+            tuple(row["choices"]),
+            tuple(row["reasons"]),
+        )
+        for row in rows
+    ]
 
 
 def _undo_merge(args: argparse.Namespace) -> int:
@@ -786,6 +1048,45 @@ def _undo_merge(args: argparse.Namespace) -> int:
     if retired:
         print(f"created targets retired: {', '.join(str(merge) for merge in retired)}")
     return 0
+
+
+def _write_verdicts(path: Path, verdicts: Sequence[MergeVerdict]) -> None:
+    """Save every verdict so an audited dry run can be applied without judging again."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {
+            "canonical_id": verdict.candidate.canonical_id,
+            "other_canonical_id": verdict.candidate.other_canonical_id,
+            "category_id": verdict.candidate.category_id,
+            "base_unit": verdict.candidate.base_unit,
+            "cosine": verdict.candidate.cosine,
+            "trigram": verdict.candidate.trigram,
+            "same_product": verdict.same_product,
+            "reason": verdict.reason,
+        }
+        for verdict in verdicts
+    ]
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"verdicts: {path}")
+
+
+def _load_verdicts(path: Path) -> list[MergeVerdict]:
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        MergeVerdict(
+            MergeCandidate(
+                canonical_id=int(row["canonical_id"]),
+                other_canonical_id=int(row["other_canonical_id"]),
+                category_id=int(row["category_id"]),
+                base_unit=str(row["base_unit"]),
+                cosine=float(row["cosine"]),
+                trigram=float(row["trigram"]),
+            ),
+            bool(row["same_product"]),
+            str(row.get("reason", "")),
+        )
+        for row in rows
+    ]
 
 
 def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGroup]:
@@ -826,19 +1127,36 @@ def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGr
     groups: list[MergeGroup] = []
     for members in components.values():
         ids = sorted(members)
-        counts = dict(
-            session.execute(
+        stats = {
+            row.canonical_id: (row.products, row.locked)
+            for row in session.execute(
                 text(
-                    "select canonical_id, count(*) from chain_product "
-                    "where canonical_id = any(:ids) group by canonical_id"
+                    "select canonical_id, count(*) as products, "
+                    "  bool_or(match_method in ('review', 'ean')) as locked "
+                    "from chain_product where canonical_id = any(:ids) group by canonical_id"
                 ),
                 {"ids": ids},
-            ).all()
+            )
+        }
+
+        # A canonical whose products a person reviewed or an EAN fixed is never moved: it can
+        # only be the target, and a second locked member stays where it is.
+        target_id = max(
+            ids,
+            key=lambda canonical_id, stats=stats: (
+                bool(stats.get(canonical_id, (0, False))[1]),
+                stats.get(canonical_id, (0, False))[0],
+                -canonical_id,
+            ),
         )
-        target_id = max(ids, key=lambda canonical_id: (counts.get(canonical_id, 0), -canonical_id))
         sources = tuple(
-            canonical_id for canonical_id in ids if canonical_id in neighbours.get(target_id, ())
+            canonical_id
+            for canonical_id in ids
+            if canonical_id in neighbours.get(target_id, ())
+            and not stats.get(canonical_id, (0, False))[1]
         )
+        if not sources:
+            continue
         target = session.execute(
             text(
                 "select category_id, base_unit, coalesce(variant_key, '') as variant_key "

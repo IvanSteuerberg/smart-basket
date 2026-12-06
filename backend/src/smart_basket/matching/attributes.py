@@ -11,6 +11,7 @@ has classified is treated as `identity` (conservative: it never merges two canon
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -20,7 +21,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.llm.base import LLMProvider
+from smart_basket.llm.base import LLMError, LLMProvider, LLMQuotaError
 from smart_basket.llm.usage import usage_component
 from smart_basket.matching.names import variant_key as _joined_key
 
@@ -62,6 +63,7 @@ class ClassificationReport:
     by_class: Mapping[str, int]
     llm_calls: int
     dry_run: bool
+    spelling_synonyms: int = 0  # tokens mapped to a spelling variant of a more common token
 
 
 class AttributeClasses:
@@ -453,14 +455,27 @@ def classify_variant_tokens(
     if provider is not None:
         for start in range(0, len(remaining), batch_size):
             batch = remaining[start : start + batch_size]
-            attributes = classify_tokens_with_llm(provider, batch, examples)
             llm_calls += 1
+            try:
+                attributes = classify_tokens_with_llm(provider, batch, examples)
+            except LLMQuotaError:
+                raise
+            except LLMError:
+                # A failed or deferred (offline) call leaves its tokens unclassified: identity.
+                continue
             for attribute in attributes:
                 if attribute.token in classified:
                     continue
                 attribute = _validated_synonym(attribute, universe, classified, stored_classes)
                 classified[attribute.token] = attribute
                 by_llm += 1
+
+    unclassified = len(pending) - len(classified)
+    known = {token: stored_classes.get(token) for token in universe}
+    known.update(classified)
+    synonyms = spelling_synonyms(frequency, {t: a for t, a in known.items() if a is not None})
+    for attribute in synonyms:
+        classified[attribute.token] = attribute
 
     if not dry_run and classified:
         save_attributes(session, classified.values())
@@ -470,8 +485,102 @@ def classify_variant_tokens(
         tokens_total=len(universe),
         by_rule=by_rule,
         by_llm=by_llm,
-        unclassified=len(pending) - len(classified),
+        unclassified=unclassified,
         by_class=dict(by_class),
         llm_calls=llm_calls,
         dry_run=dry_run,
+        spelling_synonyms=len(synonyms),
     )
+
+
+# Words that do not change what a variant token names: «en aceite de oliva» and «aceite de oliva»,
+# «al natural» and «natural», «con almendras» and «almendras» are the same attribute. «sin» is not
+# here: «sin azúcar» and «azúcar» are opposites.
+_SPELLING_STOPWORDS: frozenset[str] = frozenset(
+    {"a", "al", "con", "de", "del", "e", "el", "en", "la", "las", "los", "y"}
+)
+# «a» and «e» are also letters: «vitamina_e» and «vitamina_a» never meet «vitamina».
+_SPELLING_LETTERS: frozenset[str] = frozenset({"a", "e"})
+_SPELLING_SPLIT_RE = re.compile(r"[^a-z0-9%:+ñ]+")
+# Plurals that name something else: «vegetal» (plant-based) and «vegetales» (with vegetables),
+# «media» and «medias» (stockings), «tapa» (lid) and «tapas», «oliva» (oil) and «olivas».
+_NOT_PLURALS: frozenset[str] = frozenset({"vegetales", "medias", "tapas", "olivas"})
+
+
+def spelling_key(token: str) -> str:
+    """The token without accents, separators, filler words or plural endings.
+
+    «sin gluten», «sin_gluten»; «almendras», «con_almendras»; «en_aceite_de_oliva»,
+    «aceite_oliva» each share a key. The word order and repeated words are kept, so «zero» and
+    «zero_zero» (a 0,0 beer) stay apart, and a `prefix:` other than «sabor:» stays a word of its
+    own («para:pollo» never meets «pollo»).
+    """
+    body = token.removeprefix(_FLAVOUR_PREFIX)
+    # «ñ» is a letter of its own («cuna» is not «cuña»); other accents are spelling.
+    plain = "".join(char if char == "ñ" else _without_accents(char) for char in body.lower())
+    raws = [raw for raw in _SPELLING_SPLIT_RE.split(plain.replace(":", ": ")) if raw]
+    words = [
+        _singular(raw)
+        for index, raw in enumerate(raws)
+        if raw not in _SPELLING_STOPWORDS or _is_a_letter(raws, index)
+    ]
+    return " ".join(words)
+
+
+def _without_accents(char: str) -> str:
+    return "".join(
+        part for part in unicodedata.normalize("NFKD", char) if not unicodedata.combining(part)
+    )
+
+
+def _is_a_letter(raws: Sequence[str], index: int) -> bool:
+    """«a» or «e» naming a vitamin or a size: last word, or next to another single letter."""
+    if raws[index] not in _SPELLING_LETTERS:
+        return False
+    if index == len(raws) - 1:
+        return True
+    neighbours = raws[max(index - 1, 0) : index] + raws[index + 1 : index + 2]
+    return any(len(word) == 1 for word in neighbours)
+
+
+def _singular(word: str) -> str:
+    if word in _NOT_PLURALS:
+        return word
+    if len(word) > 4 and word.endswith("es") and word[-3] in "lnrdzj":
+        return word[:-2]  # limones, naturales, flores
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]  # almendras, lonchas, dulces
+    return word
+
+
+def spelling_synonyms(
+    frequency: Mapping[str, int], classes: Mapping[str, Attribute]
+) -> list[Attribute]:
+    """Map identity tokens that only differ in spelling to the most common of them.
+
+    Only `identity` tokens without a `normalized_to` take part (a token that already maps
+    somewhere keeps its mapping); unclassified tokens count as identity. The most frequent
+    spelling of each group (ties by token) is the target and keeps its row; the others get
+    `normalized_to` the target, with their class and source kept.
+    """
+    groups: dict[str, list[str]] = {}
+    for token in frequency:
+        attribute = classes.get(token)
+        if attribute is not None and (
+            attribute.cls is not AttributeClass.IDENTITY or attribute.normalized_to
+        ):
+            continue
+        key = spelling_key(token)
+        if key:
+            groups.setdefault(key, []).append(token)
+    synonyms: list[Attribute] = []
+    for tokens in groups.values():
+        if len(tokens) < 2:
+            continue
+        target, *others = sorted(tokens, key=lambda token: (-frequency[token], token))
+        for token in others:
+            attribute = classes.get(token) or Attribute(
+                token, AttributeClass.IDENTITY, AttributeSource.RULE
+            )
+            synonyms.append(replace(attribute, normalized_to=target))
+    return synonyms

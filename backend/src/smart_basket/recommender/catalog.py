@@ -69,6 +69,9 @@ class CategoryInfo:
     is_vague: bool
     #: Leaf of products that are never interchangeable (shades): only a concrete product is bought.
     exact_only: bool = False
+    #: Categories a vague node offers as refinements ("leche" -> leche de vaca, de cabra...): a
+    #: general line on it accepts their products too, since a vague leaf holds none itself.
+    option_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,9 +116,11 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
         return {}
     rows = session.execute(
         text(
-            "select key, id, parent_id, name, default_quantity, base_unit, is_vague, "
-            "exact_only "
-            "from category where key in :keys"
+            "select c.key, c.id, c.parent_id, c.name, c.default_quantity, c.base_unit, "
+            "c.is_vague, c.exact_only, "
+            "array(select o.id from category o where o.key = any(c.options) order by o.id) "
+            "  as option_ids "
+            "from category c where c.key in :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
@@ -131,6 +136,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         base_unit=row["base_unit"],
         is_vague=row["is_vague"],
         exact_only=row["exact_only"],
+        option_ids=tuple(row.get("option_ids") or ()),
     )
 
 
@@ -273,6 +279,8 @@ def fetch_catalog_rows(
                 canonical_ids.add(canonical)
         elif item.category_key and (category := categories.get(item.category_key)):
             category_ids.add(category.category_id)
+            if category.is_vague:
+                category_ids.update(category.option_ids)
     if not (category_ids or canonical_ids or product_ids):
         return []
     return _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
@@ -302,6 +310,15 @@ def _generic_entry(
 ) -> CatalogEntry:
     # Products without a canonical product are never candidates of a generic line.
     item_rows = list(rows.by_ancestor.get(category.category_id, ()))
+    if category.is_vague and category.option_ids:
+        # A vague node also takes the products of the refinements it offers, in fetch order.
+        seen = {id(row) for row in item_rows}
+        for option_id in category.option_ids:
+            for row in rows.by_ancestor.get(option_id, ()):
+                if id(row) not in seen:
+                    seen.add(id(row))
+                    item_rows.append(row)
+        item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
     requested = _requested_variants(item)
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)
