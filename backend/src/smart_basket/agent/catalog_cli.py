@@ -45,6 +45,7 @@ from smart_basket.agent.catalog_merge import (
     undo_merge,
     undo_merge_run,
 )
+from smart_basket.agent.catalog_metrics import CatalogMetrics, Ratio, catalog_metrics
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.catalog_split import (
     BroadClass,
@@ -483,7 +484,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 changed = refresh_centroids(session, canonical_ids, model=provider.model)
                 print(f"canonicals updated: {changed}")
         return 0
-    elif args.command in ("audit-auto", "metrics"):
+    elif args.command == "metrics":
+        gold = None
+        if args.gold is not None:
+            gold = json.loads(args.gold.read_text(encoding="utf-8"))
+        with session_scope() as session:
+            measured = catalog_metrics(session, gold=gold)
+        if args.json:
+            print(json.dumps(dataclasses.asdict(measured), ensure_ascii=False, indent=2))
+        else:
+            _print_metrics(measured)
+        return 0
+    elif args.command == "audit-auto":
         return _not_implemented(args.command, "E4")
     return 0
 
@@ -501,6 +513,31 @@ def _canonical_ids_with_products(session: Session, limit: int) -> list[int]:
             {"limit": limit},
         ).scalars()
     )
+
+
+def _print_metrics(metrics: CatalogMetrics) -> None:
+    """One line per metric for humans; R4 appears only when a gold set was measured."""
+    for label, ratio in (("R1", metrics.r1), ("R2", metrics.r2)):
+        print(_ratio_line(label, ratio))
+    if metrics.r4_top8 is not None and metrics.r4_top1 is not None:
+        print(
+            f"R4 top-8 {_format_ratio(metrics.r4_top8)}, "
+            f"top-1 {_format_ratio(metrics.r4_top1)}, skipped {metrics.r4_skipped}"
+        )
+    print(_ratio_line("R5", metrics.r5))
+    print(
+        f"R6 auto {_format_ratio(metrics.r6_auto)}, "
+        f"review {_format_ratio(metrics.r6_review)}, new {metrics.new_products}"
+    )
+
+
+def _ratio_line(label: str, ratio: Ratio | None) -> str:
+    return f"{label} n/a" if ratio is None else f"{label} {_format_ratio(ratio)}"
+
+
+def _format_ratio(ratio: Ratio) -> str:
+    percent = "n/a" if ratio.value is None else f"{ratio.value * 100:.1f}%"
+    return f"{percent} ({ratio.numerator}/{ratio.denominator})"
 
 
 def _not_implemented(command: str, delivery: str) -> int:
