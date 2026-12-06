@@ -645,7 +645,12 @@ def _undo_merge(args: argparse.Namespace) -> int:
 
 
 def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGroup]:
-    """Connected components of the accepted pairs, targeting the largest canonical."""
+    """Connected components of the accepted pairs, targeting the largest canonical.
+
+    Only the members the judge accepted directly against the target join its group: A~B and B~C
+    never merge A into C by transitivity. The others stay apart until a later run judges them
+    against the merged canonical.
+    """
     parent: dict[int, int] = {}
 
     def find(node: int) -> int:
@@ -661,8 +666,12 @@ def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGr
             parent[right_root] = left_root
 
     accepted = [verdict for verdict in verdicts if verdict.same_product]
+    neighbours: dict[int, set[int]] = {}
     for verdict in accepted:
-        union(verdict.candidate.canonical_id, verdict.candidate.other_canonical_id)
+        left, right = verdict.candidate.canonical_id, verdict.candidate.other_canonical_id
+        union(left, right)
+        neighbours.setdefault(left, set()).add(right)
+        neighbours.setdefault(right, set()).add(left)
     components: dict[int, set[int]] = {}
     for verdict in accepted:
         root = find(verdict.candidate.canonical_id)
@@ -683,6 +692,9 @@ def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGr
             ).all()
         )
         target_id = max(ids, key=lambda canonical_id: (counts.get(canonical_id, 0), -canonical_id))
+        sources = tuple(
+            canonical_id for canonical_id in ids if canonical_id in neighbours.get(target_id, ())
+        )
         target = session.execute(
             text(
                 "select category_id, base_unit, coalesce(variant_key, '') as variant_key "
@@ -696,11 +708,9 @@ def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGr
                 base_unit=target.base_unit or "",
                 identity_key=classes.identity_key(target.variant_key),
                 kind=MergeKind.JUDGED,
-                source_canonical_ids=tuple(
-                    canonical_id for canonical_id in ids if canonical_id != target_id
-                ),
+                source_canonical_ids=sources,
                 target_canonical_id=target_id,
-                reason=f"model judge accepted {len(accepted)} pair(s)",
+                reason=f"model judge accepted {len(sources)} pair(s) with the target",
             )
         )
     return groups

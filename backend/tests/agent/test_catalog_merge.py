@@ -622,6 +622,28 @@ def test_judged_components_target_the_canonical_with_most_products(db: World) ->
     assert set(groups[0].source_canonical_ids) == {ids[0], ids[2]}
 
 
+def test_judged_components_never_merge_by_transitivity(db: World) -> None:
+    ids = [
+        add_canonical(db, f"Bebida {index}", variant_key=variant)
+        for index, variant in enumerate(("desnatada", "entera", "semidesnatada"))
+    ]
+    add_product(db, "t-0", "Bebida", canonical_id=ids[0])
+    add_product(db, "t-1", "Bebida", canonical_id=ids[1])
+    for index in range(2):
+        add_product(db, f"t-2-{index}", "Bebida", canonical_id=ids[2])
+    candidates = [
+        MergeCandidate(ids[0], ids[1], db.categories["hogar"], "l", 1.0, 0.8),
+        MergeCandidate(ids[1], ids[2], db.categories["hogar"], "l", 1.0, 0.8),
+    ]
+    verdicts = [MergeVerdict(candidate, True, "same") for candidate in candidates]
+
+    groups = catalog_cli._judged_groups(db.session, classes(), verdicts)
+
+    assert len(groups) == 1
+    assert groups[0].target_canonical_id == ids[2]
+    assert groups[0].source_canonical_ids == (ids[1],)
+
+
 def test_merge_keys_cli_dry_run_writes_the_report(
     db: World, tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
