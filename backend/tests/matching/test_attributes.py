@@ -197,6 +197,11 @@ def test_rule_marks_size_tokens(token: str) -> None:
     assert attribute.cls is AttributeClass.SIZE
 
 
+@pytest.mark.parametrize("token", ["0", "00", "000"])
+def test_rule_leaves_zero_only_tokens_unclassified(token: str) -> None:
+    assert attributes.rule_attribute(token, ()) is None
+
+
 @pytest.mark.parametrize(
     "token", ["intensidad:alta", "origen:espana", "relleno:queso", "salsa:tomate", "desconocido"]
 )
@@ -424,3 +429,78 @@ def test_classify_variant_tokens_links_flavour_synonyms(db: Session) -> None:
         text("select normalized_to from variant_attribute where token = 'chocolate'")
     ).scalar_one()
     assert row == "sabor:chocolate"
+
+
+@requires_db
+@pytest.mark.db
+def test_classify_variant_tokens_drops_invalid_model_synonyms(db: Session) -> None:
+    category_id = _add_category(db)
+    _add_canonical(
+        db,
+        category_id,
+        "Yogur envasado",
+        "sabor:queso|24_unidades|activia|relleno:queso|envase:vidrio|etiqueta:nueva",
+    )
+    provider = _FakeProvider(
+        [
+            {
+                "items": [
+                    {"token": "activia", "class": "preference", "normalized_to": "sabor:queso"},
+                    {
+                        "token": "relleno:queso",
+                        "class": "identity",
+                        "normalized_to": "sabor:inexistente",
+                    },
+                    {
+                        "token": "envase:vidrio",
+                        "class": "identity",
+                        "normalized_to": "24_unidades",
+                    },
+                    {
+                        "token": "etiqueta:nueva",
+                        "class": "identity",
+                        "normalized_to": "activia",
+                    },
+                ]
+            }
+        ]
+    )
+
+    report = attributes.classify_variant_tokens(db, provider, dry_run=False)
+
+    assert report.by_llm == 4
+    assert dict(db.execute(text("select token, normalized_to from variant_attribute")).all()) == {
+        "sabor:queso": None,
+        "24_unidades": None,
+        "activia": None,
+        "relleno:queso": None,
+        "envase:vidrio": None,
+        "etiqueta:nueva": None,
+    }
+
+
+@requires_db
+@pytest.mark.db
+def test_classify_variant_tokens_keeps_a_valid_model_synonym(db: Session) -> None:
+    category_id = _add_category(db)
+    _add_canonical(db, category_id, "Chocolate relleno", "sabor:queso|relleno:queso")
+    provider = _FakeProvider(
+        [
+            {
+                "items": [
+                    {
+                        "token": "relleno:queso",
+                        "class": "identity",
+                        "normalized_to": "sabor:queso",
+                    }
+                ]
+            }
+        ]
+    )
+
+    attributes.classify_variant_tokens(db, provider, dry_run=False)
+
+    row = db.execute(
+        text("select normalized_to from variant_attribute where token = 'relleno:queso'")
+    ).scalar_one()
+    assert row == "sabor:queso"

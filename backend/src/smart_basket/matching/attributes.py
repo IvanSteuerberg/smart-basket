@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -137,6 +137,7 @@ _COUNT_RE = re.compile(
 )
 _PAIR_RE = re.compile(r"\d+x\d+")
 _MEASURE_RE = re.compile(r"\d+(g|gr|kg|ml|cl|l)\b")
+_ZERO_ONLY_RE = re.compile(r"0+")
 
 
 def rule_attribute(token: str, lexicon_variants: Collection[str]) -> Attribute | None:
@@ -147,6 +148,9 @@ def rule_attribute(token: str, lexicon_variants: Collection[str]) -> Attribute |
         return Attribute(token, AttributeClass.IDENTITY, AttributeSource.RULE)
     if token in lexicon_variants:
         return Attribute(token, AttributeClass.IDENTITY, AttributeSource.RULE)
+    if _ZERO_ONLY_RE.fullmatch(token):
+        # The «00» of «harina 00» is a kind of flour, not a count: let the model decide.
+        return None
     if (
         _COUNT_RE.fullmatch(token)
         or _PAIR_RE.search(token)
@@ -337,6 +341,32 @@ def classify_tokens_with_llm(
     return list(found.values())
 
 
+def _validated_synonym(
+    attribute: Attribute,
+    universe: Collection[str],
+    classified: Mapping[str, Attribute],
+    stored: AttributeClasses,
+) -> Attribute:
+    """Keep the model's `normalized_to` only when it cannot merge two canonicals by mistake.
+
+    The destination must exist in this pass's token universe, differ from the token itself, and
+    be an `identity` token on both sides. A destination that is still unclassified counts as
+    `identity` (the conservative default); its class is read from this pass or from the stored
+    `variant_attribute` rows.
+    """
+    target = attribute.normalized_to
+    if target is None:
+        return attribute
+    known = classified[target] if target in classified else stored.get(target)
+    keeps = (
+        attribute.cls is AttributeClass.IDENTITY
+        and target != attribute.token
+        and target in universe
+        and (known is None or known.cls is AttributeClass.IDENTITY)
+    )
+    return attribute if keeps else replace(attribute, normalized_to=None)
+
+
 def classify_variant_tokens(
     session: Session,
     provider: LLMProvider | None,
@@ -364,7 +394,8 @@ def classify_variant_tokens(
             if name not in names and len(names) < 3:
                 names.append(name)
     universe = set(frequency)
-    stored = {row[0] for row in session.execute(text("select token from variant_attribute"))}
+    stored_classes = load_attribute_classes(session)
+    stored = {token for token in universe if stored_classes.get(token) is not None}
     pending = sorted(
         (token for token in universe if token not in stored),
         key=lambda token: (-frequency[token], token),
@@ -407,6 +438,7 @@ def classify_variant_tokens(
             for attribute in attributes:
                 if attribute.token in classified:
                     continue
+                attribute = _validated_synonym(attribute, universe, classified, stored_classes)
                 classified[attribute.token] = attribute
                 by_llm += 1
 
