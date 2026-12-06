@@ -38,7 +38,7 @@ class ItemRequest(BaseModel):
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
     category_key: str | None = Field(default=None, min_length=1)
     product_id: int | None = Field(default=None, gt=0)
-    accept: Literal["exact", "equivalent"] = "equivalent"
+    accept: Literal["exact", "equivalent", "any"] = "equivalent"
     #: Variant keys of `variants_es.json`; when absent they are read from `text`.
     variants: list[str] | None = None
     quantity: Decimal = Field(gt=0)
@@ -52,6 +52,8 @@ class ItemRequest(BaseModel):
             raise ValueError("exactly one of category_key and product_id is required")
         if self.category_key is not None and self.accept == "exact":
             raise ValueError("a generic category line only accepts equivalent products")
+        if self.product_id is not None and self.accept == "any":
+            raise ValueError("a concrete product line cannot accept any product")
         if self.product_id is not None and self.unit is not Unit.UD:
             raise ValueError("a concrete product line counts units")
         if self.variants is not None:

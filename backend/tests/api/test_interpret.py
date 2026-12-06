@@ -71,6 +71,17 @@ def test_rule_lines_are_interpreted_without_the_llm(client):
     assert item["resolved"] is True
     assert item["needs_llm"] is False
     assert item["exact_only"] is False
+    assert item["generic"] is False
+
+
+def test_a_general_word_marks_the_line_as_generic(client):
+    with_provider(client, FakeProvider())
+    body = client.post("/api/interpret", json={"text": "yogur"}).json()
+
+    (item,) = body["items"]
+    assert item["category_key"] == "yogures"
+    assert item["resolved"] is False
+    assert item["generic"] is True
 
 
 def test_rule_lines_keep_the_category_of_their_own_match(client):
@@ -284,6 +295,7 @@ def test_a_vague_category_offers_its_option_leaves_with_the_cheapest_price(clien
     (item,) = body["items"]
     assert item["category_key"] == "pollo"
     assert item["resolved"] is False
+    assert item["generic"] is True
     assert [
         (option["category_key"], option["name"], option["from_unit_price"], option["base_unit"])
         for option in item["options"]

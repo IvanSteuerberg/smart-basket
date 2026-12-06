@@ -330,6 +330,7 @@ def _interpreted_item(
         resolved=(source.resolved if source is not None else True) and not vague and not exact_only,
         needs_llm=source.needs_llm if source is not None else False,
         exact_only=exact_only,
+        generic=vague,
         image_url=image_url,
         options=list(options),
     )
