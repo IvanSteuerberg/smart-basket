@@ -13,10 +13,11 @@ from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.ingestion.__main__ import ADAPTERS
 from smart_basket.ingestion.store import ingest_catalog, log_ingest_summary
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
+from smart_basket.matching.attributes import classify_variant_tokens
 from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
 
 log = logging.getLogger(__name__)
@@ -56,12 +57,29 @@ def ingest_catalogs() -> None:
         _run_catalog_agent_step(settings)
 
 
+def _classify_new_attributes(settings: Settings) -> None:
+    """Classify the new variant tokens so the next matching uses the real identity keys.
+
+    Classification only refines the rules, so a missing provider or a failing call is logged
+    and skipped instead of taking the ingestion job down (NFR-09).
+    """
+    try:
+        provider = provider_from_settings(settings)
+        if provider is None:
+            return
+        with session_scope() as session:
+            classify_variant_tokens(session, provider, dry_run=False, limit=500)
+    except Exception as error:
+        log.warning("variant attribute classification skipped: %s", error)
+
+
 def _run_catalog_agent_step(settings: Settings) -> None:
     """Embed the new catalog text and let the catalog agent refine the rule-based matching.
 
     A missing API key, an unreachable provider or a malformed batch is logged and skipped: the
     ingestion job keeps its result from the rule-based matching instead of failing (NFR-09).
     """
+    _classify_new_attributes(settings)
     try:
         provider = embedding_provider_from_settings(settings)
         with session_scope() as session:
