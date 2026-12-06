@@ -182,10 +182,8 @@ def test_rule_marks_lexicon_variants_as_identity() -> None:
         "500g",
         "1kg",
         "1l",
-        "mini",
         "pack",
         "familiar",
-        "xxl",
         "formato_ahorro",
     ],
 )
@@ -194,6 +192,11 @@ def test_rule_marks_size_tokens(token: str) -> None:
 
     assert attribute is not None
     assert attribute.cls is AttributeClass.SIZE
+
+
+@pytest.mark.parametrize("token", ["mini", "grande", "xl"])
+def test_rule_leaves_ambiguous_size_words_to_the_model(token: str) -> None:
+    assert attributes.rule_attribute(token, ()) is None
 
 
 @pytest.mark.parametrize("token", ["1", "3", "38", "2025"])
@@ -332,10 +335,10 @@ def test_load_attribute_classes_reads_the_table(db: Session) -> None:
 
 def _seed_variants(session: Session) -> None:
     category_id = _add_category(session)
-    _add_canonical(session, category_id, "Yogur fresa", "sabor:fresa|mini|activia")
+    _add_canonical(session, category_id, "Yogur fresa", "sabor:fresa|pack|activia")
     # "aniversario" is not a lexicon variant, so only the model can classify it; "integral"
     # would be identity by rule because the general variants ship it.
-    _add_canonical(session, category_id, "Yogur natural", "sabor:fresa|mini|aniversario")
+    _add_canonical(session, category_id, "Yogur natural", "sabor:fresa|pack|aniversario")
 
 
 @requires_db
@@ -361,7 +364,7 @@ def test_classify_variant_tokens_with_provider_saves_every_class(db: Session) ->
     assert report.dry_run is False
     assert dict(db.execute(text("select token, class from variant_attribute")).all()) == {
         "sabor:fresa": "identity",
-        "mini": "size",
+        "pack": "size",
         "activia": "preference",
         "aniversario": "identity",
     }
@@ -383,7 +386,7 @@ def test_classify_variant_tokens_without_provider_leaves_the_rest_unclassified(
     assert (report.by_rule, report.by_llm, report.unclassified, report.llm_calls) == (2, 0, 2, 0)
     assert {row[0] for row in db.execute(text("select token from variant_attribute"))} == {
         "sabor:fresa",
-        "mini",
+        "pack",
     }
 
 
@@ -396,7 +399,7 @@ def test_classify_variant_tokens_limit_truncates_the_pending_tokens(db: Session)
 
     assert (report.by_rule, report.by_llm, report.unclassified) == (1, 0, 0)
     assert dict(db.execute(text("select token, class from variant_attribute")).all()) == {
-        "mini": "size"
+        "pack": "size"
     }
 
 
