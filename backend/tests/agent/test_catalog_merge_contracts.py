@@ -1,4 +1,4 @@
-"""I21 merge contracts: enum values, immutable dataclasses, constants and remaining stubs."""
+"""I21 merge contracts: enum values, immutable dataclasses and constants."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from smart_basket.agent import catalog_merge
 from smart_basket.agent.catalog_merge import (
     DEFAULT_MERGE_TAU,
     DEFAULT_MIN_TRIGRAM,
@@ -19,7 +18,6 @@ from smart_basket.agent.catalog_merge import (
     MergeVerdict,
     UndoMergeResult,
 )
-from smart_basket.matching.attributes import AttributeClasses
 
 GROUP = MergeGroup(
     category_id=1,
@@ -80,19 +78,3 @@ def test_constants() -> None:
     assert DEFAULT_MERGE_TAU == 0.90
     assert DEFAULT_MIN_TRIGRAM == 0.40
     assert JUDGE_BATCH_SIZE == 20
-
-
-def test_stubs_raise_not_implemented() -> None:
-    classes = AttributeClasses()
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.plan_key_merges(None, classes)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.judged_candidates(None, classes)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.judge_candidates(None, None, ())  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.apply_merge(None, GROUP, run_id=None, dry_run=True)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.undo_merge(None, 1)  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError, match="I21 E2"):
-        catalog_merge.undo_merge_run(None, None)  # type: ignore[arg-type]

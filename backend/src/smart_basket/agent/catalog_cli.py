@@ -34,6 +34,16 @@ from smart_basket.agent.catalog_executors import (
     undo_leaf_proposal,
 )
 from smart_basket.agent.catalog_expand import expand_catalog_taxonomy
+from smart_basket.agent.catalog_merge import (
+    MergeGroup,
+    MergeKind,
+    apply_merge,
+    judge_candidates,
+    judged_candidates,
+    plan_key_merges,
+    undo_merge,
+    undo_merge_run,
+)
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.catalog_split import (
     BroadClass,
@@ -51,7 +61,11 @@ from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
 from smart_basket.llm.usage import install_db_usage_sink
-from smart_basket.matching.attributes import classify_variant_tokens
+from smart_basket.matching.attributes import (
+    AttributeClasses,
+    classify_variant_tokens,
+    load_attribute_classes,
+)
 from smart_basket.matching.embeddings import (
     embed_missing_canonicals,
     embed_missing_products,
@@ -416,6 +430,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 limit=args.limit,
             )
         print(f"reembedded canonicals: {canonicals}; products: {products}")
+    elif args.command == "merge-keys":
+        return _merge_keys(args)
+    elif args.command == "merge-judged":
+        return _merge_judged(args)
+    elif args.command == "undo-merge":
+        return _undo_merge(args)
     elif args.command == "classify-attributes":
         settings = get_settings()
         provider = provider_from_settings(settings)
@@ -446,8 +466,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"unclassified={report.unclassified}, calls={report.llm_calls}"
         )
         return 0
-    elif args.command in ("merge-keys", "merge-judged", "undo-merge"):
-        return _not_implemented(args.command, "E2")
     elif args.command == "centroids":
         return _not_implemented(args.command, "E3")
     elif args.command in ("audit-auto", "metrics"):
@@ -528,6 +546,283 @@ def _split_one(session, canonical_id: int, *, dry_run: bool):
         session, run_id, status="completed", steps_count=1, finished_at=datetime.now(UTC)
     )
     return [result]
+
+
+def _merge_keys(args: argparse.Namespace) -> int:
+    """Plan and apply the deterministic merges of canonicals that share an identity key."""
+    settings = get_settings()
+    report_path = _merge_report_path(args.report, "merge-keys", settings)
+    entries: list[dict[str, Any]] = []
+    run_id: UUID | None = None
+    steps = 0
+    with session_scope() as session:
+        classes = load_attribute_classes(session)
+        groups = plan_key_merges(session, classes, section=args.section, limit=args.limit)
+        if groups and not args.dry_run:
+            run_id = trace.create_run(
+                session, agent_name="catalog_merge", policy_name="identity_key"
+            )
+        for group in groups:
+            steps += 1
+            result = None
+            error: str | None = None
+            try:
+                result = apply_merge(session, group, run_id=run_id, dry_run=args.dry_run)
+            except ValueError as exc:
+                error = str(exc)
+            entries.append(_merge_entry(group, result, error))
+            if run_id is not None:
+                _trace_merge_step(session, run_id, steps, group, result, error)
+        if run_id is not None:
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=steps,
+                finished_at=datetime.now(UTC),
+            )
+    _write_merge_report(report_path, entries, run_id)
+    moved = sum(entry["moved_products"] for entry in entries)
+    errors = sum(1 for entry in entries if entry["error"])
+    created = sum(1 for entry in entries if entry["target_created"] and not entry["error"])
+    print(
+        f"merge-keys: groups={len(entries)}, merged={len(entries) - errors}, "
+        f"created={created}, moved={moved}, errors={errors}"
+    )
+    print(f"report: {report_path}")
+    if run_id is not None:
+        print(f"run_id {run_id}")
+    return 0
+
+
+def _merge_judged(args: argparse.Namespace) -> int:
+    """Judge near-duplicate canonicals, group the accepted pairs and merge each component."""
+    settings = get_settings()
+    provider = provider_from_settings(settings)
+    if provider is None:
+        raise SystemExit("merge-judged needs LLM_PROVIDER (deepseek)")
+    report_path = _merge_report_path(args.report, "merge-judged", settings)
+    entries: list[dict[str, Any]] = []
+    run_id: UUID | None = None
+    steps = 0
+    with session_scope() as session:
+        classes = load_attribute_classes(session)
+        candidates = judged_candidates(
+            session,
+            classes,
+            tau=args.tau,
+            min_trigram=args.min_trigram,
+            section=args.section,
+        )
+        verdicts = judge_candidates(provider, session, candidates) if candidates else []
+        groups = _judged_groups(session, classes, verdicts)
+        if args.limit is not None:
+            groups = groups[: args.limit]
+        if groups and not args.dry_run:
+            model_name = getattr(provider, "model", None) or provider.name
+            run_id = trace.create_run(
+                session,
+                agent_name="catalog_merge",
+                policy_name="deepseek_judge",
+                model_name=model_name,
+            )
+        for group in groups:
+            steps += 1
+            result = None
+            error: str | None = None
+            try:
+                result = apply_merge(session, group, run_id=run_id, dry_run=args.dry_run)
+            except ValueError as exc:
+                error = str(exc)
+            entries.append(_merge_entry(group, result, error))
+            if run_id is not None:
+                _trace_merge_step(session, run_id, steps, group, result, error)
+        if run_id is not None:
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=steps,
+                finished_at=datetime.now(UTC),
+            )
+    _write_merge_report(report_path, entries, run_id)
+    moved = sum(entry["moved_products"] for entry in entries)
+    errors = sum(1 for entry in entries if entry["error"])
+    accepted = sum(1 for verdict in verdicts if verdict.same_product)
+    print(
+        f"merge-judged: candidates={len(candidates)}, accepted={accepted}, "
+        f"groups={len(entries)}, merged={len(entries) - errors}, moved={moved}, errors={errors}"
+    )
+    print(f"report: {report_path}")
+    if run_id is not None:
+        print(f"run_id {run_id}")
+    return 0
+
+
+def _undo_merge(args: argparse.Namespace) -> int:
+    """Reverse one merge or every merge of a run."""
+    with session_scope() as session:
+        try:
+            if args.merge_id is not None:
+                results = [undo_merge(session, args.merge_id)]
+            else:
+                results = undo_merge_run(session, UUID(args.run_id))
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    restored = sum(result.products_returned for result in results)
+    print(f"products restored: {restored}")
+    retired = [result.merge_id for result in results if result.target_retired]
+    if retired:
+        print(f"created targets retired: {', '.join(str(merge) for merge in retired)}")
+    return 0
+
+
+def _judged_groups(session, classes: AttributeClasses, verdicts) -> list[MergeGroup]:
+    """Connected components of the accepted pairs, targeting the largest canonical.
+
+    Only the members the judge accepted directly against the target join its group: A~B and B~C
+    never merge A into C by transitivity. The others stay apart until a later run judges them
+    against the merged canonical.
+    """
+    parent: dict[int, int] = {}
+
+    def find(node: int) -> int:
+        parent.setdefault(node, node)
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    accepted = [verdict for verdict in verdicts if verdict.same_product]
+    neighbours: dict[int, set[int]] = {}
+    for verdict in accepted:
+        left, right = verdict.candidate.canonical_id, verdict.candidate.other_canonical_id
+        union(left, right)
+        neighbours.setdefault(left, set()).add(right)
+        neighbours.setdefault(right, set()).add(left)
+    components: dict[int, set[int]] = {}
+    for verdict in accepted:
+        root = find(verdict.candidate.canonical_id)
+        members = components.setdefault(root, set())
+        members.add(verdict.candidate.canonical_id)
+        members.add(verdict.candidate.other_canonical_id)
+
+    groups: list[MergeGroup] = []
+    for members in components.values():
+        ids = sorted(members)
+        counts = dict(
+            session.execute(
+                text(
+                    "select canonical_id, count(*) from chain_product "
+                    "where canonical_id = any(:ids) group by canonical_id"
+                ),
+                {"ids": ids},
+            ).all()
+        )
+        target_id = max(ids, key=lambda canonical_id: (counts.get(canonical_id, 0), -canonical_id))
+        sources = tuple(
+            canonical_id for canonical_id in ids if canonical_id in neighbours.get(target_id, ())
+        )
+        target = session.execute(
+            text(
+                "select category_id, base_unit, coalesce(variant_key, '') as variant_key "
+                "from canonical_product where id = :id"
+            ),
+            {"id": target_id},
+        ).one()
+        groups.append(
+            MergeGroup(
+                category_id=target.category_id,
+                base_unit=target.base_unit or "",
+                identity_key=classes.identity_key(target.variant_key),
+                kind=MergeKind.JUDGED,
+                source_canonical_ids=sources,
+                target_canonical_id=target_id,
+                reason=f"model judge accepted {len(sources)} pair(s) with the target",
+            )
+        )
+    return groups
+
+
+def _merge_entry(group: MergeGroup, result, error: str | None) -> dict[str, Any]:
+    return {
+        "category_id": group.category_id,
+        "base_unit": group.base_unit,
+        "identity_key": group.identity_key,
+        "kind": group.kind.value,
+        "target_canonical_id": (
+            result.target_canonical_id if result is not None else group.target_canonical_id
+        ),
+        "target_created": result.target_created if result is not None else False,
+        "sources": [
+            {"canonical_id": source.canonical_id, "product_ids": list(source.product_ids)}
+            for source in (result.sources if result is not None else ())
+        ],
+        "moved_products": result.moved_products if result is not None else 0,
+        "error": error,
+    }
+
+
+def _trace_merge_step(
+    session,
+    run_id: UUID,
+    step: int,
+    group: MergeGroup,
+    result,
+    error: str | None,
+) -> None:
+    trace.append_step(
+        session,
+        run_id=run_id,
+        step_number=step,
+        observation_json={
+            "category_id": group.category_id,
+            "identity_key": group.identity_key,
+            "sources": list(group.source_canonical_ids),
+        },
+        candidates_json=[],
+        chosen_action="merge" if error is None else "error",
+        action_args_json={
+            "target_canonical_id": group.target_canonical_id,
+            "kind": group.kind.value,
+        },
+        result_json=(
+            {
+                "merge_id": result.merge_id,
+                "target_canonical_id": result.target_canonical_id,
+                "target_created": result.target_created,
+                "moved_products": result.moved_products,
+            }
+            if result is not None
+            else {}
+        ),
+        error=error,
+    )
+
+
+def _merge_report_path(path: Path | None, command: str, settings) -> Path:
+    if path is not None:
+        return path
+    reports_dir = settings.data_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return reports_dir / f"{command}-{stamp}.json"
+
+
+def _write_merge_report(path: Path, entries: Sequence[dict[str, Any]], run_id: UUID | None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "run_id": str(run_id) if run_id is not None else None,
+        "groups": entries,
+        "moved_products": sum(entry["moved_products"] for entry in entries),
+        "errors": sum(1 for entry in entries if entry["error"]),
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=1) + "\n", encoding="utf-8")
 
 
 def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:
