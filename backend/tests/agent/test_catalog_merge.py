@@ -261,6 +261,19 @@ def test_plans_one_key_group_with_the_identity_canonical_as_target(db: World) ->
     assert set(group.source_canonical_ids) == {mini, range_}
 
 
+def test_groups_by_the_unit_the_products_are_sold_in(db: World) -> None:
+    per_litre = add_canonical(db, "Napolitana — crema", variant_key="crema")
+    stale = add_canonical(db, "Napolitana — crema mini", variant_key="crema|mini")
+    add_product(db, "u-1", "Napolitana de crema", canonical_id=per_litre)
+    add_product(db, "u-2", "Napolitana de crema", canonical_id=stale, base_unit="kg")
+
+    groups = plan_key_merges(db.session, classes())
+
+    stale_group = next(g for g in groups if stale in g.source_canonical_ids)
+    assert stale_group.base_unit == "kg"
+    assert per_litre not in (*stale_group.source_canonical_ids, stale_group.target_canonical_id)
+
+
 def test_a_group_dropping_a_model_classified_token_is_flagged(db: World) -> None:
     plain = add_canonical(db, "Leche — integral", variant_key="integral")
     by_model = add_canonical(db, "Leche — integral confort", variant_key="confort|integral")
@@ -327,8 +340,9 @@ def test_never_groups_different_units_or_leaves(db: World) -> None:
         category_key="bebidas",
         base_unit="l",
     )
-    for canonical_id in (litre, preference, kilo, other_leaf):
+    for canonical_id in (litre, preference, other_leaf):
         add_product(db, f"u-{canonical_id}", "Refresco integral", canonical_id=canonical_id)
+    add_product(db, f"u-{kilo}", "Leche integral en polvo", canonical_id=kilo, base_unit="kg")
 
     groups = plan_key_merges(db.session, classes())
 

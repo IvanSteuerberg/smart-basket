@@ -133,6 +133,23 @@ class UndoMergeResult:
     target_retired: bool  # a created target left empty is marked merged into the first source
 
 
+_MIXED_UNIT = "mixed"
+
+
+def _effective_unit_sql(alias: str) -> str:
+    """SQL for the unit a canonical's products are sold in, which can differ from its stale
+    `base_unit`: the one unit of its active sized products, `'mixed'` when they disagree, or
+    the canonical's own `base_unit` when none has a size. Grouping by the stored unit merged
+    canonicals whose products were sold per kilo into per-unit ones."""
+    return (
+        "coalesce((select case when count(distinct p.base_unit) > 1 "
+        f"  then '{_MIXED_UNIT}' else min(p.base_unit) end "
+        "  from chain_product p "
+        f"  where p.canonical_id = {alias}.id and p.is_active and p.base_unit is not null), "
+        f"  {alias}.base_unit)"
+    )
+
+
 def plan_key_merges(
     session: Session,
     classes: AttributeClasses,
@@ -153,7 +170,7 @@ def plan_key_merges(
     rows = session.execute(
         text(
             "select c.id, c.category_id, c.name, coalesce(c.variant_key, '') as variant_key, "
-            "  c.base_unit, "
+            f"  {_effective_unit_sql('c')} as base_unit, "
             "  (select count(*) from chain_product cp where cp.canonical_id = c.id) as products "
             "from canonical_product c "
             "where c.merged_into is null "
@@ -164,6 +181,8 @@ def plan_key_merges(
     ).all()
     groups: dict[tuple[int, str | None, str], list[object]] = {}
     for row in rows:
+        if row.base_unit == _MIXED_UNIT:
+            continue  # a canonical selling in two units is split first, never merged
         key = (row.category_id, row.base_unit, classes.identity_key(row.variant_key))
         groups.setdefault(key, []).append(row)
 
@@ -220,6 +239,7 @@ def judged_candidates(
     rows = session.execute(
         text(
             "select a.id as a_id, b.id as b_id, a.category_id, a.base_unit, "
+            f"  {_effective_unit_sql('a')} as a_unit, {_effective_unit_sql('b')} as b_unit, "
             "  a.name as a_name, b.name as b_name, "
             "  coalesce(a.variant_key, '') as a_variant, "
             "  coalesce(b.variant_key, '') as b_variant, "
@@ -254,6 +274,8 @@ def judged_candidates(
     ).all()
     candidates: list[MergeCandidate] = []
     for row in rows:
+        if row.a_unit != row.b_unit or row.a_unit == _MIXED_UNIT:
+            continue
         if classes.identity_key(row.a_variant) == classes.identity_key(row.b_variant):
             continue
         if not attributes_compatible(row.b_name, row.a_name, row.a_variant):
@@ -265,7 +287,7 @@ def judged_candidates(
                 canonical_id=row.a_id,
                 other_canonical_id=row.b_id,
                 category_id=row.category_id,
-                base_unit=row.base_unit or "",
+                base_unit=row.a_unit or "",
                 cosine=float(row.cosine),
                 trigram=float(row.trigram),
             )
@@ -536,7 +558,9 @@ def _source_products(session: Session, group: MergeGroup) -> tuple[MergeSource, 
     for source_id in group.source_canonical_ids:
         row = session.execute(
             text(
-                "select category_id, base_unit, merged_into from canonical_product where id = :id"
+                "select category_id, merged_into, "
+                f"{_effective_unit_sql('canonical_product')} as base_unit "
+                "from canonical_product where id = :id"
             ),
             {"id": source_id},
         ).one_or_none()
@@ -565,7 +589,9 @@ def _resolve_target(session: Session, group: MergeGroup) -> tuple[int | None, bo
     if group.target_canonical_id is not None:
         row = session.execute(
             text(
-                "select category_id, base_unit, merged_into from canonical_product where id = :id"
+                "select category_id, merged_into, "
+                f"{_effective_unit_sql('canonical_product')} as base_unit "
+                "from canonical_product where id = :id"
             ),
             {"id": group.target_canonical_id},
         ).one_or_none()
@@ -584,7 +610,9 @@ def _resolve_target(session: Session, group: MergeGroup) -> tuple[int | None, bo
     name = _target_name(session, group)
     existing = session.execute(
         text(
-            "select id, base_unit, merged_into from canonical_product "
+            "select id, merged_into, "
+            f"{_effective_unit_sql('canonical_product')} as base_unit "
+            "from canonical_product "
             "where category_id = :category and name = :name and variant_key = :variant"
         ),
         {"category": group.category_id, "name": name, "variant": group.identity_key},
