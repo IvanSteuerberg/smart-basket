@@ -1,4 +1,4 @@
-"""I21 reserved CLI subcommands: they parse, and the pending ones say so."""
+"""I21 catalog CLI subcommands: they parse and dispatch to their implementation."""
 
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ import pytest
 
 from smart_basket.agent import catalog_cli
 from smart_basket.agent.catalog_gate import AutoAuditResult
+from smart_basket.agent.catalog_metrics import CatalogMetrics, Ratio
 from smart_basket.matching.attributes import ClassificationReport
 
 RESERVED = [
     ("centroids", ["--dry-run", "--limit", "5"]),
+    ("audit-auto", ["--dry-run", "--sample", "10", "--window-days", "2"]),
     ("metrics", ["--gold", "gold.jsonl", "--json"]),
 ]
 
@@ -24,20 +26,6 @@ def test_parser_accepts_options(command: str, options: list[str]) -> None:
     args = catalog_cli.build_parser().parse_args([command, *options])
 
     assert args.command == command
-
-
-@pytest.mark.parametrize(
-    ("command", "options", "delivery"),
-    [
-        ("metrics", [], "E4"),
-    ],
-)
-def test_main_reports_not_implemented(
-    command: str, options: list[str], delivery: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert catalog_cli.main([command, *options]) == 2
-    captured = capsys.readouterr()
-    assert f"{command}: not implemented yet (I21 {delivery})" in captured.err
 
 
 def test_audit_auto_runs_the_blind_audit_and_writes_the_report(
@@ -78,6 +66,36 @@ def test_audit_auto_runs_the_blind_audit_and_writes_the_report(
     assert payload["day"] == "2026-12-06"
     assert payload["window_precision"] == 0.75
     assert payload["judge_model"] == "fake-judge"
+
+
+def test_metrics_prints_the_measured_json(monkeypatch, capsys: pytest.CaptureFixture[str]) -> None:
+    measured = CatalogMetrics(
+        r1=Ratio(1.0, 2, 2),
+        r2=Ratio(0.5, 1, 2),
+        r4_top8=None,
+        r4_top1=None,
+        r4_skipped=0,
+        r5=None,
+        r6_auto=Ratio(1.0, 1, 1),
+        r6_review=Ratio(0.0, 0, 1),
+        new_products=1,
+        measured_at="2026-12-06T12:00:00+00:00",
+    )
+    session = object()
+    calls = []
+    monkeypatch.setattr(catalog_cli, "session_scope", lambda: nullcontext(session))
+    monkeypatch.setattr(
+        catalog_cli,
+        "catalog_metrics",
+        lambda s, *, gold=None: calls.append((s, gold)) or measured,
+    )
+
+    assert catalog_cli.main(["metrics", "--json"]) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["r1"] == {"value": 1.0, "numerator": 2, "denominator": 2}
+    assert payload["r5"] is None
+    assert calls == [(session, None)]
 
 
 def test_classify_attributes_writes_a_report(
