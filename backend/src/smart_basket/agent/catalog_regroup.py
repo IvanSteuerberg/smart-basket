@@ -221,11 +221,13 @@ def apply_regroup(
     """Create, rename, move and retire as the plan says, recording everything for undo."""
     moved_products = sum(len(group.moves) for group in plan.groups)
     if dry_run:
+        # Placeholders for the canonicals a real run would create, so both report the same counts.
+        would_create = tuple(-(group.index + 1) for group in plan.groups if group.create)
         return RegroupResult(
             regroup_id=None,
             moved_products=moved_products,
-            created=(),
-            updated=(),
+            created=would_create,
+            updated=_would_update(session, plan),
             retired=tuple(sorted(set(plan.retire) | set(plan.retire_to_created))),
             rejected=plan.rejected,
         )
@@ -357,7 +359,13 @@ def undo_regroup(session: Session, regroup_id: int) -> UndoRegroupResult:
         text("select distinct to_canonical_id from canonical_regroup_move where regroup_id = :id"),
         {"id": regroup_id},
     ).scalars()
-    touched = sorted({record.canonical_id for record in records} | set(targets))
+    sources = session.execute(
+        text(
+            "select distinct from_canonical_id from canonical_regroup_move where regroup_id = :id"
+        ),
+        {"id": regroup_id},
+    ).scalars()
+    touched = sorted({record.canonical_id for record in records} | set(targets) | set(sources))
     _refuse_if_overtaken(session, regroup_id, row.created_at, touched)
 
     returned = 0
@@ -389,6 +397,23 @@ def undo_regroup(session: Session, regroup_id: int) -> UndoRegroupResult:
         for record in records:
             if record.action not in ("updated", "retired"):
                 continue
+            clash = session.execute(
+                text(
+                    "select id from canonical_product where category_id = :category "
+                    "and name = :name and variant_key = :variant and id <> :id limit 1"
+                ),
+                {
+                    "category": record.old_category_id,
+                    "name": record.old_name,
+                    "variant": record.old_variant_key,
+                    "id": record.canonical_id,
+                },
+            ).scalar_one_or_none()
+            if clash is not None:
+                raise ValueError(
+                    f"canonical {clash} now holds the old name of canonical "
+                    f"{record.canonical_id}; rename it before undoing regroup {regroup_id}"
+                )
             session.execute(
                 text(
                     "update canonical_product set name = :name, category_id = :category, "
@@ -489,7 +514,16 @@ def _plan_retire(
         if remaining:
             continue
         counts = destinations[canonical_id]
-        index = min(counts, key=lambda index: (-counts[index], index))
+        # Ties go to the reused canonical with the lowest id, then to the first created group.
+        index = min(
+            counts,
+            key=lambda index: (
+                -counts[index],
+                by_index[index].target_canonical_id is None,
+                by_index[index].target_canonical_id or 0,
+                index,
+            ),
+        )
         target = by_index[index].target_canonical_id
         if target is None:
             retire_to_created[canonical_id] = index
@@ -578,6 +612,24 @@ def _apply_group(
     )
     updated.append(target)
     return target
+
+
+def _would_update(session: Session, plan: RegroupPlan) -> tuple[int, ...]:
+    """Reused targets whose name or category a real run would change."""
+    reused = {g.target_canonical_id: g for g in plan.groups if g.target_canonical_id is not None}
+    if not reused:
+        return ()
+    rows = session.execute(
+        text("select id, name, category_id from canonical_product where id = any(:ids)"),
+        {"ids": sorted(reused)},
+    ).all()
+    return tuple(
+        sorted(
+            row.id
+            for row in rows
+            if row.name != reused[row.id].name or row.category_id != reused[row.id].category_id
+        )
+    )
 
 
 def _refuse_if_overtaken(

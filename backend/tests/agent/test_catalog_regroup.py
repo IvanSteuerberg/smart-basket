@@ -452,3 +452,61 @@ def test_load_grouping_rejects_a_repeated_product(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="appears in groups"):
         load_grouping(grouping)
+
+
+def test_dry_run_reports_the_same_counts_as_a_real_run(db: World) -> None:
+    only = add_canonical(db, "Canónico A")
+    p1 = add_product(db, "p1", "Leche 1", canonical_id=only)
+    p2 = add_product(db, "p2", "Leche 2", canonical_id=only)
+    p3 = add_product(db, "p3", "Leche 3", canonical_id=only)
+    groups = [RegroupGroup((p1, p2), "Leche A"), RegroupGroup((p3,), "Leche B")]
+
+    dry = apply_regroup(
+        db.session, plan_regroup(db.session, groups), source="f", run_id=None, dry_run=True
+    )
+    real = apply_regroup(
+        db.session, plan_regroup(db.session, groups), source="f", run_id=None, dry_run=False
+    )
+
+    assert (dry.moved_products, len(dry.created), len(dry.updated), len(dry.retired)) == (
+        real.moved_products,
+        len(real.created),
+        len(real.updated),
+        len(real.retired),
+    )
+    assert len(real.created) == 1
+    assert real.updated == (only,)
+
+
+def test_undo_refuses_when_a_later_merge_retired_a_source_canonical(db: World) -> None:
+    source = add_canonical(db, "Origen")
+    target = add_canonical(db, "Destino")
+    other = add_canonical(db, "Otro")
+    p1 = add_product(db, "p1", "Leche 1", canonical_id=source)
+    p2 = add_product(db, "p2", "Leche 2", canonical_id=source)
+    p3 = add_product(db, "p3", "Leche 3", canonical_id=target)
+    p4 = add_product(db, "p4", "Leche 4", canonical_id=target)
+    plan = plan_regroup(db.session, [RegroupGroup((p3, p4, p1), "Destino")])
+    result = apply_regroup(db.session, plan, source="f", run_id=None, dry_run=False)
+    assert result.retired == ()  # the source keeps p2
+    db.session.execute(
+        text(
+            "insert into canonical_merge (target_canonical_id, kind, sources, created_at) "
+            "values (:other, 'key', cast(:sources as jsonb), now() + interval '1 second')"
+        ),
+        {"other": other, "sources": json.dumps([{"canonical_id": source, "product_ids": [p2]}])},
+    )
+
+    with pytest.raises(ValueError, match="canonical merge"):
+        undo_regroup(db.session, result.regroup_id)
+
+
+def test_undo_refuses_when_another_canonical_took_the_old_name(db: World) -> None:
+    first = add_canonical(db, "Nombre viejo")
+    p1 = add_product(db, "p1", "Leche 1", canonical_id=first)
+    plan = plan_regroup(db.session, [RegroupGroup((p1,), "Nombre nuevo")])
+    result = apply_regroup(db.session, plan, source="f", run_id=None, dry_run=False)
+    add_canonical(db, "Nombre viejo")
+
+    with pytest.raises(ValueError, match="old name"):
+        undo_regroup(db.session, result.regroup_id)
