@@ -288,6 +288,25 @@ def test_refresh_centroids_is_idempotent(db):
     assert refresh_centroids(world.session, model=MODEL) == 0
 
 
+def test_refresh_centroids_relabels_a_matching_vector_of_another_model(db):
+    world = db
+    canonical = add_canonical(
+        world, "platano", "Plátano", embedding=vector(1, 0, 0), embedding_model="old-model"
+    )
+    add_product(
+        world,
+        "P1",
+        "Plátano",
+        canonical_id=canonical,
+        embedding=vector(1, 0, 0),
+        embedding_model=MODEL,
+    )
+
+    assert refresh_centroids(world.session, model=MODEL) == 1
+    assert canonical_row(world, canonical)["embedding_model"] == MODEL
+    assert refresh_centroids(world.session, model=MODEL) == 0
+
+
 def test_embed_missing_canonicals_writes_the_name_embedding(db):
     world = db
     canonical = add_canonical(world, "platano", "Alfa")

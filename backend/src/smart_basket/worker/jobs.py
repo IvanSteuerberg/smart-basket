@@ -72,7 +72,9 @@ def _run_catalog_agent_step(settings: Settings) -> None:
             embedded_canonicals = embed_missing_canonicals(session, provider)
             embedded_products = embed_missing_products(session, provider)
             try:
-                refresh_centroids(session, model=provider.model)
+                # A savepoint: a failed SQL statement must not poison the agent's transaction.
+                with session.begin_nested():
+                    refresh_centroids(session, model=provider.model)
             except Exception:
                 log.exception("canonical centroid refresh failed; the catalog agent keeps running")
             summary = run_catalog_agent(session)

@@ -223,12 +223,23 @@ def test_the_catalog_agent_step_embeds_and_runs(monkeypatch):
     assert events[2][0] == "agent"
 
 
+class _SavepointSession:
+    """Stands in for a session: counts the savepoints the centroid refresh opens."""
+
+    def __init__(self) -> None:
+        self.savepoints = 0
+
+    def begin_nested(self):
+        self.savepoints += 1
+        return nullcontext()
+
+
 def test_the_catalog_agent_step_refreshes_centroids_before_the_agent(monkeypatch):
     settings = Settings(_env_file=None)
     provider = SimpleNamespace(model="fake-embedding")
     events = []
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
-    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(_SavepointSession()))
     monkeypatch.setattr(
         jobs, "embed_missing_canonicals", lambda session, p: events.append("canonicals") or 1
     )
@@ -260,7 +271,8 @@ def test_a_failed_centroid_refresh_does_not_stop_the_catalog_agent(monkeypatch, 
     provider = SimpleNamespace(model="fake-embedding")
     events = []
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
-    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    session = _SavepointSession()
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
     monkeypatch.setattr(jobs, "embed_missing_canonicals", lambda session, p: 0)
     monkeypatch.setattr(jobs, "embed_missing_products", lambda session, p: 0)
 
@@ -276,6 +288,7 @@ def test_a_failed_centroid_refresh_does_not_stop_the_catalog_agent(monkeypatch, 
         jobs._run_catalog_agent_step(settings)
 
     assert events == ["agent"]
+    assert session.savepoints == 1
     messages = [record.getMessage() for record in caplog.records]
     assert any("centroid refresh failed" in message for message in messages)
 

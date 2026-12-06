@@ -336,7 +336,8 @@ def refresh_centroids(
             "from centroids "
             "where c.id = centroids.canonical_id"
             "  and c.merged_into is null"
-            "  and c.embedding is distinct from centroids.vec"
+            "  and (c.embedding is distinct from centroids.vec"
+            "    or c.embedding_model is distinct from :model)"
         ),
         params,
     )
@@ -347,7 +348,8 @@ def refresh_centroids(
             "set embedding = c.name_embedding, embedding_model = :model "
             "where c.merged_into is null"
             "  and c.name_embedding is not null"
-            "  and c.embedding is distinct from c.name_embedding "
+            "  and (c.embedding is distinct from c.name_embedding"
+            "    or c.embedding_model is distinct from :model) "
             f" {fallback_filter} "
             "  and not exists ("
             "    select 1 from chain_product p"
