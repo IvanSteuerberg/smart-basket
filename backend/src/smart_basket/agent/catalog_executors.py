@@ -130,6 +130,11 @@ class ThresholdCatalogPolicy:
         )
 
 
+def _inner_policy(policy: Policy) -> Policy:
+    """The wrapped policy of a decorator such as the autonomy gate, or `policy` itself."""
+    return getattr(policy, "inner", policy)
+
+
 def run_catalog_agent(
     session: Session,
     *,
@@ -154,7 +159,7 @@ def run_catalog_agent(
     """
     chosen_policy = policy if policy is not None else ThresholdCatalogPolicy(tau_high=tau_high)
     floor = tau_high if policy is None else min_auto_confidence
-    is_llm_policy = isinstance(chosen_policy, LLMVerifiedCatalogPolicy)
+    is_llm_policy = isinstance(_inner_policy(chosen_policy), LLMVerifiedCatalogPolicy)
     if is_llm_policy:
         floor = min(floor, LLM_MIN_AUTO_CONFIDENCE)
 

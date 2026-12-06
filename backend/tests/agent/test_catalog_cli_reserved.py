@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
 from smart_basket.agent import catalog_cli
+from smart_basket.agent.catalog_gate import AutoAuditResult
 from smart_basket.matching.attributes import ClassificationReport
 
 RESERVED = [
     ("centroids", ["--dry-run", "--limit", "5"]),
-    ("audit-auto", ["--dry-run", "--sample", "10", "--window-days", "2"]),
     ("metrics", ["--gold", "gold.jsonl", "--json"]),
 ]
 
@@ -28,7 +29,6 @@ def test_parser_accepts_options(command: str, options: list[str]) -> None:
 @pytest.mark.parametrize(
     ("command", "options", "delivery"),
     [
-        ("audit-auto", [], "E4"),
         ("metrics", [], "E4"),
     ],
 )
@@ -38,6 +38,46 @@ def test_main_reports_not_implemented(
     assert catalog_cli.main([command, *options]) == 2
     captured = capsys.readouterr()
     assert f"{command}: not implemented yet (I21 {delivery})" in captured.err
+
+
+def test_audit_auto_runs_the_blind_audit_and_writes_the_report(
+    tmp_path, monkeypatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = AutoAuditResult(
+        day=date(2026, 12, 6),
+        sample_size=4,
+        correct=3,
+        wrong=1,
+        unsure=0,
+        tau_before=0.85,
+        tau_after=0.85,
+        window_precision=0.75,
+        judge_model="fake-judge",
+        dry_run=True,
+    )
+    calls = []
+    judge = SimpleNamespace(name="fake", model="fake-judge")
+    monkeypatch.setattr(catalog_cli, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(catalog_cli, "provider_from_settings", lambda settings: judge)
+    monkeypatch.setattr(catalog_cli, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        catalog_cli,
+        "audit_auto_assignments",
+        lambda session, judge, **kwargs: calls.append(kwargs) or result,
+    )
+
+    argv = ["audit-auto", "--dry-run", "--sample", "10", "--window-days", "2"]
+
+    assert catalog_cli.main(argv) == 0
+
+    assert calls == [{"sample": 10, "window_days": 2, "dry_run": True}]
+    assert "audit-auto: sample=4, correct=3, wrong=1, unsure=0" in capsys.readouterr().out
+    reports = list((tmp_path / "reports").glob("audit-auto-*.json"))
+    assert len(reports) == 1
+    payload = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert payload["day"] == "2026-12-06"
+    assert payload["window_precision"] == 0.75
+    assert payload["judge_model"] == "fake-judge"
 
 
 def test_classify_attributes_writes_a_report(

@@ -5,6 +5,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
+from smart_basket.agent.catalog_gate import GatedCatalogPolicy
+from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.config import Settings
 from smart_basket.ingestion.__main__ import ChainEntry
 from smart_basket.llm.base import LLMError
@@ -198,6 +200,7 @@ def test_the_catalog_agent_step_embeds_and_runs(monkeypatch):
     settings = Settings(_env_file=None)
     provider = object()
     events = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: None)
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
     monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
     monkeypatch.setattr(
@@ -238,6 +241,7 @@ def test_the_catalog_agent_step_refreshes_centroids_before_the_agent(monkeypatch
     settings = Settings(_env_file=None)
     provider = SimpleNamespace(model="fake-embedding")
     events = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: None)
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
     monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(_SavepointSession()))
     monkeypatch.setattr(
@@ -270,6 +274,7 @@ def test_a_failed_centroid_refresh_does_not_stop_the_catalog_agent(monkeypatch, 
     settings = Settings(_env_file=None)
     provider = SimpleNamespace(model="fake-embedding")
     events = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: None)
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
     session = _SavepointSession()
     monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
@@ -309,7 +314,7 @@ def test_the_catalog_agent_step_survives_a_provider_error(monkeypatch, caplog):
 
 def test_the_catalog_agent_classifies_attributes_before_the_agent(monkeypatch):
     settings = Settings(_env_file=None)
-    provider = object()
+    provider = SimpleNamespace(name="fake", model="fake")
     events = []
     monkeypatch.setattr(jobs, "provider_from_settings", lambda s: provider)
     monkeypatch.setattr(
@@ -319,6 +324,7 @@ def test_the_catalog_agent_classifies_attributes_before_the_agent(monkeypatch):
     )
     monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
     monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(jobs, "load_auto_tau", lambda session: 0.85)
     monkeypatch.setattr(
         jobs,
         "embed_missing_canonicals",
@@ -332,13 +338,60 @@ def test_the_catalog_agent_classifies_attributes_before_the_agent(monkeypatch):
     monkeypatch.setattr(
         jobs,
         "run_catalog_agent",
-        lambda session: events.append(("agent", session)) or {"assigned": 0},
+        lambda session, policy=None: events.append(("agent", session)) or {"assigned": 0},
     )
 
     jobs._run_catalog_agent_step(settings)
 
     assert events[0] == ("classify", provider)
     assert events[-1][0] == "agent"
+
+
+def test_the_catalog_agent_uses_a_gated_policy_with_a_provider(monkeypatch):
+    settings = Settings(_env_file=None)
+    provider = SimpleNamespace(name="fake", model="fake")
+    policies = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: provider)
+    monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(jobs, "_classify_new_attributes", lambda s: None)
+    monkeypatch.setattr(jobs, "embed_missing_canonicals", lambda session, p: 0)
+    monkeypatch.setattr(jobs, "embed_missing_products", lambda session, p: 0)
+    monkeypatch.setattr(jobs, "refresh_centroids", lambda session, *, model: 0)
+    monkeypatch.setattr(jobs, "load_auto_tau", lambda session: 0.91)
+    monkeypatch.setattr(
+        jobs,
+        "run_catalog_agent",
+        lambda session, policy=None: policies.append(policy) or {"assigned": 0},
+    )
+
+    jobs._run_catalog_agent_step(settings)
+
+    assert len(policies) == 1
+    assert isinstance(policies[0], GatedCatalogPolicy)
+    assert policies[0].tau == 0.91
+    assert isinstance(policies[0].inner, LLMVerifiedCatalogPolicy)
+
+
+def test_the_catalog_agent_does_not_pass_a_policy_without_a_provider(monkeypatch):
+    settings = Settings(_env_file=None)
+    saw_policy = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: None)
+    monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: object())
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(jobs, "_classify_new_attributes", lambda s: None)
+    monkeypatch.setattr(jobs, "embed_missing_canonicals", lambda session, p: 0)
+    monkeypatch.setattr(jobs, "embed_missing_products", lambda session, p: 0)
+    monkeypatch.setattr(jobs, "refresh_centroids", lambda session, *, model: 0)
+    monkeypatch.setattr(
+        jobs,
+        "run_catalog_agent",
+        lambda session, policy=None: saw_policy.append(policy) or {"assigned": 0},
+    )
+
+    jobs._run_catalog_agent_step(settings)
+
+    assert saw_policy == [None]
 
 
 def test_attribute_classification_failure_does_not_stop_the_agent(monkeypatch, caplog):
