@@ -15,6 +15,7 @@ Every subcommand opens the configured database for the duration of one operation
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from collections.abc import Sequence
@@ -50,6 +51,7 @@ from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
 from smart_basket.llm.usage import install_db_usage_sink
+from smart_basket.matching.attributes import classify_variant_tokens
 from smart_basket.matching.embeddings import (
     embed_missing_canonicals,
     embed_missing_products,
@@ -415,7 +417,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         print(f"reembedded canonicals: {canonicals}; products: {products}")
     elif args.command == "classify-attributes":
-        return _not_implemented(args.command, "E1")
+        settings = get_settings()
+        provider = provider_from_settings(settings)
+        reports_dir = settings.data_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        report_path = (
+            args.report
+            if args.report is not None
+            else reports_dir / f"classify-attributes-{stamp}.json"
+        )
+        with session_scope() as session:
+            report = classify_variant_tokens(
+                session,
+                provider,
+                dry_run=args.dry_run,
+                limit=args.limit,
+                batch_size=args.batch_size,
+            )
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(dataclasses.asdict(report), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(
+            "attributes: "
+            f"tokens={report.tokens_total}, rule={report.by_rule}, llm={report.by_llm}, "
+            f"unclassified={report.unclassified}, calls={report.llm_calls}"
+        )
+        return 0
     elif args.command in ("merge-keys", "merge-judged", "undo-merge"):
         return _not_implemented(args.command, "E2")
     elif args.command == "centroids":

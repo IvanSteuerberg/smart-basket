@@ -237,6 +237,66 @@ def test_the_catalog_agent_step_survives_a_provider_error(monkeypatch, caplog):
     assert any(message.startswith("catalog agent step skipped") for message in messages)
 
 
+def test_the_catalog_agent_classifies_attributes_before_the_agent(monkeypatch):
+    settings = Settings(_env_file=None)
+    provider = object()
+    events = []
+    monkeypatch.setattr(jobs, "provider_from_settings", lambda s: provider)
+    monkeypatch.setattr(
+        jobs,
+        "classify_variant_tokens",
+        lambda session, p, **kwargs: events.append(("classify", p)),
+    )
+    monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: provider)
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        jobs,
+        "embed_missing_canonicals",
+        lambda session, p: events.append(("canonicals", p)) or 1,
+    )
+    monkeypatch.setattr(
+        jobs,
+        "embed_missing_products",
+        lambda session, p: events.append(("products", p)) or 2,
+    )
+    monkeypatch.setattr(
+        jobs,
+        "run_catalog_agent",
+        lambda session: events.append(("agent", session)) or {"assigned": 0},
+    )
+
+    jobs._run_catalog_agent_step(settings)
+
+    assert events[0] == ("classify", provider)
+    assert events[-1][0] == "agent"
+
+
+def test_attribute_classification_failure_does_not_stop_the_agent(monkeypatch, caplog):
+    settings = Settings(_env_file=None)
+    events = []
+
+    def fail(settings):
+        raise LLMError("no provider")
+
+    monkeypatch.setattr(jobs, "provider_from_settings", fail)
+    monkeypatch.setattr(jobs, "embedding_provider_from_settings", lambda s: object())
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(object()))
+    monkeypatch.setattr(jobs, "embed_missing_canonicals", lambda session, p: 1)
+    monkeypatch.setattr(jobs, "embed_missing_products", lambda session, p: 2)
+    monkeypatch.setattr(
+        jobs, "run_catalog_agent", lambda session: events.append("agent") or {"assigned": 0}
+    )
+
+    with caplog.at_level(logging.WARNING, logger=jobs.log.name):
+        jobs._run_catalog_agent_step(settings)
+
+    assert events == ["agent"]
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        message.startswith("variant attribute classification skipped") for message in messages
+    )
+
+
 def test_the_watcher_job_runs_the_agent_with_the_settings(monkeypatch):
     settings = Settings(_env_file=None)
     session = object()
