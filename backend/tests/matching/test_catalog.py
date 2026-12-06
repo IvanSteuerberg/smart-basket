@@ -597,3 +597,52 @@ def test_an_undone_split_no_longer_routes_the_rules(catalog):
     run(catalog.session)
 
     assert assignment(catalog.session, "M1")["canonical_id"] == source
+
+
+def merge_into(catalog, source: int, name: str = "Plátano — pack") -> int:
+    """Create the target of a canonical merge and mark `source` as merged into it."""
+    target = catalog.session.execute(
+        text(
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "values ((select category_id from canonical_product where id = :source), "
+            "        :name, 'formato:unidades', 'ud') returning id"
+        ),
+        {"source": source, "name": name},
+    ).scalar_one()
+    catalog.session.execute(
+        text("update canonical_product set merged_into = :target where id = :source"),
+        {"target": target, "source": source},
+    )
+    return target
+
+
+def test_a_rule_run_takes_a_product_of_a_merged_source_to_the_target(catalog):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    target = merge_into(catalog, source)
+
+    run(catalog.session)
+
+    assert assignment(catalog.session, "M1")["canonical_id"] == target
+
+
+def test_a_human_decision_follows_the_merge_to_the_live_target(catalog, tmp_path):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    target = merge_into(catalog, source)
+    decision = [{"chain": "mercadona", "sku": "M1", "category_key": "platano", "variant_key": ""}]
+    path = tmp_path / "decisions.json"
+    path.write_text(json.dumps(decision), encoding="utf-8")
+
+    import_decisions(catalog.session, path)
+
+    assert assignment(catalog.session, "M1")["canonical_id"] == target
+
+
+def test_a_split_child_merged_afterwards_is_still_followed_to_the_target(catalog):
+    _source, child = split_banana(catalog, "unit", listed=False)
+    target = merge_into(catalog, child)
+
+    run(catalog.session)
+
+    assert assignment(catalog.session, "M1")["canonical_id"] == target

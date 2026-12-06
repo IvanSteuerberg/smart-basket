@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -597,22 +597,30 @@ class SplitRoutes:
     unit_children: dict[tuple[int, str], int]
     #: `(source, product) -> child`: a segment split moved exactly these products.
     moved: dict[tuple[int, int], int]
+    #: `canonical -> merged_into`: a canonical merge was applied over this source.
+    merged: dict[int, int] = field(default_factory=dict)
 
     def follow(self, canonical_id: int, product_id: int, base_unit: str | None) -> int:
-        """The canonical the product belongs to after the splits of `canonical_id`, if any."""
+        """The canonical the product belongs to after the splits and merges of `canonical_id`."""
         seen = {canonical_id}
         while True:
             child = self.moved.get((canonical_id, product_id))
             if child is None and base_unit is not None:
                 child = self.unit_children.get((canonical_id, base_unit))
-            if child is None or child in seen:
-                return canonical_id
-            seen.add(child)
-            canonical_id = child
+            if child is not None and child not in seen:
+                seen.add(child)
+                canonical_id = child
+                continue
+            target = self.merged.get(canonical_id)
+            if target is not None and target not in seen:
+                seen.add(target)
+                canonical_id = target
+                continue
+            return canonical_id
 
 
 def split_routes(session: Session) -> SplitRoutes:
-    """The routes of every split that is not undone, to children that were not merged away."""
+    """The routes of every split that is not undone, and every live canonical merge."""
     unit_children: dict[tuple[int, str], int] = {}
     moved: dict[tuple[int, int], int] = {}
     rows = session.execute(
@@ -622,7 +630,7 @@ def split_routes(session: Session) -> SplitRoutes:
             "from canonical_split s "
             "cross join jsonb_array_elements(s.children) x "
             "join canonical_product c on c.id = (x ->> 'canonical_id')::bigint "
-            "where s.undone_at is null and c.merged_into is null "
+            "where s.undone_at is null "
             "order by s.id"
         )
     )
@@ -633,7 +641,13 @@ def split_routes(session: Session) -> SplitRoutes:
             continue
         for product_id in row.product_ids or ():
             moved[(row.source, int(product_id))] = row.child
-    return SplitRoutes(unit_children=unit_children, moved=moved)
+    merged = {
+        row.id: row.merged_into
+        for row in session.execute(
+            text("select id, merged_into from canonical_product where merged_into is not null")
+        )
+    }
+    return SplitRoutes(unit_children=unit_children, moved=moved, merged=merged)
 
 
 def _load_canonicals(session: Session) -> dict[tuple[int, str, str], int]:
