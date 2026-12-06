@@ -254,6 +254,9 @@ class InterpretedItem(BaseModel):
     exact_only: bool
     #: Photo of the cheapest product per unit of its category and descendants, if any.
     image_url: str | None
+    #: The line names a general product ("yogur"): any canonical below its category is accepted;
+    #: `options` stay as refinements.
+    generic: bool = False
     options: list[OptionOut]
 
 

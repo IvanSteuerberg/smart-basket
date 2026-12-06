@@ -70,6 +70,11 @@ export interface InterpretedItem {
   exact_only: boolean;
   /** Photo of the cheapest product per unit of its category, if any. */
   image_url: string | null;
+  /**
+   * The line names a general product ("yogur"): any canonical below its category is accepted;
+   * `options` stay as refinements.
+   */
+  generic?: boolean;
   /** Choices for a vague term ("pollo", "fruta"); empty when the line is not vague. */
   options: InterpretOption[];
 }
