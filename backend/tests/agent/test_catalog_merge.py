@@ -22,9 +22,11 @@ from sqlalchemy.orm import Session
 from smart_basket.agent import catalog_cli
 from smart_basket.agent.catalog_merge import (
     MergeCandidate,
+    MergeGroup,
     MergeKind,
     MergeVerdict,
     apply_merge,
+    drops_model_classified_tokens,
     judge_candidates,
     judged_candidates,
     plan_key_merges,
@@ -257,6 +259,34 @@ def test_plans_one_key_group_with_the_identity_canonical_as_target(db: World) ->
     assert group.kind is MergeKind.KEY
     assert group.target_canonical_id == plain
     assert set(group.source_canonical_ids) == {mini, range_}
+
+
+def test_a_group_dropping_a_model_classified_token_is_flagged(db: World) -> None:
+    plain = add_canonical(db, "Leche — integral", variant_key="integral")
+    by_model = add_canonical(db, "Leche — integral confort", variant_key="confort|integral")
+    by_author = add_canonical(db, "Leche — gama oro integral", variant_key="gama_oro|integral")
+    for canonical_id in (plain, by_model, by_author):
+        add_product(db, f"m-{canonical_id}", "Leche integral", canonical_id=canonical_id)
+    model_classes = AttributeClasses(
+        [
+            Attribute("integral", AttributeClass.IDENTITY, AttributeSource.AUTHOR),
+            Attribute("gama_oro", AttributeClass.PREFERENCE, AttributeSource.AUTHOR),
+            Attribute("confort", AttributeClass.PREFERENCE, AttributeSource.LLM, model="m"),
+        ]
+    )
+    group = plan_key_merges(db.session, model_classes)[0]
+    author_only = MergeGroup(
+        group.category_id,
+        group.base_unit,
+        group.identity_key,
+        group.kind,
+        (by_author,),
+        plain,
+        "test",
+    )
+
+    assert drops_model_classified_tokens(db.session, model_classes, group)
+    assert not drops_model_classified_tokens(db.session, model_classes, author_only)
 
 
 def test_plans_a_lone_canonical_that_still_has_non_identity_tokens(db: World) -> None:

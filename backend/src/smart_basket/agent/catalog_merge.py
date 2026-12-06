@@ -22,7 +22,12 @@ from smart_basket.agent.catalog_policies import _data, attributes_compatible
 from smart_basket.agent.catalog_split import _average_embedding
 from smart_basket.llm.base import LLMProvider
 from smart_basket.llm.usage import usage_component
-from smart_basket.matching.attributes import AttributeClasses, load_attribute_classes
+from smart_basket.matching.attributes import (
+    AttributeClass,
+    AttributeClasses,
+    AttributeSource,
+    load_attribute_classes,
+)
 from smart_basket.matching.names import canonical_name
 from smart_basket.vocabulary import build_lexicon
 
@@ -286,6 +291,33 @@ def judge_candidates(
             same_product, reason = decided.get(index, (False, "missing verdict"))
             verdicts.append(MergeVerdict(candidate, same_product, reason))
     return verdicts
+
+
+def drops_model_classified_tokens(
+    session: Session, classes: AttributeClasses, group: MergeGroup
+) -> bool:
+    """Whether merging `group` discards a `preference` or `size` token that a model classified.
+
+    Those classes are where blind audits found the wrong merges (a format, an ageing or a calibre
+    taken for a brand line or a package size), so a cautious run can leave such groups for review
+    and apply only the merges decided by rules and synonyms.
+    """
+    if not group.source_canonical_ids:
+        return False
+    keys = session.execute(
+        text("select coalesce(variant_key, '') from canonical_product where id = any(:ids)"),
+        {"ids": list(group.source_canonical_ids)},
+    ).scalars()
+    for variant_key in keys:
+        for token in classes.split(variant_key):
+            attribute = classes.get(token)
+            if (
+                attribute is not None
+                and attribute.source is AttributeSource.LLM
+                and attribute.cls in (AttributeClass.PREFERENCE, AttributeClass.SIZE)
+            ):
+                return True
+    return False
 
 
 def apply_merge(

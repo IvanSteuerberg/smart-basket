@@ -44,6 +44,7 @@ from smart_basket.agent.catalog_merge import (
     MergeGroup,
     MergeKind,
     apply_merge,
+    drops_model_classified_tokens,
     judge_candidates,
     judged_candidates,
     plan_key_merges,
@@ -199,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     merge_keys.add_argument("--section", default=None, help="only canonicals of this section")
     merge_keys.add_argument("--limit", type=int, default=None, help="maximum merge groups to apply")
     merge_keys.add_argument("--report", type=Path, default=None, help="write the merge report")
+    merge_keys.add_argument(
+        "--skip-model-drops",
+        action="store_true",
+        help="leave out groups that drop a preference or size token classified by a model",
+    )
 
     merge_judged = commands.add_parser(
         "merge-judged", help="merge near-duplicate canonicals accepted by the model (I21)"
@@ -659,6 +665,10 @@ def _merge_keys(args: argparse.Namespace) -> int:
     with session_scope() as session:
         classes = load_attribute_classes(session)
         groups = plan_key_merges(session, classes, section=args.section, limit=args.limit)
+        if args.skip_model_drops:
+            kept = [g for g in groups if not drops_model_classified_tokens(session, classes, g)]
+            print(f"skipped groups that drop model-classified tokens: {len(groups) - len(kept)}")
+            groups = kept
         if groups and not args.dry_run:
             run_id = trace.create_run(
                 session, agent_name="catalog_merge", policy_name="identity_key"

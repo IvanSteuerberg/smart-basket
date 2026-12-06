@@ -435,10 +435,25 @@ def test_classify_variant_tokens_links_flavour_synonyms(db: Session) -> None:
     report = attributes.classify_variant_tokens(db, None, dry_run=False)
 
     assert report.by_rule == 2
-    row = db.execute(
-        text("select normalized_to from variant_attribute where token = 'chocolate'")
-    ).scalar_one()
-    assert row == "sabor:chocolate"
+    rows = dict(db.execute(text("select token, normalized_to from variant_attribute")).all())
+    assert rows == {"chocolate": None, "sabor:chocolate": "chocolate"}
+
+
+def test_normalize_follows_a_chain_of_synonyms() -> None:
+    classes = attributes.AttributeClasses(
+        [
+            Attribute("choco", AttributeClass.IDENTITY, AttributeSource.LLM, "sabor:chocolate"),
+            Attribute(
+                "sabor:chocolate", AttributeClass.IDENTITY, AttributeSource.RULE, "chocolate"
+            ),
+            Attribute("a", AttributeClass.IDENTITY, AttributeSource.LLM, "b"),
+            Attribute("b", AttributeClass.IDENTITY, AttributeSource.LLM, "a"),
+        ]
+    )
+
+    assert classes.normalize("choco") == "chocolate"
+    assert classes.identity_key("choco|sabor:chocolate") == "chocolate"
+    assert classes.normalize("a") in {"a", "b"}
 
 
 @requires_db

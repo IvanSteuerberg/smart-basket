@@ -79,10 +79,15 @@ class AttributeClasses:
         return AttributeClass.IDENTITY if attribute is None else attribute.cls
 
     def normalize(self, token: str) -> str:
-        """The token a classified token maps to (`normalized_to`), or the token itself."""
+        """The token a classified token maps to, following `normalized_to` chains; or itself."""
+        seen = {token}
         attribute = self._attributes.get(token)
-        if attribute is not None and attribute.normalized_to:
-            return attribute.normalized_to
+        while attribute is not None and attribute.normalized_to:
+            if attribute.normalized_to in seen:
+                break
+            token = attribute.normalized_to
+            seen.add(token)
+            attribute = self._attributes.get(token)
         return token
 
     def split(self, variant_key: str) -> list[str]:
@@ -115,7 +120,8 @@ class AttributeClasses:
 
 
 _UNIT_TOKENS: frozenset[str] = frozenset({"formato:peso", "formato:volumen", "formato:unidades"})
-_IDENTITY_PREFIXES: tuple[str, ...] = ("sabor:", "talla:", "tono:", "color:")
+_FLAVOUR_PREFIX = "sabor:"
+_IDENTITY_PREFIXES: tuple[str, ...] = (_FLAVOUR_PREFIX, "talla:", "tono:", "color:")
 # Only words that always mean the amount in the package: «mini», «grande» or «xl» can also be a
 # calibre, a breed or a size of the product itself, so the model decides them with examples.
 _SIZE_WORDS: frozenset[str] = frozenset({"pack", "familiar", "ahorro", "formato_ahorro"})
@@ -424,16 +430,20 @@ def classify_variant_tokens(
     by_rule = len(classified)
 
     remaining: list[str] = []
+    # «sabor:fresa» and «fresa» name the same flavour. The bare form is the more common one in the
+    # catalog and reads better in a canonical name («Yogur — fresa»), so the prefixed form maps
+    # to it and the bare form is identity by rule.
+    for token in pending:
+        bare = token.removeprefix(f"{_FLAVOUR_PREFIX}")
+        if token.startswith(_FLAVOUR_PREFIX) and ":" not in bare and bare in universe:
+            classified[token] = Attribute(
+                token, AttributeClass.IDENTITY, AttributeSource.RULE, normalized_to=bare
+            )
     for token in pending:
         if token in classified:
             continue
-        if ":" not in token and f"sabor:{token}" in universe:
-            classified[token] = Attribute(
-                token,
-                AttributeClass.IDENTITY,
-                AttributeSource.RULE,
-                normalized_to=f"sabor:{token}",
-            )
+        if ":" not in token and f"{_FLAVOUR_PREFIX}{token}" in universe:
+            classified[token] = Attribute(token, AttributeClass.IDENTITY, AttributeSource.RULE)
             by_rule += 1
         else:
             remaining.append(token)
