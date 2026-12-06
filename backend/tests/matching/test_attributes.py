@@ -479,6 +479,20 @@ def test_classify_variant_tokens_drops_invalid_model_synonyms(db: Session) -> No
     }
 
 
+@pytest.mark.parametrize(
+    ("token", "target", "expected"),
+    [
+        ("choco", "sabor:chocolate", True),
+        ("relleno:queso", "sabor:queso", True),
+        ("fresa", "sabor:chocolate", False),
+        ("sin", "sabor:sin", True),
+        ("leche", "sabor:lechuga", False),
+    ],
+)
+def test_a_model_synonym_must_share_the_stem(token: str, target: str, expected: bool) -> None:
+    assert attributes._same_stem(token, target) is expected
+
+
 @requires_db
 @pytest.mark.db
 def test_classify_variant_tokens_keeps_a_valid_model_synonym(db: Session) -> None:

@@ -363,8 +363,19 @@ def _validated_synonym(
         and target != attribute.token
         and target in universe
         and (known is None or known.cls is AttributeClass.IDENTITY)
+        and _same_stem(attribute.token, target)
     )
     return attribute if keeps else replace(attribute, normalized_to=None)
+
+
+def _same_stem(token: str, target: str) -> bool:
+    """«choco» → «sabor:chocolate» is a synonym; «fresa» → «sabor:chocolate» never is.
+
+    Both sides lose their `prefix:` and must share their first five letters (or be equal). A
+    synonym this rejects only keeps two canonicals apart, which is the safe mistake.
+    """
+    left, right = token.rsplit(":", 1)[-1], target.rsplit(":", 1)[-1]
+    return left == right or (len(left) >= 5 and len(right) >= 5 and left[:5] == right[:5])
 
 
 def classify_variant_tokens(
