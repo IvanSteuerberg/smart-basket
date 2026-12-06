@@ -7,6 +7,8 @@ from sqlalchemy import text
 
 from smart_basket import stores
 from smart_basket.agent.catalog_executors import run_catalog_agent
+from smart_basket.agent.catalog_gate import GatedCatalogPolicy, load_auto_tau
+from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
@@ -86,6 +88,12 @@ def _run_catalog_agent_step(settings: Settings) -> None:
     _classify_new_attributes(settings)
     try:
         provider = embedding_provider_from_settings(settings)
+        # A broken LLM configuration degrades to the rule-based path instead of skipping the step.
+        try:
+            llm_provider = provider_from_settings(settings)
+        except LLMError as error:
+            log.warning("catalog agent policy skipped: %s", error)
+            llm_provider = None
         with session_scope() as session:
             embedded_canonicals = embed_missing_canonicals(session, provider)
             embedded_products = embed_missing_products(session, provider)
@@ -95,7 +103,16 @@ def _run_catalog_agent_step(settings: Settings) -> None:
                     refresh_centroids(session, model=provider.model)
             except Exception:
                 log.exception("canonical centroid refresh failed; the catalog agent keeps running")
-            summary = run_catalog_agent(session)
+            if llm_provider is None:
+                summary = run_catalog_agent(session)
+            else:
+                summary = run_catalog_agent(
+                    session,
+                    policy=GatedCatalogPolicy(
+                        LLMVerifiedCatalogPolicy(llm_provider),
+                        tau=load_auto_tau(session),
+                    ),
+                )
     except (LLMError, ValueError) as error:
         log.warning("catalog agent step skipped: %s", error)
         return

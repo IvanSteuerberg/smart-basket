@@ -35,6 +35,11 @@ from smart_basket.agent.catalog_executors import (
     undo_leaf_proposal,
 )
 from smart_basket.agent.catalog_expand import expand_catalog_taxonomy
+from smart_basket.agent.catalog_gate import (
+    GatedCatalogPolicy,
+    audit_auto_assignments,
+    load_auto_tau,
+)
 from smart_basket.agent.catalog_merge import (
     MergeGroup,
     MergeKind,
@@ -107,9 +112,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=None, help="maximum products to process")
     run.add_argument(
         "--policy",
-        choices=("threshold", "llm"),
+        choices=("threshold", "llm", "gated"),
         default="threshold",
-        help="threshold: calibrated cosine; llm: a model verifies the top-k candidates",
+        help=(
+            "threshold: calibrated cosine; llm: a model verifies the top-k candidates; "
+            "gated: the model must pick the top-1 above the stored tau"
+        ),
     )
     run.add_argument(
         "--model",
@@ -264,8 +272,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             _write_json(args.output, summary)
         _print_calibration(summary)
     elif args.command == "run":
-        policy = _llm_policy(args.model) if args.policy == "llm" else None
         with session_scope() as session:
+            policy = None
+            if args.policy == "llm":
+                policy = _llm_policy(args.model)
+            elif args.policy == "gated":
+                policy = GatedCatalogPolicy(_llm_policy(args.model), tau=load_auto_tau(session))
             summary = run_catalog_agent(
                 session,
                 chain_code=args.chain,
@@ -483,7 +495,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                 changed = refresh_centroids(session, canonical_ids, model=provider.model)
                 print(f"canonicals updated: {changed}")
         return 0
-    elif args.command in ("audit-auto", "metrics"):
+    elif args.command == "audit-auto":
+        settings = get_settings()
+        judge = provider_from_settings(settings)
+        if judge is None:
+            raise SystemExit("audit-auto needs LLM_PROVIDER")
+        with session_scope() as session:
+            result = audit_auto_assignments(
+                session,
+                judge,
+                sample=args.sample,
+                window_days=args.window_days,
+                dry_run=args.dry_run,
+            )
+        precision = "n/a" if result.window_precision is None else f"{result.window_precision:.3f}"
+        print(
+            f"audit-auto: sample={result.sample_size}, correct={result.correct}, "
+            f"wrong={result.wrong}, unsure={result.unsure}, "
+            f"window_precision={precision}, "
+            f"tau={result.tau_before:.2f}->{result.tau_after:.2f}"
+        )
+        reports_dir = settings.data_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        payload = dataclasses.asdict(result)
+        payload["day"] = result.day.isoformat()
+        (reports_dir / f"audit-auto-{stamp}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return 0
+    elif args.command == "metrics":
         return _not_implemented(args.command, "E4")
     return 0
 

@@ -33,6 +33,7 @@ from smart_basket.agent.catalog_executors import (
     run_catalog_agent,
     undo_leaf_proposal,
 )
+from smart_basket.agent.catalog_gate import GatedCatalogPolicy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.db.migrate import alembic_config
 from smart_basket.matching.embeddings import (
@@ -896,6 +897,81 @@ def test_run_catalog_agent_applies_a_low_cosine_match_verified_by_the_model(db):
     )
     assert row["canonical_id"] == canonical
     assert row["match_confidence"] == pytest.approx(1 / math.sqrt(1 + 0.88**2), abs=1e-4)
+
+
+def test_run_catalog_agent_sends_a_second_candidate_choice_to_review(db):
+    world = db
+    add_canonical(
+        world,
+        "leche",
+        "Leche entera sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0.5),
+    )
+    add_canonical(
+        world,
+        "leche",
+        "Leche semidesnatada sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0, 0),
+    )
+    product = add_product(
+        world,
+        "L1",
+        "Leche semidesnatada sin lactosa Dia 1 l",
+        chain_category="lacteos",
+        embedding=vector(1, 0.88),
+    )
+    verifier = FakeCatalogVerifier("asignar_canonico:1")
+    policy = GatedCatalogPolicy(
+        LLMVerifiedCatalogPolicy(verifier, model_name="fake-verifier"), tau=0.85
+    )
+
+    summary = run_catalog_agent(world.session, top_k=5, policy=policy)
+
+    assert verifier.calls == 1
+    assert summary["assigned"] == 0
+    assert summary["sent_to_review"] == 1
+    row = (
+        world.session.execute(
+            text("select canonical_id, match_method from chain_product where id = :product"),
+            {"product": product},
+        )
+        .mappings()
+        .one()
+    )
+    assert row["canonical_id"] is None
+    assert row["match_method"] is None
+
+
+def test_a_gated_policy_keeps_the_verifier_floor_and_budgets(db):
+    world = db
+    canonical = add_canonical(
+        world,
+        "leche",
+        "Leche semidesnatada sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0, 0),
+    )
+    add_product(
+        world,
+        "L1",
+        "Leche semidesnatada sin lactosa Dia 1 l",
+        chain_category="lacteos",
+        embedding=vector(1, 0.88),
+    )
+    verifier = FakeCatalogVerifier("asignar_canonico:0")
+    policy = GatedCatalogPolicy(
+        LLMVerifiedCatalogPolicy(verifier, model_name="fake-verifier"), tau=0.6
+    )
+
+    summary = run_catalog_agent(world.session, top_k=5, policy=policy)
+
+    assert summary["assigned"] == 1
+    row = world.session.execute(
+        text("select canonical_id from chain_product where chain_sku = 'L1'")
+    ).scalar_one()
+    assert row == canonical
 
 
 def test_calibrate_thresholds_and_export_audit_sample(db):
