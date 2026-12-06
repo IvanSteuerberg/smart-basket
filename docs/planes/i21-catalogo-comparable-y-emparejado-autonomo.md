@@ -1,6 +1,6 @@
-# Plan de Iteración 22 (`feat/i22-catalogo-comparable`): catálogo comparable entre cadenas y emparejado autónomo
+# Plan de Iteración 21 (`feat/i21-catalogo-comparable`): catálogo comparable entre cadenas y emparejado autónomo
 
-> **Estado:** borrador del 5 de diciembre de 2026, **sin implementar** y con preguntas abiertas (§6). Va **después** de la [Iteración 21](i21-precio-de-referencia-y-respaldo.md). El autor no quiere adelantarla, pero sí un plan con un punto de llegada real: con el catálogo de hoy, la app **no está lista** para usarse. Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md).
+> **Estado:** borrador del 5 de diciembre de 2026, **sin implementar** y con preguntas abiertas (§6). Va **después** de la [Iteración 20](i20-separar-canonicos-y-tamanos.md) y **antes** de la [Iteración 22](i22-precio-de-referencia-y-respaldo.md): el 6 de diciembre el autor la pasó delante por prioridad y renumeró los dos planes (esta era la 22 y la de ofertas la 21). Tiene un punto de llegada real: con el catálogo de hoy, la app **no está lista** para usarse. Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md).
 
 ---
 
@@ -80,7 +80,7 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 
 | Entrega | Contenido |
 |---|---|
-| E0 | Contratos: migración `canonical_merge`, clases de atributo (identidad o preferencia), conjunto de oro congelado con su SHA-256, métricas R1–R7 como comando |
+| E0 | Contratos: migración `0016_canonical_merge`, clases de atributo (identidad o preferencia), conjunto de oro congelado con su SHA-256, métricas R1–R7 como comando |
 | E1 | Clasificación de los atributos de la `variant_key` (reglas y diccionario; el LLM solo para lo que quede sin clasificar) |
 | E2 | Fusión: candidatos, juez, aplicar y deshacer, con dry-run e informe en `DATA_DIR` |
 | E3 | Centroides y búsqueda híbrida en `nearest_canonicals` |
