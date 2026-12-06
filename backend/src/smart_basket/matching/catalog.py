@@ -604,10 +604,16 @@ class SplitRoutes:
     moved: dict[tuple[int, int], int]
     #: `canonical -> merged_into`: a canonical merge was applied over this source.
     merged: dict[int, int] = field(default_factory=dict)
+    #: `product -> canonical`: the live regroup that last moved this product.
+    regrouped: dict[int, int] = field(default_factory=dict)
 
     def follow(self, canonical_id: int, product_id: int, base_unit: str | None) -> int:
-        """The canonical the product belongs to after the splits and merges of `canonical_id`."""
+        """The canonical the product belongs to after the splits, merges and regroups."""
         seen = {canonical_id}
+        regrouped = self.regrouped.get(product_id)
+        if regrouped is not None and regrouped != canonical_id and regrouped not in seen:
+            seen.add(regrouped)
+            canonical_id = regrouped
         while True:
             child = self.moved.get((canonical_id, product_id))
             if child is None and base_unit is not None:
@@ -652,7 +658,19 @@ def split_routes(session: Session) -> SplitRoutes:
             text("select id, merged_into from canonical_product where merged_into is not null")
         )
     }
-    return SplitRoutes(unit_children=unit_children, moved=moved, merged=merged)
+    regrouped = {
+        row.chain_product_id: row.to_canonical_id
+        for row in session.execute(
+            text(
+                "select distinct on (m.chain_product_id) m.chain_product_id, m.to_canonical_id "
+                "from canonical_regroup_move m "
+                "join canonical_regroup r on r.id = m.regroup_id "
+                "where r.undone_at is null "
+                "order by m.chain_product_id, r.id desc"
+            )
+        )
+    }
+    return SplitRoutes(unit_children=unit_children, moved=moved, merged=merged, regrouped=regrouped)
 
 
 def _load_canonicals(session: Session) -> dict[tuple[int, str, str], int]:

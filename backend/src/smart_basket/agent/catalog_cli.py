@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import sys
 from collections.abc import Sequence
@@ -64,6 +65,13 @@ from smart_basket.agent.catalog_merge import (
 )
 from smart_basket.agent.catalog_metrics import CatalogMetrics, Ratio, catalog_metrics
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
+from smart_basket.agent.catalog_regroup import (
+    apply_regroup,
+    load_grouping,
+    plan_regroup,
+    undo_regroup,
+    undo_regroup_run,
+)
 from smart_basket.agent.catalog_split import (
     BroadClass,
     apply_split,
@@ -321,6 +329,26 @@ def build_parser() -> argparse.ArgumentParser:
     undo_merge_target.add_argument("--merge-id", type=int, default=None, help="canonical_merge id")
     undo_merge_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
 
+    regroup_parser = commands.add_parser(
+        "regroup", help="apply a verified product grouping, reversibly (I21)"
+    )
+    regroup_parser.add_argument("--grouping", type=Path, required=True, help="grouping JSON file")
+    regroup_parser.add_argument(
+        "--dry-run", action="store_true", help="plan without writing anything"
+    )
+    regroup_parser.add_argument(
+        "--report", type=Path, default=None, help="write the regroup report"
+    )
+
+    undo_regroup_parser = commands.add_parser(
+        "undo-regroup", help="reverse one applied regroup (I21)"
+    )
+    undo_regroup_target = undo_regroup_parser.add_mutually_exclusive_group(required=True)
+    undo_regroup_target.add_argument(
+        "--regroup-id", type=int, default=None, help="canonical_regroup id"
+    )
+    undo_regroup_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
+
     centroids = commands.add_parser(
         "centroids", help="refresh the canonicals' centroid embeddings (I21)"
     )
@@ -564,6 +592,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _merge_absorb(args)
     elif args.command == "undo-merge":
         return _undo_merge(args)
+    elif args.command == "regroup":
+        return _regroup(args)
+    elif args.command == "undo-regroup":
+        return _undo_regroup(args)
     elif args.command == "classify-attributes":
         settings = get_settings()
         provider = _llm_provider(args, settings)
@@ -1069,6 +1101,108 @@ def _undo_merge(args: argparse.Namespace) -> int:
     retired = [result.merge_id for result in results if result.target_retired]
     if retired:
         print(f"created targets retired: {', '.join(str(merge) for merge in retired)}")
+    return 0
+
+
+def _regroup(args: argparse.Namespace) -> int:
+    """Apply a verified product grouping as a reversible canonical regroup."""
+    settings = get_settings()
+    path = Path(args.grouping)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    source = f"{path.name}#sha256:{digest}"
+    groups = load_grouping(path)
+    report_path = _merge_report_path(args.report, "regroup", settings)
+    with session_scope() as session:
+        plan = plan_regroup(session, groups)
+        run_id: UUID | None = None
+        if not args.dry_run:
+            run_id = trace.create_run(
+                session, agent_name="catalog_regroup", policy_name="verified_grouping"
+            )
+        result = apply_regroup(session, plan, source=source, run_id=run_id, dry_run=args.dry_run)
+        if run_id is not None:
+            _refresh_regroup_centroids(session, plan, result.created)
+            trace.update_run(
+                session,
+                run_id,
+                status="completed",
+                steps_count=len(plan.groups),
+                finished_at=datetime.now(UTC),
+            )
+    payload = {
+        "run_id": str(run_id) if run_id is not None else None,
+        "source": source,
+        "counts": {
+            "groups": len(plan.groups),
+            "moved_products": result.moved_products,
+            "created": len(result.created),
+            "updated": len(result.updated),
+            "retired": len(result.retired),
+        },
+        "rejected": [list(item) for item in plan.rejected],
+        "groups": [
+            {
+                "index": group.index,
+                "target": group.target_canonical_id,
+                "create": group.create,
+                "moved": len(group.moves),
+                "name": group.name,
+            }
+            for group in plan.groups
+        ],
+    }
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    print(
+        f"regroup: groups={len(plan.groups)}, moved={result.moved_products}, "
+        f"created={len(result.created)}, updated={len(result.updated)}, "
+        f"retired={len(result.retired)}, rejected={len(plan.rejected)}"
+    )
+    print(f"report: {report_path}")
+    if run_id is not None:
+        print(f"run_id {run_id}")
+    return 0
+
+
+def _refresh_regroup_centroids(session: Session, plan, created: Sequence[int]) -> None:
+    """Recompute the centroids of the canonicals the regroup touched, if the products say how."""
+    ids = sorted(
+        {
+            group.target_canonical_id
+            for group in plan.groups
+            if group.target_canonical_id is not None
+        }
+        | set(created)
+    )
+    product_ids = [product_id for group in plan.groups for product_id, _ in group.moves]
+    if not ids or not product_ids:
+        return
+    model = session.execute(
+        text(
+            "select embedding_model from chain_product "
+            "where id = any(:ids) and embedding_model is not null "
+            "group by embedding_model order by count(*) desc, embedding_model limit 1"
+        ),
+        {"ids": product_ids},
+    ).scalar_one_or_none()
+    if model is not None:
+        refresh_centroids(session, ids, model=model)
+
+
+def _undo_regroup(args: argparse.Namespace) -> int:
+    """Reverse one regroup or every regroup of a run."""
+    with session_scope() as session:
+        try:
+            if args.regroup_id is not None:
+                results = [undo_regroup(session, args.regroup_id)]
+            else:
+                results = undo_regroup_run(session, UUID(args.run_id))
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    restored = sum(result.products_returned for result in results)
+    print(f"products restored: {restored}")
     return 0
 
 
