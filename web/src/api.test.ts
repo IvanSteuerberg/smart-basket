@@ -394,3 +394,48 @@ describe("catalog filters and new endpoints", () => {
     expect(init.body).toBe(JSON.stringify({ message: "en coche" }));
   });
 });
+
+describe("getCategories", () => {
+  beforeEach(() => {
+    // The category tree is kept in the module: every test starts from a fresh one.
+    vi.resetModules();
+  });
+
+  it("requests the category tree once and shares it", async () => {
+    const tree = { sections: [{ key: "despensa", name: "Despensa", children: [] }] };
+    fetchMock.mockResolvedValue(jsonResponse(tree));
+    const { getCategories } = await import("./api");
+
+    const [first, second] = await Promise.all([getCategories(), getCategories()]);
+    const third = await getCategories(new AbortController().signal);
+
+    expect(first).toEqual(tree);
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/categories");
+  });
+
+  it("asks again after a failed request", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "boom" }, 500));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ sections: [] }));
+    const { getCategories } = await import("./api");
+
+    await expect(getCategories()).rejects.toThrow();
+    await expect(getCategories()).resolves.toEqual({ sections: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops waiting when the caller aborts, without cancelling the shared request", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ sections: [] }));
+    const { getCategories } = await import("./api");
+    const controller = new AbortController();
+
+    const abandoned = getCategories(controller.signal);
+    controller.abort();
+
+    await expect(abandoned).rejects.toBeDefined();
+    await expect(getCategories()).resolves.toEqual({ sections: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

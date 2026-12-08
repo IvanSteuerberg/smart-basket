@@ -37,12 +37,14 @@ const mockCategories: CategoriesResponse = {
           name: "Leche",
           vague: false,
           products: 2,
+          listed: 2,
           children: [
             {
               key: "leche-entera",
               name: "Leche entera",
               base_unit: "l",
               products: 1,
+              listed: 1,
             },
           ],
         },

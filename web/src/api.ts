@@ -21,6 +21,8 @@ export interface LeafCategory {
   name: string;
   base_unit: string;
   products: number;
+  /** Active products the catalog lists under it; the filters hide a category with none. */
+  listed: number;
 }
 
 export interface GroupCategory {
@@ -28,6 +30,7 @@ export interface GroupCategory {
   name: string;
   vague: boolean;
   products: number;
+  listed: number;
   children: LeafCategory[];
 }
 
@@ -565,8 +568,31 @@ export async function getHealth(signal?: AbortSignal): Promise<Health> {
   return (await response.json()) as Health;
 }
 
+let categoriesRequest: Promise<CategoriesResponse> | null = null;
+
+/**
+ * The category tree is large (about 700 kB) and only changes with a deployment, so it is
+ * requested once per page load and shared by every caller. A failed request is forgotten, so the
+ * next call asks again. `signal` only stops waiting: it never cancels the shared request.
+ */
 export function getCategories(signal?: AbortSignal): Promise<CategoriesResponse> {
-  return request<CategoriesResponse>("/api/categories", { signal });
+  if (categoriesRequest === null) {
+    const pending = request<CategoriesResponse>("/api/categories");
+    pending.catch(() => {
+      if (categoriesRequest === pending) categoriesRequest = null;
+    });
+    categoriesRequest = pending;
+  }
+  const shared = categoriesRequest;
+  if (signal === undefined) return shared;
+  return new Promise<CategoriesResponse>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    shared.then(resolve, reject);
+  });
 }
 
 export function searchProducts(query: string, signal?: AbortSignal): Promise<SearchResult[]> {

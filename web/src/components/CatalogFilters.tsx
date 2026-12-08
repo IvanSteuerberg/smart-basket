@@ -230,6 +230,10 @@ export function CatalogFilterFields({
   const visibleSections = categories.filter(
     (candidate) => section === null || candidate.key === section,
   );
+  // A category the catalog lists nothing under would only lead to an empty page; the one in
+  // the URL stays so the selector never shows another value than the filter in force.
+  const offered = (category: { key: string; listed: number }) =>
+    category.listed > 0 || category.key === filters.sub;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -245,10 +249,10 @@ export function CatalogFilterFields({
         >
           <option value="">Todas</option>
           {visibleSections.map((candidate) =>
-            candidate.children.map((group) => (
+            candidate.children.filter(offered).map((group) => (
               <optgroup key={group.key} label={group.name}>
                 <option value={group.key}>{`Todo en ${group.name}`}</option>
-                {group.children.map((leaf) => (
+                {group.children.filter(offered).map((leaf) => (
                   <option key={leaf.key} value={leaf.key}>
                     {leaf.name}
                   </option>
