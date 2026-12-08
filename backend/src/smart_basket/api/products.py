@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from array import array
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
@@ -39,6 +40,9 @@ MAX_PAGE_SIZE = 60
 ALTERNATIVES_LIMIT = 12
 #: The sections summary changes only when the catalog changes; a short TTL avoids rebuilding it.
 SECTIONS_TTL_SECONDS = 60.0
+#: Neither does the order of the whole catalog: a short TTL avoids sorting every product or
+#: canonical again for each page of a listing without search or product filters.
+CATALOG_ORDER_TTL_SECONDS = 60.0
 
 SIZE_ERROR = "El tamaño de la página debe estar entre 1 y 60."
 PAGE_ERROR = "La página debe ser al menos 1."
@@ -70,16 +74,24 @@ chosen as (
 )
 """
 
-#: Active product joined with its chain and chosen zone with a current price.
-_ACTIVE_PRICED_PRODUCT_FROM = """
-from chain_product cp
-join chain ch on ch.id = cp.chain_id
+#: Product joined with its chosen zone and a current price. `{products}` is the relation the
+#: products are read from and `{chain}` the place of the join with their chain, which not every
+#: query reads.
+_PRICED_PRODUCT_FROM_TEMPLATE = """
+from {products} cp
+{chain}
 join chosen cz on cz.chain_id = cp.chain_id
 join chain_product_zone cpz
     on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
 join price_current pc
     on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
 """
+_CHAIN_JOIN = "join chain ch on ch.id = cp.chain_id"
+
+#: Active product joined with its chain and chosen zone with a current price.
+_ACTIVE_PRICED_PRODUCT_FROM = _PRICED_PRODUCT_FROM_TEMPLATE.format(
+    products="chain_product", chain=_CHAIN_JOIN
+)
 
 #: Whether a promotion of the product's chain is active today in the product's chosen zone.
 #: A promotion with rows in `promotion_zone` counts only for those zones; one without rows is
@@ -119,13 +131,30 @@ _PRODUCT_COLUMNS = f"""
     ec.exact_only,
     ({_PROMO_ACTIVE_SQL}) as on_promo
 """
-_PRODUCT_FROM = (
-    _ACTIVE_PRICED_PRODUCT_FROM
-    + """
+#: The effective category of a product: its canonical's one, else its chain category's one.
+_PRODUCT_CATEGORY_JOINS = """
 left join canonical_product canon on canon.id = cp.canonical_id
 left join chain_category ccat on ccat.id = cp.chain_category_id
 join category ec on ec.id = coalesce(canon.category_id, ccat.category_id)
 """
+_PRODUCT_FROM = _ACTIVE_PRICED_PRODUCT_FROM + _PRODUCT_CATEGORY_JOINS
+
+#: The products a listing can show, read before they are joined with prices and categories.
+#: `{restrict}` holds the filters on the product itself and a restriction an index answers, and
+#: `{materialized}` makes the planner read them first and once: it underestimates the join with
+#: the chosen zone and, left to choose, may read the whole catalog or repeat the filters.
+_LISTED_PRODUCTS_CTE = """
+listed_products as {materialized} (
+    select
+        cp.id, cp.chain_id, cp.canonical_id, cp.chain_category_id, cp.name,
+        cp.base_quantity, cp.base_unit, cp.pack_count, cp.dietary_tags, cp.is_active
+    from chain_product cp
+    where cp.is_active {restrict}
+)
+"""
+_LISTED_PRODUCT_FROM = (
+    _PRICED_PRODUCT_FROM_TEMPLATE.format(products="listed_products", chain=_CHAIN_JOIN)
+    + _PRODUCT_CATEGORY_JOINS
 )
 
 _ORDERS = {
@@ -382,17 +411,54 @@ def search_params(
     return query, category_ids
 
 
-def _search_sql(query: tuple[str, ...], category_ids: list[int]) -> str | None:
-    """Every word in the product name, or a match of `q` against the category's forms."""
-    if not query:
-        return None
-    name_parts = [f"{_FOLDED_NAME} ~ :q_word_{index}" for index in range(len(query))]
+#: The categories a query names, with every category below them.
+_QUERY_CATEGORIES_SQL = (
+    "select descendant_id from category_closure where ancestor_id = any(:q_categories)"
+)
+
+
+def _name_match_sql(query: tuple[str, ...]) -> str:
+    """Every word of the query in the folded product name."""
+    return " and ".join(f"{_FOLDED_NAME} ~ :q_word_{index}" for index in range(len(query)))
+
+
+def _search_restriction(query: tuple[str, ...], category_ids: list[int]) -> str:
+    """Condition on `cp`: every word in the product name, or `q` naming the product's category.
+
+    A query naming a group ("lacteos") matches the products of every leaf below it. That side
+    and the name are two index scans joined by a union: an `or` of both would read every product.
+    """
     if not category_ids:
-        return f"({' and '.join(name_parts)})"
-    # A query naming a group ("lacteos") matches the products of every leaf below it.
+        return f"({_name_match_sql(query)})"
     return (
-        f"(({' and '.join(name_parts)}) or ec.id in (select descendant_id from category_closure "
-        "where ancestor_id = any(:q_categories)))"
+        "cp.id in (select cp.id from chain_product cp"
+        f" where cp.is_active and ({_name_match_sql(query)})"
+        f" union all {_products_in_categories_sql(_QUERY_CATEGORIES_SQL)})"
+    )
+
+
+def _products_in_categories_sql(categories: str) -> str:
+    """Ids of the active products whose effective category is one of `categories` (a query)."""
+    return (
+        "select cp.id from chain_product cp where cp.is_active and cp.canonical_id in ("
+        f"select canon.id from canonical_product canon where canon.category_id in ({categories}))"
+        " union all"
+        " select cp.id from chain_product cp where cp.is_active and cp.canonical_id is null"
+        " and cp.chain_category_id in ("
+        f"select ccat.id from chain_category ccat where ccat.category_id in ({categories}))"
+    )
+
+
+def _taxonomy_categories(
+    session: Session, taxonomy: Sequence[str], params: Mapping[str, Any]
+) -> set[int] | None:
+    """Ids of the categories under the section and category asked for; None without either."""
+    if not taxonomy:
+        return None
+    return set(
+        session.execute(
+            text(f"select ec.id from category ec where {' and '.join(taxonomy)}"), params
+        ).scalars()
     )
 
 
@@ -510,16 +576,13 @@ def _private_label_condition(private_label: bool, brands: Brands, params: dict[s
     return clause if private_label else f"not {clause}"
 
 
-def _product_conditions(
+def _own_conditions(
     filters: CatalogFilters,
     brands: Brands,
     params: dict[str, Any],
 ) -> list[str]:
-    """SQL conditions for the product-level catalog filters (aliases cp, ch, cz, pc, ec)."""
+    """SQL conditions of the filters that read nothing but the product itself (alias cp)."""
     conditions: list[str] = []
-    if filters.chains:
-        params["chains"] = sorted(filters.chains)
-        conditions.append("ch.code = any(:chains)")
     if filters.brand:
         conditions.append(_brand_condition(filters.brand, brands, params))
     if filters.private_label is not None:
@@ -527,6 +590,15 @@ def _product_conditions(
     if filters.dietary:
         params["dietary"] = list(filters.dietary)
         conditions.append("cp.dietary_tags @> cast(:dietary as text[])")
+    return conditions
+
+
+def _joined_conditions(filters: CatalogFilters, params: dict[str, Any]) -> list[str]:
+    """SQL conditions of the filters on the chain, promotions and price (ch, cz, pc, ec)."""
+    conditions: list[str] = []
+    if filters.chains:
+        params["chains"] = sorted(filters.chains)
+        conditions.append("ch.code = any(:chains)")
     if filters.on_promo is not None:
         conditions.append(
             f"({_PROMO_ACTIVE_SQL})" if filters.on_promo else f"not ({_PROMO_ACTIVE_SQL})"
@@ -538,6 +610,15 @@ def _product_conditions(
         params["max_price"] = filters.max_price
         conditions.append("pc.price <= :max_price")
     return conditions
+
+
+def _product_conditions(
+    filters: CatalogFilters,
+    brands: Brands,
+    params: dict[str, Any],
+) -> list[str]:
+    """SQL conditions for the product-level catalog filters (aliases cp, ch, cz, pc, ec)."""
+    return [*_own_conditions(filters, brands, params), *_joined_conditions(filters, params)]
 
 
 def _category_id(session: Session, key: str, error: str) -> int:
@@ -631,6 +712,101 @@ class SectionsCache:
 default_sections_cache = SectionsCache()
 
 
+def _catalog_order_sql(order: str) -> str:
+    """Id and category of every listed product, in the order of `_ORDERS[order]`."""
+    select = _CHAIN_ZONE + "select cp.id, ec.id as category_id" + _PRODUCT_FROM
+    if order != "popular":
+        return f"{select} where cp.is_active order by {_ORDERS[order]}"
+    # The same order as `_ORDERS["popular"]`, with the chains of each canonical counted once
+    # for the whole catalog instead of once per product.
+    return (
+        f"{select} left join (select cp2.canonical_id, count(distinct cp2.chain_id) as chains"
+        " from chain_product cp2 where cp2.is_active and cp2.canonical_id is not null"
+        " group by cp2.canonical_id) sold on sold.canonical_id = cp.canonical_id"
+        " where cp.is_active order by coalesce(sold.chains, 0) desc, pc.price, cp.name, cp.id"
+    )
+
+
+class CatalogOrderCache:
+    """Every row of a whole listing in each sort order, reused for `ttl_seconds`.
+
+    An entry holds the id and the category of every listed row (product or canonical) in the
+    order of one sort. A page without search or product filters is a slice of it, narrowed to
+    the categories of the section, so only the rows of the page are read from the database.
+    Tests call `reset` between databases.
+    """
+
+    def __init__(
+        self,
+        ttl_seconds: float = CATALOG_ORDER_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[float, array[int], array[int]]] = {}
+
+    def page(
+        self,
+        sort: str,
+        load: Callable[[], Iterable[tuple[int, int]]],
+        categories: Collection[int] | None,
+        offset: int,
+        size: int,
+    ) -> tuple[list[int], int]:
+        """Ids of one page in the order of `sort`, and how many rows the listing has.
+
+        `load` returns the (id, category) pairs of the whole listing in order; it runs when the
+        entry is missing or older than the TTL. `categories` keeps the rows of those categories.
+        """
+        # The lock is held while loading so that concurrent requests sort the catalog once.
+        with self._lock:
+            entry = self._entries.get(sort)
+            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+                ids, category_ids = array("q"), array("q")
+                for row_id, category_id in load():
+                    ids.append(row_id)
+                    category_ids.append(category_id)
+                entry = (self._clock(), ids, category_ids)
+                self._entries[sort] = entry
+        _, ids, category_ids = entry
+        if categories is None:
+            return list(ids[offset : offset + size]), len(ids)
+        listed = [
+            row_id
+            for row_id, category_id in zip(ids, category_ids, strict=True)
+            if category_id in categories
+        ]
+        return listed[offset : offset + size], len(listed)
+
+    def reset(self) -> None:
+        """Forget every cached order; tests call it between databases."""
+        with self._lock:
+            self._entries.clear()
+
+
+default_product_order_cache = CatalogOrderCache()
+
+
+def ranked_page(
+    session: Session, page_sql: str, params: Mapping[str, Any], offset: int, size: int
+) -> tuple[list[int], int]:
+    """Ids of one page of `page_sql` and the `total` its rows carry.
+
+    `page_sql` returns `id` and `total` (the size of the whole listing) with `limit :size offset
+    :offset`. A page past the end carries no row to read the total from, so the first row is
+    asked for instead.
+    """
+    statement = text(page_sql)
+    rows = session.execute(statement, {**params, "size": size, "offset": offset}).all()
+    if rows:
+        return [row.id for row in rows], rows[0].total
+    if offset == 0:
+        return [], 0
+    first = session.execute(statement, {**params, "size": 1, "offset": 0}).first()
+    return [], first.total if first is not None else 0
+
+
 # Routes --------------------------------------------------------------------
 
 
@@ -713,58 +889,90 @@ def products(
 
     brands = brands_for(session)
     params: dict[str, Any] = {}
-    conditions = _taxonomy_conditions(section_id, category_id, params)
+    taxonomy = _taxonomy_conditions(section_id, category_id, params)
     query, category_ids = search_params(q, search_forms_for(session), params)
-    search = _search_sql(query, category_ids)
-    if search is not None:
-        conditions.append(search)
-    conditions.extend(
-        _product_conditions(
-            CatalogFilters(
-                chains=chains_set,
-                brand=(brand or "").strip() or None,
-                private_label=private_label,
-                dietary=tuple(_split_values(dietary)),
-                on_promo=on_promo,
-                min_price=min_price,
-                max_price=max_price,
-            ),
-            brands,
-            params,
-        )
+    brand_name = (brand or "").strip() or None
+    filters = CatalogFilters(
+        chains=chains_set,
+        brand=brand_name,
+        private_label=private_label,
+        dietary=tuple(_split_values(dietary)),
+        on_promo=on_promo,
+        min_price=min_price,
+        max_price=max_price,
     )
-    where = "".join(f" and {condition}" for condition in conditions)
-    if query:
-        rank = _relevance_rank_sql(("cp.name", "canon.name"), bool(category_ids))
-        secondary = _ORDERS["popular"] if sort == "relevance" else _ORDERS[sort]
-        order_clause = f"{rank}, {secondary}"
+    own_conditions = _own_conditions(filters, brands, params)
+    joined_conditions = _joined_conditions(filters, params)
+    # Without a search, relevance is popularity.
+    order = "popular" if sort == "relevance" else sort
+    order_clause = _ORDERS[order]
+    offset = (page - 1) * size
+    if not query and not own_conditions and not joined_conditions:
+        # Nothing but the section narrows the listing: a slice of the cached catalog order.
+        ids, total = default_product_order_cache.page(
+            order,
+            lambda: session.execute(text(_catalog_order_sql(order))),
+            _taxonomy_categories(session, taxonomy, params),
+            offset,
+            size,
+        )
     else:
-        order_clause = _ORDERS["popular"] if sort == "relevance" else _ORDERS[sort]
-    page_params = {**params, "size": size, "offset": (page - 1) * size}
-    rows = (
-        session.execute(
-            text(
-                _CHAIN_ZONE
-                + "select "
-                + _PRODUCT_COLUMNS
-                + _PRODUCT_FROM
-                + " where cp.is_active"
-                + where
-                + " order by "
-                + order_clause
-                + " limit :size offset :offset"
-            ),
-            page_params,
+        if query:
+            rank = _relevance_rank_sql(("cp.name", "canon.name"), bool(category_ids))
+            order_clause = f"{rank}, {order_clause}"
+        # The search and the filters on the product itself are checked while reading the
+        # products, so the indexes on the name answer them and they run once per product.
+        if query:
+            restrict = f" and {_search_restriction(query, category_ids)}"
+        elif taxonomy and not brand_name:
+            # Only narrows what is read: the section is checked again below. A brand is more
+            # selective than a section and has its own index.
+            in_categories = _products_in_categories_sql(
+                f"select ec.id from category ec where {' and '.join(taxonomy)}"
+            )
+            restrict = f" and cp.id in ({in_categories})"
+        else:
+            restrict = ""
+        restrict += "".join(f" and {condition}" for condition in own_conditions)
+        where = "".join(f" and {condition}" for condition in [*taxonomy, *joined_conditions])
+        ids, total = ranked_page(
+            session,
+            _CHAIN_ZONE
+            + ","
+            + _LISTED_PRODUCTS_CTE.format(
+                materialized="materialized" if restrict else "", restrict=restrict
+            )
+            + "select cp.id, count(*) over () as total"
+            + _LISTED_PRODUCT_FROM
+            + " where cp.is_active"
+            + where
+            + " order by "
+            + order_clause
+            + " limit :size offset :offset",
+            params,
+            offset,
+            size,
         )
-        .mappings()
-        .all()
-    )
-    total = session.execute(
-        text(_CHAIN_ZONE + "select count(*)" + _PRODUCT_FROM + " where cp.is_active" + where),
-        params,
-    ).scalar_one()
+
+    rows = {}
+    if ids:
+        rows = {
+            row["id"]: row
+            for row in session.execute(
+                text(
+                    _CHAIN_ZONE
+                    + "select "
+                    + _PRODUCT_COLUMNS
+                    + _PRODUCT_FROM
+                    + " where cp.is_active and cp.id = any(:ids)"
+                ),
+                {"ids": ids},
+            ).mappings()
+        }
     return ProductsResponse(
-        items=[_to_product(row, brands) for row in rows],
+        # The page and its rows are read in two statements (and the catalog order may be a
+        # minute old): a product that stopped being listed in between has no row.
+        items=[_to_product(rows[product_id], brands) for product_id in ids if product_id in rows],
         total=total,
         page=page,
         size=size,

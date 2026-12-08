@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from smart_basket.config import Settings
 
 from smart_basket.matching.attributes import load_attribute_classes
+from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.names import canonical_name, name_match, variant_key
 from smart_basket.matching.rules import Candidate, Section, decide
 from smart_basket.preprocessor import Preprocessor
@@ -247,7 +248,8 @@ def load_products(session: Session) -> list[Product]:
         for row in session.execute(
             text(
                 "select cp.id, cp.chain_sku, cp.name, cp.canonical_id, cp.match_method, "
-                "  cp.chain_category_id, cc.category_id, cp.base_unit "
+                "  cp.chain_category_id, cc.category_id, "
+                "  coalesce(cp.stated_unit, cp.base_unit) as base_unit "
                 "from chain_product cp "
                 "left join chain_category cc on cc.id = cp.chain_category_id "
                 "where cp.is_active order by cp.id"
@@ -279,6 +281,9 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
 
     for product in products:
         if product.match_method in PROTECTED_METHODS:
+            unchanged += 1
+            continue
+        if routes.pinned(product.id, product.canonical_id):
             unchanged += 1
             continue
         # A pending review is decided again: a better rule or seed may now resolve it.
@@ -313,7 +318,7 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
         keys = tuple(classes.split(classes.identity_key(variant_key(keys))))
         name = canonical_name(leaf.name, keys, variant_names)
         key = (leaf.id, name, variant_key(keys))
-        canonical_id = canonical_ids.get(key)
+        canonical_id = routes.known(key, canonical_ids)
         if canonical_id is None:
             changed = True
             if not dry_run:
@@ -322,6 +327,12 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
         else:
             canonical_id = routes.follow(canonical_id, product.id, product.base_unit)
             changed = canonical_id != product.canonical_id
+            if changed and canonical_id in routes.regroup_canonicals:
+                # A regroup narrowed this canonical below what a rule key can tell apart
+                # («chocolate negro» became «chocolate negro 85 %»): the gated catalog agent
+                # places the product, not its name.
+                unchanged += 1
+                continue
         if changed:
             assigned += 1
             if not dry_run:
@@ -344,6 +355,8 @@ def run(session: Session, *, dry_run: bool = False) -> MatchResult:
     review_items = (
         pending_reviews(session, sections) if not dry_run else _merge(reviews_before, planned)
     )
+    if not dry_run:
+        sync_comparable_sizes(session)
     summary = MatchSummary(
         products=len(products), assigned=assigned, review=review, unchanged=unchanged
     )
@@ -411,7 +424,8 @@ def import_decisions(
     rows = (
         session.execute(
             text(
-                "select cp.id, cp.name, ch.code, cp.chain_sku, cp.base_unit "
+                "select cp.id, cp.name, ch.code, cp.chain_sku, "
+                "  coalesce(cp.stated_unit, cp.base_unit) as base_unit, cp.canonical_id "
                 "from chain_product cp "
                 "join chain ch on ch.id = cp.chain_id"
             )
@@ -421,6 +435,7 @@ def import_decisions(
     )
     names_by_id = {row["id"]: row["name"] for row in rows}
     units_by_id = {row["id"]: row["base_unit"] for row in rows}
+    current_by_id = {row["id"]: row["canonical_id"] for row in rows}
     routes = split_routes(session)
     products_by_sku = {(row["code"], row["chain_sku"]): (row["id"], row["name"]) for row in rows}
     canonical_ids = _load_canonicals(session)
@@ -471,12 +486,17 @@ def import_decisions(
         keys = tuple(classes.split(classes.identity_key(variant_key(keys))))
         name = canonical_name(leaf.name, keys, variant_names)
         key = (leaf.id, name, variant_key(keys))
-        canonical_id = canonical_ids.get(key)
-        if canonical_id is None:
-            canonical_id = _insert_canonical(session, leaf, name, key[2])
-            canonical_ids[key] = canonical_id
-        # A split child is the same product the human chose, in another unit or segment.
-        canonical_id = routes.follow(canonical_id, product_id, units_by_id[product_id])
+        current = current_by_id[product_id]
+        if routes.pinned(product_id, current):
+            # A decision in the file is older than the regroup that grouped this product.
+            canonical_id = current
+        else:
+            canonical_id = routes.known(key, canonical_ids)
+            if canonical_id is None:
+                canonical_id = _insert_canonical(session, leaf, name, key[2])
+                canonical_ids[key] = canonical_id
+            # A split child is the same product the human chose, in another unit or segment.
+            canonical_id = routes.follow(canonical_id, product_id, units_by_id[product_id])
         _assign(session, product_id, canonical_id, 1.0, method="review")
         session.execute(
             text(
@@ -606,6 +626,37 @@ class SplitRoutes:
     merged: dict[int, int] = field(default_factory=dict)
     #: `product -> canonical`: the live regroup that last moved this product.
     regrouped: dict[int, int] = field(default_factory=dict)
+    #: `natural key -> canonical`: the key a live regroup renamed this canonical away from.
+    renamed: dict[tuple[int, str, str], int] = field(default_factory=dict)
+
+    #: Canonicals a live regroup created or renamed: their products were grouped one by one.
+    regroup_canonicals: frozenset[int] = frozenset()
+
+    def pinned(self, product_id: int, canonical_id: int | None) -> bool:
+        """Whether a live regroup decided where this matched product is.
+
+        A regroup applies a grouping verified product by product, so neither the name rules nor
+        a decision re-applied from the file may move its products or open a canonical for them:
+        the regroup renamed the canonicals, and the rules would rebuild the old ones next to
+        them. Undoing the regroup lifts the pin.
+        """
+        if canonical_id is None or canonical_id in self.merged:
+            return False
+        return product_id in self.regrouped or canonical_id in self.regroup_canonicals
+
+    def known(
+        self, key: tuple[int, str, str], canonical_ids: dict[tuple[int, str, str], int]
+    ) -> int | None:
+        """The canonical a natural key names, before following the routes; None if it is new.
+
+        A regroup renames the canonicals it keeps, so the key the rules derive for a new product
+        no longer finds them and would open a twin with the old name. The key a regroup replaced
+        wins over a canonical that carries it today, because the rules still speak the old names.
+        """
+        canonical_id = self.renamed.get(key)
+        if canonical_id is None:
+            canonical_id = canonical_ids.get(key)
+        return canonical_id
 
     def follow(self, canonical_id: int, product_id: int, base_unit: str | None) -> int:
         """The canonical the product belongs to after the splits, merges and regroups."""
@@ -627,7 +678,9 @@ class SplitRoutes:
                 seen.add(target)
                 canonical_id = target
                 continue
-            return canonical_id
+            # A unit child merged back into its source ends the walk on the retired child:
+            # the live canonical is the one it was merged into.
+            return canonical_id if target is None else target
 
 
 def split_routes(session: Session) -> SplitRoutes:
@@ -670,7 +723,31 @@ def split_routes(session: Session) -> SplitRoutes:
             )
         )
     }
-    return SplitRoutes(unit_children=unit_children, moved=moved, merged=merged, regrouped=regrouped)
+    # The oldest live regroup wins: the rules derive the key the canonical had before any of them.
+    renamed: dict[tuple[int, str, str], int] = {}
+    regroup_canonicals: set[int] = set()
+    for row in session.execute(
+        text(
+            "select c.canonical_id, c.action, c.old_category_id, c.old_name, c.old_variant_key "
+            "from canonical_regroup_canonical c "
+            "join canonical_regroup r on r.id = c.regroup_id "
+            "where r.undone_at is null and c.action in ('created', 'updated') "
+            "order by r.id, c.canonical_id"
+        )
+    ):
+        regroup_canonicals.add(row.canonical_id)
+        if row.action == "updated":
+            renamed.setdefault(
+                (row.old_category_id, row.old_name, row.old_variant_key), row.canonical_id
+            )
+    return SplitRoutes(
+        unit_children=unit_children,
+        moved=moved,
+        merged=merged,
+        regrouped=regrouped,
+        renamed=renamed,
+        regroup_canonicals=frozenset(regroup_canonicals),
+    )
 
 
 def _load_canonicals(session: Session) -> dict[tuple[int, str, str], int]:

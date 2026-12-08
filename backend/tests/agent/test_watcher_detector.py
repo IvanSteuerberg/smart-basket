@@ -1020,7 +1020,7 @@ def test_collect_deduplicates_orders_filters_and_truncates(session):
         products_seen=500,
     )
 
-    observations = collect_watcher_observations(session, settings())
+    observations = collect_watcher_observations(session, settings(), now=NOW)
     keys = [
         (observation.kind.value, observation.chain_id, observation.product_id or 0)
         for observation in observations
@@ -1038,9 +1038,9 @@ def test_collect_deduplicates_orders_filters_and_truncates(session):
         if previous.kind is current.kind and previous.severity is current.severity:
             assert abs(previous.delta_pct or 0) >= abs(current.delta_pct or 0)
 
-    assert len(collect_watcher_observations(session, settings(), limit=2)) == 2
+    assert len(collect_watcher_observations(session, settings(), limit=2, now=NOW)) == 2
 
-    carrefour = collect_watcher_observations(session, settings(), chain_code="carrefour")
+    carrefour = collect_watcher_observations(session, settings(), chain_code="carrefour", now=NOW)
     assert carrefour
     assert {observation.chain_code for observation in carrefour} == {"carrefour"}
 
@@ -1072,7 +1072,7 @@ def test_collect_orders_market_kinds_before_higher_severity_catalog_outliers(ses
     )
     price(session, spike, ids["z_dia"], "11.60", "11.6000")
 
-    observations = collect_watcher_observations(session, settings())
+    observations = collect_watcher_observations(session, settings(), now=NOW)
     kinds = [observation.kind for observation in observations]
     spike_observation = observations[kinds.index(WatcherObservationKind.PRICE_SPIKE)]
     outlier_observation = observations[kinds.index(WatcherObservationKind.UNIT_PRICE_OUTLIER)]

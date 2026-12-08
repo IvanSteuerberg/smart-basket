@@ -12,6 +12,7 @@ import math
 import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 import pytest
 from alembic import command
@@ -813,33 +814,43 @@ def test_run_catalog_agent_never_assigns_across_variants(db):
     assert canonical is None
 
 
-def test_run_catalog_agent_keeps_the_products_base_unit(db):
+def test_run_catalog_agent_places_a_product_in_a_canonical_of_another_unit(db):
     world = db
-    litre = add_canonical(world, "leche", "Leche entera", base_unit="l", embedding=vector(0.6, 0.8))
-    add_canonical(world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0))
+    by_weight = add_canonical(world, "leche", "Mayonesa", base_unit="kg", embedding=vector(1, 0, 0))
     product = add_product(
         world,
         "L1",
-        "Leche entera 1 l",
+        "Mayonesa 430 g (450 ml)",
         chain_category="lacteos",
         base_unit="l",
         embedding=vector(1, 0, 0),
     )
+    world.session.execute(
+        text("update chain_product set base_quantity = 0.45 where id = :product"),
+        {"product": product},
+    )
 
     summary = run_catalog_agent(world.session, tau_high=0.5, top_k=5)
 
+    # The unit a chain states never hides the canonical of the product (decision 0029), and
+    # the product is compared in the unit of its canonical when it states it.
     assert summary["assigned"] == 1
-    canonical_id = world.session.execute(
-        text("select canonical_id from chain_product where id = :product"),
+    row = world.session.execute(
+        text(
+            "select canonical_id, base_quantity, base_unit, stated_quantity, stated_unit "
+            "from chain_product where id = :product"
+        ),
         {"product": product},
-    ).scalar_one()
-    assert canonical_id == litre
+    ).one()
+    assert tuple(row) == (by_weight, Decimal("0.4300"), "kg", Decimal("0.4500"), "l")
 
 
-def test_send_to_review_suggests_only_canonicals_of_the_products_base_unit(db):
+def test_send_to_review_suggests_canonicals_of_any_unit(db):
     world = db
     litre = add_canonical(world, "leche", "Leche entera", base_unit="l", embedding=vector(0.6, 0.8))
-    add_canonical(world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0))
+    kilo = add_canonical(
+        world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0)
+    )
     product = add_product(
         world,
         "L1",
@@ -859,7 +870,7 @@ def test_send_to_review_suggests_only_canonicals_of_the_products_base_unit(db):
         text("select candidates from match_review where chain_product_id = :product"),
         {"product": product},
     ).scalar_one()
-    assert [candidate["canonical_id"] for candidate in candidates] == [litre]
+    assert {candidate["canonical_id"] for candidate in candidates} == {litre, kilo}
 
 
 def test_run_catalog_agent_applies_a_low_cosine_match_verified_by_the_model(db):

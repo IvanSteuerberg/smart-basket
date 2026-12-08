@@ -115,6 +115,25 @@ def test_units_of_a_weighed_product_use_the_default_quantity():
     assert packs(option) == [(1, 6)]
 
 
+def test_units_of_a_weighed_product_ignore_the_packs_sized_only_by_count():
+    counted = product(1, 10, "0.60", "1", BaseUnit.UD)
+    weighed = product(2, 10, "0.95", "1", BaseUnit.L)
+    option = cover(Line("m", 10, D(1), Unit.UD, default_quantity=D(1)), [counted, weighed])
+    assert option.rule is CoverRule.COVER
+    assert packs(option) == [(2, 1)]
+
+
+def test_a_line_without_quantity_takes_the_lowest_price_per_kilo_around_the_usual_pack():
+    # "atún" with packs of 156 g as the usual purchase: the band runs from 125 g to 234 g.
+    line = Line("a", 10, D(1), Unit.UD, default_quantity=D("0.156"))
+    tin = product(1, 10, "0.95", "0.052")
+    can = product(2, 10, "2.09", "0.195")
+    assert packs(cover(line, [tin, can])) == [(2, 1)]  # 10.72 €/kg against 18.27 €/kg
+    # Small tins that are cheaper per kilo still win, as many as reach the usual quantity.
+    bargain = product(3, 10, "0.50", "0.08")
+    assert packs(cover(line, [tin, can, bargain])) == [(3, 2)]
+
+
 def test_units_without_default_quantity_buy_that_many_cheapest_packs():
     small = product(1, 10, "1.10", "0.25")
     big = product(2, 10, "2.50", "1")

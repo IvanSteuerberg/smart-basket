@@ -376,3 +376,58 @@ def test_canonicals_validation_errors(client, catalog: Catalog):
         response = client.get("/api/canonicals", params=params)
         assert response.status_code == 422, params
         assert isinstance(response.json()["detail"], str), params
+
+
+def test_a_product_in_another_unit_never_sets_the_unit_price_of_its_canonical(
+    client, session: Session, catalog: Catalog
+):
+    chain_id = _scalar(session, "select id from chain where code = 'mercadona'")
+    zone_id = _scalar(
+        session,
+        "select z.id from zone z join chain c on c.id = z.chain_id"
+        " where c.code = 'mercadona' and z.kind = 'warehouse' order by z.id limit 1",
+    )
+    manzana_cat = _chain_category(session, chain_id, "T-MANZANA", "manzana")
+    manzana_canon = _canonical(session, "manzana", "Manzana Golden")
+    common = {"chain_id": chain_id, "chain_category_id": manzana_cat, "zone_id": zone_id}
+    _product(
+        session,
+        sku="manzana-kilo",
+        name="Manzana Golden bolsa",
+        price="3.00",
+        quantity="1.5",
+        unit="kg",
+        canonical_id=manzana_canon,
+        **common,
+    )
+    # Sold by the piece and nothing in its name says its weight: it keeps its own unit, and
+    # its price per piece is lower than any price per kilo.
+    _product(
+        session,
+        sku="manzana-unidad",
+        name="Manzana Golden unidad",
+        price="0.40",
+        quantity="1",
+        unit="ud",
+        canonical_id=manzana_canon,
+        **common,
+    )
+    session.flush()
+
+    detail = client.get(f"/api/canonicals/{manzana_canon}").json()
+
+    assert detail["base_unit"] == "kg"
+    assert detail["from_unit_price"] == "2"
+    assert detail["from_price"] == "0.4"
+    assert [product["name"] for product in detail["products"]] == [
+        "Manzana Golden bolsa",
+        "Manzana Golden unidad",
+    ]
+
+    listing = client.get("/api/canonicals", params={"category": "fruta", "sort": "unit_price"})
+    items = listing.json()["items"]
+    manzana = next(item for item in items if item["name"] == "Manzana Golden")
+    assert (manzana["from_unit_price"], manzana["base_unit"]) == ("2", "kg")
+    assert manzana["product_count"] == 2
+    # Plátano costs 1,20 €/kg: the 0,40 €/ud of the loose apple does not put Manzana first.
+    assert [item["name"] for item in items] == ["Plátano de Canarias", "Manzana Golden"]

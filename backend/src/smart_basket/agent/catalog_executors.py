@@ -55,6 +55,7 @@ from smart_basket.agent.core import (
     RunResult,
 )
 from smart_basket.matching.catalog import PROTECTED_METHODS, SplitRoutes, split_routes
+from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.embeddings import (
     cluster_unmatched_products,
     nearest_canonicals_hybrid,
@@ -185,7 +186,6 @@ def run_catalog_agent(
                         row["embedding"],
                         row["name"],
                         model=row["embedding_model"],
-                        base_unit=row["base_unit"],
                         top_k=top_k,
                     )
                     if attributes_compatible(row["name"], match.name, match.variant_key)
@@ -432,7 +432,7 @@ class _DbAssignCanonical:
         if self._routes is None:
             self._routes = split_routes(self.session)
         unit = self.session.execute(
-            text("select base_unit from chain_product where id = :product"),
+            text("select coalesce(stated_unit, base_unit) from chain_product where id = :product"),
             {"product": product_id},
         ).scalar_one_or_none()
         return self._routes.follow(canonical_id, product_id, unit)
@@ -532,6 +532,8 @@ class _DbAssignCanonical:
                 ),
                 {"product": payload["product_id"]},
             )
+            # The canonical may be compared in another measure than the product states.
+            sync_comparable_sizes(self.session, products=[payload["product_id"]])
             if canonical_name is None:
                 canonical_name = self.session.execute(
                     text("select name from canonical_product where id = :canonical"),
@@ -714,6 +716,7 @@ class _DbProposeNewLeaf:
                     "products": json.dumps(products),
                 },
             ).scalar_one()
+            sync_comparable_sizes(self.session, products=products)
         record = {
             "proposal_id": proposal_id,
             "cluster_id": payload["cluster_id"],
@@ -804,7 +807,7 @@ class _DbSendToReview:
     def _suggestions(self, product_id: int) -> list[dict[str, Any]]:
         row = self.session.execute(
             text(
-                "select name, base_unit, embedding::real[] as embedding, embedding_model "
+                "select name, embedding::real[] as embedding, embedding_model "
                 "from chain_product where id = :product"
             ),
             {"product": product_id},
@@ -823,7 +826,6 @@ class _DbSendToReview:
                 row.embedding,
                 row.name,
                 model=row.embedding_model,
-                base_unit=row.base_unit,
                 top_k=DEFAULT_TOP_K,
             )
         ]

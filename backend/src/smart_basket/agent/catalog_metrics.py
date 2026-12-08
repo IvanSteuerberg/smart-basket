@@ -145,7 +145,6 @@ def _r4(
                 product["embedding"],
                 product["name"],
                 model=product["embedding_model"],
-                base_unit=product["base_unit"],
                 top_k=8,
             )
             ranked = [match.canonical_id for match in matches]

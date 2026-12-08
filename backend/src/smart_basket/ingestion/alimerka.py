@@ -113,27 +113,22 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
         brand = _clean_text(brand_match.group(1)) if brand_match else ""
         # Include brand in name if it's not already mentioned (helps canonical matching).
         name = _format_name(raw_name, brand)
-        base_quantity, base_unit, pack_count = parse_dia_size(name)
-
         ppu: Decimal | None = None
+        printed_unit: str | None = None
         up_match = _UNIT_PRICE_RE.search(chunk)
         if up_match is not None:
             ppu = _decimal(up_match.group(1), PER_UNIT_STEP)
-            unit_raw = up_match.group(2).strip().lower()
-            if base_quantity is None and ppu is not None and ppu > 0:
-                inferred_unit = None
-                if unit_raw in ("kg", "kilo", "kilos"):
-                    inferred_unit = "kg"
-                elif unit_raw in ("l", "lt", "litro", "litros"):
-                    inferred_unit = "l"
-                elif unit_raw in ("ud", "uds", "unidad", "unidades"):
-                    inferred_unit = "ud"
-                if inferred_unit is not None:
-                    inferred_qty = (price / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-                    if inferred_qty > 0:
-                        base_quantity, base_unit = inferred_qty, inferred_unit
+            printed_unit = _PRINTED_UNITS.get(up_match.group(2).strip().lower())
+        base_quantity, base_unit, pack_count = alimerka_size(name, price, ppu, printed_unit)
+        if base_quantity is None and ppu is not None and ppu > 0 and printed_unit is not None:
+            inferred_qty = (price / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            if inferred_qty > 0:
+                base_quantity, base_unit = inferred_qty, printed_unit
         if base_quantity is None or base_unit is None:
             base_quantity, base_unit = None, None
+        elif ppu is not None and printed_unit != base_unit:
+            # Printed per unit (`0,54 €/ud`) for a size in litres: not the price of a litre.
+            ppu = None
         if ppu is None and base_quantity is not None and base_unit is not None:
             total = base_quantity * pack_count
             if total > 0:
@@ -160,6 +155,51 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
             )
         )
     return products
+
+
+_PRINTED_UNITS = {
+    "kg": "kg",
+    "kilo": "kg",
+    "kilos": "kg",
+    "l": "l",
+    "lt": "l",
+    "litro": "l",
+    "litros": "l",
+    "ud": "ud",
+    "uds": "ud",
+    "unidad": "ud",
+    "unidades": "ud",
+}
+
+
+#: How far the weight implied by the printed unit price may be from the weight in the name
+#: for that weight to be the one of the whole pack.
+_SINGLE_SIZE_MARGIN = (Decimal("0.8"), Decimal("1.25"))
+
+
+def alimerka_size(
+    name: str, price: Decimal, unit_price: Decimal | None, unit_price_unit: str | None
+) -> tuple[Decimal | None, str | None, int]:
+    """The size of an Alimerka product, whose names give a size and then the pack.
+
+    `"Yogur 125 g. pack 4"` is four yogurts of 125 g, and the unit price the chain prints says
+    so (`2,18 €/kg` at 1,09 €). A few names give the weight of the whole pack instead
+    (`"Bocata cristal 380 g. pack 4"`, printed at `5,26 €/kg` for 2,00 €): there the printed
+    unit price is the one of the single size, and the size stays single. Everything else is
+    read as the chain writes nearly all of them, per unit: a volume (nobody sells six bottles
+    that hold 25 cl together, whatever unit price the page prints), a name without a unit
+    price per kilogram, and one whose unit price fits neither reading.
+    """
+    single = parse_dia_size(name)
+    packed = parse_dia_size(name, unit_then_pack=True)
+    if packed == single or single[0] is None or packed[1] != "kg":
+        return packed
+    if unit_price is None or unit_price <= 0 or unit_price_unit != "kg":
+        return packed
+    # The weight the printed unit price implies; an offer moves it a little off the name.
+    implied = price / unit_price
+    low, high = _SINGLE_SIZE_MARGIN
+    return single if low <= implied / (single[0] * single[2]) <= high else packed
 
 
 class AlimerkaAdapter:

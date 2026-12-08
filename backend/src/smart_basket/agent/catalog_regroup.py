@@ -19,6 +19,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from smart_basket.matching.comparable import sync_comparable_sizes
+
 
 @dataclass(frozen=True, slots=True)
 class RegroupGroup:
@@ -27,6 +29,8 @@ class RegroupGroup:
     product_ids: tuple[int, ...]
     name: str
     fiche: str = ""
+    #: Key of the leaf the group belongs in; empty keeps the leaf of most of its products.
+    category_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +76,11 @@ class UndoRegroupResult:
 
 
 def load_grouping(path: Path) -> list[RegroupGroup]:
-    """Read and validate a grouping file (`{"groups": [{"product_ids", "name", "fiche"}]}`)."""
+    """Read and validate a grouping file (`{"groups": [{"product_ids", "name", "fiche"}]}`).
+
+    A group may carry `category_key`, the leaf it belongs in when that is not the leaf of most
+    of its products.
+    """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
@@ -101,7 +109,10 @@ def load_grouping(path: Path) -> list[RegroupGroup]:
         fiche = entry.get("fiche", "")
         if not isinstance(fiche, str):
             raise ValueError(f"group {index} has an invalid fiche")
-        groups.append(RegroupGroup(tuple(product_ids), name, fiche))
+        category_key = entry.get("category_key", "")
+        if not isinstance(category_key, str):
+            raise ValueError(f"group {index} has an invalid category_key")
+        groups.append(RegroupGroup(tuple(product_ids), name, fiche, category_key.strip()))
     return groups
 
 
@@ -115,36 +126,50 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
         row.id: row
         for row in session.execute(
             text(
-                "select id, canonical_id, base_unit, is_active "
+                "select id, canonical_id, coalesce(stated_unit, base_unit) as base_unit, is_active "
                 "from chain_product where id = any(:ids)"
             ),
             {"ids": product_ids},
         ).all()
     }
 
+    wanted_keys = sorted({group.category_key for group in groups if group.category_key})
+    leaves: dict[str, int] = {}
+    if wanted_keys:
+        leaves = {
+            row.key: row.id
+            for row in session.execute(
+                text(
+                    "select c.key, c.id from category c where c.key = any(:keys) "
+                    "and c.base_unit is not null "
+                    "and not exists (select 1 from category child where child.parent_id = c.id)"
+                ),
+                {"keys": wanted_keys},
+            ).all()
+        }
+
     rejected: list[tuple[int, str]] = []
     #: Index, usable `(product_id, canonical_id)` pairs and the group's unit.
     usable_groups: list[tuple[int, RegroupGroup, list[tuple[int, int]], str | None]] = []
     for index, group in enumerate(groups):
+        if group.category_key and group.category_key not in leaves:
+            rejected.append((index, "unknown leaf"))
+            continue
         usable: list[tuple[int, int]] = []
-        unit: str | None = None
-        mixed = False
+        units: Counter[str] = Counter()
         for product_id in group.product_ids:
             product = products.get(product_id)
             if product is None or not product.is_active or product.canonical_id is None:
                 continue  # a product gone, inactive or unmatched is not moved
             if product.base_unit is not None:
-                if unit is None:
-                    unit = product.base_unit
-                elif product.base_unit != unit:
-                    mixed = True
+                units[product.base_unit] += 1
             usable.append((product_id, product.canonical_id))
         if not usable:
             rejected.append((index, "no active products"))
             continue
-        if mixed:
-            rejected.append((index, "mixed units"))
-            continue
+        # Chains state the same product by weight, volume or count (decision 0029): the unit
+        # never keeps a group apart. The size synchronization settles the unit after the moves.
+        unit = min(units, key=lambda value: (-units[value], value)) if units else None
         usable_groups.append((index, group, usable, unit))
 
     canonical_ids = sorted(
@@ -153,7 +178,10 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
     canonicals = {
         row.id: row
         for row in session.execute(
-            text("select id, category_id, merged_into from canonical_product where id = any(:ids)"),
+            text(
+                "select id, category_id, base_unit, merged_into "
+                "from canonical_product where id = any(:ids)"
+            ),
             {"ids": canonical_ids},
         ).all()
     }
@@ -173,7 +201,7 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
         category_source = min(
             counts, key=lambda canonical_id: (-counts[canonical_id], canonical_id)
         )
-        category_id = canonicals[category_source].category_id
+        category_id = leaves.get(group.category_key) or canonicals[category_source].category_id
         if free:
             target = min(free, key=lambda canonical_id: (-free[canonical_id], canonical_id))
             taken.add(target)
@@ -195,7 +223,7 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
                 target_canonical_id=target,
                 create=create,
                 category_id=category_id,
-                base_unit=unit or "",
+                base_unit=unit or canonicals[category_source].base_unit,
                 moves=moves,
             )
         )
@@ -325,6 +353,9 @@ def apply_regroup(
             text("update canonical_regroup set summary = cast(:summary as jsonb) where id = :id"),
             {"summary": json.dumps(summary, ensure_ascii=False), "id": regroup_id},
         )
+        # The unit of a canonical follows its products, which have just moved, and each
+        # product is compared in the unit of the canonical it is in now.
+        sync_comparable_sizes(session)
 
     return RegroupResult(
         regroup_id=regroup_id,
@@ -460,6 +491,7 @@ def undo_regroup(session: Session, regroup_id: int) -> UndoRegroupResult:
             text("update canonical_regroup set undone_at = now() where id = :id"),
             {"id": regroup_id},
         )
+        sync_comparable_sizes(session)
 
     return UndoRegroupResult(
         regroup_id=regroup_id,

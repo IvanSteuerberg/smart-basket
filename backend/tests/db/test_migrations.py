@@ -304,7 +304,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -353,7 +353,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -367,7 +367,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -379,7 +379,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -391,7 +391,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -406,7 +406,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -429,7 +429,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -633,7 +633,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_market_event_view_exposes_confirmed_events(engine):
@@ -831,7 +831,7 @@ def test_canonical_split_and_llm_usage_downgrade_and_upgrade(engine):
         assert scalar(c, columns_sql) == 2
         assert scalar(c, "select count(*) from canonical_split") == 0
         assert scalar(c, "select count(*) from llm_usage") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_embedding_model_backfill(engine):
@@ -1048,7 +1048,7 @@ def test_canonical_merge_tables_downgrade_and_upgrade(engine):
         assert set(c.execute(text(index_sql)).scalars()) == {"canonical_product_name_trgm_idx"}
         assert scalar(c, "select count(*) from pg_extension where extname = 'pg_trgm'") == 1
         assert scalar(c, "select count(*) from canonical_merge") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_canonical_regroup_tables_downgrade_and_upgrade(engine):
@@ -1148,7 +1148,115 @@ def test_canonical_regroup_tables_downgrade_and_upgrade(engine):
         assert set(c.execute(text(tables_sql)).scalars()) == expected_tables
         assert set(c.execute(text(index_sql)).scalars()) == {"canonical_regroup_move_product_idx"}
         assert scalar(c, "select count(*) from canonical_regroup") == 0
+        assert scalar(c, "select version_num from alembic_version") == "0019"
+
+
+def test_search_indexes_answer_the_folded_name_search_and_downgrade(engine):
+    from smart_basket.api.products import _fold_sql
+
+    cfg = alembic_config(URL)
+    index_sql = (
+        "select indexname from pg_indexes "
+        "where schemaname = 'public' and indexname like '%_folded_name_trgm_idx'"
+    )
+    indexes = {
+        "chain_product": "chain_product_folded_name_trgm_idx",
+        "canonical_product": "canonical_product_folded_name_trgm_idx",
+    }
+    with engine.connect() as c:
+        assert set(c.execute(text(index_sql)).scalars()) == set(indexes.values())
+        # The planner only uses an index whose expression is the one the search folds names
+        # with; the tables are empty here, so every scan but the bitmap one a trigram index gives
+        # is taken out of the choice.
+        for scan in ("seqscan", "indexscan", "indexonlyscan"):
+            c.execute(text(f"set local enable_{scan} = off"))
+        for table, index in indexes.items():
+            plan = "\n".join(
+                c.execute(
+                    text(f"explain select 1 from {table} cp where {_fold_sql('cp.name')} ~ 'leche'")
+                ).scalars()
+            )
+            assert index in plan
+
+    command.downgrade(cfg, "0017")
+    with engine.connect() as c:
+        assert set(c.execute(text(index_sql)).scalars()) == set()
         assert scalar(c, "select version_num from alembic_version") == "0017"
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert set(c.execute(text(index_sql)).scalars()) == set(indexes.values())
+        assert scalar(c, "select version_num from alembic_version") == "0019"
+
+
+def test_stated_sizes_downgrade_restores_the_size_the_chain_states(engine):
+    cfg = alembic_config(URL)
+    columns_sql = (
+        "select column_name from information_schema.columns "
+        "where table_name = 'chain_product' and column_name in "
+        "('stated_quantity', 'stated_unit', 'stated_pack_count', 'measures')"
+    )
+    clean = (
+        "truncate price_current, chain_product_zone, chain_product, canonical_product, "
+        "category_closure, category, chain_category, zone, chain restart identity cascade"
+    )
+    with engine.begin() as c:
+        c.execute(text(clean))
+        ids = seed(c)
+        # Compared by weight in its canonical while the chain states its volume.
+        c.execute(
+            text(
+                "update chain_product set base_quantity = 0.43, base_unit = 'kg', pack_count = 1, "
+                "stated_quantity = 0.45, stated_unit = 'l', stated_pack_count = 1 where id = :p"
+            ),
+            {"p": ids["product"]},
+        )
+        c.execute(
+            text(
+                "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
+                "valid_from) values (:p, :z, 2.15, 5.0000, '2026-05-01 10:00+02')"
+            ),
+            {"p": ids["product"], "z": ids["zone"]},
+        )
+    try:
+        with engine.connect() as c:
+            assert len(c.execute(text(columns_sql)).all()) == 4
+            # A stated size is kept only next to the size the product is compared by.
+            with pytest.raises(IntegrityError):
+                c.execute(
+                    text(
+                        "update chain_product set base_quantity = null, base_unit = null "
+                        "where id = :p"
+                    ),
+                    {"p": ids["product"]},
+                )
+            c.rollback()
+            with pytest.raises(IntegrityError):
+                c.execute(
+                    text("update chain_product set stated_unit = null where id = :p"),
+                    {"p": ids["product"]},
+                )
+            c.rollback()
+
+        command.downgrade(cfg, "0018")
+        with engine.connect() as c:
+            assert c.execute(text(columns_sql)).all() == []
+            row = c.execute(
+                text(
+                    "select p.base_quantity, p.base_unit, p.pack_count, pc.price_per_unit "
+                    "from chain_product p join price_current pc on pc.chain_product_id = p.id "
+                    "where p.id = :p"
+                ),
+                {"p": ids["product"]},
+            ).one()
+            assert tuple(row) == (Decimal("0.4500"), "l", 1, Decimal("4.7778"))
+    finally:
+        command.upgrade(cfg, "head")
+        with engine.begin() as c:
+            c.execute(text(clean))
+    with engine.connect() as c:
+        assert len(c.execute(text(columns_sql)).all()) == 4
+        assert scalar(c, "select version_num from alembic_version") == "0019"
 
 
 def test_name_embedding_backfill(engine):
@@ -1200,7 +1308,7 @@ def test_name_embedding_backfill(engine):
             )
         }
         tags = scalar(c, "select preference_tags from chain_product where id = :id", id=product)
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"
     assert rows[with_embedding].name_embedding == rows[with_embedding].embedding
     assert rows[with_embedding].name_embedding is not None
     assert rows[without_embedding].name_embedding is None
@@ -1272,4 +1380,4 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0017"
+        assert scalar(c, "select version_num from alembic_version") == "0019"

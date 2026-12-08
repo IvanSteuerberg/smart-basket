@@ -18,8 +18,10 @@ from sqlalchemy.orm import Session
 from smart_basket.api.lexicon_cache import search_forms_for
 from smart_basket.api.products import (
     _ACTIVE_PRICED_PRODUCT_FROM,
+    _CHAIN_JOIN,
     _CHAIN_ZONE,
     _ORDERS,
+    _PRICED_PRODUCT_FROM_TEMPLATE,
     _PROMO_ACTIVE_SQL,
     CATEGORY_ERROR,
     MAX_PAGE_SIZE,
@@ -29,7 +31,9 @@ from smart_basket.api.products import (
     SORT_ERROR,
     SORTS,
     CatalogFilters,
+    CatalogOrderCache,
     ProductOut,
+    _brand_condition,
     _category_id,
     _chains_filter,
     _chains_within_radius,
@@ -38,10 +42,12 @@ from smart_basket.api.products import (
     _product_conditions,
     _relevance_rank_sql,
     _split_values,
+    _taxonomy_categories,
     _taxonomy_conditions,
     _to_product,
     _unit_price,
     _validate_price_bounds,
+    ranked_page,
     search_params,
 )
 from smart_basket.brands import brands_for
@@ -55,21 +61,22 @@ SessionDep = Annotated[Session, Depends(get_session)]
 CANONICAL_ERROR = "Producto no encontrado."
 
 #: Order by chain coverage first (how many chains sell it), then by product count.
-_COVERAGE_ORDER = (
-    "coalesce(array_length(ac.chains, 1), 0) desc, cs.product_count desc,"
-    " length(canon.name), canon.name, canon.id"
-)
+_COVERAGE_ORDER = "chain_count desc, product_count desc, length(name), name, id"
 #: Popularity: most products first, then the canonical sold by more chains.
-_POPULAR_ORDER = (
-    "cs.product_count desc, coalesce(array_length(ac.chains, 1), 0) desc, canon.name, canon.id"
+_POPULAR_ORDER = "product_count desc, chain_count desc, name, id"
+#: Unit price of the cheapest product of each canonical.
+_UNIT_PRICE_ORDER = "unit_price asc nulls last, name, id"
+_UNITS = ("kg", "l", "ud")
+
+#: Unit price of a sized product, as in `_ORDERS["unit_price"]`; `base_quantity` is never null here.
+_UNIT_PRICE_SQL = (
+    "coalesce(pc.price / nullif("
+    "cp.base_quantity * greatest(coalesce(cp.pack_count, 1), 1), 0),"
+    " case when cp.base_unit = 'ud' then pc.price end)"
 )
-#: Unit price of the cheapest product of each canonical, null-priced products last.
-_UNIT_PRICE_ORDER = (
-    "coalesce(cheap.best_price / nullif("
-    "cheap.best_quantity * greatest(coalesce(cheap.best_pack_count, 1), 1), 0),"
-    " case when cheap.best_unit = 'ud' then cheap.best_price end) asc nulls last,"
-    " canon.name, canon.id"
-)
+#: A product that does not state the unit of its canonical keeps its own size (decision 0029):
+#: it is listed, but the products compared in the canonical's unit come first.
+_OFF_UNIT_LAST = "(cp.base_unit is distinct from canon.base_unit), "
 
 
 class CanonicalSummary(BaseModel):
@@ -98,11 +105,11 @@ class CanonicalDetail(CanonicalSummary):
     products: list[ProductOut]
 
 
-#: The joins that give each active product its effective category (the canonical's one).
-_PRODUCT_CATEGORY_JOINS = """
-left join canonical_product canon on canon.id = cp.canonical_id
-left join chain_category ccat on ccat.id = cp.chain_category_id
-join category ec on ec.id = coalesce(canon.category_id, ccat.category_id)
+#: A listed product always has a canonical, and a canonical always has a category (foreign keys
+#: and `not null`), so its effective category is the canonical's one: inner joins lose no row.
+_CANONICAL_CATEGORY_JOINS = """
+join canonical_product canon on canon.id = cp.canonical_id
+join category ec on ec.id = canon.category_id
 """
 
 _CANONICAL_DETAIL_SQL = (
@@ -118,64 +125,223 @@ select
     ({promo}) as on_promo
 """
     + _ACTIVE_PRICED_PRODUCT_FROM
+    + _CANONICAL_CATEGORY_JOINS
     + """
-join canonical_product canon on canon.id = cp.canonical_id
-join category ec on ec.id = canon.category_id
 where cp.is_active and cp.canonical_id = :canonical_id and cp.base_quantity is not null
 order by
 """
+    + _OFF_UNIT_LAST
     + _ORDERS["unit_price"]
 ).replace("{promo}", _PROMO_ACTIVE_SQL)
 
 
-def _canonicals_sql(
-    product_where: str,
-    where_sql: str,
-    order_clause: str,
+def _listed_ctes(
+    *,
+    keep: str = "",
+    taxonomy: str = "",
+    search: str = "",
+    brand: str = "",
+    needs_chain: bool = False,
+    needs_category: bool = False,
+    where_sql: str = "",
+    rank: str = "",
 ) -> str:
+    """The CTEs up to `listed`: the canonicals of a listing with what their order needs.
+
+    One pass reads only the products the listing can show. The unit price of a canonical is the
+    lowest among the products compared in its unit, so it is kept per unit until the canonical
+    is joined. Under a section or category
+    (`taxonomy`), a search (`search`, the CTEs `named_products` and `matched`) or a brand filter
+    (`brand`, its condition on the product name), the canonicals that can be listed are found
+    first and only their products are read; that set is materialized so the planner, which
+    underestimates the join with the chosen zone, cannot choose to read the whole catalog
+    instead. The pass aggregates by canonical and chain, so the chains selling a canonical are
+    counted over every product while the product filters (`keep`) decide which products count
+    for the price and the product count.
+    """
+    conditions = [taxonomy] if taxonomy else []
+    if search:
+        conditions.append("canon.id in (select canonical_id from matched)")
+    if brand:
+        # Only a canonical with a product of the brand can be listed; the trigram index finds
+        # them, and `keep` still decides product by product.
+        conditions.append(
+            "canon.id in (select cp.canonical_id from chain_product cp"
+            f" where cp.is_active and cp.canonical_id is not null and {brand})"
+        )
+    if conditions:
+        candidates = f"""
+candidates as (
+    select canon.id
+    from canonical_product canon
+    join category ec on ec.id = canon.category_id
+    where {" and ".join(conditions)}
+),"""
+        restrict = "and cp.canonical_id in (select id from candidates)"
+        materialized = "materialized"
+    else:
+        candidates = restrict = materialized = ""
+    named = ", cp.id in (select id from named_products) as name_match" if search else ""
+    # The filters are computed once per product, below the aggregates that share them; without
+    # `offset 0` the planner would inline them into each aggregate.
+    kept_column, fence, kept = (f", ({keep}) as kept", "offset 0", " filter (where kept)")
+    if not keep:
+        kept_column = fence = kept = ""
+    also_kept = "kept and " if keep else ""
+    unit_prices = "".join(
+        f", min(unit_price) filter (where {also_kept}base_unit = '{unit}') as unit_price_{unit}"
+        for unit in _UNITS
+    )
+    unit_price_minima = "".join(f", min(unit_price_{unit}) as unit_price_{unit}" for unit in _UNITS)
+    # With no product left in the canonical's unit, the card shows one that keeps its own.
+    unit_price_of_canonical = (
+        "coalesce(case canon.base_unit "
+        + " ".join(f"when '{unit}' then cs.unit_price_{unit}" for unit in _UNITS)
+        + " end, least("
+        + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS)
+        + "))"
+    )
     return (
         _CHAIN_ZONE
+        + search
         + f""",
+{candidates}
+listed_products as {materialized} (
+    select
+        cp.id, cp.canonical_id, cp.chain_id, cp.name, cp.base_quantity, cp.base_unit,
+        cp.pack_count, cp.dietary_tags
+        {named}
+    from chain_product cp
+    where cp.is_active
+      and cp.canonical_id is not null
+      and cp.base_quantity is not null
+      {restrict}
+),
+chain_stats as (
+    select
+        canonical_id,
+        chain_id,
+        count(*){kept} as product_count,
+        min(price){kept} as from_price
+        {unit_prices}
+        {f", bool_or(name_match){kept} as name_match" if search else ""}
+    from (
+        select
+            cp.canonical_id,
+            cp.chain_id,
+            cp.base_unit,
+            pc.price,
+            {_UNIT_PRICE_SQL} as unit_price
+            {", cp.name_match" if search else ""}
+            {kept_column}
+        {
+            _PRICED_PRODUCT_FROM_TEMPLATE.format(
+                products="listed_products", chain=_CHAIN_JOIN if needs_chain else ""
+            )
+        }
+        {_CANONICAL_CATEGORY_JOINS if needs_category else ""}
+        {fence}
+    ) priced
+    group by canonical_id, chain_id
+),
+canonical_stats as (
+    select
+        canonical_id,
+        sum(product_count) as product_count,
+        min(from_price) as from_price,
+        count(*) as chain_count
+        {unit_price_minima}
+        {", bool_or(name_match) as name_match" if search else ""}
+    from chain_stats
+    group by canonical_id
+    having sum(product_count) > 0
+),
+listed as (
+    select
+        canon.id,
+        canon.name,
+        canon.category_id,
+        cs.product_count,
+        cs.from_price,
+        {unit_price_of_canonical} as unit_price,
+        cs.chain_count
+        {f", {rank} as rank" if rank else ""}
+    from canonical_stats cs
+    join canonical_product canon on canon.id = cs.canonical_id
+    {"join category ec on ec.id = canon.category_id" if where_sql or rank else ""}
+    {where_sql}
+)
+"""
+    )
+
+
+#: One page of `listed` and, on each row, how many canonicals the listing has.
+_PAGE_SQL = """
+select id, (select count(*) from listed) as total
+from listed
+order by {order}
+limit :size offset :offset
+"""
+
+#: The whole catalog in the order asked for, with the category that sections filter by.
+_CATALOG_ORDER_SQL = """
+select id, category_id
+from listed
+order by {order}
+"""
+
+
+def _search_ctes(canon_name_match: str, product_name_match: str, in_categories: str) -> str:
+    """The canonicals a search can list, found through the trigram indexes on the folded names.
+
+    `named_products` are the products named like the query, read once and reused to tell
+    whether a listed product matches; `matched` adds the canonicals named like the query and,
+    when the query names a category, the ones below it.
+    """
+    below_categories = (
+        " union select canon.id from canonical_product canon"
+        f" where canon.category_id in ({in_categories})"
+        if in_categories
+        else ""
+    )
+    return f""",
+named_products as materialized (
+    select cp.id, cp.canonical_id
+    from chain_product cp
+    where cp.is_active and cp.canonical_id is not null and {product_name_match}
+),
+matched as (
+    select canon.id as canonical_id from canonical_product canon where {canon_name_match}
+    union select canonical_id from named_products
+    {below_categories}
+)"""
+
+
+#: The card of each canonical of a page: the count, lowest price and cheapest product of the
+#: products the filters keep (`{product_where}`), and the chains selling it whatever the filters.
+_CARDS_SQL = (
+    _CHAIN_ZONE
+    + f""",
 active_products as (
     select
-        cp.id as product_id,
         cp.canonical_id,
-        cp.name as product_name,
         cp.image_url,
         cp.base_unit,
         cp.base_quantity,
         cp.pack_count,
         pc.price,
-        ch.code as chain_code,
+        count(*) over (partition by cp.canonical_id) as product_count,
+        min(pc.price) over (partition by cp.canonical_id) as from_price,
         row_number() over (
             partition by cp.canonical_id
-            order by {_ORDERS["unit_price"]}
+            order by {_OFF_UNIT_LAST}{_ORDERS["unit_price"]}
         ) as rn
     {_ACTIVE_PRICED_PRODUCT_FROM}
-    {_PRODUCT_CATEGORY_JOINS}
+    {_CANONICAL_CATEGORY_JOINS}
     where cp.is_active
-      and cp.canonical_id is not null
+      and cp.canonical_id = any(:ids)
       and cp.base_quantity is not null
-      {product_where}
-),
-canonical_summary as (
-    select
-        canonical_id,
-        min(price) as from_price,
-        count(*) as product_count
-    from active_products
-    group by canonical_id
-),
-cheapest_product as (
-    select
-        canonical_id,
-        image_url,
-        price as best_price,
-        base_quantity as best_quantity,
-        base_unit as best_unit,
-        pack_count as best_pack_count
-    from active_products
-    where rn = 1
+      {{product_where}}
 ),
 all_chains as (
     select
@@ -183,7 +349,7 @@ all_chains as (
         array_agg(distinct ch.code order by ch.code) as chains
     {_ACTIVE_PRICED_PRODUCT_FROM}
     where cp.is_active
-      and cp.canonical_id is not null
+      and cp.canonical_id = any(:ids)
       and cp.base_quantity is not null
     group by cp.canonical_id
 )
@@ -194,67 +360,36 @@ select
     ec.name as category_name,
     ec.exact_only,
     cheap.image_url,
-    cs.from_price,
-    cheap.best_price,
-    cheap.best_quantity,
-    cheap.best_unit,
-    cheap.best_pack_count,
-    cs.product_count,
+    cheap.price as best_price,
+    cheap.base_quantity as best_quantity,
+    cheap.base_unit as best_unit,
+    cheap.pack_count as best_pack_count,
+    cheap.product_count,
+    cheap.from_price,
     ac.chains
 from canonical_product canon
 join category ec on ec.id = canon.category_id
-join canonical_summary cs on cs.canonical_id = canon.id
-join cheapest_product cheap on cheap.canonical_id = canon.id
+join active_products cheap on cheap.canonical_id = canon.id and cheap.rn = 1
 join all_chains ac on ac.canonical_id = canon.id
-{where_sql}
-order by {order_clause}
-limit :size offset :offset
+where canon.id = any(:ids)
 """
-    )
-
-
-def _canonicals_count_sql(product_where: str, where_sql: str) -> str:
-    return (
-        _CHAIN_ZONE
-        + f""",
-active_products as (
-    select
-        cp.canonical_id,
-        cp.name as product_name
-    {_ACTIVE_PRICED_PRODUCT_FROM}
-    {_PRODUCT_CATEGORY_JOINS}
-    where cp.is_active
-      and cp.canonical_id is not null
-      and cp.base_quantity is not null
-      {product_where}
-),
-canonical_summary as (
-    select distinct canonical_id
-    from active_products
 )
-select count(*)
-from canonical_product canon
-join category ec on ec.id = canon.category_id
-join canonical_summary cs on cs.canonical_id = canon.id
-{where_sql}
-"""
-    )
 
 
-def _canonicals_order(sort: str, has_query: bool, has_categories: bool) -> str:
-    """Rank by query relevance first when searching, then by the requested order."""
-    rank = ""
-    if has_query:
-        rank = _relevance_rank_sql(("canon.name",), has_categories) + ", "
+def _canonicals_order(sort: str) -> str:
+    """The requested order over the columns of `listed`; a search ranks by relevance first."""
     if sort == "relevance":
-        return rank + _COVERAGE_ORDER
+        return _COVERAGE_ORDER
     if sort == "popular":
-        return rank + _POPULAR_ORDER
+        return _POPULAR_ORDER
     if sort == "unit_price":
-        return rank + _UNIT_PRICE_ORDER
+        return _UNIT_PRICE_ORDER
     if sort == "price":
-        return rank + "cs.from_price asc, canon.name, canon.id"
-    return rank + "canon.name, canon.id"
+        return "from_price asc, name, id"
+    return "name, id"
+
+
+default_catalog_order_cache = CatalogOrderCache()
 
 
 @router.get("/canonicals", response_model=CanonicalsResponse)
@@ -300,60 +435,93 @@ def canonicals(
 
     brands = brands_for(session)
     params: dict[str, Any] = {}
-    where_parts: list[str] = _taxonomy_conditions(section_id, category_id, params)
+    taxonomy = _taxonomy_conditions(section_id, category_id, params)
+    where_parts = list(taxonomy)
 
     query, category_ids = search_params(q, search_forms_for(session), params)
+    search = rank = ""
     if query:
-        canon_name_match = " and ".join(
-            f"{_fold_sql('canon.name')} ~ :q_word_{i}" for i in range(len(query))
+        words = range(len(query))
+        canon_name_match = " and ".join(f"{_fold_sql('canon.name')} ~ :q_word_{i}" for i in words)
+        product_name_match = " and ".join(f"{_fold_sql('cp.name')} ~ :q_word_{i}" for i in words)
+        in_categories = (
+            "select descendant_id from category_closure where ancestor_id = any(:q_categories)"
+            if category_ids
+            else ""
         )
-        product_name_match = " and ".join(
-            f"{_fold_sql('ap.product_name')} ~ :q_word_{i}" for i in range(len(query))
-        )
-        product_match = (
-            "canon.id in (select ap.canonical_id from active_products ap "
-            f"where {product_name_match})"
-        )
-        if category_ids:
-            cat_match = (
-                "ec.id in (select descendant_id from category_closure "
-                "where ancestor_id = any(:q_categories))"
-            )
-            where_parts.append(f"(({canon_name_match}) or ({product_match}) or ({cat_match}))")
-        else:
-            where_parts.append(f"(({canon_name_match}) or ({product_match}))")
+        search = _search_ctes(canon_name_match, product_name_match, in_categories)
+        # Listed when the canonical is named like the query, one of its listed products is, or
+        # the query names a category above it.
+        match = f"({canon_name_match}) or cs.name_match"
+        if in_categories:
+            match += f" or ec.id in ({in_categories})"
+        where_parts.append(f"({match})")
+        rank = _relevance_rank_sql(("canon.name",), bool(category_ids))
 
-    product_where = "".join(
-        f" and {condition}"
-        for condition in _product_conditions(
-            CatalogFilters(
-                chains=chains_set,
-                brand=(brand or "").strip() or None,
-                private_label=private_label,
-                dietary=tuple(_split_values(dietary)),
-                on_promo=on_promo,
-                min_price=min_price,
-                max_price=max_price,
+    brand_name = (brand or "").strip() or None
+    product_conditions = _product_conditions(
+        CatalogFilters(
+            chains=chains_set,
+            brand=brand_name,
+            private_label=private_label,
+            dietary=tuple(_split_values(dietary)),
+            on_promo=on_promo,
+            min_price=min_price,
+            max_price=max_price,
+        ),
+        brands,
+        params,
+    )
+    offset = (page - 1) * size
+    if not query and not product_conditions:
+        # Nothing but the section narrows the listing: a slice of the cached catalog order.
+        ids, total = default_catalog_order_cache.page(
+            sort,
+            lambda: session.execute(
+                text(_listed_ctes() + _CATALOG_ORDER_SQL.format(order=_canonicals_order(sort)))
             ),
-            brands,
-            params,
+            _taxonomy_categories(session, taxonomy, params),
+            offset,
+            size,
         )
-    )
-    where_sql = (" where " + " and ".join(where_parts)) if where_parts else ""
-    order_clause = _canonicals_order(sort, bool(query), bool(category_ids))
-    page_params = {**params, "size": size, "offset": (page - 1) * size}
+    else:
+        ids, total = ranked_page(
+            session,
+            _listed_ctes(
+                keep=" and ".join(product_conditions),
+                taxonomy=" and ".join(taxonomy),
+                search=search,
+                brand=_brand_condition(brand_name, brands, params) if brand_name else "",
+                needs_chain=bool(chains_set),
+                # The promotion filter reads the category of the product.
+                needs_category=on_promo is not None,
+                where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
+                rank=rank,
+            )
+            + _PAGE_SQL.format(order=("rank, " if rank else "") + _canonicals_order(sort)),
+            params,
+            offset,
+            size,
+        )
 
-    rows = (
-        session.execute(text(_canonicals_sql(product_where, where_sql, order_clause)), page_params)
-        .mappings()
-        .all()
-    )
-    total = session.execute(
-        text(_canonicals_count_sql(product_where, where_sql)), params
-    ).scalar_one()
+    cards = {}
+    if ids:
+        product_where = "".join(f" and {condition}" for condition in product_conditions)
+        cards = {
+            row["id"]: row
+            for row in session.execute(
+                text(_CARDS_SQL.replace("{product_where}", product_where)),
+                {**params, "ids": ids},
+            ).mappings()
+        }
 
     items = []
-    for row in rows:
+    for canonical_id in ids:
+        # The page and its cards are read in two statements (and the catalog order may be a
+        # minute old): a canonical that stopped being listed in between has no card.
+        row = cards.get(canonical_id)
+        if row is None:
+            continue
         unit_price = _unit_price(
             row["best_price"], row["best_quantity"], row["best_unit"], row["best_pack_count"]
         )

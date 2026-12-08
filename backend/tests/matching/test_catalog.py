@@ -5,6 +5,12 @@ import json
 import pytest
 from sqlalchemy import text
 
+from smart_basket.agent.catalog_regroup import (
+    RegroupGroup,
+    apply_regroup,
+    plan_regroup,
+    undo_regroup,
+)
 from smart_basket.config import Settings
 from smart_basket.matching import (
     DecisionFileError,
@@ -704,3 +710,139 @@ def test_a_split_child_merged_afterwards_is_still_followed_to_the_target(catalog
     run(catalog.session)
 
     assert assignment(catalog.session, "M1")["canonical_id"] == target
+
+
+def regroup(catalog, *groups: tuple[tuple[str, ...], str]) -> int:
+    """Apply a regroup of the given `(skus, name)` groups as the catalog agent does."""
+    plan = plan_regroup(
+        catalog.session,
+        [RegroupGroup(tuple(catalog.products[sku] for sku in skus), name) for skus, name in groups],
+    )
+    result = apply_regroup(catalog.session, plan, source="fixture", run_id=None, dry_run=False)
+    return result.regroup_id
+
+
+def test_a_rule_run_keeps_the_products_of_a_canonical_a_regroup_renamed(catalog):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    assert assignment(catalog.session, "M4")["canonical_id"] == source
+    regroup(catalog, (("M1", "M4"), "Plátano de Canarias"))
+    canonicals = count(catalog.session, "canonical_product")
+
+    result = run(catalog.session)
+
+    assert result.summary.assigned == 0
+    assert assignment(catalog.session, "M1")["canonical_id"] == source
+    assert assignment(catalog.session, "M4")["canonical_id"] == source
+    assert assignment(catalog.session, "M1")["canonical_name"] == "Plátano de Canarias"
+    assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_a_rule_run_keeps_the_products_a_regroup_moved_out_of_a_renamed_canonical(catalog):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    regroup(catalog, (("M1",), "Plátano de Canarias"), (("M4",), "Banana"))
+    moved = assignment(catalog.session, "M4")["canonical_id"]
+    assert moved != source
+    canonicals = count(catalog.session, "canonical_product")
+
+    result = run(catalog.session)
+
+    assert result.summary.assigned == 0
+    assert assignment(catalog.session, "M1")["canonical_id"] == source
+    assert assignment(catalog.session, "M4")["canonical_id"] == moved
+    assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_a_human_decision_lands_in_the_canonical_a_regroup_renamed(catalog, tmp_path):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    regroup(catalog, (("M1", "M4"), "Plátano de Canarias"))
+    canonicals = count(catalog.session, "canonical_product")
+    path = tmp_path / "decisions.json"
+    path.write_text(
+        json.dumps(
+            [{"chain": "mercadona", "sku": "M1", "category_key": "platano", "variant_key": ""}]
+        ),
+        encoding="utf-8",
+    )
+
+    import_decisions(catalog.session, path)
+
+    row = assignment(catalog.session, "M1")
+    assert (row["canonical_id"], row["match_method"]) == (source, "review")
+    assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_an_undone_regroup_no_longer_renames_for_the_rules(catalog):
+    run(catalog.session)
+    source = assignment(catalog.session, "M1")["canonical_id"]
+    regroup_id = regroup(catalog, (("M1",), "Plátano de Canarias"), (("M4",), "Banana"))
+    undo_regroup(catalog.session, regroup_id)
+
+    result = run(catalog.session)
+
+    assert result.summary.assigned == 0
+    assert assignment(catalog.session, "M4")["canonical_id"] == source
+    assert assignment(catalog.session, "M1")["canonical_name"] == "Plátano"
+
+
+def test_a_regroup_pins_its_products_when_the_rules_now_derive_another_canonical(catalog):
+    run(catalog.session)
+    source = assignment(catalog.session, "M2")["canonical_id"]
+    regroup(catalog, (("M2",), "Leche sin lactosa"))
+    # The rules change afterwards: «sin lactosa» stops being part of the canonical key.
+    catalog.session.execute(
+        text(
+            "insert into variant_attribute (token, class, source) "
+            "values ('sin_lactosa', 'size', 'rule')"
+        )
+    )
+    canonicals = count(catalog.session, "canonical_product")
+
+    result = run(catalog.session)
+
+    assert result.summary.assigned == 0
+    assert assignment(catalog.session, "M2")["canonical_id"] == source
+    assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_an_older_decision_does_not_move_a_product_a_regroup_pinned(catalog, tmp_path):
+    run(catalog.session)
+    source = assignment(catalog.session, "M2")["canonical_id"]
+    regroup(catalog, (("M2",), "Leche sin lactosa"))
+    canonicals = count(catalog.session, "canonical_product")
+    path = tmp_path / "decisions.json"
+    path.write_text(
+        json.dumps(
+            [{"chain": "mercadona", "sku": "M2", "category_key": "leche", "variant_key": ""}]
+        ),
+        encoding="utf-8",
+    )
+
+    assert import_decisions(catalog.session, path).applied == 1
+
+    row = assignment(catalog.session, "M2")
+    assert (row["canonical_id"], row["match_method"]) == (source, "review")
+    assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_the_rules_leave_a_new_product_of_a_regrouped_canonical_to_the_agent(catalog):
+    run(catalog.session)
+    regroup(catalog, (("M1",), "Plátano de Canarias"))
+    # M4 arrives again as an unmatched product: the rules still derive the old «Plátano» key,
+    # which the regroup narrowed, so they neither assign it nor open a twin canonical.
+    catalog.session.execute(
+        text(
+            "update chain_product set canonical_id = null, match_method = null, "
+            "  match_confidence = null where id = :product"
+        ),
+        {"product": catalog.products["M4"]},
+    )
+    canonicals = count(catalog.session, "canonical_product")
+
+    result = run(catalog.session)
+
+    assert result.summary.assigned == 0
+    assert assignment(catalog.session, "M4")["canonical_id"] is None
+    assert count(catalog.session, "canonical_product") == canonicals

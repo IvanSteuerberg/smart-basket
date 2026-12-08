@@ -581,19 +581,27 @@ def _default_quantity(
 ) -> Decimal | None:
     """The leaf's usual quantity, or the median pack for a counted line of a weighed leaf.
 
-    A line without a quantity ("pollo") counts units of a product sold by kg or l: its candidate
-    products give the typical pack, and the optimizer compares their price per kilo within the
-    normal band (decision 0010).
+    A line without a quantity ("atún") counts units of a product sold by kg or l: the packs on
+    sale give the usual purchase, and the optimizer takes the lowest price per kilo within the
+    normal band around it (decision 0010). A pack is what the shopper takes from the shelf:
+    three tins of 80 g are one pack of 240 g, so the tin alone is not the usual purchase.
+    Products sized only by count say nothing about the weight and are left out.
     """
     if category.default_quantity is not None:
         return category.default_quantity
     if item.unit is not Unit.UD or category.base_unit not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
-    quantities = sorted({row["product_id"]: row["base_quantity"] for row, _ in rows}.values())
-    if not quantities:
+    sizes = sorted(
+        {
+            row["product_id"]: product.net_quantity
+            for row, product in rows
+            if product.base_unit.value == category.base_unit
+        }.values()
+    )
+    if not sizes:
         return None
     # The lower median is one of the sizes actually on sale when the count is even.
-    return quantities[(len(quantities) - 1) // 2]
+    return sizes[(len(sizes) - 1) // 2]
 
 
 def _requested_variants(item: Item) -> frozenset[str]:

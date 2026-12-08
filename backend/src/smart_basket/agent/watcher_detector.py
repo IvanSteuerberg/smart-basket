@@ -424,13 +424,15 @@ def collect_watcher_observations(
     *,
     chain_code: str | None = None,
     limit: int | None = None,
+    now: datetime | None = None,
 ) -> list[WatcherObservation]:
     """All current observations, deduplicated and ordered by kind, then severity and change.
 
     `limit=None` returns the whole sweep; a limit truncates it to the first `limit` items.
+    `now` fixes the instant every detector measures its windows from (the clock by default).
     """
     active = settings or get_settings()
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     collected: list[WatcherObservation] = []
     for detector in (
         detect_price_jumps,

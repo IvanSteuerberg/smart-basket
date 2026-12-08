@@ -8,6 +8,7 @@ import httpx
 
 from smart_basket.ingestion.alimerka import (
     AlimerkaAdapter,
+    alimerka_size,
     parse_alimerka_categories,
     parse_alimerka_grid,
 )
@@ -72,3 +73,81 @@ def test_alimerka_adapter_crawls_and_deduplicates():
     result = collect(adapter, "24001")
     assert result.status == "succeeded"
     assert [p.sku for p in result.products] == ["10032140"]
+
+
+def _tile(sku: str, name: str, price: str, unit_price: str | None) -> str:
+    printed = f'<span class="unit-price-per-unit">({unit_price})</span>' if unit_price else ""
+    return (
+        f'<div data-pid="{sku}">'
+        '<div class="card__body-title"><a class="link" href="#">ALIMERKA</a></div>'
+        f'<div class="pdp-link"><a class="link" href="https://www.alimerkaonline.es/{sku}.html">'
+        f"{name}</a></div>"
+        f'<span class="value" content="{price}">{price} &euro;</span>{printed}</div>'
+    )
+
+
+def test_a_size_before_the_pack_is_per_unit_when_the_printed_unit_price_says_so():
+    grid = _tile("1", "YOGUR NATURAL 125 G. PACK 4", "1.09", "2,18 &#8364;/kg")
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (
+        Decimal("0.1250"),
+        "kg",
+        4,
+    )
+    assert product.price_per_unit == Decimal("2.1800")
+
+
+def test_a_size_before_the_pack_stays_the_total_when_the_printed_unit_price_says_so():
+    grid = _tile("2", "BOCATA CRISTAL 380 G. PACK 4", "2.00", "5,26 &#8364;/kg")
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (
+        Decimal("0.3800"),
+        "kg",
+        1,
+    )
+    assert product.price_per_unit == Decimal("5.2600")
+
+
+def test_a_unit_price_per_unit_is_not_the_price_of_a_litre():
+    grid = _tile("3", "REFRESCO DE COLA ZERO 33 CL. PACK 12", "8.95", "0,54 &#8364;/ud")
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (
+        Decimal("0.3300"),
+        "l",
+        12,
+    )
+    assert product.price_per_unit == Decimal("2.2601")
+
+
+def test_a_pack_without_a_printed_unit_price_is_read_per_unit():
+    grid = _tile("4", "YOGUR NATURAL 125 G. PACK 8", "1.29", None)
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert (product.base_quantity, product.pack_count) == (Decimal("0.1250"), 8)
+    assert product.price_per_unit == Decimal("1.2900")
+
+
+def test_alimerka_size_keeps_the_single_weight_only_when_the_unit_price_fits_it():
+    # A volume before the pack is always of one unit, even printed at the price of one bottle.
+    assert alimerka_size(
+        "Cerveza shandy limón 25 cl. pack 6 Cruzcampo", Decimal("3.59"), Decimal("14.36"), "l"
+    ) == (Decimal("0.2500"), "l", 6)
+    # A unit price that fits neither reading says nothing: 32 g implied for four of 57 g.
+    assert alimerka_size(
+        "Mousse con pollo para gatos 57 g. pack 4 Purina", Decimal("3.59"), Decimal("112.61"), "kg"
+    ) == (Decimal("0.0570"), "kg", 4)
+    # Printed at an offer: 0.34 kg implied for two burgers of 120 g.
+    assert alimerka_size(
+        "Hamburguesa 120 g. pack 2 Elpozo", Decimal("3.90"), Decimal("11.47"), "kg"
+    ) == (Decimal("0.1200"), "kg", 2)
+    # 0.443 kg implied: the 390 g are the three cans together.
+    assert alimerka_size(
+        "Tomate frito 390 g. pack 3 Garbayo", Decimal("1.35"), Decimal("3.05"), "kg"
+    ) == (Decimal("0.3900"), "kg", 1)
+    # A name without a pack is read as always, whatever the unit price.
+    assert alimerka_size(
+        "Sandwich pavo 200 g. Ñaming", Decimal("2.99"), Decimal("14.95"), "kg"
+    ) == (
+        Decimal("0.2000"),
+        "kg",
+        1,
+    )

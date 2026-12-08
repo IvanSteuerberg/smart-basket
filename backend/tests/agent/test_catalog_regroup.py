@@ -30,6 +30,7 @@ from smart_basket.agent.catalog_regroup import (
 )
 from smart_basket.db.migrate import alembic_config
 from smart_basket.matching.catalog import split_routes
+from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.embeddings import EMBEDDING_DIMENSIONS
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -177,7 +178,8 @@ def _seed(session: Session) -> World:
         text(
             "truncate canonical_regroup_move, canonical_regroup_canonical, canonical_regroup, "
             "canonical_merge, canonical_split, variant_attribute, agent_step, agent_run, "
-            "price_current, chain_product_zone, chain_product, canonical_product, "
+            "price_history, price_current, chain_product_zone, chain_product, "
+            "canonical_product, "
             "category_closure, category, chain_category, zone, chain restart identity cascade"
         )
     )
@@ -280,19 +282,28 @@ def test_creates_a_canonical_when_both_groups_want_the_same(db: World) -> None:
     assert moved[p4].canonical_id == created
 
 
-def test_a_mixed_units_group_is_rejected_without_moving_products(db: World) -> None:
-    only = add_canonical(db, "Canónico A")
-    p1 = add_product(db, "p1", "Leche 1", canonical_id=only, base_unit="l")
-    p2 = add_product(db, "p2", "Leche 2", canonical_id=only, base_unit="kg")
+def test_a_created_canonical_of_sizeless_products_inherits_the_source_unit(db: World) -> None:
+    only = add_canonical(db, "Canónico A", base_unit="ud")
+    sizeless = {"base_quantity": None, "base_unit": None}
+    p1 = add_product(db, "p1", "Escoba 1", canonical_id=only, **sizeless)
+    p2 = add_product(db, "p2", "Escoba 2", canonical_id=only, **sizeless)
+    p3 = add_product(db, "p3", "Recogedor 1", canonical_id=only, **sizeless)
+    p4 = add_product(db, "p4", "Recogedor 2", canonical_id=only, **sizeless)
 
-    plan = plan_regroup(db.session, [RegroupGroup((p1, p2), "Leche")])
+    plan = plan_regroup(
+        db.session,
+        [RegroupGroup((p1, p2), "Escoba"), RegroupGroup((p3, p4), "Recogedor")],
+    )
     result = apply_regroup(db.session, plan, source="fixture", run_id=None, dry_run=False)
 
-    assert plan.rejected == ((0, "mixed units"),)
-    assert result.moved_products == 0
-    moved = product_rows(db.session, (p1, p2))
-    assert moved[p1].canonical_id == only
-    assert moved[p2].canonical_id == only
+    assert plan.rejected == ()
+    assert plan.groups[1].create is True
+    assert plan.groups[1].base_unit == "ud"
+    assert len(result.created) == 1
+    assert canonical_row(db.session, result.created[0]).base_unit == "ud"
+    moved = product_rows(db.session, (p3, p4))
+    assert moved[p3].canonical_id == result.created[0]
+    assert moved[p4].canonical_id == result.created[0]
 
 
 def test_dry_run_writes_nothing(db: World) -> None:
@@ -510,3 +521,270 @@ def test_undo_refuses_when_another_canonical_took_the_old_name(db: World) -> Non
 
     with pytest.raises(ValueError, match="old name"):
         undo_regroup(db.session, result.regroup_id)
+
+
+def add_leaf(world: World, key: str, name: str) -> int:
+    leaf_id = world.session.execute(
+        text(
+            "insert into category (key, name, level, base_unit) "
+            "values (:key, :name, 1, 'l') returning id"
+        ),
+        {"key": key, "name": name},
+    ).scalar_one()
+    world.session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) values (:id, :id, 0)"
+        ),
+        {"id": leaf_id},
+    )
+    return leaf_id
+
+
+def size_row(session: Session, product_id: int):
+    return session.execute(
+        text(
+            "select base_quantity, base_unit, pack_count, stated_quantity, stated_unit, "
+            "  stated_pack_count, measures "
+            "from chain_product where id = :id"
+        ),
+        {"id": product_id},
+    ).one()
+
+
+def add_price(world: World, product_id: int, price: str, per_unit: str) -> None:
+    """A current price and one closed interval of the same price, both per stated unit."""
+    world.session.execute(
+        text(
+            "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
+            "  valid_from) values (:product, :zone, :price, :ppu, '2026-03-11T10:00Z')"
+        ),
+        {"product": product_id, "zone": world.zone_id, "price": price, "ppu": per_unit},
+    )
+    world.session.execute(
+        text(
+            "insert into price_history (chain_product_id, zone_id, price, price_per_unit, "
+            "  valid_from, valid_to) values (:product, :zone, :price, :ppu, "
+            "  '2026-03-09T12:00Z', '2026-03-11T10:00Z')"
+        ),
+        {"product": product_id, "zone": world.zone_id, "price": price, "ppu": per_unit},
+    )
+
+
+def unit_prices(world: World, product_id: int) -> tuple[Decimal, Decimal]:
+    current = world.session.execute(
+        text("select price_per_unit from price_current where chain_product_id = :id"),
+        {"id": product_id},
+    ).scalar_one()
+    history = world.session.execute(
+        text("select price_per_unit from price_history where chain_product_id = :id"),
+        {"id": product_id},
+    ).scalar_one()
+    return current, history
+
+
+def test_a_group_of_mixed_units_becomes_one_canonical_compared_in_one_unit(db: World) -> None:
+    by_weight = add_canonical(db, "Mayonesa", base_unit="kg")
+    by_volume = add_canonical(db, "Mayonesa (l)", base_unit="l")
+    quantity = Decimal
+    p1 = add_product(
+        db,
+        "p1",
+        "Mayonesa 450 g",
+        canonical_id=by_weight,
+        base_quantity=quantity("0.45"),
+        base_unit="kg",
+    )
+    p2 = add_product(
+        db,
+        "p2",
+        "Mayonesa 225 g",
+        canonical_id=by_weight,
+        base_quantity=quantity("0.225"),
+        base_unit="kg",
+    )
+    both = add_product(
+        db,
+        "p3",
+        "Mayonesa 430 g (450 ml)",
+        canonical_id=by_volume,
+        base_quantity=quantity("0.45"),
+        base_unit="l",
+    )
+    volume_only = add_product(
+        db,
+        "p4",
+        "Mayonesa 500 ml",
+        canonical_id=by_volume,
+        base_quantity=quantity("0.5"),
+        base_unit="l",
+    )
+    add_price(db, both, "2.15", "4.7778")
+    add_price(db, volume_only, "2.00", "4.0000")
+
+    plan = plan_regroup(db.session, [RegroupGroup((p1, p2, both, volume_only), "Mayonesa")])
+    result = apply_regroup(db.session, plan, source="fixture", run_id=None, dry_run=False)
+
+    assert plan.rejected == ()
+    assert plan.groups[0].target_canonical_id == by_weight
+    assert result.retired == (by_volume,)
+    assert canonical_row(db.session, by_weight).base_unit == "kg"
+    # The product that states both measures is compared by weight and keeps its stated size.
+    row = size_row(db.session, both)
+    assert (row.base_quantity, row.base_unit, row.pack_count) == (quantity("0.43"), "kg", 1)
+    assert (row.stated_quantity, row.stated_unit, row.stated_pack_count) == (
+        quantity("0.45"),
+        "l",
+        1,
+    )
+    assert row.measures == {"kg": "0.4300", "l": "0.4500"}
+    # Its unit prices follow, the history scaled by the same factor.
+    assert unit_prices(db, both) == (quantity("5.0000"), quantity("5.0000"))
+    # The one that states only its volume stays as it is sold: nothing is estimated.
+    row = size_row(db.session, volume_only)
+    assert (row.base_quantity, row.base_unit, row.stated_quantity) == (quantity("0.5"), "l", None)
+    assert unit_prices(db, volume_only) == (quantity("4.0000"), quantity("4.0000"))
+
+    undo_regroup(db.session, result.regroup_id)
+
+    assert canonical_row(db.session, by_volume).base_unit == "l"
+    row = size_row(db.session, both)
+    assert (row.base_quantity, row.base_unit, row.stated_quantity) == (quantity("0.45"), "l", None)
+    assert unit_prices(db, both) == (quantity("4.7778"), quantity("4.7778"))
+
+
+def test_the_unit_of_a_canonical_is_the_one_most_of_its_products_state(db: World) -> None:
+    stale = add_canonical(db, "Chocolate con leche", base_unit="ud")
+    tied = add_canonical(db, "Tortillas de trigo", base_unit="ud")
+    unsized = add_canonical(db, "Escoba", base_unit="ud")
+    capsules = add_canonical(db, "Café en cápsulas", base_unit="kg")
+    add_product(db, "p1", "Chocolate 100 g", canonical_id=stale, base_unit="kg")
+    add_product(db, "p2", "Chocolate", canonical_id=stale, base_quantity=None, base_unit=None)
+    add_product(db, "p3", "Tortillas", canonical_id=tied, base_unit="ud")
+    add_product(db, "p4", "Tortillas", canonical_id=tied, base_unit="kg")
+    add_product(db, "p5", "Escoba", canonical_id=unsized, base_quantity=None, base_unit=None)
+    counted = [
+        add_product(
+            db,
+            f"c{index}",
+            "Café 10 cápsulas",
+            canonical_id=capsules,
+            base_quantity=Decimal(10),
+            base_unit="ud",
+        )
+        for index in range(2)
+    ]
+    weighed = add_product(
+        db,
+        "c9",
+        "Café 10 cápsulas 52 g",
+        canonical_id=capsules,
+        base_quantity=Decimal("0.052"),
+        base_unit="kg",
+    )
+
+    first = sync_comparable_sizes(db.session)
+
+    assert canonical_row(db.session, stale).base_unit == "kg"
+    # A tie keeps the unit the canonical has; without sized products nothing changes either.
+    assert canonical_row(db.session, tied).base_unit == "ud"
+    assert canonical_row(db.session, unsized).base_unit == "ud"
+    # Every capsule product states its count and one also its weight: compared by count.
+    assert canonical_row(db.session, capsules).base_unit == "ud"
+    assert first.canonicals == 2
+    row = size_row(db.session, weighed)
+    assert (row.base_quantity, row.base_unit, row.stated_unit) == (Decimal(10), "ud", "kg")
+    assert size_row(db.session, counted[0]).stated_unit is None
+    # One tied product does not state the unit of its canonical.
+    assert first.off_unit == 1
+
+    second = sync_comparable_sizes(db.session)
+
+    assert (second.measures, second.canonicals, second.products) == (0, 0, 0)
+    assert second.off_unit == 1
+
+
+def test_syncing_one_product_never_moves_the_unit_of_its_canonical(db: World) -> None:
+    canonical = add_canonical(db, "Café en cápsulas", base_unit="ud")
+    add_product(
+        db,
+        "p1",
+        "Café 10 cápsulas",
+        canonical_id=canonical,
+        base_quantity=Decimal(10),
+        base_unit="ud",
+    )
+    arrived = [
+        add_product(
+            db,
+            f"n{index}",
+            "Café 10 cápsulas 52 g",
+            canonical_id=canonical,
+            base_quantity=Decimal("0.052"),
+            base_unit="kg",
+        )
+        for index in range(3)
+    ]
+    db.session.execute(
+        text("update canonical_product set base_unit = 'l' where id = :id"), {"id": canonical}
+    )
+
+    result = sync_comparable_sizes(db.session, products=arrived[:1])
+
+    # The canonical keeps the unit it had, right or wrong: only the full pass decides it.
+    assert canonical_row(db.session, canonical).base_unit == "l"
+    assert result.canonicals == 0
+    assert size_row(db.session, arrived[0]).base_unit == "kg"
+
+    sync_comparable_sizes(db.session)
+
+    assert canonical_row(db.session, canonical).base_unit == "ud"
+    assert [size_row(db.session, product).base_unit for product in arrived] == ["ud"] * 3
+
+
+def test_a_reused_canonical_takes_the_unit_of_the_products_it_receives(db: World) -> None:
+    target = add_canonical(db, "Chocolate con leche", base_unit="ud")
+    other = add_canonical(db, "Chocolate con leche en tableta", base_unit="kg")
+    sizeless = {"base_quantity": None, "base_unit": None}
+    p1 = add_product(db, "p1", "Chocolate", canonical_id=target, **sizeless)
+    p2 = add_product(db, "p2", "Chocolate 2", canonical_id=target, **sizeless)
+    p3 = add_product(db, "p3", "Chocolate 100 g", canonical_id=other, base_unit="kg")
+
+    plan = plan_regroup(db.session, [RegroupGroup((p1, p2, p3), "Chocolate con leche")])
+    result = apply_regroup(db.session, plan, source="fixture", run_id=None, dry_run=False)
+
+    assert plan.groups[0].target_canonical_id == target
+    assert canonical_row(db.session, target).base_unit == "kg"
+    assert result.retired == (other,)
+
+
+def test_a_group_with_a_leaf_moves_its_canonical_there_and_undo_brings_it_back(db: World) -> None:
+    leaf = add_leaf(db, "bebidas", "Bebidas")
+    only = add_canonical(db, "Zumo de naranja")
+    p1 = add_product(db, "p1", "Zumo 1", canonical_id=only)
+    p2 = add_product(db, "p2", "Zumo 2", canonical_id=only)
+
+    plan = plan_regroup(
+        db.session, [RegroupGroup((p1, p2), "Zumo de naranja", category_key="bebidas")]
+    )
+    result = apply_regroup(db.session, plan, source="fixture", run_id=None, dry_run=False)
+
+    assert plan.rejected == ()
+    assert result.updated == (only,)
+    assert result.moved_products == 0
+    assert canonical_row(db.session, only).category_id == leaf
+    assert result.regroup_id is not None
+    undo_regroup(db.session, result.regroup_id)
+    assert canonical_row(db.session, only).category_id == db.categories["hogar"]
+
+
+def test_a_group_with_an_unknown_leaf_is_rejected(db: World) -> None:
+    only = add_canonical(db, "Zumo de naranja")
+    p1 = add_product(db, "p1", "Zumo 1", canonical_id=only)
+
+    plan = plan_regroup(
+        db.session, [RegroupGroup((p1,), "Zumo de naranja", category_key="no_such_leaf")]
+    )
+
+    assert plan.groups == ()
+    assert plan.rejected == ((0, "unknown leaf"),)
+    assert canonical_row(db.session, only).category_id == db.categories["hogar"]

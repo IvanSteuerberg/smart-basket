@@ -9,6 +9,10 @@ leaves empty go through the extra rules below: the units `grs`, `unds`, `comprim
 `cápsulas`, `lavados` and `dosis`, the multipack forms `"4 x 125 grs"` and `"2 unds x 125 grs"`
 (per-unit size), the form `"N uds Q g"` (Q is the total of the package) and the bulk words
 `kilo`, `al peso` and `granel` without a number (one kilogram, unless the name says a fraction).
+A weight range (`"pañales T4 (9-14 kg) 60 ud."`, `"perros de 10 a 25 kg"`, `"pulpo (1-2 kg) kilo"`)
+says who the product is for or how big a piece is, never how much the package holds, so it is
+removed before anything else is read. A count with a weight or a volume elsewhere in the name
+(`"6 uds, 370 g"`, `"pack 6 uds lata 33 cl"`) is read by the weight or the volume.
 A name with no recognizable size stays `(None, None, 1)`: no size is ever invented.
 """
 
@@ -19,6 +23,8 @@ import unicodedata
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 SIZE_STEP = Decimal("0.0001")
+#: Chains whose adapters read the size from the name followed by the packaging text.
+NAME_AND_PACKAGING = ("elcorteingles",)
 
 # Divisor to reach the base unit of each Spanish size expression. Unknown units stay empty.
 _UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
@@ -79,6 +85,9 @@ _ALL_UNIT_FACTORS: dict[str, tuple[Decimal, str]] = {
     **_UNIT_FACTORS,
     "lt": (Decimal(1), "l"),
     "lts": (Decimal(1), "l"),
+    "mililitros": (Decimal(1000), "l"),
+    "centilitros": (Decimal(100), "l"),
+    "kilogramos": (Decimal(1), "kg"),
     **_NEW_UNIT_FACTORS,
 }
 # Longest words first; the bare `u` ("6u", "6 u") must come last.
@@ -105,14 +114,37 @@ _COUNT_THEN_SIZE = re.compile(
 # a weight or volume. With `x` or `de` the weight is per unit (pack count kept); without it
 # (`"pack 3 unidades 129 g"`, `"5 ud.124 g"`) it is the package total.
 _COUNT_THEN_WEIGHT = re.compile(
-    r"(?P<pack>\d+)\s*(?:unidades|unidad|unds|und|uds|ud|u)\.?\s*(?P<sep>[x×]|de)?\s*"
+    r"(?P<pack>\d+)\s*(?:unidades|unidad|unds|und|uds|ud|u)\.?\s*(?P<sep>[x×]|de)?\.?\s*"
     r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|lts?|l|ml|cl)\b",
     re.IGNORECASE,
 )
 # Any weight or volume in the name, for a pack declared only by its count
 # (`"Arroz 125 grs. pack 2"`, `"Refresco pack 2 x 1,5 Lt."`): the weight is per unit.
+_ANY_WEIGHT_UNIT = (
+    r"(?:kilogramos|kg|kilos?|gramos?|grs|gr|g|mililitros|centilitros|litros?|lts?|l|ml|cl)"
+)
 _WEIGHT_ANYWHERE = re.compile(
-    r"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|kilos?|gramos?|grs|gr|g|litros?|lts?|l|ml|cl)\b",
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
+    re.IGNORECASE,
+)
+# `"9-14 kg"`, `"de 10 a 25 kg"`, `"7kg.-18kg."`, `"6,8 - 7,2 kilos"`: a weight range.
+_WEIGHT_RANGE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:kg\.?|kilos)?\s*(?:-|–|\ba\b)\s*\d+(?:[.,]\d+)?\s*(?:kg|kilos)\b\.?",
+    re.IGNORECASE,
+)
+# An open bound (`"T7 (+15 kg)"`, `"hasta 3 kg"`, `"14kg+"`): whom the product is for, not its
+# size. It only gives way when the rest of the name has a size of its own.
+_WEIGHT_BOUND = re.compile(
+    r"(?:\+|>|<|\bm[aá]s\s+de|\bhasta|\bmenos\s+de|\bdesde)\s*\d+(?:[.,]\d+)?\s*(?:kg|kilos)\b\.?"
+    r"|\b\d+(?:[.,]\d+)?\s*kg\s*\+(?!\s*\d)",
+    re.IGNORECASE,
+)
+# A whole piece sold with its approximate weight (`"jamón pieza (7-8 kilos)"`) keeps the range.
+_WHOLE_PIECE = re.compile(r"\bpiezas?\b", re.IGNORECASE)
+# `"lata 33 cl"`, `"botellas de 25 cl"`: the weight or volume of each container of a pack.
+_CONTAINER_SIZE = re.compile(
+    r"\b(?:latas?|botellas?|botellines|botell[ií]n|briks?|botes?|tarros?|tarrinas?)\s+(?:de\s+)?"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
     re.IGNORECASE,
 )
 _NEW_UNIT_SIZE = re.compile(
@@ -123,13 +155,100 @@ _NEW_UNIT_SIZE = re.compile(
 _BULK_WORDS = re.compile(r"\b(?:kilos?|al peso|granel)\b", re.IGNORECASE)
 # A fraction next to a bulk word (`"kilo y medio"`, `"1/2 kilo"`) is not one kilogram.
 _BULK_FRACTIONS = re.compile(r"\b(?:medio|cuarto)\b|1\s*/\s*[24]", re.IGNORECASE)
+# Every weight or volume of a name, with the count in front when it is per unit
+# (`"16 unidades de 11,5 g"`, `"6 x 60 g"`); a bare number before `de` is not a count.
+_COUNT_WORDS = (
+    r"(?:unidades|unidad|unids|unid|unds|und|uds|ud|u|c[áa]psulas|caps|cap|lavados|monodosis"
+    r"|dosis|sobres|bolsitas|rollos|recambios|filtros|piezas|pastillas|toallitas|pañales"
+    r"|comprimidos)"
+)
+_MEASURED = re.compile(
+    rf"(?:(?<![\d.,])(?P<pack>\d{{1,3}})\s*(?:{_COUNT_WORDS}\.?\s*(?:x|de)|x)\s*\.?\s*)?"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
+    re.IGNORECASE,
+)
+# A count of units; `"16+16 u"` or `"40 + 14 lavados"` is a promotion whose total nobody wrote.
+_COUNTED = re.compile(
+    rf"(?<![\d.,+])(?<!\+\s)(?P<count>\d{{1,4}})\s*{_COUNT_WORDS}\b(?!\s*\+)",
+    re.IGNORECASE,
+)
+# A product sold by the piece that says so without a count: `"lechuga iceberg unidad"`, `"hoja
+# de roble la ud"`, `"fregona microfibra und."`. An ordinal before it (`"la 2ª unidad"`) is a
+# promotion, and `"300 g/ud"` is the weight of each piece of a pack whose count nobody wrote.
+_SINGLE_UNIT = re.compile(r"(?<![0-9ªº/])(?<![0-9ªº]\s)\b(?:unidad|und|ud)\b", re.IGNORECASE)
+# The packaging of a product sold as one whole piece (`"Pieza"`, `"pieza | 500 g"`).
+_PIECE_PACKAGING = re.compile(r"^\s*pieza\b", re.IGNORECASE)
+# A number that grades the product and is neither a size nor a count: pieces per kilo or a
+# size class before the selling unit (`"cordero 6/7 kilo"`, `"langostino 30/40 kilo"`,
+# `"merluza 1-2 kilo"`, `"almendra calibre 14/16 kilo"`) and the strength of a coffee
+# (`"intensidad 7 cápsulas"`). A fraction of a kilo (`"1/2 kilo"`) is a weight and stays.
+_GRADE = re.compile(
+    r"\bcalibre\s+\d+(?:\s*/\s*\d+)?"
+    r"|\bintensidad\s+\d{1,2}\b"
+    r"|(?<![\d/.,])(?![13]\s*/\s*[24]\b)\d+\s*/\s*\d+(?=\s*(?:kg|kilos?)\b)"
+    r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)",
+    re.IGNORECASE,
+)
+# Half, a quarter or three quarters of a kilo or a litre (`"mantequilla rulo 1/2 kilo"`), which
+# the legacy parser read as its denominator.
+_FRACTION = re.compile(
+    r"(?<![\d/.,])(?P<num>[13])\s*/\s*(?P<den>[24])\s*(?P<unit>kg|kilos?|l|litros?)\b",
+    re.IGNORECASE,
+)
+_FRACTIONS = {("1", "2"): "0,5", ("1", "4"): "0,25", ("3", "4"): "0,75"}
+# A pack whose units carry their own weight or volume, which the legacy parser read as one
+# unit. `"pack 12 latas de 33 cl"`, `"12 sobres x 100 g"`, `"24 unds de 330 ml"`: a count and
+# the size of each one. The size is per unit when `x` or `de` joins it to the count, and for
+# drinks when `pack` introduces a count of containers (`"pack 9 latas 33 cl"`); a weight with
+# neither (`"pack 3 bolsas 360 g"`, `"pack 8 uds. 125 g"`) stays the package total.
+_PACK_CONTAINERS = (
+    r"(?:latas?|botellas?|botellines|botell[ií]n|bot|minibriks?|briks?|sobres?|bolsas?"
+    r"|bolsitas?|barritas?|sticks?|tarrinas?|tarros?|botes?)"
+)
+# Bars and tablets after a bare count are given with the weight of them all (`"4 barritas x
+# 56 g"` of chewing gum), so only `pack` in front makes their size per unit.
+_PACK_PIECES = ("barrita", "barritas")
+# No pack of a supermarket holds more than this (kg or l): a larger total is a misprint.
+_PACK_TOTAL_LIMIT = Decimal(18)
+_PACK_UNITS = r"(?:unidades|unidad|unids|unid|unds|und|uds|ud)"
+_PACK_THEN_SIZE = re.compile(
+    rf"(?:\b(?P<lead>pack)\s+(?:de\s+)?)?(?:(?<![\d.,/-])|(?<=\bp-))(?P<pack>\d{{1,2}})\s+"
+    rf"(?:mini\s+)?"
+    rf"(?:(?P<container>{_PACK_CONTAINERS})|{_PACK_UNITS})\b\.?"
+    rf"(?:\s+(?:pet|de\s+vidrio|de\s+cristal)\b)?\s*(?:(?P<sep>x|de)\s*)?"
+    rf"(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
+    re.IGNORECASE,
+)
+# `"batido pack 6 200 ml"`: a volume right after the count of a pack is the one of each unit,
+# since no pack of six holds 200 ml together.
+_PACK_THEN_VOLUME = re.compile(
+    r"\bpack\s+(?:de\s+)?(?P<pack>\d{1,2})\s+(?P<qty>\d+(?:[.,]\d+)?)\s*"
+    r"(?P<unit>ml|cl|l|litros?)\b",
+    re.IGNORECASE,
+)
+# The size of each unit and then the pack: `"lata 33 cl. pack 12 unds"`, `"brik 18,7 cl pack
+# 3 unidades"`. The container before the size says the size is of one unit. Without it
+# (`"croissant 240 g. pack 6"`) the weight may be of the whole pack, and it is read per unit
+# only on request (`unit_then_pack`): `"yogur 125 g. pack 4"`, `"tomate 140 g. x 2"`.
+_SIZE_THEN_PACK = re.compile(
+    rf"(?:\b(?P<container>{_PACK_CONTAINERS})\s+(?:de\s+)?)?"
+    rf"(?<![\d.,])(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b[.,]?\s*"
+    rf"(?:pack\s+(?:de\s+)?(?P<pack>\d{{1,2}})\b(?![.,]\d)(?P<counted>\s*{_PACK_UNITS}\b)?"
+    rf"|x\s*(?P<times>\d{{1,2}})\b(?!\s*[.,]?\d*\s*(?:{_ANY_WEIGHT_UNIT}|{_COUNT_WORDS}|%)\b))",
+    re.IGNORECASE,
+)
+_LOT_TAIL = re.compile(r"[+].*[0-9]")
+_VOLUME_UNITS = ("l", "ml", "cl", "lt", "lts", "litro", "litros", "mililitros", "centilitros")
 _DIGIT = re.compile(r"\d")
+_INTEGER = re.compile(r"\d+")
 # A name that ends in its selling unit (`"rodaballo 1-2 el kilo"`, `"nuez calibre 32mm+ kilo"`,
 # `"tomate al peso."`) is priced per kilogram even when it carries other numbers.
 _BULK_TAIL = re.compile(r"(?:\bkilos?|\bal peso)\s*\.?\s*$", re.IGNORECASE)
 
 
-def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
+def parse_size(
+    name: str, *, unit_then_pack: bool = False
+) -> tuple[Decimal | None, str | None, int]:
     """Parse a Spanish size expression into (`base_quantity`, `base_unit`, `pack_count`).
 
     `"6 x 33 cl"`, `"4x100g"` and `"pack 4 x 125 g"` keep the per-unit size and the pack count;
@@ -138,15 +257,40 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     `"4 unds 300 grs"` (no `x`: 300 g is the package total, one unit), `"2 unds x 125 grs"`
     (with `x`: 125 g is per unit, two units), count units (`"20 sobres"`, `"40 lavados"`) and
     products sold in bulk (`"plátano kilo"`, `"tomate al peso"`, `"almendra granel"`).
-    Sizes are normalized to kg, l or ud; a name without a recognizable size leaves the quantity
-    and the unit empty.
+    A name with no other size that says it is sold by the piece (`"lechuga iceberg unidad"`) is
+    one unit.
+    A pack of units with their own size (`"pack 12 latas de 33 cl"`) keeps the per-unit size
+    and the count; `unit_then_pack` also reads `"yogur 125 g. pack 4"` that way, for a chain
+    that writes the size of one unit before the pack (the Alimerka adapter decides it with the
+    unit price the chain prints). Sizes are normalized to kg, l or ud; a name without a
+    recognizable size leaves the quantity and the unit empty.
     """
-    quantity, unit, pack_count = _legacy_parse(name)
-    if quantity is not None and unit != "ud":
-        return (quantity, unit, pack_count)
     if not isinstance(name, str) or not name.strip():
         return (None, None, 1)
+    name = _GRADE.sub(" ", name)
+    fraction = _FRACTION.search(name)
+    if fraction is not None:
+        # A nominal format next to the real weight (`"lata 1/2 kg 355 g"`) gives way to it.
+        rest = parse_size(
+            f"{name[: fraction.start()]} {name[fraction.end() :]}", unit_then_pack=unit_then_pack
+        )
+        if rest[0] is not None and rest[1] != "ud":
+            return rest
+        name = _FRACTION.sub(_fraction_as_decimal, name)
+    if not _WHOLE_PIECE.search(name):
+        name = _WEIGHT_RANGE.sub(" ", name)
+        unbounded = _WEIGHT_BOUND.sub(" ", name)
+        if unbounded != name:
+            reading = parse_size(unbounded, unit_then_pack=unit_then_pack)
+            if reading[0] is not None:
+                return reading
+    quantity, unit, pack_count = _legacy_parse(name)
     text = unicodedata.normalize("NFC", name).replace("×", "x")
+    if quantity is not None and unit != "ud":
+        packed = (
+            _pack_of_sized_units(text, unit_then_pack=unit_then_pack) if pack_count == 1 else None
+        )
+        return packed if packed is not None else (quantity, unit, pack_count)
     weighed = _count_then_weight(text)
     if weighed is not None:
         return weighed
@@ -157,7 +301,8 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
             if per_unit is not None:
                 return (per_unit, weight_unit, pack_count)
     if quantity is not None:
-        return (quantity, unit, pack_count)
+        apart = _count_and_size_apart(text, quantity, pack_count)
+        return apart if apart is not None else (quantity, unit, pack_count)
     match = _NEW_MULTIPACK.search(text)
     if match is not None:
         pack_count = int(match.group("pack"))
@@ -178,7 +323,204 @@ def parse_size(name: str) -> tuple[Decimal | None, str | None, int]:
     bulk = _BULK_TAIL.search(text) or (not _DIGIT.search(text) and _BULK_WORDS.search(text))
     if bulk and not _BULK_FRACTIONS.search(text):
         return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
+    if _SINGLE_UNIT.search(text):
+        return (Decimal(1).quantize(SIZE_STEP), "ud", 1)
     return (None, None, 1)
+
+
+def _fraction_as_decimal(match: re.Match[str]) -> str:
+    value = _FRACTIONS.get((match.group("num"), match.group("den")))
+    return match.group(0) if value is None else f"{value} {match.group('unit')}"
+
+
+def has_weight_range(name: str) -> bool:
+    """Whether the name carries a weight range that `parse_size` no longer reads as a size."""
+    if not isinstance(name, str):
+        return False
+    if _WHOLE_PIECE.search(name):
+        return False
+    if _WEIGHT_RANGE.search(name) is not None:
+        return True
+    unbounded = _WEIGHT_BOUND.sub(" ", name)
+    return unbounded != name and parse_size(unbounded)[0] is not None
+
+
+def parse_measures(name: str) -> dict[str, Decimal]:
+    """Every measure a name states for the whole package: `kg`, `l` and `ud`.
+
+    Chains describe the same product by weight, by volume or by count, and many names give two
+    of them: `"café 16 unidades de 11,5 g"` is 16 units and 0.184 kg, `"helado 1000 ml 500 g"`
+    is one litre and half a kilo, `"suavizante 59 lavados 1,298 litros"` is 59 washes and
+    1.298 l. `parse_size` keeps only one; this reads the first expression of each kind. A weight
+    range or an open bound says whom the product is for and is never a measure, and a count
+    written as a sum (`"16+16 u"`) is left out. A name that says the product is sold by the
+    piece without a count (`"lechuga (peso mínimo 300 g) unidad"`) is one unit.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return {}
+    text = _GRADE.sub(" ", unicodedata.normalize("NFC", name).replace("×", "x"))
+    fraction = _FRACTION.search(text)
+    if fraction is not None:
+        # As in `parse_size`: the nominal format gives way to a measure of its kind next to it.
+        rest = f"{text[: fraction.start()]} {text[fraction.end() :]}"
+        kind = "kg" if fraction.group("unit").lower().startswith("k") else "l"
+        text = rest if kind in parse_measures(rest) else _FRACTION.sub(_fraction_as_decimal, text)
+    if not _WHOLE_PIECE.search(text):
+        text = _WEIGHT_BOUND.sub(" ", _WEIGHT_RANGE.sub(" ", text))
+    measures: dict[str, Decimal] = {}
+    packs = 1
+    for match in _MEASURED.finditer(text):
+        quantity, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+        if quantity is None or unit is None or unit in measures:
+            continue
+        pack = int(match.group("pack")) if match.group("pack") else 1
+        if pack < 1:
+            continue
+        measures[unit] = (quantity * pack).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
+        packs = max(packs, pack)
+    counted = _COUNTED.search(text)
+    if counted is not None and int(counted.group("count")) >= 1:
+        measures["ud"] = Decimal(int(counted.group("count"))).quantize(SIZE_STEP)
+    elif packs > 1:
+        measures["ud"] = Decimal(packs).quantize(SIZE_STEP)
+    elif _SINGLE_UNIT.search(text):
+        measures["ud"] = Decimal(1).quantize(SIZE_STEP)
+    return measures
+
+
+def product_measures(
+    quantity: Decimal | None,
+    unit: str | None,
+    pack_count: int,
+    text: str,
+    packaging: str | None = None,
+) -> dict[str, Decimal]:
+    """The measures of a product: the size it is stored with and the others its name states.
+
+    The stored size is the one the chain or `parse_size` gave and wins for its own kind; the
+    name adds the kinds it does not cover. A pack of several units is also that many units, and
+    a product whose `packaging` is a whole piece (a lettuce head, a melon) is one unit whatever
+    it weighs. A product stored without a size has no measures: either its name gives none or
+    the price guard rejected what it gives (saffron by the gram), and no size is ever invented.
+    """
+    if quantity is None or unit is None:
+        return {}
+    measures = parse_measures(text)
+    packs = max(pack_count or 1, 1)
+    measures[unit] = (quantity * packs).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
+    if unit != "ud" and packs > 1:
+        measures.setdefault("ud", Decimal(packs).quantize(SIZE_STEP))
+    if packaging and _PIECE_PACKAGING.search(packaging):
+        measures.setdefault("ud", Decimal(1).quantize(SIZE_STEP))
+    return measures
+
+
+def comparable_size(
+    stated: tuple[Decimal | None, str | None, int], measures: dict[str, Decimal], unit: str | None
+) -> tuple[Decimal | None, str | None, int]:
+    """The size a product is compared by in a canonical of `unit`.
+
+    The stated size when it is already in that unit (a multipack keeps its per-unit size and
+    its pack count), the package total of that measure when the product states it, and the
+    stated size otherwise: the product then stays apart from the unit of its canonical.
+    """
+    quantity, stated_unit, _ = stated
+    if quantity is None or stated_unit is None or unit is None or stated_unit == unit:
+        return stated
+    total = measures.get(unit)
+    if total is None or total <= 0:
+        return stated
+    return (total, unit, 1)
+
+
+def size_text(chain_code: str, name: str, packaging: str | None) -> str:
+    """The text the chain's adapter reads the size from."""
+    if chain_code in NAME_AND_PACKAGING and packaging:
+        return f"{name} {packaging}"
+    return name
+
+
+def read_size(
+    chain_code: str, name: str, packaging: str | None
+) -> tuple[Decimal | None, str | None, int]:
+    """The size of a product as its chain writes it: `parse_size` over the chain's size text."""
+    return parse_size(size_text(chain_code, name, packaging))
+
+
+def has_sized_pack(chain_code: str, name: str, packaging: str | None) -> bool:
+    """Whether the product states a pack of units with their own weight or volume."""
+    text = _GRADE.sub(" ", size_text(chain_code, name, packaging))
+    text = unicodedata.normalize("NFC", text).replace("×", "x")
+    return _pack_of_sized_units(text, unit_then_pack=False) is not None
+
+
+def grade_numbers(name: str) -> frozenset[int]:
+    """The numbers of a name that are no size: grades and the denominator of a fraction.
+
+    `"cordero 6/7 kilo"`, `"intensidad 7"`, `"rulo 1/2 kilo"`: a size stored with one of them
+    came from the grade or from the fraction, not from the package.
+    """
+    if not isinstance(name, str):
+        return frozenset()
+    graded = {
+        int(number) for match in _GRADE.finditer(name) for number in _INTEGER.findall(match[0])
+    }
+    return frozenset(graded | {int(match.group("den")) for match in _FRACTION.finditer(name)})
+
+
+def _pack_of_sized_units(text: str, *, unit_then_pack: bool) -> tuple[Decimal, str, int] | None:
+    """The per-unit size and the count of a pack the legacy parser read as a single unit.
+
+    A lot that adds more to the pack (`"3 botellas de 75 cl + ... 3 botellas"`, `"33 cl. pack
+    4 + 2"`) is none: its total is the sum nobody wrote.
+    """
+    for match in _PACK_THEN_SIZE.finditer(text):
+        if _LOT_TAIL.search(text, match.end()):
+            continue
+        container, joined = match.group("container"), match.group("sep") is not None
+        if not joined:
+            poured = match.group("unit").lower() in _VOLUME_UNITS
+            if container is None or match.group("lead") is None or not poured:
+                continue
+        elif container is not None and match.group("lead") is None:
+            # `"patata 9/9 bolsa de 2,5 kilos"` after a number is one bag, not that many.
+            if not container.lower().endswith("s") or container.lower() in _PACK_PIECES:
+                continue
+        reading = _sized_pack(match.group("qty"), match.group("unit"), match.group("pack"))
+        if reading is not None:
+            return reading
+    for match in _PACK_THEN_VOLUME.finditer(text):
+        if _LOT_TAIL.search(text, match.end()):
+            continue
+        reading = _sized_pack(match.group("qty"), match.group("unit"), match.group("pack"))
+        if reading is not None:
+            return reading
+    for match in _SIZE_THEN_PACK.finditer(text):
+        if _LOT_TAIL.search(text, match.end()):
+            continue
+        if match.group("container") is None:
+            if not unit_then_pack or match.group("counted"):
+                continue
+        elif match.group("times"):
+            continue
+        reading = _sized_pack(
+            match.group("qty"), match.group("unit"), match.group("times") or match.group("pack")
+        )
+        if reading is not None:
+            return reading
+    return None
+
+
+def _sized_pack(
+    raw_quantity: str, raw_unit: str, raw_count: str
+) -> tuple[Decimal, str, int] | None:
+    count = int(raw_count)
+    if count < 2:
+        return None
+    quantity, unit = _normalized_new_size(raw_quantity, raw_unit)
+    if quantity is None or unit is None or quantity * count > _PACK_TOTAL_LIMIT:
+        return None
+    return (quantity, unit, count)
 
 
 def _count_then_weight(text: str) -> tuple[Decimal, str, int] | None:
@@ -193,6 +535,29 @@ def _count_then_weight(text: str) -> tuple[Decimal, str, int] | None:
     if quantity is None or unit is None:
         return None
     return (quantity, unit, pack_count if match.group("sep") else 1)
+
+
+def _count_and_size_apart(
+    text: str, count: Decimal, pack_count: int
+) -> tuple[Decimal, str, int] | None:
+    """A count and, elsewhere in the name, a weight or a volume: the size is the latter.
+
+    Next to a container word (`"pack 6 uds lata 33 cl"`) it is the size of each unit and the
+    count becomes the pack; otherwise (`"6 uds, 370 g"`) it is the total of the package.
+    """
+    match = _CONTAINER_SIZE.search(text)
+    if match is not None:
+        per_unit, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+        if per_unit is not None and unit is not None:
+            units = int(count) if pack_count == 1 and count == int(count) else pack_count
+            return (per_unit, unit, max(units, 1))
+    match = _WEIGHT_ANYWHERE.search(text)
+    if match is None:
+        return None
+    total, unit = _normalized_new_size(match.group("qty"), match.group("unit"))
+    if total is None or unit is None:
+        return None
+    return (total, unit, 1)
 
 
 def _legacy_parse(name: str) -> tuple[Decimal | None, str | None, int]:

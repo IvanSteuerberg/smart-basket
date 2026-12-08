@@ -164,7 +164,8 @@ def _backfill_catalog_quality(session: Session) -> CatalogQualityBackfillSummary
     rows = session.execute(
         text(
             "select p.id as product_id, p.name, p.packaging, p.base_quantity, p.base_unit, "
-            "p.pack_count, p.dietary_tags, p.image_url, c.zone_id, c.price, c.price_per_unit "
+            "p.pack_count, p.dietary_tags, p.image_url, c.zone_id, c.price, c.price_per_unit, "
+            "p.stated_quantity is not null as converted "
             "from chain_product p "
             "left join price_current c on c.chain_product_id = p.id "
             "where p.is_active order by p.id, c.zone_id"
@@ -180,7 +181,10 @@ def _backfill_catalog_quality(session: Session) -> CatalogQualityBackfillSummary
         name = first.name
         quantity, unit, pack_count = first.base_quantity, first.base_unit, first.pack_count
         name_quantity, name_unit, name_pack = reparse_multipack_from_name(name)
-        multipack_fixed = pack_count == 1 and name_pack > 1
+        # Compared in another measure than the stated one (decision 0029): its size and unit
+        # prices are derived by `sync_comparable_sizes`, and only tags and image are repaired.
+        converted = bool(first.converted)
+        multipack_fixed = pack_count == 1 and name_pack > 1 and not converted
         if multipack_fixed:
             if name_quantity is not None and name_unit not in (None, "ud"):
                 quantity, unit = name_quantity, name_unit
@@ -189,7 +193,7 @@ def _backfill_catalog_quality(session: Session) -> CatalogQualityBackfillSummary
         sanitized = False
         price_updates: list[tuple[int, Decimal | None]] = []
         for price_row in price_rows:
-            if price_row.zone_id is None:
+            if price_row.zone_id is None or converted:
                 continue
             candidate = price_row.price_per_unit
             if multipack_fixed:

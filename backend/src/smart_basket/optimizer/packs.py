@@ -93,7 +93,12 @@ def eligible_products(line: Line, store: Store) -> tuple[BaseUnit | None, list[P
         return None, []
     line_base = UNIT_TO_BASE[line.unit][0]
     units_present = {p.base_unit for p in products}
-    if line_base in units_present:
+    weighed = units_present - {BaseUnit.UD}
+    if line.unit is Unit.UD and line.default_quantity is not None and weighed:
+        # Units of a product sold by weight or volume: the packs that state it are compared
+        # with each other. A pack sized only by count cannot be, so it does not take the line.
+        base = min(weighed, key=lambda u: u.value)
+    elif line_base in units_present:
         base = line_base
     elif line.unit is Unit.UD:
         base = min(units_present, key=lambda u: u.value)

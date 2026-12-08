@@ -18,7 +18,12 @@ from sqlalchemy import Engine, create_engine, text
 from smart_basket.db.migrate import alembic_config
 from smart_basket.ingestion import resize as resize_module
 from smart_basket.ingestion.quality import UnitPricing
-from smart_basket.ingestion.resize import resize_count_sizes, resize_missing_sizes
+from smart_basket.ingestion.resize import (
+    resize_count_sizes,
+    resize_missing_sizes,
+    resize_packs,
+    resize_weight_ranges,
+)
 
 URL = os.environ.get("TEST_DATABASE_URL")
 needs_db = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -303,3 +308,181 @@ def test_resize_counts_dry_run_writes_nothing(db):
     assert summary.filled == {"lupa": 1}
     assert stored(db, "atun")[:3] == (D("3"), "ud", 1)
     assert "resize-counts (dry run): 1 converted" in summary.message()
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_ranges_reads_the_count_instead_of_the_weight_range(db):
+    add_product(
+        db,
+        "panal",
+        "Pañales bebé seco Dodot T4 (9-14 kg) 78 ud.",
+        price="23.40",
+        price_per_unit="1.6714",
+        quantity="14",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "merluza",
+        "Merluza del pincho 2-3 kg",
+        price="19.90",
+        price_per_unit="6.6333",
+        quantity="3",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "arroz",
+        "Arroz redondo Marca 1 kg",
+        price="1.30",
+        price_per_unit="1.3000",
+        quantity="1",
+        unit="kg",
+    )
+
+    summary = resize_weight_ranges(db.url)
+
+    assert stored(db, "panal") == (D("78.0000"), "ud", 1, D("23.40"), D("0.3000"))
+    assert stored(db, "merluza") == (None, None, 1, D("19.90"), None)
+    assert stored(db, "arroz")[:3] == (D("1.0000"), "kg", 1)
+    assert summary.filled == {"lupa": 1}
+    assert summary.still_missing == {"lupa": 1}
+    assert history_count(db) == 0
+    again = resize_weight_ranges(db.url)
+    assert (again.filled, again.still_missing) == ({}, {})
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_ranges_dry_run_writes_nothing(db):
+    add_product(
+        db,
+        "panal",
+        "Pañales bebé seco Dodot T4 (9-14 kg) 78 ud.",
+        price="23.40",
+        price_per_unit="1.6714",
+        quantity="14",
+        unit="kg",
+    )
+
+    summary = resize_weight_ranges(db.url, dry_run=True)
+
+    assert summary.filled == {"lupa": 1}
+    assert stored(db, "panal")[:3] == (D("14.0000"), "kg", 1)
+    assert "resize-ranges (dry run): 1 read again" in summary.message()
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_ranges_reads_again_a_size_that_came_from_a_grade_or_a_fraction(db):
+    add_product(
+        db,
+        "cordero",
+        "Cordero lechal 6/7 kilo",
+        price="27.99",
+        price_per_unit="3.9986",
+        quantity="7",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "cafe",
+        "Café intensidad 7 cápsulas compatibles estuche 18 cápsulas",
+        price="7.45",
+        price_per_unit="1.0643",
+        quantity="7",
+        unit="ud",
+    )
+    add_product(
+        db,
+        "rulo",
+        "Mantequilla Asturiana Rulo 1/2 Kilo",
+        price="6.25",
+        price_per_unit="3.1250",
+        quantity="2",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "almendra",
+        "Almendra calibre 14/16 bolsa 200 g",
+        price="3.00",
+        price_per_unit="15.0000",
+        quantity="0.2",
+        unit="kg",
+    )
+
+    summary = resize_weight_ranges(db.url)
+
+    assert stored(db, "cordero") == (D("1.0000"), "kg", 1, D("27.99"), D("27.9900"))
+    assert stored(db, "cafe") == (D("18.0000"), "ud", 1, D("7.45"), D("0.4139"))
+    assert stored(db, "rulo") == (D("0.5000"), "kg", 1, D("6.25"), D("12.5000"))
+    assert stored(db, "almendra")[:3] == (D("0.2000"), "kg", 1)
+    assert summary.filled == {"lupa": 3}
+    again = resize_weight_ranges(db.url)
+    assert (again.filled, again.still_missing) == ({}, {})
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_packs_reads_a_single_unit_as_the_pack_it_is(db):
+    add_product(
+        db,
+        "pepsi",
+        "Pepsi pack de 12 latas de 33 cl.",
+        price="8.95",
+        price_per_unit="27.1212",
+        quantity="0.33",
+        unit="l",
+    )
+    add_product(
+        db,
+        "berlinas",
+        "Berlinas rellenas 300 g (4 ud de 75 g)",
+        price="3.50",
+        price_per_unit="11.6667",
+        quantity="0.3",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "croissant",
+        "Croissant Pasquier 240 Gr. Pack 6.",
+        price="2.50",
+        price_per_unit="10.4167",
+        quantity="0.24",
+        unit="kg",
+    )
+
+    summary = resize_packs(db.url)
+
+    assert stored(db, "pepsi") == (D("0.3300"), "l", 12, D("8.95"), D("2.2601"))
+    # Already stored with the total of the pack, and a weight nobody says is per unit.
+    assert stored(db, "berlinas")[:3] == (D("0.3000"), "kg", 1)
+    assert stored(db, "croissant")[:3] == (D("0.2400"), "kg", 1)
+    assert summary.filled == {"lupa": 1}
+    assert "resize-packs: 1 read as a pack" in summary.message()
+    assert history_count(db) == 0
+    again = resize_packs(db.url)
+    assert again.filled == {}
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_packs_dry_run_writes_nothing(db):
+    add_product(
+        db,
+        "pepsi",
+        "Pepsi pack de 12 latas de 33 cl.",
+        price="8.95",
+        price_per_unit="27.1212",
+        quantity="0.33",
+        unit="l",
+    )
+
+    summary = resize_packs(db.url, dry_run=True)
+
+    assert summary.filled == {"lupa": 1}
+    assert stored(db, "pepsi")[:3] == (D("0.3300"), "l", 1)
+    assert "resize-packs (dry run): 1 read as a pack" in summary.message()

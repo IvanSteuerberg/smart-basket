@@ -825,3 +825,89 @@ def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_pat
     assert third.status == "succeeded"
     staple_state = state("lidl-tomate")
     assert (staple_state.is_active, staple_state.is_available) == (False, False)
+
+
+def _size(db: Db):
+    return rows(
+        db,
+        "select p.base_quantity, p.base_unit, p.stated_quantity, p.stated_unit, "
+        "  pc.price_per_unit "
+        "from chain_product p join price_current pc on pc.chain_product_id = p.id",
+    )[0]
+
+
+def test_a_product_compared_in_another_measure_keeps_it_across_runs(db, tmp_path):
+    from dataclasses import replace
+
+    from sqlalchemy.orm import Session
+
+    from smart_basket.matching.comparable import sync_comparable_sizes
+
+    mayonnaise = replace(
+        product("100", "2.15", price_per_unit="4.7778", base_quantity="0.45"),
+        name="Mayonesa 430 g (450 ml)",
+    )
+    run(db, (*CATEGORIES, mayonnaise), T1, tmp_path)
+    # Matched to a canonical compared by weight, which the product also states.
+    with Session(db.engine) as session, session.begin():
+        category = session.execute(
+            text(
+                # The fixture only empties the chains: the leaf of an earlier run is reused.
+                "insert into category (key, name, level, base_unit) "
+                "values ('mayonesa_store_test', 'Mayonesa', 1, 'kg') "
+                "on conflict (key) do update set name = excluded.name returning id"
+            )
+        ).scalar_one()
+        canonical = session.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:category, 'Mayonesa', '', 'kg') "
+                "on conflict (category_id, name, variant_key) do update set base_unit = 'kg' "
+                "returning id"
+            ),
+            {"category": category},
+        ).scalar_one()
+        for index in range(2):
+            session.execute(
+                text(
+                    "insert into chain_product (chain_id, chain_sku, name, base_quantity, "
+                    "base_unit, canonical_id, match_method) "
+                    "values (:chain, :sku, 'Mayonesa 450 g', 0.45, 'kg', :canonical, 'rule')"
+                ),
+                {"chain": db.chain_id, "sku": f"other-{index}", "canonical": canonical},
+            )
+        session.execute(
+            text(
+                "update chain_product set canonical_id = :canonical, match_method = 'rule' "
+                "where chain_sku = '100'"
+            ),
+            {"canonical": canonical},
+        )
+        sync_comparable_sizes(session)
+    assert tuple(_size(db)) == (D("0.4300"), "kg", D("0.4500"), "l", D("5.0000"))
+
+    # The same observation again changes nothing: the unit price per litre it carries is not a
+    # price change of a product compared by weight.
+    second = run(db, (*CATEGORIES, mayonnaise), T2, tmp_path)
+
+    assert second.prices_changed == 0
+    assert scalar(db, "select count(*) from price_history") == 0
+    assert tuple(_size(db)) == (D("0.4300"), "kg", D("0.4500"), "l", D("5.0000"))
+
+    # The chain states a smaller package: both sizes follow at once.
+    smaller = replace(
+        mayonnaise,
+        name="Mayonesa 400 g (420 ml)",
+        base_quantity=D("0.42"),
+        price_per_unit=D("5.1190"),
+    )
+    third = run(db, (*CATEGORIES, smaller), T3, tmp_path)
+
+    assert third.prices_changed == 1
+    assert tuple(_size(db)) == (D("0.4000"), "kg", D("0.4200"), "l", D("5.3750"))
+
+    # It no longer states its weight: back to the size the chain states.
+    plain = replace(smaller, name="Mayonesa 420 ml")
+    run(db, (*CATEGORIES, plain), T1_7, tmp_path)
+
+    assert tuple(_size(db)) == (D("0.4200"), "l", None, None, D("5.1190"))
