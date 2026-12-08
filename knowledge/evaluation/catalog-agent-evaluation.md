@@ -1,12 +1,12 @@
 ---
 type: Evaluation
-title: Catalog agent calibration, audits and canonical split (I14–I20)
-description: Calibration of pgvector cosine similarity on Mercadona (I14), blind audits of the LLM-verified Catalog Agent (I15–I17), and the I20 measurements of the size parser, the unit and segment splits and the OpenCode Go embedding selection.
+title: Catalog agent calibration, audits, canonical split and regroup (I14–I21)
+description: Calibration of pgvector cosine similarity on Mercadona (I14), blind audits of the LLM-verified Catalog Agent (I15–I17), the I20 measurements of the size parser, the unit and segment splits and the OpenCode Go embedding selection, and the I21 comparability metrics and blind audits before and after the catalog regroup.
 tags: [evaluation, agents, pgvector, embeddings, matching]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-05T23:30:00+01:00
+  by: claude-code/claude-fable-5-2
+  at: 2026-12-08T18:30:00+01:00
 sources:
   - id: adr0020
     resource: /decisions/0020-rule-based-canonical-matching.md
@@ -167,3 +167,116 @@ Decision: [0027](/decisions/0027-canonical-split-and-go-embeddings.md). Targets 
   * Mercadona packs showed their price per unit divided by the pack count (401 active products); adapter and stored rows corrected. Re-measured afterwards: `price_spread` 335 and outliers above 10× 300, unchanged, because both detectors use the chain's price per unit.
   * 8 leaves without a parent created by the catalog agent on 1 December showed up as top-level sections; the action now refuses them and the proposals were undone (56 products back to review). The home page lists the 13 real sections.
 * Still open: stored sizes improve only on each chain's next ingestion (98 Alimerka products still miss their pack, «Yogur natural 120 g. pack 4» shows 24.08 €/kg); split children can duplicate an existing sibling (19 of 1,519 by exact name, plus near names such as «— yogur natural azucarado» next to «— azucarado»); a flavoured bífidus sits in the natural yogurt bífidus child. The console error «An unknown error occurred when fetching the script» is the service worker registration failing in the desktop app's built-in browser, not in the app.
+
+# Comparable Catalog and Regroup (I21, 2026-12-06 and 2026-12-07)
+
+Decision: [0028](/decisions/0028-comparable-catalog-and-reversible-regroup.md). Everything below was measured on the live database with `smart-basket-catalog-agent metrics` and with blind audits judged by Claude Sonnet. Reports, groupings, fiches and audit samples stay outside the repository (DATA_DIR) because they contain chain data.
+
+## Measures
+
+* **R1**: matched active products whose canonical has products of two or more chains. The 1,197 active products without a canonical are not in the denominator (95,060 of 96,257).
+* **R2**: canonicals with exactly one active product, over the canonicals with products.
+* **R4**: leave-one-out over a gold set of 300 products of several chains, frozen before any change (SHA-256 `ba19f156…`): the product leaves its canonical's centroid inside a savepoint that is rolled back, and the hybrid search must return that canonical (followed through merges and regroups) among the first 8, or first.
+* **R6**: share of the new products that the gated catalog agent assigned without review.
+* **Purity**: a random sample of canonicals whose products carry more than one name; the judge sees every name and says whether they are one product for the shopping list.
+* **Twins**: a sample of canonicals weighted by product count; the judge sees the canonical and its 12 nearest canonicals with the same unit (cosine between product centroids) and says which, if any, is the same product.
+
+## Results
+
+| Measure | Before (2026-12-06) | After key merges | After regroup 3 | After regroup 4 |
+| --- | --- | --- | --- | --- |
+| R1 | 63.5 % (60,349 / 95,060) | 64.7 % | 76.3 % (72,575) | **78.4 %** (74,508) |
+| R2 | 74.1 % (27,550 / 37,192) | 73.0 % (26,481 / 36,271) | 59.9 % (18,389 / 30,680) | **58.0 %** (16,822 / 29,009) |
+| R4 top 8 | 72.7 % (218 / 300) | 65.0 % (195) | 86.7 % (260) | **87.0 %** (261) |
+| R4 top 1 | 35.7 % (107) | 25.0 % (75) | 49.0 % (147) | **49.7 %** (149) |
+| R6 without review | 56.6 % (1,460 / 2,578) | — | not re-measured | not re-measured |
+| Purity (n = 200) | 75 % in the first whole-catalog audit | — | 95.5 % (191; seed 99) | **96.0 %** (192; seed 123; Wilson 95 % `[92.3 %, 98.0 %]`) |
+| Canonicals with a twin (n = 150) | 51.5 % in the first whole-catalog audit | — | 17.3 % (26; seed 99) | **5.3 %** (8; seed 123; Wilson 95 % `[2.7 %, 10.2 %]`) |
+
+* R4 fell after the first key merges (top 8 from 72.7 % to 65.0 %, with 7,845 products moved); the cause was not isolated. The regroups refreshed 20,754 and 1,371 centroids.
+* Canonicals sold by two or more chains: 6,722 → 10,669. Live canonicals 30,948, all with a centroid; 29,009 of them have active products, the rest are empty.
+* Canonicals that share name and unit with another: 1,540 buckets after regroup 3, about 170 after regroup 4 (174 names at closing, 100 of them across leaves). The 182 merges that `plan_regroup` rejected because one side is stored per unit and the other per kilo are a different and larger class, same name in different units, measured in the full read below.
+* Integrity after both regroups: 0 active products in a retired canonical, 0 canonicals mixing units, 0 groups rejected in regroup 3.
+
+## What the audits found
+
+* Purity, seed 123: 8 impure of 200. None mixes a dietary or allergy attribute or a flavour: a sweet liqueur with a digestive one, two kinds of sugar-free biscuits, peas «al natural» with a seasoned range, bin bags for communities with household ones, water filters of two incompatible brands, crackers with «quelitas», condoms of two varieties, and one canonical whose names say only «Ecológico».
+* Twins, seed 123: 8 of 150. Bed protectors under two names, a rock-fish stock, table red wine, men's eau de parfum split by brand, mussels in «escabeche» split by calibre (7 twins of one canonical), a toning hair mask, a filled Biscoff biscuit and whole artichoke hearts of Tudela.
+* **Limits of the twin figure.** The candidates come from the same embedding model that the grouping used to find similar groups, so a twin that model does not place among the 12 nearest is invisible: read 5.3 % as a lower bound. The pilot in Lácteos showed the size of that effect (4 % of twins with the grouping's own neighbours, 10 % with an independent retriever). The sample is also smaller than the 600 the pilots called for.
+* The two audits use different seeds and samples, so the fall from 17.3 % to 5.3 % mixes the effect of regroup 4 with sampling noise; the intervals above are the honest reading.
+
+## Lessons from the pilots
+
+* Joining pairwise judgements with union-find chains errors: a vague group («Huevos M») bridged free-range and barn eggs, and 9 of 13 impurities of the second pilot came from such chains. Judging a block of similar groups at once and taking the merge sets from the answer removed them.
+* Every twin the second pilot left had been retrieved and rejected in a pairwise call: the judge decides better with the whole neighbourhood in view.
+* A guard that sees format, fat content and life stage only when the fiche states them lets them through (powder and ready-made gelatine, light margarine, junior and adult): the brief must say that they separate even when the fiche is empty.
+* Low reasoning effort took about a third of the time and half the output tokens of high on 60 products (76 s and 13k tokens against 204 s and 25k); the batches ran at low after checking it on a pilot.
+
+## Closing QA (2026-12-07)
+
+* **The name rules would have undone part of the regroup at the next start.** `docker compose up` runs `smart-basket-match sync`. Run for real inside a transaction that was rolled back, it took 812 Mercadona products out of their regrouped canonicals and opened 272 canonicals with the old names, because the rules look a canonical up by its natural key and the regroup had renamed it. With the pin of 0028 the same run moves no matched product; it assigns 17 unmatched products to canonicals the regroup did not rename and opens 3.
+* Without the pin's last rule, the name rules placed 55 unmatched Mercadona products by their old key, about half of them wrongly («Chocolate negro 72 %» in «Chocolate negro 85 % cacao», eye shadows in an eyeliner canonical, dog food with salmon in a chicken pâté). They stay unmatched for the gated agent.
+* `plan_regroup` gave a new canonical an empty unit when none of its products had a size, which the database rejects; it now inherits the unit of the canonical the group comes from.
+* **Browsing is slow.** A catalog page takes about 0.6 s and a text search 1.3–1.5 s on the server, all of it SQL: `GET /api/canonicals` aggregates every active product of the catalog twice per request (page and count), whatever the section. Fixed after the read (see the corrections below).
+* Verification: 2,852 backend `--db` tests, web typecheck and 375 Vitest tests.
+
+### Full read of the catalog by category
+
+Thirteen reviewers (Claude Sonnet, one per section or half section) read the 29,010 canonicals with products, name, leaf, unit and product count only, looking for obvious errors; a keyword screen over the product names looked for canonicals mixing exclusive attributes. Identifiers were checked against the database; the corrections are in the next section.
+
+| Finding | Cases | Products |
+| --- | --- | --- |
+| Same name (accents and case folded) in two or three units | 692 names, 1,418 canonicals | 7,666 (1,563 on the smaller side) |
+| Same name in the same unit | 174 names, 372 canonicals (100 names across leaves) | 1,671 |
+| Obvious twins with different wording, same unit (reviewers) | 316 sets | 3,413 |
+| Wrong names: a brand, a catch-all word or several options in one (reviewers) | 88 | 263 |
+| Canonical in a leaf where it does not belong (reviewers) | 295 | 443 |
+
+* **The unit of the products is the largest remaining cause of false splits.** A canonical never mixes units (0027), so one product stored as `ud` and another as `kg` can never meet. In 552 of the 692 names the smaller side has one or two products, mostly a size the parser did not read; in the other 140 both sides are large and the unit itself is wrong or not comparable: nappies stored in `kg` because the parser read the baby's weight range («T4 (9-14 kg) 60 ud.»), washing-up liquid of 500 ml stored in `kg`, detergents sold by washes against litres (164 and 59 products), capsules by unit against by weight. The 182 merges regroup 4 rejected are part of this class, not all of it.
+* The twins with different wording are synonyms and spelling («Cóctel de frutos secos» / «Mix de frutos secos», «Dentífrico blanqueador» / «blanqueante» / «Pasta de dientes blanqueadora», singular against plural, «D.O. Toro» / «de Toro»). A handful are brand-only names the reviewers were less sure about.
+* **Obvious false merges are few.** The screen flagged 342 of the 12,187 canonicals with two or more products, 284 of them for «sin gluten» and 42 for «sin lactosa»; read by hand, those are chains that print the claim on every product (El Corte Inglés, Carrefour), not a mix. What is left are names that list alternatives: 25 canonicals with «o» in the name (201 products), led by two air fresheners that join three scents (76 and 55 products), and one name narrower than its products («Mayonesa clásica con huevos camperos» holds 113 plain mayonnaises).
+* 547 canonicals (697 products) hang from 12 catch-all leaves («Alimentación General general», «Frescos general», a flyer leaf under cheeses); they hold most of the misplaced findings.
+* Limits: the reviewers saw names, not products, so a canonical with a right name and wrong products is invisible to them; the reviewer figures are counts of what they reported, not rates.
+
+
+### Corrections applied after the read
+
+The findings were corrected on 2026-12-07 on the live database, after a dump (`pre-catalog-fixes-2026-12-07`). Nothing was merged, renamed or moved from a name alone: every candidate was judged by Claude Sonnet with its products in front (single-shot batches of 60–95 cases, no tools beyond reading the batch and writing the verdict).
+
+| Step | Judged | Result |
+| --- | --- | --- |
+| Stored sizes (`--resize`, three passes) | 5,860 products without a size, 8,099 stored as a count, 229 with a weight range | 3 sizes filled, 887 counts re-read as a weight or volume (19 rejected by the price guard), 201 ranges re-read (28 left without a size) |
+| Twins, first judge (16 batches) | 1,246 sets, 2,634 canonicals | 1,074 sets with a merge (1,076 groups), 106 unsure, 66 different |
+| Twins, second judge told to refute (different names only) | 380 groups | 364 confirmed (4 after leaving one canonical out), 4 different, 11 unsure, 1 malformed |
+| Names (4 batches, all the products shown) | 102 canonicals | 74 renamed, 11 split into 64 groups, 11 kept, 6 placeholders left alone |
+| New names an existing canonical already had | 22 | 13 merged with it, 9 left; 11 renames dropped so no twin name is created |
+| Leaves (8 batches, candidate leaves from the nearest canonicals) | 658 canonicals | 490 moved, 167 stay |
+| Names still repeated in the same unit | 68 pairs | 26 told apart by renaming, 12 unsure; 22 merges not applied (an earlier judge disagreed) |
+
+* Applied as regroups 5 (1,909 groups, 1,398 products moved, 143 canonicals created, 598 retired, none rejected), 6 (479 canonicals moved to another leaf), 7 (29 canonicals renamed), 8 (nappies read as 15 kg from «+15 kg» re-read as counts and joined to their twins: 8 products moved, 3 canonicals retired) and 9 (cases checked by hand, product by product: two pairs of size-6 nappies merged, four names made exact, a tinned product told apart from the frozen one and 18 nappy canonicals moved to the leaf of their size; 6 products moved, 3 canonicals retired); each can be undone on its own.
+* The agreement between the two twin judges was 96 % on the riskier class (different names). The refuted merges were real differences the first judge missed: Dolce Gusto against Tassimo capsules, «D.O. Castilla» against «Vino de la Tierra de Castilla», hold strengths of a hair gel.
+* After the corrections: 28,551 canonicals with products, none mixing units, none with a stale unit; R1 78.9 %, R2 57.7 %, R4 94.0 % in the top 8 and 54.0 % top-1 (87.0 % and 49.7 % before; the gain comes mostly from the canonicals whose stale unit hid them from the candidate search).
+* **What the corrections could not reach.** 661 names are still held by canonicals in two or three units (389 `kg`/`ud`, 170 `kg`/`l`, 71 `l`/`ud`, 31 in all three; 1,461 products on the smaller side). The sizes are read as the chains write them: the chains measure the same product differently, and the catalog has no way to hold both measures in one canonical (0027). 1,603 products measured by mass sit in a leaf measured by volume, or the other way round, and never reach a generic line. 38 names repeat in the same unit where the judges disagreed, and 160 canonicals stay in catch-all leaves. A canonical created or renamed by a regroup inherits the leaf of the canonical its products come from, so leaves were only corrected where a reader flagged them (every nappy sat in «Pañales talla 5» until regroup 9).
+* **Browsing.** Each listing reads its page in one statement and the cards of that page in another; the search uses two trigram indexes on the folded names (migration `0018`) and the order of the whole catalog is cached in the API process for 60 s. Against the code before the change, 104 requests returned byte-identical responses with the cache off. `GET /api/canonicals` went from 670–880 ms to 5–43 ms on a cached order (170–250 ms for the first page after expiry), a search from 1.5–1.6 s to about 0.1 s, and `GET /api/products` from 0.3–1.4 s to 10–29 ms. Not reached: queries shorter than three letters (0.5–0.8 s, the trigram index cannot answer them) and some filters over the whole catalog.
+* Verification after the corrections: 2,890 backend `--db` tests, web typecheck and 378 Vitest tests. On the rebuilt stack the startup sync moved no product, and a search, the nappy leaves, a generic line and a recommendation were checked in the browser.
+* The purity and twin audits of the section above were not repeated after these regroups.
+
+## State on 2026-12-08
+
+Regroups 10 to 20 were applied on the live catalog after the corrections above; decision [0029](/decisions/0029-comparable-unit-and-product-measures.md) records what was decided with them.
+
+| Measure | 2026-12-07 | 2026-12-08 |
+| --- | --- | --- |
+| Canonicals with active products | 28,551 | 27,615 |
+| Names held by two or more live canonicals | 690 | 0 |
+| R1, products in a canonical of two or more chains | 78.9 % | 80.0 % (76,039 of 95,077) |
+| R2, canonicals with a single product | 57.7 % | 56.8 % (15,691) |
+| R4, right canonical in the top 8 (gold of 300) | 94.0 % | 94.7 % |
+| R4, right canonical first | 54.0 % | 51.7 % |
+| Products compared in another measure than the one they state | n/a | 969 |
+| Sized products that do not state the unit of their canonical | n/a | 1,020 in 571 canonicals |
+| Active products without a size | 5,860 before the repairs | 4,381 |
+
+* R6 could not be measured: it counts the products first seen in the last seven days and the last ingestion is older than that.
+* The leaf of the 20,871 canonicals in official leaves was audited by a judge and a refuter, with the rejections read by hand (regroups 16 to 19). The 6,744 canonicals in the 2,023 leaves the agent created were not audited one by one, and the 15,691 single-product canonicals were not searched for a twin under another name. Purity was corrected only where a judge flagged it. The blind purity and twin audits were not repeated.
+* Replaying the author's three real lists against the recommender (no model call) leaves nothing missing. Two faults they showed were corrected: a line without a quantity bought the smallest single units at a high price per kilo, and a line "lechuga" skipped the heads that stated a weight.
