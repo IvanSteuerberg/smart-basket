@@ -363,6 +363,8 @@ def _generic_entry(
         unit=item.unit,
         preferences=LinePreferences(private_label_ok=item.private_label_ok),
         default_quantity=_default_quantity(item, category, chosen),
+        # Without a usual quantity of the leaf, the one above is the median pack on sale.
+        default_is_pack=category.default_quantity is None,
     )
     return CatalogEntry(
         index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
@@ -582,9 +584,11 @@ def _default_quantity(
     """The leaf's usual quantity, or the median pack for a counted line of a weighed leaf.
 
     A line without a quantity ("atún") counts units of a product sold by kg or l: the packs on
-    sale give the usual purchase, and the optimizer takes the lowest price per kilo within the
-    normal band around it (decision 0010). A pack is what the shopper takes from the shelf:
-    three tins of 80 g are one pack of 240 g, so the tin alone is not the usual purchase.
+    sale give the usual purchase, and the optimizer takes the pack with the lowest price per
+    kilo within the normal band around it (decision 0010), one pack per unit asked and never
+    two in its place, unless they are loose pieces of half the usual quantity or less.
+    A pack is what the shopper takes from the shelf: three tins of 80 g are one pack of
+    240 g, so the tin alone is not the usual purchase.
     Products sized only by count say nothing about the weight and are left out.
     """
     if category.default_quantity is not None:

@@ -7,6 +7,7 @@ keys. `validate_seed` checks the references that cross files.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Iterator, Mapping
 from decimal import Decimal
@@ -153,6 +154,38 @@ class TaxonomyFile(BaseModel):
                 if owner != row.key:
                     raise ValueError(
                         f"form {normalized!r} belongs to both categories {owner!r} and {row.key!r}"
+                    )
+        return self
+
+
+class FormAliasesFile(BaseModel):
+    """`form_aliases_es.json`: extra written forms of categories, apart from the taxonomy file.
+
+    A regroup that empties a leaf leaves its forms pointing at a category without products, so
+    the forms go to the leaf the products went to (I21). That leaf may be one the catalog agent
+    or a regroup created, which the taxonomy file does not list: a key the database does not
+    have is skipped when the seed is loaded. A leaf created by a regroup has no leaf proposal,
+    so the loader empties its forms as it does with stale categories: its alias restores them.
+    """
+
+    version: int
+    aliases: dict[str, list[str]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_aliases(self) -> FormAliasesFile:
+        owners: dict[str, str] = {}
+        for key, forms in self.aliases.items():
+            if not re.fullmatch(KEY_PATTERN, key):
+                raise ValueError(f"invalid category key {key!r} in the form aliases")
+            for form in forms:
+                normalized = form.strip().lower()
+                if not normalized:
+                    raise ValueError(f"empty form alias for category {key!r}")
+                owner = owners.setdefault(normalized, key)
+                if owner != key:
+                    raise ValueError(
+                        f"form alias {normalized!r} belongs to both categories "
+                        f"{owner!r} and {key!r}"
                     )
         return self
 
@@ -312,12 +345,22 @@ def validate_seed(
     chains: ChainsFile,
     mappings: Mapping[str, ChainCategoriesFile],
     brands: BrandsFile,
+    aliases: FormAliasesFile | None = None,
 ) -> None:
     """Check the references that cross the seed files.
 
     `mappings` is keyed by chain code (the file name without `.json`).
     """
     rows = taxonomy.rows()
+    if aliases is not None:
+        written = {form.strip().lower(): row.key for row in rows for form in row.forms}
+        for key, forms in aliases.aliases.items():
+            for form in forms:
+                owner = written.get(form.strip().lower())
+                if owner is not None and owner != key:
+                    raise ValueError(
+                        f"form alias {form!r} of category {key!r} is a form of category {owner!r}"
+                    )
     nodes = {node.key: node for node, _, _ in taxonomy.walk()}
     category_keys = {row.key for row in rows}
     #: Folded taxonomy form -> (category key, form as written).

@@ -121,6 +121,105 @@ def test_a_category_removed_from_the_file_leaves_the_lexicon(session, tmp_path):
     assert "platano" not in {term.key for term in build_lexicon(session).generic_terms()}
 
 
+def test_an_emptied_category_gives_no_term_and_one_never_filled_keeps_it(session):
+    assert {"uva", "pera"} <= {term.key for term in build_lexicon(session).generic_terms()}
+    insert = text(
+        "insert into canonical_product (category_id, name, variant_key, base_unit) "
+        "select id, :name, '', base_unit from category where key = :key returning id"
+    )
+    try:
+        # «Uva» holds a canonical with nothing on sale: its products may come back.
+        grape = session.execute(insert, {"name": "Uva blanca", "key": "uva"}).scalar_one()
+        assert "uva" in {term.key for term in build_lexicon(session).generic_terms()}
+        # A merge takes it to «Manzana»: what «Uva» held lives in another category.
+        apple = session.execute(insert, {"name": "Fruta", "key": "manzana"}).scalar_one()
+        session.execute(
+            text("update canonical_product set merged_into = :apple where id = :grape"),
+            {"apple": apple, "grape": grape},
+        )
+        keys = {term.key for term in build_lexicon(session).generic_terms()}
+        assert "uva" not in keys
+        assert "manzana" in keys
+        assert "pera" in keys  # it never held a canonical: the catalog may not be ingested yet
+    finally:
+        session.rollback()
+
+
+def _agent_leaf(session, key: str, name: str, form: str) -> int:
+    """A leaf beside «Pera» as the catalog agent adds them: a category and its proposal."""
+    leaf = session.execute(
+        text(
+            "insert into category (parent_id, name, level, key, base_unit, forms) "
+            "select parent_id, :name, level, :key, base_unit, array[:form] "
+            "from category where key = 'pera' returning id"
+        ),
+        {"key": key, "name": name, "form": form},
+    ).scalar_one()
+    session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "select ancestor_id, :leaf, depth from category_closure cc "
+            "join category pera on pera.id = cc.descendant_id and pera.key = 'pera' "
+            "where cc.depth > 0 union all select :leaf, :leaf, 0"
+        ),
+        {"leaf": leaf},
+    )
+    session.execute(
+        text(
+            "insert into catalog_leaf_proposal "
+            "  (category_key, category_name, signals_json, product_ids_json) "
+            "values (:key, :name, '{}', '[]')"
+        ),
+        {"key": key, "name": name},
+    )
+    return leaf
+
+
+def test_a_leaf_the_agent_never_filled_gives_no_term(session):
+    try:
+        leaf = _agent_leaf(session, "peras_de_agua", "Peras de agua", "peras de agua")
+        assert "peras_de_agua" not in {t.key for t in build_lexicon(session).generic_terms()}
+        # With a canonical it is a leaf like any other, on sale or not.
+        session.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:leaf, 'Pera de agua', '', 'kg')"
+            ),
+            {"leaf": leaf},
+        )
+        assert "peras_de_agua" in {t.key for t in build_lexicon(session).generic_terms()}
+    finally:
+        session.rollback()
+
+
+def test_a_shared_form_is_one_whatever_its_accents(session):
+    try:
+        # The agent's leaf says «péra»; the seeded «Pera» says «pera». The matcher reads both
+        # alike, so the form stays with the one that has products on sale.
+        leaf = _agent_leaf(session, "pera_conferencia", "Pera conferencia", "péra")
+        canonical = session.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:leaf, 'Pera conferencia', '', 'kg') returning id"
+            ),
+            {"leaf": leaf},
+        ).scalar_one()
+        session.execute(
+            text(
+                "insert into chain_product "
+                "  (chain_id, chain_sku, name, canonical_id, match_method) "
+                "select id, 'p1', 'Pera conferencia', :canonical, 'rule' "
+                "from chain order by id limit 1"
+            ),
+            {"canonical": canonical},
+        )
+        terms = {term.key: term for term in build_lexicon(session).generic_terms()}
+        assert "péra" in terms["pera_conferencia"].forms
+        assert "pera" not in getattr(terms.get("pera"), "forms", ())
+    finally:
+        session.rollback()
+
+
 def test_export_round_trips(lexicon, tmp_path):
     path = tmp_path / "lexicon.json"
     export_lexicon(lexicon, path)

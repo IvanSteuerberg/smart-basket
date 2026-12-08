@@ -56,6 +56,14 @@ def _cents(value: Decimal) -> int:
     return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP))
 
 
+@dataclass(frozen=True, slots=True)
+class _PackCap:
+    """At most `packs` packs for the line, unless every pack is a piece of `piece` or less."""
+
+    packs: int
+    piece: int
+
+
 class _Priced:
     """Lazily priced pack counts of one product in one store."""
 
@@ -117,17 +125,25 @@ def cover_line(
     priced = [_Priced(p, store, ctx) for p in products]
     line_base, factor = UNIT_TO_BASE[line.unit]
 
+    cap = None
     if line_base is base:
         requested = line.quantity * factor
     elif line.default_quantity is not None:  # units of a product sold by weight or volume
         requested = line.quantity * line.default_quantity
+        if line.default_is_pack:
+            # The usual quantity is a guessed pack: a unit asked is one pack, never two. Two
+            # packs that together stay within it are loose pieces, which still add up.
+            cap = _PackCap(
+                packs=int(line.quantity.to_integral_value(rounding=ROUND_CEILING)),
+                piece=_milli(line.default_quantity) // 2,
+            )
     else:
         return _pack_count(line, store, base, priced)
 
     if line.preferences.exact:
         return _exact(store, base, requested, priced)
-    return _cover(store, base, requested, priced, config) or _fallback(
-        store, base, requested, priced
+    return _cover(store, base, requested, priced, config, cap) or _fallback(
+        store, base, requested, priced, cap
     )
 
 
@@ -196,32 +212,74 @@ def _exact(store: Store, base: BaseUnit, requested: Decimal, priced: list[_Price
 
 
 def _fallback(
-    store: Store, base: BaseUnit, requested: Decimal, priced: list[_Priced]
+    store: Store,
+    base: BaseUnit,
+    requested: Decimal,
+    priced: list[_Priced],
+    cap: _PackCap | None = None,
 ) -> LineOption:
     target = _milli(requested)
     units = {p.product.product_id: max(1, _ceil_div(target, p.size)) for p in priced}
-    best, n = _cheapest_single(priced, units, target)
+    if cap is not None:
+        # No pack of the store is near the usual size: the one nearest to it, then the cheapest.
+        for item in priced:
+            if item.size > cap.piece:
+                pid = item.product.product_id
+                units[pid] = min(units[pid], cap.packs)
+
+        def nearest(item: _Priced) -> tuple[int, int, int]:
+            n = units[item.product.product_id]
+            return (abs(n * item.size - target), item.cost(n), item.product.product_id)
+
+        best = min(priced, key=nearest)
+        n = units[best.product.product_id]
+    else:
+        best, n = _cheapest_single(priced, units, target)
     return _option(store, CoverRule.FALLBACK, base, requested, [(best, n)])
 
 
 def _combinations(
-    priced: list[_Priced], lo: int, hi: int, max_distinct: int
+    priced: list[_Priced], lo: int, hi: int, max_distinct: int, cap: _PackCap | None = None
 ) -> Iterator[tuple[int, int, tuple[tuple[int, int], ...]]]:
-    """(total, cost, ((index, units), ...)) for every mix within [lo, hi]."""
+    """(total, cost, ((index, units), ...)) for every mix within [lo, hi].
 
-    def walk(start: int, left: int, total: int, cost: int, chosen: tuple[tuple[int, int], ...]):
+    `cap` limits the packs of the whole mix, except a mix made only of pieces; None leaves it
+    to the band.
+    """
+
+    def walk(
+        start: int,
+        left: int,
+        total: int,
+        cost: int,
+        chosen: tuple[tuple[int, int], ...],
+        count: int,
+        pieces_only: bool,
+    ):
         for i in range(start, len(priced)):
             item = priced[i]
-            for units in range(1, (hi - total) // item.size + 1):
+            most = (hi - total) // item.size
+            still_pieces = pieces_only and (cap is None or item.size <= cap.piece)
+            if cap is not None and not still_pieces:
+                most = min(most, cap.packs - count)
+            for units in range(1, most + 1):
                 new_total = total + units * item.size
                 new_cost = cost + item.cost(units)
                 new_chosen = (*chosen, (i, units))
                 if new_total >= lo:
                     yield new_total, new_cost, new_chosen
                 if left > 1:
-                    yield from walk(i + 1, left - 1, new_total, new_cost, new_chosen)
+                    yield from walk(
+                        i + 1,
+                        left - 1,
+                        new_total,
+                        new_cost,
+                        new_chosen,
+                        count + units,
+                        still_pieces,
+                    )
 
-    yield from walk(0, max_distinct, 0, 0, ())
+    yield from walk(0, max_distinct, 0, 0, (), 0, True)
 
 
 def _prune_dominated(priced: list[_Priced], max_distinct: int) -> list[_Priced]:
@@ -258,12 +316,13 @@ def _cover(
     requested: Decimal,
     priced: list[_Priced],
     config: OptimizerConfig,
+    cap: _PackCap | None = None,
 ) -> LineOption | None:
     target = _milli(requested)
     lo = int((config.band_min * target).to_integral_value(rounding=ROUND_CEILING))
     hi = int((config.band_max * target).to_integral_value(rounding=ROUND_FLOOR))
     priced = _prune_dominated(priced, config.max_distinct_products)
-    candidates = list(_combinations(priced, lo, hi, config.max_distinct_products))
+    candidates = list(_combinations(priced, lo, hi, config.max_distinct_products, cap))
     if not candidates:
         return None
 

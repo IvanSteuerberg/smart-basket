@@ -15,6 +15,7 @@ from smart_basket.seed.models import (
     BrandsFile,
     ChainCategoriesFile,
     ChainsFile,
+    FormAliasesFile,
     TaxonomyFile,
     ZoneKind,
     validate_seed,
@@ -23,6 +24,8 @@ from smart_basket.seed.models import (
 TAXONOMY_FILE = "taxonomy_es.json"
 CHAINS_FILE = "chains_es.json"
 BRANDS_FILE = "brands_es.json"
+#: Optional: extra forms of categories, kept apart from the reviewed taxonomy.
+FORM_ALIASES_FILE = "form_aliases_es.json"
 CHAIN_CATEGORIES_DIR = "chain_categories"
 
 #: Kind and code of the zone the loader creates for the whole chain.
@@ -97,7 +100,11 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
         path.stem: ChainCategoriesFile.model_validate_json(_read(path))
         for path in sorted(mapping_dir.glob("*.json"))
     }
-    validate_seed(taxonomy, chains, mappings, brands)
+    aliases_path = data_dir / FORM_ALIASES_FILE
+    aliases = (
+        FormAliasesFile.model_validate_json(_read(aliases_path)) if aliases_path.is_file() else None
+    )
+    validate_seed(taxonomy, chains, mappings, brands, aliases)
 
     report = SeedReport()
     chain_ids: dict[str, int] = {}
@@ -239,6 +246,20 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
             ),
             {"keys": sorted(applied_proposals)},
         )
+    # The upsert above rewrote the forms of every seeded category and emptied those of the
+    # categories that are neither seeded nor an applied leaf, so the aliases go back on. A leaf
+    # created by a regroup (I21) has no proposal: its alias is what keeps it in the lexicon.
+    if aliases is not None:
+        for key, forms in aliases.aliases.items():
+            session.execute(
+                text(
+                    "update category set forms = forms || array("
+                    "  select alias from unnest(cast(:forms as text[])) "
+                    "  with ordinality as a(alias, n) where alias <> all(forms) order by n) "
+                    "where key = :key"
+                ),
+                {"forms": [form.strip().lower() for form in forms], "key": key},
+            )
 
     # The closure is derived data: drop it and rebuild every (ancestor, descendant, depth).
     session.execute(text("delete from category_closure"))

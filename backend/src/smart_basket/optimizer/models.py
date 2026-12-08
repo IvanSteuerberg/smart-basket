@@ -253,6 +253,11 @@ class Line:
     `default_quantity` is the canonical product's usual quantity per unit in its base unit
     (`canonical_product.default_quantity`), used when the line counts units ("ud") of a product
     sold by weight or volume: "6 bricks de leche" with default 1 l asks for 6 l.
+
+    `default_is_pack` says that quantity is the usual pack on sale, guessed for a line without
+    one ("queso"): each unit asked is then one pack, so the purchase takes at most as many
+    packs as units asked, the one with the lowest price per base unit around the usual size.
+    Packs of half that quantity or less are loose pieces ("plátanos") and still add up.
     """
 
     line_id: str
@@ -261,6 +266,7 @@ class Line:
     unit: Unit = Unit.UD
     preferences: LinePreferences = field(default_factory=LinePreferences)
     default_quantity: Decimal | None = None
+    default_is_pack: bool = False
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:

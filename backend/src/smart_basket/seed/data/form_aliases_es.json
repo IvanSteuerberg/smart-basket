@@ -1,0 +1,5335 @@
+{
+ "version": 1,
+ "aliases": {
+  "abrebotellas_y_sacacorchos": [
+   "sacacorchos y abridores",
+   "sacacorchos"
+  ],
+  "abrillantador_suelos": [
+   "cera para suelos y muebles"
+  ],
+  "absorbeolores": [
+   "neutralizador de olores para frigorifico",
+   "ambientador antiolores"
+  ],
+  "accesorio_de_pedicura": [
+   "utensilio de pedicura"
+  ],
+  "accesorios_de_paseo_para_perro": [
+   "accesorios de paseo para mascotas",
+   "arnés y collar para perro",
+   "correa y collar para perro",
+   "arnés para perro"
+  ],
+  "accesorios_viaje": [
+   "accesorios de viaje y neceseres"
+  ],
+  "aceite_de_oliva_aromatizado": [
+   "aceite infusionado"
+  ],
+  "aceite_de_orujo_de_oliva": [
+   "aceite de orujo"
+  ],
+  "aceite_de_sesamo": [
+   "aceite de sésamo sin"
+  ],
+  "aceite_otros": [
+   "aceite de germen de maíz"
+  ],
+  "aceitunas": [
+   "aceitunas manzanilla",
+   "aceitunas y encurtidos",
+   "aceitunas partidas",
+   "aceitunas rellenas y aliñadas",
+   "aceitunas verdes",
+   "aceituna manzanilla sabor anchoa",
+   "aceitunas manzanilla fina sabor",
+   "aceitunas moradas aliñadas",
+   "aceitunas arbequinas"
+  ],
+  "aceitunas_negras": [
+   "aceitunas kalamata"
+  ],
+  "aceitunas_rellenas": [
+   "coctel de encurtidos y aceitunas",
+   "cocktail de aceitunas y encurtidos"
+  ],
+  "acondicionador": [
+   "acondicionador de pelo",
+   "acondicionador de cabello",
+   "acondicionador capilar",
+   "suavizante capilar"
+  ],
+  "after_shave": [
+   "aftershave",
+   "bálsamo after shave",
+   "loción after shave"
+  ],
+  "agar_agar": [
+   "gelificante y espesante"
+  ],
+  "agua_2": [
+   "agua de mar"
+  ],
+  "agua_con_gas": [
+   "agua con gas saborizada"
+  ],
+  "agua_con_zumo": [
+   "agua con sabor",
+   "agua mineral natural con zumo"
+  ],
+  "agua_micelar": [
+   "agua de avena",
+   "desmaquillante facial"
+  ],
+  "agua_mineral_con_gas_sabor_lima_limon": [
+   "agua mineral con gas con sabor"
+  ],
+  "agua_oxigenada": [
+   "agua oxigenada y alcohol"
+  ],
+  "agua_sin_gas": [
+   "agua alcalina"
+  ],
+  "aguardiente": [
+   "aguardiente y brandy"
+  ],
+  "ahumados": [
+   "conservas de pescado ahumado",
+   "salmón ahumado en lonchas",
+   "surtido de pescado ahumado",
+   "salmón ahumado en trozos",
+   "solomillo de salmón ahumado"
+  ],
+  "ajo": [
+   "ajos"
+  ],
+  "ajo_tierno": [
+   "ajete"
+  ],
+  "ajos_en_conserva": [
+   "ajos encurtidos"
+  ],
+  "albondigas_pollo": [
+   "plato preparado de albóndigas"
+  ],
+  "albondigas_preparadas": [
+   "albóndigas en conserva"
+  ],
+  "alcachofa_conserva": [
+   "alcachofas enteras",
+   "alcachofas con aceite de",
+   "alcachofa en aove"
+  ],
+  "alcaparras_y_alcaparrones": [
+   "alcaparras"
+  ],
+  "alfajores_de_chocolate": [
+   "alfajores de chocolate"
+  ],
+  "alga_wakame": [
+   "ensalada congelada"
+  ],
+  "algas_comestibles": [
+   "algas sushi",
+   "algas",
+   "algas deshidratadas"
+  ],
+  "algodon_hidrofilo": [
+   "algodón hidrófilo"
+  ],
+  "alino_aceite_perejil_ajo": [
+   "aliño"
+  ],
+  "allioli": [
+   "salsa alioli",
+   "salsa allioli con sriracha"
+  ],
+  "almendra_laminada_molida": [
+   "harina de almendras"
+  ],
+  "almendras": [
+   "almendra",
+   "almendra frita"
+  ],
+  "almendras_laminadas": [
+   "frutos secos laminados"
+  ],
+  "alternativa_vegetal_a_la_carne": [
+   "carne vegetal"
+  ],
+  "altramuces": [
+   "encurtidos y frutos secos"
+  ],
+  "alubias": [
+   "alubias cocidas",
+   "alubias rojas",
+   "alubias blancas cocidas",
+   "judiones cocidos",
+   "alubia cocida",
+   "alubias blancas",
+   "alubia pinta",
+   "alubia blanca",
+   "alubias secas",
+   "legumbres cocidas en bote",
+   "frijoles negros",
+   "fabada y platos cocinados de legumbres",
+   "alubias granja",
+   "alubias moradas",
+   "alubias adzuki",
+   "alubias mantequera",
+   "alubias riñón",
+   "alubias carilla",
+   "alubia verdina"
+  ],
+  "ambientador": [
+   "ambientador de hogar",
+   "ambientador de baño",
+   "ambientador en spray",
+   "ambientador aerosol",
+   "ambientador pulverizador",
+   "ambientador de coche y hogar",
+   "ambientador absorbeolores",
+   "ambientador concentrado",
+   "ambientador wc",
+   "ambientador de flor perfumada"
+  ],
+  "ambientador_armarios": [
+   "ambientador de armario",
+   "perfumador de armario"
+  ],
+  "ambientador_difusor": [
+   "ambientador electrico"
+  ],
+  "aminoacidos_deportivos": [
+   "aminoacidos en polvo"
+  ],
+  "amoniaco": [
+   "agua fuerte y salfumán",
+   "agua fuerte y desatascador",
+   "amoníaco",
+   "amoniaco de limpieza"
+  ],
+  "anchoa_fresca": [
+   "anchoa fresca"
+  ],
+  "anis_aguardiente": [
+   "orujo y aguardiente"
+  ],
+  "antimosquitos_electrico": [
+   "recambio de antimosquitos eléctrico",
+   "insecticida eléctrico",
+   "insecticida electrico"
+  ],
+  "antiparasitario_para_perro": [
+   "antiparásitos para perro",
+   "antiparasitario para mascota",
+   "antiparasitario y cuidado para mascotas"
+  ],
+  "antiparasitos_para_gato": [
+   "mascotas general",
+   "antiparasitario para gato"
+  ],
+  "antipiojos": [
+   "tratamiento antipiojos"
+  ],
+  "antipolillas": [
+   "antipolillas y antiacaros",
+   "antipolillas y antihumedad"
+  ],
+  "antiseptico_heridas": [
+   "antiséptico",
+   "antiséptico y desinfectante",
+   "antiséptico tópico"
+  ],
+  "aperitivo_sin_alcohol": [
+   "bebida con gas"
+  ],
+  "arandanos": [
+   "arándanos"
+  ],
+  "aros_para_emplatar": [
+   "aros para emplatar"
+  ],
+  "arreglos": [
+   "surtido de cocido",
+   "preparado para puchero"
+  ],
+  "arroz": [
+   "arroz bomba",
+   "arroz salvaje",
+   "arroz para sushi",
+   "arroz especial",
+   "arroz arborio",
+   "arroz de colores"
+  ],
+  "arroz_cocido": [
+   "arroz microondas",
+   "arroz basmati cocido",
+   "arroz redondo cocido"
+  ],
+  "arroz_con_de_ternera": [
+   "arroz oriental",
+   "ternera con salsa de soja"
+  ],
+  "arroz_con_leche": [
+   "arroz con leche sin"
+  ],
+  "arroz_con_pollo_teriyaki": [
+   "arroz con pollo teriyaki"
+  ],
+  "arroz_jazmin": [
+   "arroz del mundo"
+  ],
+  "arroz_largo": [
+   "arroz vaporizado"
+  ],
+  "arroz_pasta_congelados": [
+   "arroz congelado",
+   "gnocchi congelado",
+   "gnocchi preparado"
+  ],
+  "arroz_preparado": [
+   "plato preparado de arroz",
+   "platos preparados con arroz",
+   "arroz a banda",
+   "arroz preparado con quinoa",
+   "arroz preparado con verduras"
+  ],
+  "articulaciones": [
+   "complemento articular"
+  ],
+  "atun": [
+   "atún con tomate",
+   "ventresca de atún",
+   "atún y bonito",
+   "atún en conserva",
+   "atún en aceite de oliva",
+   "atún en lata",
+   "atún claro en aceite de oliva",
+   "atun claro",
+   "atún en aceite de girasol",
+   "ventresca de atún rojo",
+   "atún claro super natural",
+   "atún claro en escabeche",
+   "atún en aceite de",
+   "atún listado en aceite vegetal",
+   "atún claro en aceite de girasol",
+   "ventresca de atun",
+   "atún en salsa",
+   "atún claro al natural",
+   "atún en migas",
+   "atún al natural"
+  ],
+  "azucar": [
+   "azúcar alternativo",
+   "azúcar de coco"
+  ],
+  "azucar_glas": [
+   "azúcar glass"
+  ],
+  "babybel": [
+   "snack de queso"
+  ],
+  "bacon": [
+   "bacon en tiras"
+  ],
+  "baguette": [
+   "pan baguette",
+   "pan preecocinado"
+  ],
+  "balsamo_labial": [
+   "protector labial"
+  ],
+  "bandas_y_fuentes_de_horno": [
+   "rustidera de horno"
+  ],
+  "banderillas": [
+   "aperitivos marinados",
+   "banderillas de encurtidos",
+   "gildas y banderillas",
+   "banderillas con boquerón"
+  ],
+  "bao_congelado": [
+   "xiao long bao"
+  ],
+  "barquillos_rellenos": [
+   "obleas y barquillos",
+   "melindres",
+   "barrita de barquillo con chocolate",
+   "galletas de barquillo y rellenas",
+   "barquillo de chocolate",
+   "barquillo dulce"
+  ],
+  "barra_pan": [
+   "pan candeal",
+   "pan del norte",
+   "pan francés",
+   "pan parís",
+   "pan provenzal",
+   "pan de barra o stick"
+  ],
+  "barrita_sustitutiva_sabor_chocolate": [
+   "línea batonnets sustitutivos de",
+   "línea batonnets sabor chocolate"
+  ],
+  "barritas": [
+   "barrita de cereales",
+   "barrita de avena",
+   "barrita energética y de cereales",
+   "barrita de cereal y fibra"
+  ],
+  "barritas_de_frutos_secos_2": [
+   "barrita de cereales y frutos secos"
+  ],
+  "barritas_proteina": [
+   "barrita de barquillo proteica",
+   "barritas energéticas y deproteínas",
+   "barrita energética y de proteínas",
+   "barrita de proteinas",
+   "barrita energética y proteica",
+   "barritas proteicas de cacao"
+  ],
+  "base_maquillaje": [
+   "corrector de ojeras",
+   "corrector facial"
+  ],
+  "base_pizza": [
+   "base de pizza congelada"
+  ],
+  "bastoncillos": [
+   "bastoncillos y algodones",
+   "bastoncillos para los oídos"
+  ],
+  "batata": [
+   "boniato cocido",
+   "batata para microondas"
+  ],
+  "batido": [
+   "batido de chocolate y vainilla",
+   "batido de chocolate y otros sabores",
+   "postre lácteo de chocolate",
+   "batido lácteo"
+  ],
+  "bayetas": [
+   "bayeta multiusos",
+   "bayeta y paño de limpieza",
+   "bayeta y trapo de cocina",
+   "bayeta de microfibra",
+   "bayeta y trapo de limpieza",
+   "set de bayetas multiusos microfibra"
+  ],
+  "bebida_almendras": [
+   "bebida de almendras tostadas",
+   "leche de almendras sabor",
+   "bebida de almendras sin",
+   "bebida de almendra sin",
+   "bebida de almendras y",
+   "bebida almendra azúcar caja x",
+   "bebida de almendras vegetal"
+  ],
+  "bebida_avena": [
+   "bebida de avena con cacao",
+   "lact-avena bebida de avena",
+   "bebida de avena ecológica",
+   "bebida de avena con",
+   "bio bebida de avena",
+   "oat bebida de avena",
+   "bebida de avena calcium",
+   "barista bebida de avena"
+  ],
+  "bebida_cafe": [
+   "café frío preparado",
+   "café frío y preparado",
+   "café preparado",
+   "café con leche preparado",
+   "bebida de café fría",
+   "café preparado y bebidas de café",
+   "bebida de cafe fria",
+   "bebidas de café preparadas",
+   "café frío y bebidas de café",
+   "café frío y batidos de café",
+   "bebida de café con leche",
+   "triple zero bebida láctea",
+   "latte bebida de leche"
+  ],
+  "bebida_de_coco": [
+   "bebida de coco sin",
+   "mini bebida de coco"
+  ],
+  "bebida_de_malta": [
+   "malta"
+  ],
+  "bebida_de_pina_colada": [
+   "cocktail sin alcohol",
+   "bebida refrescante sabor piña colada"
+  ],
+  "bebida_espirituosa": [
+   "cachaça",
+   "kirsch"
+  ],
+  "bebida_espumosa_infantil": [
+   "bebida espumosa infantil"
+  ],
+  "bebida_funcional": [
+   "bebida funcional digestiva",
+   "bebida refrescante con vitaminas",
+   "bebida con vitaminas y minerales"
+  ],
+  "bebida_lactobacilos": [
+   "yogur bebible l casei"
+  ],
+  "bebida_soja": [
+   "bebida de soja sin",
+   "bebida de soja sabor",
+   "bebida de soja azúcar",
+   "calcimel bebida de soja",
+   "bebida de proteína de",
+   "bebida de soja ecológica",
+   "cuisine leche de soja",
+   "bebida de soja enriquecida",
+   "ligera bebida de soja enriquecida",
+   "bebida de soja con calcio",
+   "bebida de soja sin azúcares"
+  ],
+  "bebida_vegetal": [
+   "bebida de avellanas",
+   "bebida de arroz",
+   "bebida de nuez",
+   "bebida de frutos secos",
+   "meal to go especialidad",
+   "bio bebida de arroz",
+   "bebida de arroz y",
+   "barista profesional bebida de",
+   "bebida de arroz natural",
+   "bebida de alpiste",
+   "bebida de espelta",
+   "bebida de coco y soja",
+   "bebida de coco y arroz",
+   "bebida de arroz y nueces",
+   "bebida de arroz sin azúcares",
+   "bebida de mijo"
+  ],
+  "bebida_vegetal_para_cocinar": [
+   "crema de avena"
+  ],
+  "berlinas": [
+   "berlina de horno"
+  ],
+  "bicarbonato": [
+   "bicarbonato sódico"
+  ],
+  "bifidus": [
+   "yogur bífidus con trozos de fruta"
+  ],
+  "bigaros_y_caracoles_de_mar": [
+   "bígaros"
+  ],
+  "biscotes_tostadas": [
+   "tostaditas",
+   "biscote",
+   "tostaditas con arandanos"
+  ],
+  "bivalvos_congelados": [
+   "carne de vieira congelada",
+   "navajas congeladas",
+   "volandera congelada"
+  ],
+  "bizcocho_envasado": [
+   "bizcochito de cereal",
+   "bizcocho con pepitas de",
+   "bizcocho relleno de crema",
+   "bizcocho con pepitas de chocolate",
+   "pastel de mármol"
+  ],
+  "bizcochos_de_soletilla": [
+   "bizcochos de soletud"
+  ],
+  "blinis": [
+   "blinis y tortitas saladas"
+  ],
+  "bogavante_congelado": [
+   "bogavante y langosta"
+  ],
+  "boligrafo": [
+   "bolígrafo navideño"
+  ],
+  "bolitas_de_coco": [
+   "dulces tradicionales y coquitos",
+   "coquitos",
+   "bolitas de coco de navidad"
+  ],
+  "bolleria_envasada": [
+   "pastas y rosquillas",
+   "casadiellas",
+   "triángulo de hojaldre",
+   "sobao",
+   "bizcochos",
+   "roscos y rosquillas",
+   "bolleria de horno",
+   "bollería fresca",
+   "donuts y rosquillas",
+   "desayunos, dulces y pan general",
+   "bizcochos rellenos",
+   "bollería tradicional",
+   "sobaos y frixuelos",
+   "bizcochitos",
+   "tarta y pastel",
+   "bollo con chocolate",
+   "pastelería regional",
+   "sobao pasiego",
+   "roscos y rosquillas dulces",
+   "tortitas y panqueques",
+   "mantecada",
+   "dulces y pasteles",
+   "bollo de chocolate",
+   "bollo relleno",
+   "pancakes",
+   "mojicones",
+   "fartons"
+  ],
+  "bolleria_horno": [
+   "trenza de nuez pecana",
+   "trenza de hojaldre",
+   "trenza de horno",
+   "caracola de hojaldre"
+  ],
+  "bolleria_salada": [
+   "croissant salado"
+  ],
+  "bolsa_isotermica": [
+   "bolsa isoterma"
+  ],
+  "bombilla_led": [
+   "bombilla"
+  ],
+  "bombones": [
+   "bombón de mousse",
+   "bombones de licor",
+   "chocolates y bombones",
+   "bombones y chocolatinas",
+   "chocolate y bombones",
+   "bombón de chocolate",
+   "prálines",
+   "bombones de chocolate y leche"
+  ],
+  "bonito": [
+   "ventresca de bonito",
+   "bonito encebollado",
+   "bonito frito en escabeche",
+   "bonito con tomate y pimientos",
+   "bonito en conserva"
+  ],
+  "boquerones": [
+   "boquerones en vinagre y marinados"
+  ],
+  "borrador_magico": [
+   "esponja borrador magico",
+   "esponja de limpieza"
+  ],
+  "botanicos_para_gintonic": [
+   "kit de ginebra y tónica"
+  ],
+  "brandy": [
+   "brandy gran reserva",
+   "coñac y brandy"
+  ],
+  "brioche": [
+   "pan brioche",
+   "brioche y bollos"
+  ],
+  "brochas": [
+   "brocha de maquillaje"
+  ],
+  "brotes_germinados": [
+   "germinados",
+   "brotes y germinados"
+  ],
+  "brotes_tiernos": [
+   "ensalada y brotes",
+   "ensalada de brotes",
+   "berro"
+  ],
+  "buey_de_mar": [
+   "congelado",
+   "buey de mar congelado"
+  ],
+  "burrata": [
+   "queso burrata y mozzarella",
+   "queso burrata"
+  ],
+  "caballa_melva_conserva": [
+   "caballa y verdel en conservas"
+  ],
+  "cabello_unas": [
+   "suplemento para cabello y unas",
+   "suplemento de belleza"
+  ],
+  "cabrito": [
+   "carne de cabrito",
+   "cabrito fresco"
+  ],
+  "cacahuetes": [
+   "cacahuetes con cáscara",
+   "cacahuetes crudos",
+   "frutos secos con wasabi",
+   "cacahuetes recubiertos"
+  ],
+  "cacahuetes_con_chocolate": [
+   "frutos secos con cobertura"
+  ],
+  "cacao_soluble": [
+   "cacao soluble proteico",
+   "cacaos, chocolate y otras cremas",
+   "cacao negro soluble sin",
+   "cacao soluble cero sin azúcar",
+   "cacao soluble noir sin azúcar",
+   "cacao soluble con fibra cero",
+   "cacao soluble con crujientes",
+   "cacao negro soluble negro negro"
+  ],
+  "cafe_concentrado": [
+   "café líquido",
+   "concentrado de café"
+  ],
+  "cafe_grano": [
+   "cafe en grano"
+  ],
+  "cafe_molido": [
+   "cafe molido",
+   "café descafeinado molido intensidad"
+  ],
+  "cafe_soluble": [
+   "cafe soluble preparado",
+   "mezcla de achicoria y cafe"
+  ],
+  "cafeteras_de_capsulas": [
+   "cafetera"
+  ],
+  "caja_de_carton": [
+   "caja de cartón para botellas"
+  ],
+  "calabacin": [
+   "calabacín redondo"
+  ],
+  "calamar": [
+   "calamar fresco"
+  ],
+  "calcetines": [
+   "calcetines de deporte"
+  ],
+  "caldo": [
+   "huesos y verduras para caldo",
+   "caldo vegetal",
+   "caldo líquido",
+   "caldo de navidad",
+   "caldo de cebolla",
+   "caldo de arroz",
+   "caldo de jamón y verduras"
+  ],
+  "caldo_carne": [
+   "caldo de puchero"
+  ],
+  "caldo_para_paella": [
+   "caldo para fideuá"
+  ],
+  "caldo_pescado": [
+   "caldo de marisco",
+   "caldo natural de marisco"
+  ],
+  "caldo_pollo": [
+   "caldo concentrado",
+   "caldo concentrado en pastillas",
+   "caldo casero de pollo",
+   "caldo de pollo con jamón"
+  ],
+  "caldo_y_consome": [
+   "consomé y caldo instantáneo"
+  ],
+  "callos_preparados": [
+   "callos y tripas preparados"
+  ],
+  "calzado": [
+   "accesorios para limpieza de calzado",
+   "cepillo para calzado",
+   "tinta para calzado y ropa",
+   "grasa para calzado",
+   "esponja para calzado",
+   "esponja limpiacalzado",
+   "limpia calzado",
+   "limpiador y crema para calzado",
+   "limpiacalzado",
+   "limpiador de calzado"
+  ],
+  "cambiadores_bebe": [
+   "protector de cama infantil"
+  ],
+  "canelones_preparados": [
+   "canelones de pato y foie"
+  ],
+  "cangrejo": [
+   "pinza de cangrejo congelada"
+  ],
+  "canonigos": [
+   "canónigos"
+  ],
+  "caprichos_de_mar": [
+   "caprichos de mar"
+  ],
+  "capsulas_de_cafe": [
+   "café cápsulas classic illy compatible"
+  ],
+  "capsulas_detergente_ropa": [
+   "detergente en capsulas",
+   "detergente en capsulas para lavadora",
+   "detergente en cápsulas para ropa"
+  ],
+  "capsulas_dolce_gusto": [
+   "cápsulas de café con leche",
+   "cápsulas de café compatibles neo",
+   "café descafeinado espresso intenso",
+   "café cappuccino en cápsulas or",
+   "café con leche en cápsulas"
+  ],
+  "capsulas_nespresso": [
+   "cafe en capsulas",
+   "café áfricas en cápsulas farmers",
+   "café cápsulas colombia extra compratibles",
+   "café cápsulas delizioso intensity compatible",
+   "café cápsulas espresso blonde roast",
+   "café cápsulas espresso colombia or",
+   "café cápsulas espresso descafeinado ristretto",
+   "café cápsulas espresso lavazza compatible",
+   "café cápsulas intenso extra compatible",
+   "café cápsulas lungo extra compatible",
+   "café cápsulas ristretto or compatible",
+   "café en cápsulas india expresso",
+   "café en cápsulas italian style",
+   "café en cápsulas lungo natural",
+   "café espresso colombia en cápsulas",
+   "café extra fuerte en cápsulas",
+   "café extrafuerte en cápsulas extra",
+   "café lungo clássico en cápsulas",
+   "café selección barista en cápsulas",
+   "café vainilla en cápsulas or",
+   "fortaleza intenssisimo café en cápsulas"
+  ],
+  "capsulas_tassimo": [
+   "café en cápsulas espresso toffeenut"
+  ],
+  "caramelos": [
+   "caramelos duros",
+   "caramelos y piruletas",
+   "caramelos masticables",
+   "caramelos con palo",
+   "caramelo masticable",
+   "caramelos miel y limón"
+  ],
+  "carne_congelada": [
+   "carne picada congelada"
+  ],
+  "carne_de_caza": [
+   "ragout"
+  ],
+  "carne_de_cochinillo": [
+   "cochinillo",
+   "paletilla de cochinillo"
+  ],
+  "carne_de_pimiento_choricero": [
+   "pulpa de pimiento choricero"
+  ],
+  "carne_de_potro": [
+   "carne de potro para estofar"
+  ],
+  "carne_elaborada": [
+   "carne empanada y elaborada",
+   "flamenquines de jamón y queso"
+  ],
+  "carne_en_conserva": [
+   "carne en escabeche",
+   "conserva de codorniz",
+   "perdices deshuesadas en escabeche",
+   "conserva de pollo"
+  ],
+  "carne_para_kebab_congelada": [
+   "platos preparados de carne congelados"
+  ],
+  "carne_picada": [
+   "carne picada de vacuno"
+  ],
+  "carne_picada_de_potro": [
+   "carne picada de potro"
+  ],
+  "carne_seca": [
+   "snacks de carne"
+  ],
+  "carpaccio_vacuno": [
+   "carpaccio"
+  ],
+  "casqueria_cerdo": [
+   "morro de cerdo",
+   "despiece de cerdo"
+  ],
+  "castanas": [
+   "castaña"
+  ],
+  "cebolla": [
+   "cebollas"
+  ],
+  "cebolla_chalota": [
+   "chalota"
+  ],
+  "cebollitas_en_vinagre": [
+   "cebolla en vinagre"
+  ],
+  "cecina": [
+   "cecina loncheada",
+   "taquitos de cecina"
+  ],
+  "cefalopodos": [
+   "sepia, pulpo y calamar"
+  ],
+  "centollo_y_centolla": [
+   "centollo"
+  ],
+  "cepillo_de_bano": [
+   "cepillo corporal"
+  ],
+  "cepillo_de_pelo": [
+   "cepillo de cabello",
+   "cepillo moldeador"
+  ],
+  "cepillo_de_unas": [
+   "cepillo de unas"
+  ],
+  "cepillo_dientes": [
+   "cepillo dental",
+   "cepillo dental infantil",
+   "cepillo de dientes infantil",
+   "cepillo de dientes manual",
+   "cepillo de dientes junior",
+   "cepillo dental manual"
+  ],
+  "cepillo_electrico": [
+   "cepillo de dientes eléctrico",
+   "cepillo dental eléctrico",
+   "cepillo de dientes eléctrico infantil"
+  ],
+  "cepillo_limpieza": [
+   "utensilios para ropa",
+   "cepillo de mano"
+  ],
+  "cera_pelo": [
+   "cera para el cabello",
+   "pomada para el cabello"
+  ],
+  "cerdo": [
+   "aguja de cerdo",
+   "abanico de cerdo"
+  ],
+  "cereales": [
+   "copos de maiz",
+   "cereales de desayuno infantiles y saludables",
+   "cereales de desayuno crujientes",
+   "cereales de desayuno rellenos",
+   "cereal oro copos de",
+   "cacao soluble con cereales y frutas"
+  ],
+  "cereales_hinchados": [
+   "quinoa hinchada",
+   "cereal hinchado"
+  ],
+  "cereales_integrales": [
+   "mezcla de avena y semillas",
+   "cereales y salvado",
+   "granola proteica",
+   "muesli crujiente alto en proteína"
+  ],
+  "cereales_solubles": [
+   "malta soluble",
+   "achicoria soluble",
+   "bebida soluble"
+  ],
+  "cereales_y_grano": [
+   "trigo tierno"
+  ],
+  "cerveza_alcohol": [
+   "cerveza extra",
+   "cerveza de abadía y especial",
+   "cerveza rubia extra",
+   "cerveza ale",
+   "cerveza sin filtrar",
+   "gran reserva cerveza rubia malta"
+  ],
+  "cerveza_combinada": [
+   "cerveza con limon",
+   "cerveza aromatizada",
+   "cerveza afrutada",
+   "cerveza con sabor",
+   "combinado listo para tomar",
+   "gin tonic",
+   "aperitivo con alcohol"
+  ],
+  "cerveza_de_abadia": [
+   "cerveza trapense"
+  ],
+  "cerveza_especial": [
+   "cerveza artesanal y especial",
+   "cerveza de importación y especial"
+  ],
+  "cerveza_ipa": [
+   "cerveza artesanal"
+  ],
+  "cerveza_negra": [
+   "cerveza stout"
+  ],
+  "champagne": [
+   "champán y espumoso",
+   "veuve émile champagne brut gran"
+  ],
+  "champinon": [
+   "champiñón portobello"
+  ],
+  "champinon_conserva": [
+   "champiñón laminado en conserva"
+  ],
+  "champinon_laminado": [
+   "champiñón"
+  ],
+  "champu": [
+   "champu",
+   "champú con aceites de argán",
+   "champú de almendra y vainilla"
+  ],
+  "champu_seco": [
+   "champú seco"
+  ],
+  "charcuteria": [
+   "fiambre y embutido",
+   "fiambre de paleta",
+   "charcutería"
+  ],
+  "chicharro": [
+   "chicharro fresco"
+  ],
+  "chicles": [
+   "chicles y golosinas",
+   "chicle"
+  ],
+  "chics_bikini_atun_y_sobrasada": [
+   "chics salados surtidos de jamón"
+  ],
+  "chiles_y_jalapenos_en_conserva": [
+   "chipotles adobados"
+  ],
+  "chipirones_rellenos": [
+   "marisco y moluscos en conserva"
+  ],
+  "chips_de_fruta": [
+   "fruta desecada y chips"
+  ],
+  "chips_de_verduras": [
+   "chips de verdura"
+  ],
+  "chistorra": [
+   "chistorra fresca"
+  ],
+  "chocolate": [
+   "almendras con chocolate",
+   "chocolate con almendras",
+   "chocolate con arroz inflado",
+   "chocolate negro con frutos secos",
+   "chocolate en láminas",
+   "tableta de chocolate negro",
+   "chocolate negro con sal",
+   "chocolate con avellanas",
+   "chocolate negro con naranja",
+   "chocolate negro con frutos y flores",
+   "chocolate en grano o pastillas",
+   "chocolate con frutos",
+   "zero chocolate negro fondant",
+   "chocolate negro con sesamo",
+   "chocolate negro con haba de cacao",
+   "chocolate negro con limon",
+   "chocolate negro relleno",
+   "chocolate con pistacho",
+   "chocolate negro con jengibre",
+   "chocolate negro con pera y almendras",
+   "chocolate negro con sal marina"
+  ],
+  "chocolate_con_leche": [
+   "chocolate con leche y almendras",
+   "tableta de chocolate relleno",
+   "chocolate con café",
+   "tableta de chocolate con galleta",
+   "tableta de chocolate con regalo",
+   "chocolate con leche y",
+   "chocolate con leche cacao",
+   "tableta de chocolate con maiz",
+   "chocolate con leche y macadamia"
+  ],
+  "chocolate_especial": [
+   "chocolate almendrado especial autor"
+  ],
+  "chocolate_fundir": [
+   "chocolate para repostería"
+  ],
+  "chocolate_relleno": [
+   "chocolate con licor",
+   "chocolate estilo dubái",
+   "bombones estilo dubái"
+  ],
+  "chocolatinas": [
+   "bombones y surtidos navideños",
+   "barrita de chocolate",
+   "barritas de chocolate y galleta",
+   "dulces navideños de chocolate"
+  ],
+  "chopped": [
+   "chopped y mortadela",
+   "chóped de cerdo",
+   "chóped mixto"
+  ],
+  "chorizo": [
+   "chorizo asturiano",
+   "chorizo pamplona",
+   "snack de chorizo",
+   "chorizo loncheado",
+   "chorizo iberico",
+   "chorizo de sarta",
+   "chorizo extra",
+   "sticks de chorizo",
+   "chorizo oreado"
+  ],
+  "chorizo_casero_picante": [
+   "chorizo casero picante"
+  ],
+  "chorizo_criollo": [
+   "chorizo para barbacoa"
+  ],
+  "chorizo_de_orza": [
+   "chorizo de orza"
+  ],
+  "chorizo_fresco": [
+   "picadillo de chorizo"
+  ],
+  "chorizo_iberico": [
+   "chorizo ibérico en taquitos"
+  ],
+  "chuleta_de_sajonia": [
+   "chuleta sajonia",
+   "lomo de sajonia"
+  ],
+  "chuleta_de_vacuno": [
+   "chuletas de vacuno",
+   "chuletas de ternera"
+  ],
+  "chuletas_cerdo": [
+   "chuleta de cerdo",
+   "chuletas"
+  ],
+  "chuletas_de_pavo": [
+   "chuletas de pavo marinadas"
+  ],
+  "chuleton_de_vacuno": [
+   "chuleton"
+  ],
+  "churros": [
+   "churros y porras congelados",
+   "porras congeladas",
+   "churros congelados"
+  ],
+  "chutney": [
+   "surtido de salsas",
+   "salsa relish"
+  ],
+  "coctel_de_ron": [
+   "bebida espirituosa preparada",
+   "combinado de ron"
+  ],
+  "coctel_preparado": [
+   "piña colada",
+   "bebida preparada con alcohol",
+   "cocktail",
+   "rebujito y cócteles de vino",
+   "rebujito",
+   "whisky con cola",
+   "cocktail preparado",
+   "combinado"
+  ],
+  "coctel_sin_alcohol_2": [
+   "refresco con gas sabor cítrico"
+  ],
+  "coctelera_para_batidos": [
+   "coctelera o mezclador"
+  ],
+  "codillo": [
+   "codillo de jamón"
+  ],
+  "codillo_cerdo_asado": [
+   "codillo preparado"
+  ],
+  "cogollos": [
+   "lechuga cogollo"
+  ],
+  "coladores_y_escurridores": [
+   "colador"
+  ],
+  "colageno": [
+   "colágeno en polvo",
+   "colageno en polvo",
+   "complemento de colágeno líquido"
+  ],
+  "colorete_polvos": [
+   "iluminador facial",
+   "polvos de maquillaje",
+   "polvos faciales"
+  ],
+  "colutorio": [
+   "enjuague bucal cuidado total"
+  ],
+  "combinado_de_vodka": [
+   "cóctel y combinados"
+  ],
+  "comedero_y_bebedero_para_perro": [
+   "comederos y bebederos para mascotas",
+   "accesorios y cuidado del perro",
+   "accesorios y comedero para perro"
+  ],
+  "compango_2": [
+   "compango para fabada"
+  ],
+  "complementos_otros": [
+   "complementos alimenticios en polvo",
+   "complementos nutricionales",
+   "cardo mariano",
+   "complemento alimenticio antioxidante",
+   "complemento alimenticio detox",
+   "suplemento nutricional",
+   "suplementos de lecitina",
+   "plantas y polvos depurativos",
+   "complemento de levadura y germen",
+   "complemento de ashwagandha",
+   "coenzima q10",
+   "complemento dietetico",
+   "complemento energetico",
+   "complemento relajante",
+   "preparado de frutas relajante",
+   "polen de flores",
+   "cúrcuma y piperina",
+   "estimulante sexual y vigor",
+   "levadura de cerveza",
+   "complemento de aceite de onagra",
+   "suplemento de vigor"
+  ],
+  "compresa_incontinencia": [
+   "compresas para incontinencia",
+   "compresa de incontinencia",
+   "compresa y absorbente"
+  ],
+  "compresas": [
+   "compresa",
+   "compresa femenina",
+   "compresa con alas",
+   "compresa ultrafina con alas",
+   "compresa higienica",
+   "compresa higiénica",
+   "compresa sin alas",
+   "compresa posparto",
+   "compresa y salvaslip"
+  ],
+  "concentrado_de_frutas": [
+   "concentrado"
+  ],
+  "conejo": [
+   "conejo troceado",
+   "cuartos delanteros de conejo",
+   "carne de conejo",
+   "conejo fresco",
+   "paletilla de conejo"
+  ],
+  "congrio_fresco": [
+   "congrio"
+  ],
+  "cono_relleno_de_nata": [
+   "cono de chocolate relleno"
+  ],
+  "conserva_fruta": [
+   "pera en almíbar",
+   "mango en almíbar",
+   "compota de fruta",
+   "fruta en almíbar o en su jugo",
+   "fruta en almíbar y en su jugo",
+   "compota de manzana y pera",
+   "compota de macedonia",
+   "dulce de fruta en conserva",
+   "lichis en almíbar"
+  ],
+  "conserva_pescado_otros": [
+   "pota en conserva",
+   "zamburiñas en conserva",
+   "anchoas en conserva",
+   "navajas en conserva",
+   "calamares y potón en conserva",
+   "agujas en conserva",
+   "anchoas en aceite",
+   "calamares en conserva",
+   "calamares en salsa",
+   "calamares y chipirones en conserva",
+   "salmón en conserva",
+   "chipirones en conserva",
+   "anchoas en aceite de oliva",
+   "anchoas y salazones",
+   "surtido de conservas de pescado",
+   "pescado frito en conserva",
+   "angulas y gulas",
+   "cocochas en conserva",
+   "cangrejo en conserva",
+   "chicharrillos en conserva",
+   "dorada en conserva",
+   "lubina en conserva",
+   "anchoas en aceite de girasol",
+   "pescado en escabeche"
+  ],
+  "conserva_verdura": [
+   "brotes germinados en conserva",
+   "palmito en conserva",
+   "verduras en conserva",
+   "apio en conserva",
+   "patatas en conserva",
+   "chucrut en conserva",
+   "palmitos en conserva",
+   "patatas cocidas",
+   "cardo al natural",
+   "espinacas en conserva",
+   "verdura en conserva",
+   "cardo conservador",
+   "acelgas en conserva",
+   "verduras congeladas",
+   "verdura cocida",
+   "cardo en conserva",
+   "setas y hongos en aceite",
+   "habas en conserva",
+   "ensalada de legumbres en conserva",
+   "palmitos",
+   "borraja en conserva",
+   "jalapeños en rodajas",
+   "revuelto preparado en conserva",
+   "grelos en conserva",
+   "puerros en conserva",
+   "coles de bruselas en conserva",
+   "escalivada en conserva",
+   "macedonia de verduras en conserva"
+  ],
+  "contorno_ojos": [
+   "crema contorno de ojos",
+   "sérum de ojos"
+  ],
+  "control_peso": [
+   "complementos de café verde",
+   "complementos quemagrasas"
+  ],
+  "copos_de_cereales": [
+   "copos de cereal",
+   "copos de trigo sarraceno"
+  ],
+  "cordero": [
+   "lechazo fresco",
+   "cordero entero o medio",
+   "cordero lechal entero o medio",
+   "carne de cordero",
+   "cordero fresco",
+   "pierna de cordero",
+   "caldereta de cordero"
+  ],
+  "cortezas_cerdo": [
+   "torrezno y chicharrones"
+  ],
+  "costilla_cerdo": [
+   "carne marinada",
+   "costillar de cerdo"
+  ],
+  "coulant": [
+   "coulant congelado"
+  ],
+  "crackers": [
+   "crackers y tortitas saladas",
+   "crackers y tortitas de maiz",
+   "crackers y rosquilletas",
+   "tartaleta",
+   "tartaletas y bases de repostería",
+   "crackers y pan crujiente"
+  ],
+  "crackers_y_pan_tostado": [
+   "galletas finas"
+  ],
+  "crema_balsamica": [
+   "crema de vinagre",
+   "crema de vinagre balsámico",
+   "crema balsámica"
+  ],
+  "crema_bombon": [
+   "yogures y postres"
+  ],
+  "crema_cacahuete": [
+   "crema de cacahuete con cacao"
+  ],
+  "crema_corporal": [
+   "manteca corporal",
+   "locion corporal",
+   "loción corporal",
+   "crema corporal multipropósito",
+   "crema y leche corporal",
+   "crema corporal hidratante",
+   "crema corporal reparadora",
+   "leche hidratante corporal"
+  ],
+  "crema_de_frutos_secos": [
+   "crema untable de frutos secos"
+  ],
+  "crema_de_jamon": [
+   "crema de jamón para untar"
+  ],
+  "crema_depilatoria": [
+   "crema depilatoria corporal"
+  ],
+  "crema_facial": [
+   "crema facial nutritiva",
+   "crema facial antiarrugas",
+   "crema facial de noche",
+   "crema facial anti-edad",
+   "crema facial de día",
+   "crema facial antimanchas",
+   "crema de noche",
+   "crema de día",
+   "gel crema facial hidratante"
+  ],
+  "crema_facial_hombre": [
+   "crema facial masculina",
+   "crema hidratante facial hombre"
+  ],
+  "crema_hidratante_corporal_y_facial": [
+   "crema multiusos"
+  ],
+  "crema_para_rizos": [
+   "crema de peinado",
+   "crema capilar"
+  ],
+  "crema_pies": [
+   "gel para piernas cansadas",
+   "crema de pies y uñas"
+  ],
+  "crema_pure": [
+   "crema y sopa fria",
+   "crema de pescado y marisco",
+   "crema de marisco",
+   "crema de legumbres",
+   "crema de champiñones",
+   "crema de verduras en conserva o sobre",
+   "crema de alcachofa",
+   "crema fría",
+   "crema de verduras con queso",
+   "crema de espárragos",
+   "crema de calabacín",
+   "crema de zanahoria",
+   "preparado en polvo para crema",
+   "crema de pollo y verduras",
+   "crema de pollo",
+   "crema de brócoli",
+   "crema de guisantes"
+  ],
+  "crema_reafirmante": [
+   "crema reductora y anticelulítica"
+  ],
+  "crema_tartufata": [
+   "crema trufada"
+  ],
+  "crema_untar": [
+   "crema de cacao y avellanas",
+   "cremas de cacao y frutos secos",
+   "cremas de cacao y untables",
+   "cremas de cacao y frutos secos untables",
+   "crema de untar de chocolate",
+   "crema de cacao y avellanas proteica",
+   "crema de leche y frutos secos",
+   "crema de chocolate blanco"
+  ],
+  "crema_vegetal_para_cocinar": [
+   "cuisine crema de almendras"
+  ],
+  "crepes": [
+   "crep congelado"
+  ],
+  "crepes_rellenos": [
+   "plato preparado de croquetas y delicias"
+  ],
+  "croissant_horno": [
+   "mini croissant",
+   "croissants y napolitanas"
+  ],
+  "croquetas": [
+   "croquetas de queso de cabra",
+   "croquetas gourmet"
+  ],
+  "croquetas_congeladas": [
+   "croquetas de marisco y pescado congeladas",
+   "croquetas de pollo congeladas",
+   "croquetas de verduras y setas congeladas",
+   "croquetas de queso congeladas",
+   "croquetas de bogavante congeladas"
+  ],
+  "croquetas_jamon": [
+   "bocaditos de jamón y queso rebozados congelados"
+  ],
+  "cuajada": [
+   "lácteos general"
+  ],
+  "cuartos_traseros_pollo": [
+   "trasero de pollo"
+  ],
+  "cubiertos_desechables": [
+   "cuchara desechable",
+   "cuchillo desechable"
+  ],
+  "cubo_fregona": [
+   "kit de fregona y cubo",
+   "cubo de fregar y escurridor",
+   "set de limpieza y cubo con escurridor"
+  ],
+  "cubo_y_barreno": [
+   "barreño y cubo",
+   "barreño"
+  ],
+  "cuidado_de_barba": [
+   "crema para barba",
+   "aceite para barba",
+   "tratamiento para barba",
+   "loción para barba",
+   "sérum para barba"
+  ],
+  "cuisine_leche_de_coco": [
+   "leche de coco",
+   "bebida de coco con"
+  ],
+  "decoracion_y_reposteria": [
+   "decoración y granillo para repostería",
+   "artículos de decoración para repostería",
+   "decoraciones para repostería",
+   "decoraciones de azúcar y confitería"
+  ],
+  "dentifrico_blanqueador": [
+   "blanqueador dental"
+  ],
+  "depilacion": [
+   "bandas de cera depilatoria",
+   "bandas depilatorias",
+   "cera depilatoria facial"
+  ],
+  "descalcificador": [
+   "descalcificador para electrodomésticos"
+  ],
+  "desinfectante": [
+   "limpiador multiusos sin lejía"
+  ],
+  "desinfectante_para_frutas_y_verduras": [
+   "desinfectante de alimentos"
+  ],
+  "desinfectante_para_la_ropa": [
+   "desinfectante textil",
+   "desinfectante para la ropa"
+  ],
+  "desodorante_stick": [
+   "desodorante en stick"
+  ],
+  "detergente_capsulas": [
+   "detergente en polvo para ropa"
+  ],
+  "detergente_liquido": [
+   "detergente líquido para ropa",
+   "detergente liquido",
+   "detergente ropa líquido",
+   "detergente para ropa delicada",
+   "detergente ropa delicada",
+   "detergente para ropa",
+   "detergente para máquina"
+  ],
+  "dim_sum_y_gyozas": [
+   "empanadillas asiáticas congeladas",
+   "dumplings y bao preparados"
+  ],
+  "discos_de_lactancia": [
+   "disco protector de lactancia",
+   "discos absorbentes de lactancia"
+  ],
+  "discos_desmaquillantes": [
+   "discos desmaquilladores",
+   "discos de algodón"
+  ],
+  "donacion_solidaria": [
+   "donación benéfica"
+  ],
+  "dorada": [
+   "congelados general"
+  ],
+  "dulce_membrillo": [
+   "dulce de membrillo con nueces",
+   "carne de membrillo"
+  ],
+  "dulces_andaluces_hojaldre": [
+   "hojaldrinas",
+   "nevaditos"
+  ],
+  "dulces_navidad": [
+   "cabello de ángel",
+   "marquesas",
+   "marquesas de navidad",
+   "surtido de turrones",
+   "bandeja selección azúcares añadidos"
+  ],
+  "eau_parfum_hombre": [
+   "eau de perfume masculino",
+   "agua de perfume masculino"
+  ],
+  "eau_parfum_mujer": [
+   "eau de perfume femenino",
+   "perfume femenino"
+  ],
+  "edulcorante": [
+   "edulcorante de mesa",
+   "edulcorante líquido",
+   "edulcorante stevia",
+   "edulcorante en polvo",
+   "endulzante",
+   "eritritol"
+  ],
+  "eliminador_de_olores_textil": [
+   "desinfectante de superficies y tejidos",
+   "ambientador desinfectante"
+  ],
+  "embutido_curado": [
+   "bresaola"
+  ],
+  "embutido_de_pulpo": [
+   "embutido de pulpo"
+  ],
+  "empanada": [
+   "cesta salada de hojaldre"
+  ],
+  "empanadillas": [
+   "empanadilla congelada"
+  ],
+  "empanadillas_preparadas": [
+   "empanadilla de pescado",
+   "empanadillas preparadas sin gluten"
+  ],
+  "empanados_cerdo": [
+   "lomo de cerdo empanado"
+  ],
+  "empanados_pollo": [
+   "san jacobo de pollo",
+   "pollo empanado y precocinado",
+   "carne empanada",
+   "pechuga de pollo empanada congelada"
+  ],
+  "encendedor_de_barbacoa": [
+   "encendedor de chimeneas y barbacoas",
+   "encendedor de barbacoa"
+  ],
+  "encendedores": [
+   "cerillas y fósforos",
+   "encendedor y mechero"
+  ],
+  "encurtidos": [
+   "chiles y jalapeños",
+   "encurtidos surtidos",
+   "encurtidos y en salmuera",
+   "encurtidos y conservas vegetales",
+   "encurtidos variados",
+   "berenjenas de almagro",
+   "picadillo de encurtidos"
+  ],
+  "endibia": [
+   "endivia",
+   "endibia",
+   "endibia roja"
+  ],
+  "energetica": [
+   "bebida energetica"
+  ],
+  "ensalada_de_bacalao_y_pimientos_asados": [
+   "ensalada de bacalao y pimientos asados"
+  ],
+  "ensalada_marisco_preparada": [
+   "ensaladilla rusa y de cangrejo",
+   "ensaladilla rusa y de marisco"
+  ],
+  "ensalada_preparada": [
+   "ensaladas preparadas"
+  ],
+  "ensaladilla": [
+   "ensalada preparada de atún",
+   "ensalada preparada de cereales y atún",
+   "ensalada preparada de legumbres",
+   "ensaladilla rusa preparada",
+   "ensalada campera",
+   "ensalada de quinoa"
+  ],
+  "escoba": [
+   "escoba y cepillo de barrer",
+   "escoba y escobón"
+  ],
+  "escobilla_wc": [
+   "escobilla de wc",
+   "escobillero wc"
+  ],
+  "esparadrapo": [
+   "tiras para ampollas",
+   "tiritas infantiles",
+   "tiras adhesivas y tiritas",
+   "apósitos y tiritas",
+   "apósito y esparadrapo",
+   "cinta adhesiva sanitaria"
+  ],
+  "esparragos_conserva": [
+   "espárragos blancos en conserva",
+   "esparragos blancos",
+   "espárragos blancos extra"
+  ],
+  "espatulas_y_paletas_de_cocina": [
+   "espátula de cocina",
+   "pala para servir",
+   "paleta de cocina"
+  ],
+  "especias_otras": [
+   "azafrán en hebra",
+   "azafrán molido",
+   "cilantro en grano",
+   "cebolla granulada",
+   "cebolla en polvo",
+   "ajo granulado",
+   "guindilla seca",
+   "ñora",
+   "cardamomo",
+   "azafrán",
+   "ajo picado",
+   "azafrán y especias",
+   "pimientos y ñoras secas",
+   "azafrán en hebras",
+   "especias y condimentos dulces",
+   "ajo en molinillo"
+  ],
+  "esponjas": [
+   "esponja corporal",
+   "esponja de baño",
+   "esponja jabonosa",
+   "esponja y manopla corporal",
+   "accesorio de baño",
+   "esponja de bano"
+  ],
+  "espuma_afeitar": [
+   "jabón de afeitar",
+   "espuma de afeitado",
+   "crema de afeitar"
+  ],
+  "espuma_pelo": [
+   "espuma y fijador de pelo",
+   "espuma para el cabello",
+   "producto de fijación para el cabello"
+  ],
+  "espumaderas_y_cucharones": [
+   "espumadera"
+  ],
+  "espumoso": [
+   "cava rosado",
+   "cava brut nature",
+   "cava y espumoso",
+   "cava brut",
+   "cava rosé",
+   "cava brut reserva",
+   "cava brut gran reserva",
+   "cava brut nature gran reserva",
+   "prosecco",
+   "reserva de la familia cava",
+   "cava codorníu brut reserva",
+   "freixenet elyssia cava brut gran"
+  ],
+  "estropajo_bayeta": [
+   "estropajo y esponja",
+   "estropajo con esponja",
+   "estropajo no raya",
+   "estropajo jabonoso",
+   "esponja y estropajo"
+  ],
+  "estropajo_inox": [
+   "estropajo metálico"
+  ],
+  "estuche_de_cuidado_facial": [
+   "estuche de cosmética facial"
+  ],
+  "estuche_de_regalo_de_higiene": [
+   "neceser y cesta de aseo",
+   "estuche de aseo",
+   "estuche de regalo de cosmética",
+   "estuche de regalo de cuidado personal",
+   "estuche y neceser de aseo"
+  ],
+  "extracto_de_carne": [
+   "jugo de carne",
+   "concentrado de carne"
+  ],
+  "fabada": [
+   "fabes con compango"
+  ],
+  "fiambre_de_cerdo_cocido": [
+   "fiambre de cerdo cocido"
+  ],
+  "fiambre_de_pavo": [
+   "pavo cocido relleno"
+  ],
+  "fideos": [
+   "fideos de pasta",
+   "fideos para fideuá"
+  ],
+  "fideos_de_arroz": [
+   "pasta de arroz"
+  ],
+  "fideos_de_chocolate_y_decoraciones": [
+   "decoración y siropes de repostería"
+  ],
+  "fideos_orientales_instantaneos": [
+   "ramen instantáneo"
+  ],
+  "figuras_de_juguete": [
+   "figura de coleccion"
+  ],
+  "fijacion": [
+   "laca para el pelo",
+   "laca de cabello",
+   "laca de pelo"
+  ],
+  "filete_de_vacuno": [
+   "contra de ternera"
+  ],
+  "filtros_de_agua": [
+   "sistema de filtración de agua",
+   "filtros de agua"
+  ],
+  "filtros_de_cafe": [
+   "filtro de cafe"
+  ],
+  "flamenquines_rellenos_de_jamon_york_y_queso": [
+   "flamenquines rellenos de jamón york y queso"
+  ],
+  "flan": [
+   "flan de café",
+   "flan de queso",
+   "flan sabor vainilla",
+   "flan de vainilla con caramelo"
+  ],
+  "focaccia": [
+   "pan focaccia",
+   "focaccia sin gluten"
+  ],
+  "focaccina_con_mortadela": [
+   "focaccina con mortadela"
+  ],
+  "foie_mousse_pato": [
+   "paté de pato",
+   "foie y pâté",
+   "bloc de foie gras",
+   "escalopes de foie gras",
+   "parfait de foie"
+  ],
+  "foie_y_pate": [
+   "foie gras y paté"
+  ],
+  "fondue_de_queso": [
+   "queso para fondue",
+   "queso fondue"
+  ],
+  "fregona_escoba": [
+   "funda de tabla de planchar",
+   "mopa de limpieza"
+  ],
+  "friegasuelos": [
+   "limpiador de suelos"
+  ],
+  "frizzante_lambrusco": [
+   "vino blanco frizzante",
+   "vino rosado espumoso",
+   "vino lambrusco",
+   "vino espumoso y de aguja",
+   "champagne rosado",
+   "vino espumoso rosado",
+   "vino de algo"
+  ],
+  "fruta_banada_en_chocolate": [
+   "frutas con chocolate",
+   "fruta con chocolate",
+   "naranja confitada de navidad",
+   "fruta desecada con chocolate"
+  ],
+  "fruta_con_chocolate_congelada": [
+   "fruta congelada con chocolate"
+  ],
+  "fruta_confitada": [
+   "fruta escarchada",
+   "fruta confitada de navidad"
+  ],
+  "fruta_congelada": [
+   "aguacate congelado",
+   "pulpa de fruta congelada",
+   "açai congelado"
+  ],
+  "fruta_de_la_pasion": [
+   "maracuyá"
+  ],
+  "fruta_desecada": [
+   "fruta deshidratada",
+   "fruta deshidratada y pasas",
+   "fruta seca",
+   "fruta desecada",
+   "ciruelas secas",
+   "uvas pasas",
+   "bayas goji",
+   "frutos deshidratados",
+   "fruta seca con chocolate",
+   "ciruelas en almíbar"
+  ],
+  "fruta_hueso": [
+   "ciruela fresca",
+   "cereza fresca"
+  ],
+  "frutos_rojos": [
+   "frutas del bosque",
+   "surtido de frutos rojos"
+  ],
+  "frutos_secos": [
+   "piñones",
+   "piñones navideños",
+   "mix de semillas",
+   "piñón",
+   "turrón de piñones",
+   "cacahuete en polvo"
+  ],
+  "frutos_secos_caramelizados": [
+   "almendras garrapiñadas"
+  ],
+  "frutos_secos_chocolate": [
+   "bombones y trufas"
+  ],
+  "fuet": [
+   "longaniza ibérica",
+   "longaniza de vaca",
+   "fuet y longaniza",
+   "longaniza imperial clásica calidad extra"
+  ],
+  "fuet_espetec": [
+   "snack con fuet"
+  ],
+  "galletas_2": [
+   "galletas decoradas"
+  ],
+  "galletas_avena": [
+   "galletas de avena y integrales"
+  ],
+  "galletas_bizcocho": [
+   "magdalenas y bizcochos",
+   "bizcocho y magdalenas"
+  ],
+  "galletas_brownie": [
+   "galletas brownie"
+  ],
+  "galletas_chocolate": [
+   "desayunos y dulces",
+   "galletas rellenas y con chips",
+   "galletas rellenas de chocolate",
+   "roscos de galleta",
+   "galletas bañadas en chocolate",
+   "galletas rellenas y sándwich de galleta"
+  ],
+  "galletas_con_cereales": [
+   "galletas de cereales"
+  ],
+  "galletas_de_barquillo": [
+   "barquillo",
+   "galletas y barquillo"
+  ],
+  "galletas_de_mantequilla": [
+   "galletas de mantequilla navideñas",
+   "pastas de té y mantequilla",
+   "pastas de mantequilla",
+   "galletas sables"
+  ],
+  "galletas_ecologicas_y_especiales": [
+   "galleta dietética"
+  ],
+  "galletas_finas_y_pastas": [
+   "galletas y pastas surtidas",
+   "pastas de té",
+   "galletas y pastas de almendra",
+   "pastas y petit fours",
+   "pastitas y petit fours"
+  ],
+  "galletas_infantiles_2": [
+   "galleta infantil"
+  ],
+  "galletas_integrales": [
+   "galletas digestivas"
+  ],
+  "galletas_maria": [
+   "galletas tradicionales",
+   "galleta tradicional",
+   "galletas maría sin sal"
+  ],
+  "galletas_rellenas_crema": [
+   "galletas de desayuno doradas",
+   "galletas navideñas con chocolate"
+  ],
+  "galletas_rellenas_de_fruta": [
+   "galletas rellenas de frutas y especias"
+  ],
+  "galletas_saladas": [
+   "galletas saladas y aperitivos"
+  ],
+  "galletas_saladas_y_crackers": [
+   "crackers y tortitas",
+   "aperitivo salado relleno",
+   "crackers de queso y hierbas"
+  ],
+  "galletas_speculoos": [
+   "galletas especuloos"
+  ],
+  "galletas_surtidas": [
+   "pastas y galletas artesanales",
+   "pasta y mantecada",
+   "surtido de galletas y neulas"
+  ],
+  "galletas_tostadas": [
+   "galleta tostada"
+  ],
+  "gallina": [
+   "carne de gallina"
+  ],
+  "gallo_pescado": [
+   "gallo fresco",
+   "gallo y rapante"
+  ],
+  "gamba_blanca_salvaje_congelada": [
+   "gamba blanca salvaje congelada"
+  ],
+  "gamba_cocida_congelada": [
+   "gamba cocida congelada"
+  ],
+  "gamba_langostino": [
+   "gambón",
+   "gambon",
+   "langostino",
+   "gamba",
+   "langostino fresco",
+   "gamba congelada con cáscara",
+   "gambas blancas cocida",
+   "gamba congelada"
+  ],
+  "garbanzos": [
+   "legumbres secas",
+   "legumbres",
+   "garbanzos secos",
+   "garbanzo lechoso"
+  ],
+  "garbanzos_cocidos": [
+   "legumbres cocidas en conserva"
+  ],
+  "garbanzos_preparados": [
+   "garbanzos a la riojana original"
+  ],
+  "gaseosa": [
+   "bebida refrescante gaseosa"
+  ],
+  "gaseosa_aromatizada": [
+   "bebida refrescante aromatizada"
+  ],
+  "gato_humedo": [
+   "comida húmeda para gatos"
+  ],
+  "gato_humedo_junior": [
+   "comida húmeda para gato junior"
+  ],
+  "gato_seco": [
+   "alimento seco para gatos",
+   "pienso veterinario para mascota",
+   "coat hairball pienso para"
+  ],
+  "gato_seco_junior": [
+   "pienso para gato junior",
+   "pienso para gatitos sabor"
+  ],
+  "gato_seco_senior": [
+   "pienso para gato senior",
+   "pienso para gato senior esterilizado"
+  ],
+  "gato_snacks": [
+   "crema para gato",
+   "snack y premio para gato"
+  ],
+  "gel_afeitar": [
+   "gel de afeitado"
+  ],
+  "gel_ducha": [
+   "gel y mousse de baño",
+   "gel de baño corporal",
+   "gel de baño y ducha"
+  ],
+  "gel_hidroalcoholico": [
+   "gel hidroalcohólico y antiséptico de manos"
+  ],
+  "gel_intimo": [
+   "gel de higiene intima"
+  ],
+  "gel_pelo": [
+   "gel fijador para el cabello",
+   "gel de peinado"
+  ],
+  "gel_post_picadura": [
+   "gel postpicadura"
+  ],
+  "gildas_3": [
+   "gilda",
+   "aperitivo de pescado",
+   "aperitivos de encurtidos y marisco",
+   "aperitivo de encurtidos",
+   "encurtidos y gildas"
+  ],
+  "ginebra": [
+   "combinados de ginebra"
+  ],
+  "ginger_ale": [
+   "refresco de jengibre"
+  ],
+  "gnocchi": [
+   "gnocchi relleno",
+   "gnocchi sin gluten"
+  ],
+  "gofres": [
+   "gofre",
+   "gofres con chocolate"
+  ],
+  "golosinas": [
+   "golosinas y caramelos",
+   "gominolas y caramelos",
+   "caramelos y golosinas",
+   "golosinas y caramelos de goma",
+   "gominolas y geles dulces",
+   "nubes de golosina",
+   "gominolas y nubes",
+   "carbón dulce",
+   "caramelo de gelatina",
+   "jaleas y golosinas de navidad",
+   "gominolas y golosinas",
+   "gominolas y caramelos ácidos",
+   "caramelos de goma sabor",
+   "golosinas de espuma con chocolate",
+   "caramelos de goma favoritos pica",
+   "caramelos de goma sabor fresa",
+   "malvaviscos y nubes",
+   "golosinas recubiertas de chocolate"
+  ],
+  "goma_de_pelo": [
+   "coletero",
+   "complemento para el cabello",
+   "accesorio para el cabello",
+   "coletero y accesorio de pelo",
+   "coletero y goma de pelo"
+  ],
+  "gominolas_de_melatonina_infantil": [
+   "gominolas de melatonina infantil"
+  ],
+  "gorro_de_ducha": [
+   "accesorio de ducha"
+  ],
+  "grageas_de_chocolate": [
+   "fruta recubierta de chocolate",
+   "caramelos y grageas de chocolate",
+   "chocolate y grageas",
+   "bolitas de chocolate",
+   "perlas y grajeas de chocolate",
+   "chocolate de colores y grageas",
+   "fruta y frutos secos recubiertos de chocolate"
+  ],
+  "granizado_de_mojito": [
+   "granizado de mojito"
+  ],
+  "gratin_de_patata_congelado": [
+   "gratén de patatas"
+  ],
+  "grelos": [
+   "grelos y nabizas"
+  ],
+  "grissini_palitos": [
+   "barritas de pan",
+   "picos y rosquitas",
+   "snacks de pan",
+   "grissinis",
+   "picos y colines",
+   "palitos con frutos secos",
+   "palitos con pipas"
+  ],
+  "guacamole": [
+   "salsa guacamole"
+  ],
+  "guantes": [
+   "guantes desechables",
+   "guantes de limpieza desechables",
+   "guantes reutilizables",
+   "guantes de limpieza reutilizables"
+  ],
+  "guindillas_y_piparras": [
+   "piparras y guindillas"
+  ],
+  "guisantes_conserva": [
+   "guisantes al natural"
+  ],
+  "gulas": [
+   "sucedáneo de angula fresco"
+  ],
+  "gulas_congeladas": [
+   "sucedáneo de angulas sin gluten"
+  ],
+  "gyozas": [
+   "gyozas y dim sum congelados",
+   "gyozas congeladas",
+   "gyozas y wonton",
+   "gyoza congelada",
+   "dumplings congelados",
+   "dumplings y empanadillas congeladas"
+  ],
+  "gyozas_y_dumpling_preparados": [
+   "gyoza preparada"
+  ],
+  "hamburguesa": [
+   "burger meat y chuleta",
+   "hamburguesa de ternera",
+   "hamburguesa fresca",
+   "carne picada y hamburguesas"
+  ],
+  "hamburguesa_cerdo": [
+   "burger meat de cerdo"
+  ],
+  "hamburguesa_de_pollo_y_pavo": [
+   "hamburguesa de pollo y pavo"
+  ],
+  "hamburguesa_pavo": [
+   "hamburguesas de pavo"
+  ],
+  "hamburguesa_vegetal_2": [
+   "hamburguesa vegana",
+   "hamburguesa vegetariana"
+  ],
+  "hamburguesas_preparadas": [
+   "hamburguesa preparada"
+  ],
+  "harina": [
+   "harina de trigo integral"
+  ],
+  "harina_de_frutos_secos": [
+   "frutos secos molidos"
+  ],
+  "harina_especial_frituras": [
+   "harina para rebozar",
+   "harina para fritos",
+   "harina para freír"
+  ],
+  "harina_especial_para_pizza": [
+   "harina para pizza"
+  ],
+  "harina_maiz": [
+   "espesante instantáneo",
+   "harina de maiz",
+   "harina espesante"
+  ],
+  "harina_para_reposteria": [
+   "harina para bizcochos"
+  ],
+  "helado_bombon": [
+   "helado de bombón",
+   "helado en placa o bombón",
+   "helado en placa",
+   "helado bombón",
+   "helado en bombon",
+   "helado mini bites",
+   "bombón helado de vainilla"
+  ],
+  "helado_bombon_oreo": [
+   "helado bombón oreo"
+  ],
+  "helado_cucurucho": [
+   "barquillo para helado",
+   "helado en cono",
+   "cono de helado",
+   "conos de helado vegano"
+  ],
+  "helado_individual": [
+   "helado infantil"
+  ],
+  "helado_sandwich": [
+   "sándwich helado",
+   "sandwich de helado",
+   "helado classic sándwich de"
+  ],
+  "helado_tarrina": [
+   "sorbete congelado",
+   "helado saludable"
+  ],
+  "helado_vegano": [
+   "helado vegetal"
+  ],
+  "hierba_gatera": [
+   "hierba para gato"
+  ],
+  "hierbas_frescas": [
+   "hierbas aromáticas",
+   "hierbas aromaticas frescas",
+   "cebollino",
+   "cilantro fresco"
+  ],
+  "hierbas_secas": [
+   "hierbas provenzales"
+  ],
+  "higiene_bebe": [
+   "bastoncillos infantiles",
+   "estuche de aseo infantil"
+  ],
+  "hilo_dental": [
+   "seda dental"
+  ],
+  "hogaza_de_pan": [
+   "pan bregado",
+   "pan de hogaza",
+   "pan rústico integral con",
+   "pan boleño",
+   "pan campesino rústico"
+  ],
+  "hojaldres_dulces": [
+   "abanicos",
+   "palmeras",
+   "palmeras y lacitos",
+   "hojaldres",
+   "palmera de hojaldre",
+   "lazos de hojaldre",
+   "bollería y pastelería",
+   "hojaldres y lacitos",
+   "coronas de hojaldre",
+   "hojaldres dulces",
+   "hojaldres de navidad",
+   "hojaldrinos",
+   "hojaldres y pastas de té",
+   "galletas palmeritas",
+   "bollería de manzana",
+   "hojaldre de astorga",
+   "palmerita de pistacho"
+  ],
+  "horquilla_para_el_pelo": [
+   "horquillas y horquillas de moño",
+   "horquillas y accesorios de pelo",
+   "horquillas",
+   "horquillas para el pelo"
+  ],
+  "hueso_vacuno": [
+   "huesos de carne"
+  ],
+  "huevas_de_pescado_3": [
+   "huevas y sucedáneos",
+   "huevas",
+   "otras conservas de pescado y marisco",
+   "huevas de bacalao en conserva",
+   "huevas de pescado en conserva",
+   "huevas de capelan",
+   "huevas de lumpo"
+  ],
+  "huevo_sorpresa": [
+   "huevos de chocolate",
+   "huevos de pascua de chocolate"
+  ],
+  "huevos_gallina": [
+   "huevos de suelo",
+   "huevos de gallinas sueltas",
+   "huevos ecológicos",
+   "huevos frescos"
+  ],
+  "hummus": [
+   "hummus con remolacha"
+  ],
+  "hummus_untables": [
+   "hummus y untables vegetales"
+  ],
+  "impulsor_gasificante": [
+   "levadura y gasificantes",
+   "levadura y gasificante"
+  ],
+  "infusion_infantil": [
+   "infusión infantil"
+  ],
+  "infusiones": [
+   "infusión",
+   "infusion de hierbas",
+   "infusion",
+   "infusion ecologica",
+   "infusión digestiva",
+   "infusion de cola de caballo",
+   "infusion o preparado digestivo",
+   "infusion funcional",
+   "infusión ayurvédica ecológica de",
+   "infusión ayurvédica de hierbas",
+   "infusión ayurvédica con jengibre cáscara",
+   "infusión buenas noches en bolsitas",
+   "infusión con cúrcuma canela jengibre",
+   "chai latte",
+   "infusión de frutas"
+  ],
+  "insecticida": [
+   "insecticida volador"
+  ],
+  "interdentales": [
+   "hilo dental y cepillos interdentales",
+   "seda dental y hilo dental",
+   "cepillo interdental"
+  ],
+  "isotonica": [
+   "bebida de té frío",
+   "bebida isotonica",
+   "bebida isotónica y deportiva",
+   "bebida isotonica y electrolitica",
+   "bebida deportiva y energética"
+  ],
+  "jabon_en_pastilla_para_la_ropa": [
+   "jabón de lavar a mano"
+  ],
+  "jabon_pastilla": [
+   "jabón de manos en pastilla",
+   "pastilla de jabón",
+   "jabón en pastilla",
+   "jabón de tocador"
+  ],
+  "jamon_asado": [
+   "jamón cocido y fiambres de ave"
+  ],
+  "jamon_bellota": [
+   "jamón de bellota ibérico"
+  ],
+  "jamon_cocido": [
+   "jamón cocido braseado",
+   "jamón cocido extra",
+   "paleta cocida",
+   "jamon cocido",
+   "finíssimas jamón cocido extra",
+   "naturarte jamón cocido extra",
+   "jamón cocido extra bajo",
+   "bienstar jamón cocido extra",
+   "jamón deshuesado",
+   "jamón cocido ibérico"
+  ],
+  "jamon_iberico_cebo": [
+   "jamón de cebo de campo ibérico",
+   "jamón ibérico en lonchas",
+   "jamón iberico"
+  ],
+  "jamon_sajonia": [
+   "jamón sajonia"
+  ],
+  "jamon_serrano": [
+   "virutas y hilos de jamón",
+   "jamón serrano lonchas",
+   "virutas de jamón",
+   "embutido en tiras",
+   "jamón deshuesado serrano gran",
+   "jamón curado menos de",
+   "jamón gran reserva de",
+   "jamón curado gran reserva d",
+   "jamón curado gran reserva",
+   "jamón curado gran reserva platinum",
+   "jamón serrano gran reserva",
+   "maletín de jamón serrano gran",
+   "jamón cocido y fiambre",
+   "taco de jamón",
+   "jamón gran reserva duroc cortado"
+  ],
+  "jamoncitos_de_pavo": [
+   "despiece de pavo"
+  ],
+  "judia_verde": [
+   "judías frescas"
+  ],
+  "juego_de_mesa": [
+   "juegos de mesa y destreza",
+   "juego de mesa y habilidad"
+  ],
+  "juguete_de_construccion": [
+   "bloques de construccion"
+  ],
+  "juguete_de_madera": [
+   "juguetes de imitación"
+  ],
+  "juguete_para_perro": [
+   "juguetes para perro",
+   "juguetes para mascotas"
+  ],
+  "juguetes_y_regalos_de_dulce": [
+   "figura de chocolate de halloween",
+   "figura decorativa dulce"
+  ],
+  "jurel_fresco": [
+   "jurel"
+  ],
+  "kefir": [
+   "k2fir",
+   "kéfir líquido",
+   "kéfir con granola",
+   "kéfir para beber",
+   "kéfir de sabores",
+   "kéfir natural",
+   "kéfir con muesli",
+   "kéfir líquido y batido"
+  ],
+  "kit_de_comida_mexicana": [
+   "kit de tacos mexicanos",
+   "barquitas mexicanas"
+  ],
+  "kit_de_galletas_de_jengibre": [
+   "kit de galletas de jengibre"
+  ],
+  "kit_dental": [
+   "kit de higiene dental",
+   "kit de viaje de higiene",
+   "neceser de viaje higiene bucal",
+   "tiras blanqueadoras dentales",
+   "kit de blanqueamiento dental"
+  ],
+  "kiwi": [
+   "kiwi amarillo"
+  ],
+  "labios": [
+   "maquillaje de labios"
+  ],
+  "lacon_2": [
+   "lacón cocido"
+  ],
+  "lagrimas_artificiales": [
+   "gotas oculares"
+  ],
+  "langosta_congelada": [
+   "langosta"
+  ],
+  "lapices_pasteleros": [
+   "rotulador comestible"
+  ],
+  "lasana_canelones": [
+   "lasaña y canelones"
+  ],
+  "lasana_preparada": [
+   "lasaña fresca",
+   "platos preparados de pasta y carne"
+  ],
+  "lavavajillas_mano": [
+   "lavavajillas manual",
+   "lavavajillas en spray"
+  ],
+  "laxante": [
+   "planta laxante",
+   "cáscara sagrada"
+  ],
+  "leche_bebe": [
+   "bebida de cereales",
+   "bebida láctea infantil"
+  ],
+  "lecho_para_animales": [
+   "arena y lecho para mascotas"
+  ],
+  "lechuga": [
+   "lechuga batavia",
+   "lechuga hoja de roble",
+   "lechuga trocadero"
+  ],
+  "lejia": [
+   "lejía perfumada",
+   "lejía tradicional",
+   "lejia",
+   "lejía para ropa"
+  ],
+  "lengua_de_ternera": [
+   "lengua de ternera"
+  ],
+  "lenguado": [
+   "lenguado fresco"
+  ],
+  "lentejas": [
+   "lenteja castellana",
+   "lentejas rojas",
+   "lentejas secas",
+   "bio judia mungo o",
+   "lenteja pardina",
+   "lenteja verdina",
+   "habas secas",
+   "lenteja lanzarote"
+  ],
+  "levadura_reposteria": [
+   "levadura de panadería",
+   "masa madre"
+  ],
+  "libritos_de_lomo_rellenos_preparados": [
+   "libritos de jamón y queso con patatas"
+  ],
+  "licor_crema": [
+   "licor de crema",
+   "licor y crema"
+  ],
+  "licor_dulce": [
+   "licor de amaretto"
+  ],
+  "licor_hierbas": [
+   "licor de hierbas y plantas"
+  ],
+  "licor_sin": [
+   "bebida espirituosa sin alcohol"
+  ],
+  "lima_de_pedicura": [
+   "lima de pies"
+  ],
+  "limon_exprimido": [
+   "zumo de limón"
+  ],
+  "limoncello": [
+   "licor triple seco",
+   "aperitivo listo para tomar",
+   "cocktail listo para tomar",
+   "cocktail listo para beber",
+   "licor de naranja"
+  ],
+  "limpia_bano": [
+   "limpiador antimoho"
+  ],
+  "limpia_cocina": [
+   "quitagrasas",
+   "desengrasante multiusos",
+   "quitagrajas",
+   "limpiador quitagrasas"
+  ],
+  "limpia_cristales": [
+   "limpiacristales manual"
+  ],
+  "limpia_hornos": [
+   "limpiador de horno"
+  ],
+  "limpia_lavadora": [
+   "antical para lavadora",
+   "limpiador para lavadoras",
+   "antical para lavadoras"
+  ],
+  "limpia_muebles": [
+   "reparador de muebles",
+   "limpia muebles",
+   "limpiador de madera",
+   "limpiador y reparador de muebles",
+   "limpiador de muebles y superficies",
+   "impregnador de mopa",
+   "líquido para mopa",
+   "limpiador de muebles y madera",
+   "limpiador de muebles y superficies de madera"
+  ],
+  "limpia_tapicerias": [
+   "limpiador de tapicerías",
+   "limpiador de alfombras y moquetas",
+   "limpiador de alfombras y tapicerias"
+  ],
+  "limpia_vitroceramica": [
+   "limpiador para vitroceramicas"
+  ],
+  "limpiacristales": [
+   "limpiador de cristales"
+  ],
+  "limpiador_de_biberones_y_tetinas": [
+   "escobilla limpia biberones",
+   "detergente para biberones"
+  ],
+  "limpiador_de_suelos_de_madera": [
+   "limpiador de parquet"
+  ],
+  "limpiador_especifico": [
+   "limpiador especifico"
+  ],
+  "limpiador_fosas_septicas": [
+   "tratamiento para fosas sépticas"
+  ],
+  "limpiador_protesis": [
+   "limpiador para protesis dentales",
+   "limpiador para prótesis dentales"
+  ],
+  "limpiahogar": [
+   "limpiador concentrado",
+   "limpiador de cristales y superficies",
+   "jabón de limpieza multiusos",
+   "limpiahogar en polvo"
+  ],
+  "limpiajuntas": [
+   "limpiador de juntas"
+  ],
+  "limpiamaquinas_lavavajillas": [
+   "ambientador para lavavajillas",
+   "ambientador de lavavajillas"
+  ],
+  "limpiametales": [
+   "limpiador de metales",
+   "limpia metales"
+  ],
+  "limpieza_facial": [
+   "gel limpiador facial",
+   "leche limpiadora facial"
+  ],
+  "linterna": [
+   "linterna y camping"
+  ],
+  "liquido_lentillas": [
+   "líquido para lentillas",
+   "líquido para lentes de contacto"
+  ],
+  "lomo_cerdo": [
+   "cabecera de lomo de cerdo"
+  ],
+  "lomo_cerdo_adobado": [
+   "lomo de cerdo marinado"
+  ],
+  "lomo_de_orza": [
+   "lomo en orza"
+  ],
+  "lomo_embuchado": [
+   "lomo ibérico de bellota",
+   "lomo de cebo ibérico",
+   "cabecero de lomo curado",
+   "lomo embuchado y lomo ibérico",
+   "lomo embuchado lonchas",
+   "lomo embuchado y embutidos de cerdo",
+   "lomo embuchado y curado",
+   "lomo embuchado loncheado",
+   "lomo embuchado pieza",
+   "lomo iberico",
+   "lomo embuchado y caña de lomo",
+   "lomo de bellota ibérico",
+   "cabecero de lomo",
+   "coppa"
+  ],
+  "longaniza_pavo": [
+   "longaniza imperial con pavo calidad"
+  ],
+  "lote_de_embutido_y_queso": [
+   "cesta de embutido y queso"
+  ],
+  "lote_infantil": [
+   "estuche de perfumería infantil",
+   "perfume infantil"
+  ],
+  "lote_perfume_hombre": [
+   "estuche de aseo masculino"
+  ],
+  "lote_perfume_mujer": [
+   "estuche de perfumería"
+  ],
+  "lubina": [
+   "lubina fresca"
+  ],
+  "lubricante_intimo": [
+   "gel lubricante intimo",
+   "lubricante intimo",
+   "lubricante",
+   "gel lubricante"
+  ],
+  "macarrones": [
+   "pasta de macarrones",
+   "pasta de trigo",
+   "pasta de sémola",
+   "ziti rigati",
+   "penne rigate",
+   "pasta pipette"
+  ],
+  "magdalenas": [
+   "magdalena"
+  ],
+  "magnesio": [
+   "complemento de magnesio",
+   "suplemento de magnesio",
+   "suplemento de minerales",
+   "vitamina o mineral efervescente"
+  ],
+  "maiz_frito_snack": [
+   "maíz frito"
+  ],
+  "maiz_mazorca": [
+   "maíz fresco"
+  ],
+  "maiz_mazorca_cocido": [
+   "maíz cocido"
+  ],
+  "malta_gato": [
+   "complemento y suplemento para gato"
+  ],
+  "manos_cerdo": [
+   "pata de cerdo"
+  ],
+  "mantecados_polvorones": [
+   "polvorones y mantecados",
+   "rosco de vino",
+   "roscos de vino de navidad",
+   "polvorones y mazapanes",
+   "surtido navideño",
+   "hojaldrinas y dulces navideños",
+   "surtido de dulces navideños",
+   "mantecados y polvorones",
+   "surtido de turrón",
+   "polvorón y mantecado",
+   "dulces navideños tradicionales",
+   "dulces navideños surtidos",
+   "turrón variados",
+   "roscos de vino y anisados"
+  ],
+  "mantequilla": [
+   "mantequilla en porciones"
+  ],
+  "manzana": [
+   "manzana reineta"
+  ],
+  "maquinilla_afeitar_recargable": [
+   "maquinillas de afeitar"
+  ],
+  "maquinilla_depilacion_desechable": [
+   "maquinilla de afeitar y depilación",
+   "maquinilla depilatoria desechable"
+  ],
+  "maquinilla_depilacion_recargable": [
+   "maquinilla de depilación"
+  ],
+  "margarina": [
+   "margarina vegetal"
+  ],
+  "marioneta": [
+   "muñeco de dedo"
+  ],
+  "marisco_cocido_congelado": [
+   "cangrejo congelado"
+  ],
+  "marisco_congelado": [
+   "marisco congelado",
+   "camarón congelado"
+  ],
+  "marisco_en_conserva": [
+   "navajas y navajuelas en conserva"
+  ],
+  "marisco_preparado": [
+   "plato preparado de marisco"
+  ],
+  "marron_glace_2": [
+   "marron glace",
+   "castaña confitada"
+  ],
+  "masa_empanada": [
+   "masa de empanada"
+  ],
+  "masa_filo": [
+   "pasta filo"
+  ],
+  "masa_quebrada": [
+   "masa brisa y quebrada"
+  ],
+  "masaje_muscular": [
+   "stick de árnica",
+   "stick para golpes",
+   "alcohol y agua de colonia medicinal",
+   "stick corporal"
+  ],
+  "masas": [
+   "masa de hojaldre congelada"
+  ],
+  "mascarilla_capilar": [
+   "mascarilla para pelo"
+  ],
+  "mascarilla_quirurgica": [
+   "mascarilla quirúrgica"
+  ],
+  "mascarillas_de_proteccion": [
+   "mascarilla ffp2"
+  ],
+  "mascarpone": [
+   "queso mascarpone"
+  ],
+  "matcha_con_colageno": [
+   "matcha con colágeno"
+  ],
+  "mayonesa": [
+   "salsa mayonesa",
+   "mayonesa y salsas frías",
+   "mayonesa y salsas ligeras",
+   "salsa ligera",
+   "mayonesa con trufa",
+   "salsa fina"
+  ],
+  "mazapan": [
+   "almendras rellenas de navidad",
+   "mazapán y turrón",
+   "dulce navideño",
+   "mazapán y dulces navideños tradicionales",
+   "mazapán y dulces navideños",
+   "mazapán y figuras navideñas",
+   "mazapán de soto sin"
+  ],
+  "mejillon_conserva": [
+   "mejillones en conserva",
+   "mejillones en conservas",
+   "mejillones en salsa",
+   "mejillones en escabeche de",
+   "mejillones en escabeche fritos",
+   "mejillones en escabeche picantes",
+   "mejillones fritos en escabeche",
+   "almejones en conserva"
+  ],
+  "melocoton_almibar": [
+   "fruta en almíbar",
+   "fruta en almíbar o cóctel"
+  ],
+  "melon": [
+   "mel5n",
+   "melon",
+   "melón cortado"
+  ],
+  "menaje_mesa": [
+   "bandejas y platos desechables",
+   "vajilla desechable",
+   "menaje desechable",
+   "bandeja desechable"
+  ],
+  "mendo_fresco": [
+   "mendo"
+  ],
+  "menudencias_pollo": [
+   "hígado y despieces de ave"
+  ],
+  "mermelada": [
+   "guayaba",
+   "pico de fruta",
+   "mermeladas y confituras",
+   "mermelada dietética",
+   "mermelada y confitura",
+   "crema de fruta untable",
+   "mermelada y crema de untar"
+  ],
+  "mermelada_de_aceite": [
+   "mermelada especial"
+  ],
+  "mezcla_de_semillas_y_frutos_secos": [
+   "semillas y frutos para enriquecer"
+  ],
+  "mezcla_frutos_secos": [
+   "frutos secos naturales",
+   "frutos secos surtidos",
+   "frutos secos variados",
+   "surtido de frutos secos y frutas",
+   "frutos secos y frutas desecadas",
+   "frutos secos y fruta deshidratada",
+   "coctel de frutos secos",
+   "frutos secos mixtos fritos",
+   "cóctel de frutos secos y aperitivos",
+   "frutos secos con arándanos",
+   "frutos secos mezcla",
+   "mix de frutos secos",
+   "cesta de frutos secos y fruta deshidratada",
+   "coctel de frutos secos con especias",
+   "saboreo selección de frutos",
+   "coctel de frutos secos y snacks"
+  ],
+  "miel": [
+   "sirope y miel",
+   "miel especial",
+   "miel monofloral",
+   "miel aromatizada"
+  ],
+  "migas_preparadas": [
+   "migas"
+  ],
+  "mini_pizza_congelada": [
+   "pizza snack"
+  ],
+  "mochi_helado": [
+   "mochis helados",
+   "helado mochi"
+  ],
+  "mojama": [
+   "mojama y huevas",
+   "mojama de solomillo"
+  ],
+  "mojo": [
+   "mojo rojo"
+  ],
+  "moldes_desechables": [
+   "moldes de aluminio",
+   "bandeja de aluminio desechable"
+  ],
+  "mole": [
+   "mole en pasta"
+  ],
+  "mopa": [
+   "paño atrapapolvo",
+   "mopa y recambios"
+  ],
+  "mora": [
+   "moras",
+   "mora fresca"
+  ],
+  "morcilla_picante": [
+   "morcilla picante"
+  ],
+  "morcillo_de_vacuno": [
+   "jarrete de ternera",
+   "carne de vacuno fresca",
+   "morcillo"
+  ],
+  "mostaza": [
+   "salsa miel y mostaza",
+   "salsa mostaza",
+   "salsa de mostaza y miel",
+   "salsa de miel y mostaza",
+   "salsa dijonesa"
+  ],
+  "mousse_chocolate": [
+   "chocolate con mousse"
+  ],
+  "mozzarella_fresca": [
+   "queso mozzarella fresca",
+   "queso mozzarella de bufala"
+  ],
+  "muesli": [
+   "musli",
+   "muesli y cereales de desayuno"
+  ],
+  "muffin": [
+   "muffins",
+   "muffins sin gluten"
+  ],
+  "multivitaminico": [
+   "suplemento de vitaminas",
+   "suplemento de minerales y vitaminas",
+   "complejo vitaminico",
+   "suplemento multivitamínico",
+   "multivitamínico"
+  ],
+  "muslos_pollo_congelados": [
+   "muslos de pollo congelados"
+  ],
+  "nachos": [
+   "nachos y tortillas chips",
+   "nachos y totopos",
+   "nachos de maíz",
+   "nachos y tortillas de maíz",
+   "nachos con legumbres ecológicos"
+  ],
+  "napolitana_horno": [
+   "napolitanas de chocolate"
+  ],
+  "nata": [
+   "nata fresca",
+   "nata vegetal para cocinar",
+   "nata líquida en prácticas monodosis"
+  ],
+  "nata_montar": [
+   "preparado vegetal para montar",
+   "nata congelada",
+   "nata vegetal"
+  ],
+  "nata_para_cocinar": [
+   "preparado vegetal para cocinar"
+  ],
+  "navajas": [
+   "navajas y solositers",
+   "navaja"
+  ],
+  "nectar_de_arandanos": [
+   "zumo de arandano"
+  ],
+  "nectar_de_guayaba": [
+   "bebida de guayaba"
+  ],
+  "nectar_de_mango": [
+   "zumo de mango"
+  ],
+  "nectar_de_pomelo": [
+   "zumo de pomelo",
+   "bebida de pomelo"
+  ],
+  "nectar_de_zanahoria_y_naranja": [
+   "bebida de zanahoria y naranja"
+  ],
+  "neulas": [
+   "neulas de navidad"
+  ],
+  "noodles": [
+   "pasta oriental instantánea",
+   "tallarines orientales",
+   "noodles de arroz instantáneos"
+  ],
+  "nueces": [
+   "nueces con cáscara",
+   "nuez"
+  ],
+  "nuez_macadamia": [
+   "nueces de macadamia"
+  ],
+  "nuggets_pollo": [
+   "plato de carne preparado",
+   "nuggets de pollo congelados",
+   "delicias de pollo congeladas",
+   "pollo congelado empanado",
+   "fingers de pollo"
+  ],
+  "nutricion_y_bienestar_general_7": [
+   "complemento vientre plano"
+  ],
+  "obleas_de_arroz": [
+   "obleas y masas del mundo"
+  ],
+  "obleas_helado": [
+   "barquillos para postres"
+  ],
+  "ojos": [
+   "gel fijador de cejas",
+   "kit para cejas",
+   "perfilador de cejas",
+   "lápiz de ojos",
+   "fijador de cejas",
+   "delineador de ojos",
+   "maquillaje de cejas"
+  ],
+  "omega_3": [
+   "complementos de omega 3",
+   "complemento de omega 3"
+  ],
+  "ortopedia_y_soporte": [
+   "muñequera ortopédica",
+   "tobillera ortopédica"
+  ],
+  "osobuco_de_ternera": [
+   "ossobuco de ternera"
+  ],
+  "otras_aves": [
+   "codorniz fresca",
+   "aves de caza",
+   "perdiz fresca"
+  ],
+  "paella_preparada": [
+   "arroces y paellas preparados"
+  ],
+  "pajaro_otros": [
+   "comida para reptiles",
+   "comida para pájaro",
+   "comida para peces y reptiles"
+  ],
+  "pajitas_y_canas": [
+   "pajitas desechables",
+   "pajitas y accesorios"
+  ],
+  "paleta_curada": [
+   "paleta serrana",
+   "paleta de cebo ibérica",
+   "jamón y paleta curada",
+   "paleta ibérica en lonchas",
+   "paleta ibérica pieza",
+   "paleta iberica",
+   "paleta gran reserva",
+   "paleta duroc"
+  ],
+  "palillos_de_dientes": [
+   "palillos",
+   "palillos y palillero"
+  ],
+  "palo_fregona": [
+   "mango de escoba y fregona",
+   "palo de escoba y fregona",
+   "mango para utensilios de limpieza",
+   "mango de fregona"
+  ],
+  "palometa_negra": [
+   "palometa"
+  ],
+  "palomitas": [
+   "palomitas de maíz",
+   "maíz para palomitas",
+   "palomitas para microondas",
+   "palomitas de maíz dulces",
+   "zero palomitas al punto",
+   "palomitas sal de mar",
+   "palomitas sabor jumpers caja"
+  ],
+  "pan_bagel": [
+   "bagels"
+  ],
+  "pan_bocadillo": [
+   "panecillos y bocadillos",
+   "panecillo",
+   "mollete",
+   "panecillo de queso",
+   "pan de queso"
+  ],
+  "pan_chapata": [
+   "pan de cristal"
+  ],
+  "pan_crujiente": [
+   "tostada crujiente"
+  ],
+  "pan_de_cadiz": [
+   "pan de cadiz"
+  ],
+  "pan_de_higo": [
+   "pan de higos"
+  ],
+  "pan_de_molde_de_espelta_integral": [
+   "pan de molde de espelta integral"
+  ],
+  "pan_de_molde_proteico": [
+   "pan proteico"
+  ],
+  "pan_hamburguesa": [
+   "pan de hot dog y hamburguesa",
+   "pan de hamburguesa brioche"
+  ],
+  "pan_hot_dog": [
+   "pan de perrito caliente",
+   "pan de perrito brioche"
+  ],
+  "pan_internacional": [
+   "pan sardo"
+  ],
+  "pan_molde": [
+   "pan de cruasan"
+  ],
+  "pan_molde_cereales": [
+   "pan de molde de maíz"
+  ],
+  "pan_rallado": [
+   "pan rallado y preparado para rebozar",
+   "preparado para rebozar"
+  ],
+  "pan_tostado": [
+   "tostadas y biscotes",
+   "pan crujiente y tostado",
+   "biscotes y tostadas",
+   "pan tostado y bizcottes",
+   "tortitas de cereal",
+   "pan dextrinado integral tostado",
+   "tostadas con pasas y miel"
+  ],
+  "panal_braguita": [
+   "incontinencia y pérdidas",
+   "ropa interior para incontinencia",
+   "braguita de incontinencia",
+   "ropa interior absorbente"
+  ],
+  "panales": [
+   "pañales nocturnos infantiles",
+   "pañal absorbente nocturno infantil",
+   "pañal de noche infantil",
+   "pañal braguita nocturno infantil",
+   "pañal nocturno infantil",
+   "pañal infantil nocturno",
+   "panal nocturno infantil",
+   "calzoncillos absorbentes infantiles",
+   "pañales y braguitas absorbentes infantiles",
+   "panal"
+  ],
+  "panales_banador": [
+   "pañal bañador",
+   "pañal bañador infantil",
+   "pañal de baño infantil",
+   "panal bano desechable"
+  ],
+  "panales_talla_3": [
+   "pañales talla 0"
+  ],
+  "panales_talla_4": [
+   "pañales talla 4+",
+   "pañales talla 5+"
+  ],
+  "panceta_curada": [
+   "panceta asturiana deshuesada curada"
+  ],
+  "panettone_pandoro": [
+   "panettone y roscón de reyes",
+   "panettone y roscón",
+   "bollería especial"
+  ],
+  "panga_congelado": [
+   "panga congelada"
+  ],
+  "pannini_congelado": [
+   "pannini congelado",
+   "panini congelado"
+  ],
+  "pannini_de_jamon_y_queso_congelado": [
+   "pannini de jamón y queso congelado"
+  ],
+  "panuelos": [
+   "pañuelos de bolsillo",
+   "pañuelos faciales",
+   "panuelos de papel"
+  ],
+  "papel_conservacion": [
+   "bolsas para cubitos de hielo",
+   "bolsas para bocadillo"
+  ],
+  "papel_higienico": [
+   "papel higienico"
+  ],
+  "papilla_fruta": [
+   "pouches infantiles",
+   "fruta triturada y compota infantil",
+   "puré de fruta infantil",
+   "tarrito de fruta infantil",
+   "bolsita de fruta infantil",
+   "tarrito o bolsita de fruta infantil con cereales",
+   "tarrito o tarrina de fruta infantil",
+   "tarrito de fruta y galleta infantil"
+  ],
+  "papilla_salada": [
+   "potito de carne",
+   "tarrito de carne y verdura infantil",
+   "tarrito de carne infantil",
+   "tarrito infantil con carne y verduras",
+   "tarrito de verdura y carne infantil",
+   "tarrito de verduras con carne infantil",
+   "tarrito de verduras con pollo infantil",
+   "tarrito de verduras y carne infantil",
+   "tarrito de pasta infantil",
+   "tarrito de carne o pescado infantil",
+   "potito de verduras y carne o pescado"
+  ],
+  "papillas": [
+   "papilla líquida",
+   "papilla de cereales",
+   "papilla infantil",
+   "papilla de cereales infantil",
+   "papilla de leche preparada"
+  ],
+  "parches_para_ojos": [
+   "parche de ojos",
+   "mascarilla de ojos iluminadora"
+  ],
+  "pasta_almendra": [
+   "pastas de almendra",
+   "mazapán y pasta de almendra"
+  ],
+  "pasta_corta": [
+   "fusilli",
+   "pasta corta",
+   "pasta de pasta corta",
+   "pasta de macarrones y hélices",
+   "pasta italiana",
+   "pasta de fusilli",
+   "rigatoni",
+   "pasta casarecce",
+   "pasta elicoidale",
+   "pasta farfalle",
+   "fusilli lunghi",
+   "lumaconi",
+   "mafalda corta",
+   "radiatori"
+  ],
+  "pasta_de_cereales_y_legumbres": [
+   "pasta de quinoa"
+  ],
+  "pasta_de_konjac": [
+   "spaguettis de konjac sin"
+  ],
+  "pasta_fresca_con_salsa": [
+   "pasta fresca con salsa"
+  ],
+  "pasta_larga": [
+   "pasta larga",
+   "pasta fettuccine",
+   "linguine"
+  ],
+  "pasta_oriental": [
+   "platos preparados orientales",
+   "fideos asiáticos"
+  ],
+  "pasta_rellena": [
+   "tortellini y pasta rellena",
+   "pasta fresca rellena",
+   "pasta rellena fresca",
+   "pasta seca rellena"
+  ],
+  "pasta_sopa": [
+   "pasta de sopa",
+   "sopa de pasta",
+   "pasta de otros formatos",
+   "pasta infantil"
+  ],
+  "pasteleria_y_reposteria": [
+   "pastelería y repostería"
+  ],
+  "pastrami": [
+   "pastrami de vacuno",
+   "pastrami de ternera"
+  ],
+  "patata": [
+   "patata para cocido"
+  ],
+  "patatas_congeladas": [
+   "patatas y boniato congelados",
+   "frutas y verduras congeladas"
+  ],
+  "patatas_fritas": [
+   "platos preparados de patata"
+  ],
+  "pate": [
+   "pate",
+   "pat3 de pato",
+   "paté de hígado",
+   "paté de hígado de cerdo",
+   "surtido de patés pato",
+   "paté con castañas",
+   "paté de morcilla",
+   "paté de caza"
+  ],
+  "pate_pescado": [
+   "paté de pescado",
+   "paté de marisco",
+   "paté de pescado y marisco",
+   "paté de marisco y pescado",
+   "paté y mousse"
+  ],
+  "pate_vegetal": [
+   "pate vegetal"
+  ],
+  "pavo": [
+   "medallones de pavo",
+   "alas de pavo",
+   "carne de pavo",
+   "estofado de pavo adobado",
+   "pierna de pavo"
+  ],
+  "pavo_contramuslo": [
+   "contramuslo de pavo en tacos"
+  ],
+  "pavo_fiambre": [
+   "pechuga de pavo lonchas",
+   "pechuga de pavo en lonchas",
+   "pechuga de pavo fiambre",
+   "family pechuga de pavo",
+   "fiambre de pavo sándwich",
+   "bienstar pechuga de pavo"
+  ],
+  "pavo_pechuga": [
+   "filetes de pechuga de pavo"
+  ],
+  "pavo_relleno": [
+   "embutido de pavo"
+  ],
+  "pechuga_villaroy": [
+   "pechuga de pollo empanada"
+  ],
+  "peine": [
+   "peine de pelo",
+   "peine y cepillo",
+   "peine y cepillo para el cabello",
+   "peine y cepillo de cabello"
+  ],
+  "peladillas_y_frutos_secos_azucarados": [
+   "peladillas y almendras confitadas"
+  ],
+  "pepino": [
+   "pepino snack"
+  ],
+  "pepitas_de_chocolate": [
+   "repostería y complementos"
+  ],
+  "perchas": [
+   "percha",
+   "perchas y pinzas"
+  ],
+  "perfumador_ropa": [
+   "perfumador para ropa",
+   "perlas perfumadas para lavadora",
+   "perfumador para lavadora",
+   "potenciador de perfume para lavadora",
+   "perfumador y perlas para lavadora"
+  ],
+  "perfume": [
+   "colonia y agua de baño",
+   "colonia y perfume"
+  ],
+  "perro_aseo": [
+   "empapadores y alfombrillas para perro",
+   "accesorios de paseo y higiene para perro",
+   "toallitas húmedas para mascotas",
+   "toallitas higiénicas para mascota"
+  ],
+  "perro_humedo": [
+   "tarina para perro",
+   "alimento húmedo para perros"
+  ],
+  "perro_seco": [
+   "alimento seco para perros"
+  ],
+  "perro_snacks": [
+   "snack y premio para perro",
+   "hueso y snack natural para perro",
+   "snack para perro",
+   "snack de navidad para perro",
+   "galletas para perro"
+  ],
+  "pescadilla": [
+   "pescadilla fresca"
+  ],
+  "pescado_blanco_otro": [
+   "sargo",
+   "alfonsiño",
+   "lirio",
+   "rapante fresco",
+   "locha",
+   "brótola",
+   "gallineta fresca",
+   "bacaladilla fresca",
+   "faneca",
+   "rubio",
+   "abadejo",
+   "bacaladilla",
+   "halibut fresco",
+   "rosada fresca"
+  ],
+  "pescado_congelado_natural": [
+   "atún y bonito congelados",
+   "dorada congelada",
+   "atún congelado",
+   "lubina congelada",
+   "boquerón congelado",
+   "fogonero congelado",
+   "halibut congelado",
+   "eglefino congelado"
+  ],
+  "pescado_preparado_congelado": [
+   "pescado con verduras congelado",
+   "pescado a la bordelesa congelado"
+  ],
+  "pescado_rebozado": [
+   "merluza rebozada congelada",
+   "pescado en tempura congelado",
+   "pescado empanado congelado",
+   "nuggets de salmón",
+   "pescado en tempura"
+  ],
+  "pescado_y_marisco_relleno_congelado": [
+   "mejillón tigre congelado"
+  ],
+  "piadina": [
+   "piadina y wraps",
+   "piada"
+  ],
+  "picada_cerdo": [
+   "picadillo de cerdo"
+  ],
+  "picada_de_ajo_y_perejil": [
+   "ajo y perejil"
+  ],
+  "picanton": [
+   "picantón fresco",
+   "pollo picanton"
+  ],
+  "picatostes": [
+   "picatostes y costrones"
+  ],
+  "picos": [
+   "picos y rosquilletas",
+   "regaña",
+   "regañá",
+   "pan chino"
+  ],
+  "piedra_pomez": [
+   "piedra pomex",
+   "piedra pomez"
+  ],
+  "pienso_veterinario_para_gato": [
+   "pienso funcional para gato"
+  ],
+  "pila_recargable_aaa": [
+   "pilas recargables"
+  ],
+  "pilas": [
+   "pila",
+   "pila de botón y especiales",
+   "pila lr20 y lr14",
+   "pila de botón y especial",
+   "pila c",
+   "pila d",
+   "pila de botón",
+   "pila eléctrica"
+  ],
+  "pilas_aaa": [
+   "pila alcalina"
+  ],
+  "pimenton": [
+   "pimenton"
+  ],
+  "pimienta": [
+   "pimienta en grano o molida"
+  ],
+  "pimiento": [
+   "pimientos"
+  ],
+  "pimientos_conserva": [
+   "pimientos de piquillo",
+   "pimientos del piquillo en conserva",
+   "pimientos en conserva",
+   "pimientos morrones",
+   "verdura asada en conserva",
+   "ensalada vegetal",
+   "ensalada de pimientos",
+   "pimientos de cristal"
+  ],
+  "pimientos_rellenos_congelados": [
+   "pimientos rellenos preparados",
+   "pimientos rellenos congelados"
+  ],
+  "pina": [
+   "pi3a"
+  ],
+  "pina_conserva": [
+   "piña en almíbar y en su jugo",
+   "piña en almíbar o en su jugo"
+  ],
+  "pinchos_brochetas": [
+   "brocheta de pollo",
+   "pincho moruno",
+   "brocheta de carne",
+   "pinchitos",
+   "pinchos de carne marinada",
+   "pinchos de carne"
+  ],
+  "pinsa": [
+   "base para pinsa"
+  ],
+  "pinza_de_pelo": [
+   "horquilla y clip",
+   "accesorio para el pelo",
+   "pinza y clip para el pelo"
+  ],
+  "pinzas_depilar": [
+   "pinza de depilar",
+   "pinzas depilar"
+  ],
+  "pinzas_ropa": [
+   "pinzas para la ropa",
+   "pinzas de tendal"
+  ],
+  "pipas_girasol": [
+   "pipas sabor tijuana grefusa",
+   "pipas tostadas aguasal sin",
+   "pipas clásicas sin gluten",
+   "pipas sabor tijuana"
+  ],
+  "pisto_fritada": [
+   "pisto de verduras"
+  ],
+  "pizza_calzone": [
+   "mini calzone sin gluten"
+  ],
+  "pizza_congelada": [
+   "rollitos de pizza congelados",
+   "pizza hawaiana",
+   "pizza de atún y cebolla",
+   "pizza burger",
+   "pizza de salami",
+   "pizza con pesto y tomates",
+   "pizza especial",
+   "pizza de cinco quesos"
+  ],
+  "pizza_de_cuatro_quesos": [
+   "pizza cuatro quesos"
+  ],
+  "pizza_gourmet": [
+   "pizza precocinada"
+  ],
+  "pizza_refrigerada": [
+   "pizza romana",
+   "pizza de frankfurt"
+  ],
+  "placas_de_lasana": [
+   "placa de lasaña"
+  ],
+  "planchado": [
+   "apresto para ropa",
+   "planchado fácil",
+   "acondicionador de ropa"
+  ],
+  "planta_de_flor": [
+   "plantas y flores",
+   "plantas ornamentales",
+   "planta viva"
+  ],
+  "plantillas_para_calzado": [
+   "plantilla para calzado",
+   "plantillas de calzado"
+  ],
+  "plato_carne": [
+   "pulled pork preparado",
+   "plato preparado de carne con salsa",
+   "plato preparado de carne desmenuzada",
+   "plato preparado de pato",
+   "plato preparado de carne desmigada",
+   "plato preparado de ternera",
+   "carrilleras estofadas",
+   "plato preparado con carne",
+   "pulled pork",
+   "carne de cerdo preparada",
+   "cochinillo asado",
+   "carne asada preparada",
+   "lomo preparado con patatas",
+   "carne preparada en salsa"
+  ],
+  "plato_cuchara": [
+   "platos preparados de cocido",
+   "pote gallego",
+   "fabes con almejas",
+   "guisantes con jamón y zanahoria",
+   "pote asturiano",
+   "plato preparado de lacón"
+  ],
+  "plato_pasta_arroz": [
+   "platos preparados de pasta",
+   "fideua preparada",
+   "fideos orientales preparados",
+   "pasta preparada",
+   "plato preparado de carne con arroz",
+   "yakisoba preparado",
+   "plato de pasta preparado",
+   "ensalada preparada de arroz",
+   "plato preparado de pasta",
+   "pasta deshidratada",
+   "plato preparado de arroz con pollo",
+   "fideuá preparada",
+   "plato preparado con arroz y pollo",
+   "pasta fresca preparada"
+  ],
+  "plato_preparado_de_cereales": [
+   "cereales preparados",
+   "arroz precocido y vasitos",
+   "cereales cocidos"
+  ],
+  "plato_preparado_de_cereales_y_quinoa": [
+   "quinoa preparada",
+   "salteado de verduritas con quinoa"
+  ],
+  "plato_preparado_de_pescado": [
+   "pescado preparado con salsa",
+   "platos preparados de pescado",
+   "plato preparado de bacalao"
+  ],
+  "plato_preparado_de_salmon_con_arroz_y_verduras": [
+   "plato preparado de salmón con arroz y verduras"
+  ],
+  "platos_desechables": [
+   "plato desechable",
+   "blonda y bandeja de papel",
+   "plato decorativo",
+   "plato reutilizable postre blanco",
+   "plato llano cuadrado blanco",
+   "plato postre cuadrado blanco"
+  ],
+  "platos_preparados_deshidratados": [
+   "risotto preparado"
+  ],
+  "platos_preparados_vegetarianos_y_veganos": [
+   "plato preparado vegano",
+   "hamburguesa y plato preparado vegetal",
+   "escalope vegano preparado"
+  ],
+  "platos_verdura_congelados": [
+   "verdura empanada",
+   "verdura en tempura"
+  ],
+  "plumero": [
+   "plumero atrapapolvo",
+   "plumero y recambio",
+   "recambio de plumero"
+  ],
+  "pollo_alitas": [
+   "pollo fresco",
+   "alitas de pollo congeladas"
+  ],
+  "pollo_casqueria_caldo": [
+   "vísceras y despojos de pollo"
+  ],
+  "pollo_fiambre": [
+   "pechuga de pollo y pavo",
+   "fiambre de pechuga de",
+   "premium gourmet pechuga de pollo"
+  ],
+  "pollo_muslo_contramuslo": [
+   "contramuslo de pollo fileteado"
+  ],
+  "pollo_pechuga": [
+   "pollo marinado",
+   "carne de ave fresca",
+   "supertiernos pechuga de pollo",
+   "filete de pechuga de pollo marinada"
+  ],
+  "pollo_preparado_congelado": [
+   "kebab",
+   "pollo rebozado congelado",
+   "plato preparado de pollo congelado"
+  ],
+  "pollo_relleno": [
+   "carne asada o rellena"
+  ],
+  "pollo_solomillo": [
+   "carne de pollo elaborada"
+  ],
+  "polvos_voluminizador": [
+   "cera y gel de peinado",
+   "producto de fijación capilar"
+  ],
+  "porridge_y_gachas_de_avena": [
+   "porridge de avena con yogur"
+  ],
+  "postre_bebe": [
+   "postre infantil",
+   "postre lácteo infantil",
+   "postre lacteo infantil",
+   "bolsita de fruta y yogur infantil",
+   "postre infantil vegetal",
+   "postre de leche de"
+  ],
+  "postre_cremoso": [
+   "crème brûlée"
+  ],
+  "postre_de_coco_con_granola": [
+   "postre de coco con granola"
+  ],
+  "postre_de_crema_de_caramelo": [
+   "postre de crema de caramelo"
+  ],
+  "postre_limoncello": [
+   "postre limoncello"
+  ],
+  "postre_proteico": [
+   "pudding lácteo proteico"
+  ],
+  "postre_soja": [
+   "yogur vegetal",
+   "especialidad vegetal de soja",
+   "big pot especialidad vegetal",
+   "big pot skyr especialidad",
+   "yogur de soja estilo skyr"
+  ],
+  "postre_tarta": [
+   "copa de vainilla con caramelo y nata",
+   "crema de chocolate con bizcocho",
+   "copa de cacao y nata",
+   "fondant",
+   "postre de galletas",
+   "tarta de queso en vaso"
+  ],
+  "pota": [
+   "potón",
+   "rejos de potón"
+  ],
+  "preparado_flan_natillas": [
+   "natillas preparadas",
+   "preparado para cuajada",
+   "flan instantáneo",
+   "preparados para postres",
+   "preparado para panna cotta"
+  ],
+  "preparado_paella_congelado": [
+   "preparado de marisco congelado"
+  ],
+  "preparado_para_postres": [
+   "preparados para repostería"
+  ],
+  "preparado_reposteria": [
+   "harina para tortitas",
+   "harina y repostería preparada",
+   "harina y mezcla de repostería",
+   "preparado de panquecas",
+   "harina y preparado de reposteria",
+   "preparado para churros",
+   "preparado para tortitas y crepes",
+   "preparado de tortitas"
+  ],
+  "presa_cerdo": [
+   "carne ibérica"
+  ],
+  "preservativos": [
+   "preservativo"
+  ],
+  "probiotico": [
+   "probiotico",
+   "probiótico"
+  ],
+  "propolis_jalea": [
+   "vial de jalea real",
+   "jalea real y suplementos",
+   "suplemento de jalea real"
+  ],
+  "protector_cama": [
+   "protectores absorbentes de cama",
+   "empapadores y protectores de cama"
+  ],
+  "protector_de_asiento_de_inodoro": [
+   "protector de inodoro"
+  ],
+  "protector_solar_facial": [
+   "fluido facial hidratante"
+  ],
+  "protector_termico": [
+   "protector capilar",
+   "sercum y protector capilar",
+   "protector capilar térmico",
+   "fijador de cabello",
+   "protector térmico capilar"
+  ],
+  "protegeslip": [
+   "salvaslip"
+  ],
+  "proteina_en_polvo": [
+   "proteína en polvo",
+   "batido de proteinas",
+   "bebida láctea proteica"
+  ],
+  "proteina_vegetal": [
+   "proteína texturizada"
+  ],
+  "protesis_dental": [
+   "crema fijadora para protesis dental",
+   "adhesivo para dentadura",
+   "crema fijadora dental",
+   "crema fijadora para protesis dentales",
+   "fijador para prótesis dental",
+   "higiene dental"
+  ],
+  "pulpa_de_aguacate": [
+   "pulpa de aguacate"
+  ],
+  "pulpo": [
+   "pulpo fresco"
+  ],
+  "pure_de_fruta_2": [
+   "pure de frutas"
+  ],
+  "puzle_2": [
+   "puzle infantil"
+  ],
+  "quesada": [
+   "bizcochos y tortas"
+  ],
+  "queso_asturiano": [
+   "queso afuega'l pitu"
+  ],
+  "queso_azul": [
+   "queso gamoneu",
+   "queso variado",
+   "queso azul y gorgonzola",
+   "queso azul y roquefort",
+   "queso gorgonzola",
+   "queso roquefort",
+   "queso cabrales",
+   "queso azul en lonchas"
+  ],
+  "queso_brie_camembert": [
+   "queso brie y camembert",
+   "queso brie en lonchas"
+  ],
+  "queso_cheddar": [
+   "queso cheddar en lonchas"
+  ],
+  "queso_comte": [
+   "queso de pasta dura"
+  ],
+  "queso_con_frutos_secos": [
+   "queso de oveja con frutos secos"
+  ],
+  "queso_curado": [
+   "quesos al corte",
+   "queso con trufa",
+   "queso mezcla en porciones",
+   "queso iberico curado",
+   "queso de oveja manchego",
+   "queso appenzeller",
+   "queso con ajo negro",
+   "queso con boletus",
+   "queso con mojo",
+   "queso al romero"
+  ],
+  "queso_de_cabra_empanado": [
+   "queso rebozado"
+  ],
+  "queso_de_oveja": [
+   "torta de queso",
+   "queso de oveja blando y torta",
+   "queso de oveja con especias"
+  ],
+  "queso_de_pasta_blanda": [
+   "queso blando",
+   "queso blando y brie"
+  ],
+  "queso_emmental": [
+   "queso especial"
+  ],
+  "queso_en_dados": [
+   "queso en dados con aceite y hierbas"
+  ],
+  "queso_en_polvo": [
+   "queso rallado y en polvo"
+  ],
+  "queso_especialidades": [
+   "queso oval",
+   "queso extranjero",
+   "queso aromatizado y con hierbas"
+  ],
+  "queso_feta": [
+   "queso feta y salmuera"
+  ],
+  "queso_fresco": [
+   "queso fresco de burgos",
+   "queso blanco"
+  ],
+  "queso_fresco_2": [
+   "queso latino"
+  ],
+  "queso_gallego": [
+   "queso gallego",
+   "queso san simón da costa",
+   "queso de tetilla",
+   "queso ahumado"
+  ],
+  "queso_gruyere": [
+   "queso gruyère"
+  ],
+  "queso_lonchas": [
+   "queso mezcla en lonchas",
+   "queso para hamburguesa",
+   "queso de vaca en lonchas",
+   "queso maasdam en lonchas"
+  ],
+  "queso_mascarpone_gorgonzola": [
+   "queso mascarpone gorgonzola"
+  ],
+  "queso_palitos": [
+   "queso fundido con pan"
+  ],
+  "queso_para_freir_o_plancha": [
+   "queso para freir y plancha"
+  ],
+  "queso_porciones": [
+   "queso fundido en porciones"
+  ],
+  "queso_quark": [
+   "queso fresco batido y quark"
+  ],
+  "queso_rallado": [
+   "queso italiano",
+   "queso rallado mezcla",
+   "queso rallado y fundido",
+   "queso parmesano y grana padano rallado"
+  ],
+  "queso_rebozado": [
+   "tequeños de queso congelados",
+   "queso camembert empanado",
+   "queso rebozado congelado",
+   "queso empanado congelado",
+   "palitos de mozzarella",
+   "tequenos",
+   "aperitivo de queso congelado",
+   "nuggets de queso y chile congelados",
+   "bocados de queso empanados",
+   "tequeños de queso",
+   "palomitas de queso"
+  ],
+  "queso_semicurado": [
+   "queso tres leches",
+   "queso iberico semicurado",
+   "queso mahón-menorca"
+  ],
+  "queso_suizo": [
+   "queso de cabra y oveja especial"
+  ],
+  "queso_tierno": [
+   "queso de oveja tierno"
+  ],
+  "queso_tronchon": [
+   "queso mezcla madurado"
+  ],
+  "queso_untable": [
+   "crema de queso",
+   "crema de queso de cabra",
+   "queso brie untable",
+   "queso de cabra para untar",
+   "crema de queso para untar",
+   "queso cremoso de vaca"
+  ],
+  "queso_vegano": [
+   "queso rallado vegano",
+   "crema vegetal",
+   "crema untable vegana",
+   "queso vegetal",
+   "bloque vegano estilo griego",
+   "queso vegano de anacardos",
+   "queso vegano en porciones"
+  ],
+  "queso_viejo_anejo": [
+   "queso curado y viejo",
+   "queso de oveja curado",
+   "queso viejo de mezcla",
+   "queso mezcla viejo"
+  ],
+  "queso_wensleydale": [
+   "queso aromatizado",
+   "queso ingles"
+  ],
+  "quiche_baguette": [
+   "baguette rellena congelada",
+   "focaccia y pan plano preparado",
+   "flautas preparadas"
+  ],
+  "quitamanchas": [
+   "quitamanchas para ropa"
+  ],
+  "rabanos": [
+   "rabanito"
+  ],
+  "rabo_de_vacuno": [
+   "rabo de ternera",
+   "rabo"
+  ],
+  "rasqueta_de_cocina": [
+   "limpiador de vitroceramica"
+  ],
+  "ravioli_y_pasta_rellena": [
+   "raviolis en conserva"
+  ],
+  "rebozado_cefalopodos": [
+   "cefalópodo congelado",
+   "aros de calamar congelados"
+  ],
+  "rebozado_langostino": [
+   "langostino rebozado congelado"
+  ],
+  "rebozado_surimi": [
+   "muslitos de mar congelados"
+  ],
+  "rebozados": [
+   "calamar a la romana",
+   "aros de mar",
+   "rabas congeladas",
+   "marisco rebozado congelado",
+   "aros de cebolla congelados",
+   "san jacobo congelado",
+   "cordon bleu congelado",
+   "calamar rebozado congelado"
+  ],
+  "recambio_ambientador_automatico": [
+   "ambientador eléctrico y spray automatico",
+   "ambientador difusor automatico"
+  ],
+  "recambios_afeitar": [
+   "recambio de cuchillas de afeitar",
+   "recambio cuchilla de afeitar",
+   "recambios de cuchillas de afeitar",
+   "accesorios de afeitado",
+   "recambio de afeitadora corporal",
+   "recambio de maquinilla de afeitar",
+   "recambio de cuchilla de afeitar",
+   "recambios de afeitar",
+   "recambio de afeitar"
+  ],
+  "recambios_cepillo_electrico": [
+   "recambio de cepillo dental",
+   "recambio de cepillo dental eléctrico",
+   "recambio cepillo dental",
+   "recambio cepillo de dientes infantil",
+   "recambio cepillo de dientes"
+  ],
+  "recambios_depilacion": [
+   "recambio de maquinilla depilatoria",
+   "recambio maquinilla depilatoria"
+  ],
+  "recogedor": [
+   "recogedor de basura",
+   "recogedor de suelo",
+   "recogedor y escoba",
+   "recogedor y cepillo",
+   "set de limpieza"
+  ],
+  "redondo_de_ternera": [
+   "redondo de vacuno"
+  ],
+  "refresco_cola": [
+   "refresco de cola y especias",
+   "refrescos de cola",
+   "refresco de cola sin",
+   "zero azúcar botella",
+   "zero azúcar lima lata",
+   "zero azúcar latas",
+   "zero azúcar botellas",
+   "zero azúcar sabor cereza lata",
+   "zero azúcar sabor limón lata",
+   "zero azúcar sin cafeína botellas",
+   "zero azúcar zero cafeína mini",
+   "zero azúcar zero cafeína latas",
+   "zero azúcar zero cafeína botellas",
+   "zero mini latas",
+   "light lata",
+   "zero azúcar lima botella",
+   "zero azúcar lima de latas"
+  ],
+  "refresco_de_frutas": [
+   "kombucha o refresco fermentado"
+  ],
+  "refresco_de_frutos_rojos": [
+   "refresco sabor frutas del bosque",
+   "zero refresco de cola zero"
+  ],
+  "refresco_en_polvo": [
+   "preparado para bebida en polvo",
+   "preparado para bebida refrescante en polvo"
+  ],
+  "refresco_naranja_limon": [
+   "refresco de limon",
+   "refresco de lima-limón",
+   "refresco de cítricos",
+   "bebida refrescante de limón",
+   "refresco de lima limón y menta"
+  ],
+  "refresco_sin_gas": [
+   "refresco ecologico",
+   "refresco de frutas sin gas",
+   "agua con zumo de fruta"
+  ],
+  "refresco_te": [
+   "té frío y refresco de té",
+   "té helado",
+   "refresco de té limón"
+  ],
+  "reganas": [
+   "colines y rosquilletas"
+  ],
+  "relleno_para_fajitas_preparado": [
+   "fajitas preparadas",
+   "preparado para fajitas"
+  ],
+  "remolacha": [
+   "remolacha en conserva",
+   "remolacha en rodajas",
+   "remolacha rallada"
+  ],
+  "retoca_raices": [
+   "tinte retoca raices"
+  ],
+  "ricotta_requeson": [
+   "queso ricotta"
+  ],
+  "rodaballo": [
+   "rodaballo fresco",
+   "rodaballo congelado"
+  ],
+  "roedores": [
+   "barritas para roedores",
+   "comida para roedores y otras mascotas",
+   "pienso para roedores y otras mascotas",
+   "alimento y heno para roedores",
+   "heno y lechos para roedores",
+   "comida para otras mascotas",
+   "snack para roedores",
+   "alimento para otras mascotas",
+   "comida para roedor",
+   "galletas para roedores",
+   "heno para mascotas"
+  ],
+  "rollitos_de_primavera": [
+   "rollos de primavera",
+   "rollitos de primavera congelados",
+   "rollitos primavera preparados",
+   "rollo de primavera congelado"
+  ],
+  "ron": [
+   "ron añejo",
+   "ron dorado",
+   "ron negro"
+  ],
+  "ropa_interior_desechable_maternal": [
+   "ropa interior desechable"
+  ],
+  "rosca_rellena": [
+   "rosca rustica rellena",
+   "rosquitas rellenas preparadas"
+  ],
+  "roscon_de_reyes": [
+   "galletas navideñas rellenas"
+  ],
+  "rosquillas": [
+   "rosco",
+   "donut"
+  ],
+  "rosquillas_de_pan": [
+   "rosquillas y colines de pan"
+  ],
+  "rosquilletas": [
+   "rosquilletas y palitos"
+  ],
+  "rucula": [
+   "rúcula"
+  ],
+  "rulo_cabra": [
+   "queso fresco de cabra",
+   "queso rulo de cabra",
+   "queso de cabra semicurado",
+   "queso de cabra fresco",
+   "queso de cabra madurado",
+   "queso de cabra tierno",
+   "queso semicurado de cabra",
+   "queso de cabra en aceite",
+   "queso de cabra curado",
+   "queso de cabra con ceniza"
+  ],
+  "sake": [
+   "sake y bebidas de arroz"
+  ],
+  "sal": [
+   "sal marina",
+   "sal ecológica",
+   "sal en petalos"
+  ],
+  "sal_2": [
+   "sal con especias"
+  ],
+  "salazones": [
+   "cocochas de bacalao",
+   "lomo de salmón ahumado",
+   "sardina en salazón"
+  ],
+  "salchicha_fresca": [
+   "longaniza fresca",
+   "salchicha fresca de cerdo",
+   "salchicha fresca de pollo",
+   "salchichas frescas"
+  ],
+  "salchicha_vegetal": [
+   "salchichas vegetales"
+  ],
+  "salchichas": [
+   "salchicha de pavo",
+   "salchichas bockwurst",
+   "salchicha de pollo",
+   "salchicha",
+   "salchicha cocida",
+   "salchicha cocida con queso",
+   "salchicha de cerdo y pollo",
+   "salchichas de pollo y pavo",
+   "salchichas de cerdo",
+   "salchicha frankfurt",
+   "salchicha wieners",
+   "salchicha hot dog",
+   "salchichas de frankfurt",
+   "salchichas con bacon",
+   "big classic king upp salchichas"
+  ],
+  "salchichas_cocktail": [
+   "salchichas coctel",
+   "salchichas de cóctel"
+  ],
+  "salchichas_parrilleras": [
+   "salchicha bratwurst"
+  ],
+  "salchichon_curado": [
+   "salchichón lonchas",
+   "salchichón loncheado",
+   "salchich 2 n ahumado",
+   "salchichón a la pimienta"
+  ],
+  "salchichon_iberico": [
+   "salchichón ibérico en lonchas extrafinas",
+   "salchichón ibérico extra en lonchas"
+  ],
+  "salfuman": [
+   "agua fuerte y desincrustante"
+  ],
+  "salmon": [
+   "salmón fresco",
+   "salmón sin ahumar"
+  ],
+  "salmonete_fresco": [
+   "salmonete"
+  ],
+  "salmorejo": [
+   "salmorejo fresco"
+  ],
+  "salsa_al_whisky": [
+   "salsa al whisky"
+  ],
+  "salsa_carne": [
+   "salsa chimichurri"
+  ],
+  "salsa_cremosa": [
+   "salsa agria"
+  ],
+  "salsa_de_chorizo": [
+   "salsa de chorizo"
+  ],
+  "salsa_de_curry": [
+   "salsa de curry y mango"
+  ],
+  "salsa_de_queso": [
+   "salsa cheddar y bacon",
+   "salsa cheddar"
+  ],
+  "salsa_de_setas": [
+   "salsa de setas y hongos"
+  ],
+  "salsa_de_tomate": [
+   "salsa de tomate con aceitunas",
+   "salsa de tomate cherry",
+   "salsa de tomate con queso"
+  ],
+  "salsa_de_yogur": [
+   "salsa griega"
+  ],
+  "salsa_especial": [
+   "salsa tártara",
+   "salsa ranchera"
+  ],
+  "salsa_gaucha": [
+   "salsa pampa"
+  ],
+  "salsa_mexicana": [
+   "salsa chamoy"
+  ],
+  "salsa_oriental": [
+   "salsa exótica",
+   "salsa tandoori",
+   "salsa sweet chilli",
+   "salsa hoisin",
+   "salsa butter chicken",
+   "salsa asiática",
+   "salsa ponzu",
+   "salsa de ostras",
+   "salsa satay",
+   "salsa asiática para fideos"
+  ],
+  "salsa_para_bocadillos": [
+   "crema para untar",
+   "salsa para bocadillos"
+  ],
+  "salsa_para_hamburguesa": [
+   "salsa burger",
+   "salsa para hamburguesas",
+   "salsa gottan"
+  ],
+  "salsa_pasta": [
+   "salsa de pasta",
+   "salsa napolitana",
+   "salsa arrabbiata",
+   "salsa de queso ricotta",
+   "salsa italiana para pasta"
+  ],
+  "salsa_pesto": [
+   "salsa pesto rosso"
+  ],
+  "salsa_picante": [
+   "salsa picante tabasco",
+   "salsa sriracha",
+   "salsa chipotle"
+  ],
+  "salsa_roquefort": [
+   "salsa roquefort y quesos"
+  ],
+  "salsa_sabor_aguacate": [
+   "salsa sabor aguacate"
+  ],
+  "salsa_tikka_masala": [
+   "salsas del mundo"
+  ],
+  "salsas_y_condimentos_asiaticos": [
+   "jengibre encurtido"
+  ],
+  "salteado_verduras_congelado": [
+   "revueltos congelados",
+   "pimiento congelado"
+  ],
+  "salvado": [
+   "salvado de avena"
+  ],
+  "sandwich": [
+   "sandwiches preparados",
+   "sandwich con masa de pizza",
+   "bocadillo preparado",
+   "sándwich y panini caliente",
+   "sándwich de atún"
+  ],
+  "sardina_fresca": [
+   "parrocha",
+   "sardina"
+  ],
+  "sardinas_conserva": [
+   "sardinillas en conserva",
+   "sardinas en aceite",
+   "sardinas con tomate"
+  ],
+  "sartenes_y_cazuelas": [
+   "sartén",
+   "sartenes y cacerolas"
+  ],
+  "sazonador": [
+   "especie y condimento para carne",
+   "sazonador para comida mexicana",
+   "sazonador para fajitas",
+   "especias y hierbas aromáticas",
+   "hierbas y especias",
+   "condimentos y especias",
+   "condimento para carne y horno",
+   "salsa para carne y horno",
+   "especias y condimentos para cocinar",
+   "sazonador para paella",
+   "sazonador para pescado",
+   "sazonadores y especias",
+   "sazonador para pasta",
+   "sazonador shawarma",
+   "sazonador para burritos",
+   "sazonador para guacamole",
+   "sazonador para tacos",
+   "cúrcuma en polvo"
+  ],
+  "secador_de_pelo": [
+   "moldeador de pelo"
+  ],
+  "semillas": [
+   "semillas molidas"
+  ],
+  "semillas_chia": [
+   "semillas alimenticias"
+  ],
+  "semillas_de_canamo": [
+   "semillas de cáñamo"
+  ],
+  "semillas_sesamo": [
+   "sésamo"
+  ],
+  "sepia": [
+   "sepia y choco"
+  ],
+  "sepia_congelada": [
+   "sepia y choco congelados"
+  ],
+  "serum_capilar": [
+   "sérum capilar"
+  ],
+  "serum_facial": [
+   "sérum facial"
+  ],
+  "servilletas": [
+   "servilletas decoradas",
+   "servilletas de papel",
+   "servilleta de papel"
+  ],
+  "setas": [
+   "setas y hongos",
+   "champiñón y setas",
+   "seta silvestre",
+   "seta shimeji"
+  ],
+  "setas_deshidratadas": [
+   "setas y hongos secos",
+   "setas secas"
+  ],
+  "shot": [
+   "shot de fruta y verdura",
+   "shot y bebibles funcionales"
+  ],
+  "sidra": [
+   "sidra natural",
+   "cider",
+   "sidra achampanada"
+  ],
+  "sirope": [
+   "sirope para repostería",
+   "sirope yas",
+   "sirope dulce",
+   "sirope sin azucar"
+  ],
+  "siropes_toppings": [
+   "siropes y toppings"
+  ],
+  "smoothie": [
+   "smoothie de fruta",
+   "zumo de kiwi y pepino"
+  ],
+  "snack_crujiente_de_chocolate": [
+   "snack saludable"
+  ],
+  "snack_de_legumbres": [
+   "chips de legumbres",
+   "snacks de legumbres",
+   "chips de lenteja horneadas"
+  ],
+  "snack_de_pan": [
+   "pan de molde snack"
+  ],
+  "snack_de_platano": [
+   "plátano desecado y chips",
+   "plátano frito"
+  ],
+  "snack_dental_perro": [
+   "higiene dental para perro"
+  ],
+  "snack_infantil": [
+   "snacks infantiles",
+   "snack infantil ecológico",
+   "tortitas de arroz infantil",
+   "snack de fruta infantil",
+   "aperitivo infantil",
+   "galleta o snack infantil",
+   "fruta deshidratada infantil"
+  ],
+  "snack_proteico": [
+   "galletas y snacks proteicos"
+  ],
+  "snacks": [
+   "bocaditos de pan",
+   "algas marinas",
+   "aperitivos de maíz",
+   "snacks de maiz",
+   "snack de maíz",
+   "snack de trigo",
+   "aperitivo de cereales y patata",
+   "frutos secos y snacks",
+   "snacks de multicereales",
+   "aperitivo de maiz",
+   "aperitivos salados",
+   "snack de guisante",
+   "snack pelotazos sabor a",
+   "tiras de maíz sabor",
+   "aperitivos de maíz con",
+   "chips de maíz y",
+   "rollitos de maíz buckin",
+   "bbq snack sabor sin gluten",
+   "sancks sabor a ketchup",
+   "tiras de maíz sabor bacon",
+   "aperitivo de maiz sabor queso",
+   "aperitivo de maíz sabor queso",
+   "bolitas de maíz sabor queso",
+   "cocktail de snacks",
+   "apritivo de maíz sabor barbacoa",
+   "aperitivo de queso",
+   "sticks snack de palitos",
+   "aperitivos de maíz bits",
+   "mix tijuanas",
+   "snack de maíz sabor tijuana",
+   "fritos snack de maíz",
+   "originales",
+   "barbacoa"
+  ],
+  "snacks_de_maiz": [
+   "aperitivo de maíz gravitis"
+  ],
+  "sofrito": [
+   "fritada de verduras"
+  ],
+  "solomillo_vacuno": [
+   "solomillo"
+  ],
+  "sopa": [
+   "sopa deshidratada",
+   "sopa de cocido",
+   "sopa de pollo con fideos",
+   "sopa de verduras",
+   "sopa del mundo",
+   "sopa de fideos",
+   "sopa instantánea",
+   "sopa y caldo",
+   "sopa en sobre o caldo",
+   "sopa de pollo",
+   "sopa miso",
+   "sopa de cebolla",
+   "sopa de fideos con pollo",
+   "sopa de letras",
+   "sopa jardinera"
+  ],
+  "sosa_caustica": [
+   "sosa cáustica y desatascadores"
+  ],
+  "spray_nasal": [
+   "solución nasal"
+  ],
+  "spritz": [
+   "vino espumoso preparado",
+   "vino espumoso aromatizado"
+  ],
+  "suavizante": [
+   "suavizante para ropa",
+   "toallitas para secadora"
+  ],
+  "sucedaneo_caviar": [
+   "sucedáneo de caviar y huevas",
+   "salazones y huevas"
+  ],
+  "sucedaneo_de_angula_2": [
+   "sucedáneo de angula con gambas",
+   "gula congelada",
+   "gulas congeladas preparadas",
+   "monte lutescens bandeja",
+   "preparadas",
+   "sucedáneos"
+  ],
+  "sucedaneo_de_angulas_con_setas_al_ajillo": [
+   "sucedáneo de angulas con setas al ajillo"
+  ],
+  "suero_fisiologico": [
+   "suero fisiológico unidosis"
+  ],
+  "superalimentos_en_polvo": [
+   "suplemento en polvo"
+  ],
+  "suplemento_de_melatonina": [
+   "complemento alimenticio de melatonina"
+  ],
+  "suplemento_deportivo": [
+   "suplemento deportivo en gominola",
+   "gel energético",
+   "complemento deportivo en polvo",
+   "suplemento pre-entreno en polvo",
+   "creatina en polvo",
+   "complemento preentrenamiento",
+   "creatina monohidrato sabor neutro",
+   "monohidrato de creatina micronizado",
+   "tableta energética"
+  ],
+  "suplemento_para_gato": [
+   "suplemento y cuidado para gato"
+  ],
+  "surimi": [
+   "tronquito de pescado",
+   "delicias de mar",
+   "surimi en barritas sin",
+   "barritas de surimi grasa krissia",
+   "palitos de mar"
+  ],
+  "surimi_preparado": [
+   "surimi desmigado"
+  ],
+  "surtido_de_tejas_y_cigarrillos_de_tolosa": [
+   "surtido de tejas y cigarrillos de tolosa"
+  ],
+  "surtido_de_verduras": [
+   "verdura surtida",
+   "mix de verduras"
+  ],
+  "sushi": [
+   "sushi y tartar preparado",
+   "rollo de pato y pollo",
+   "sushi y plato preparado de pescado"
+  ],
+  "tabla_de_quesos": [
+   "surtido de queso",
+   "queso surtido"
+  ],
+  "tabla_ibericos": [
+   "lotes de embutidos",
+   "lote de embutidos y jamón",
+   "embutido variado",
+   "lote de embutido ibérico",
+   "lote de embutidos",
+   "lote de jamón y embutidos",
+   "surtido de jamón y lomo ibérico",
+   "jamón curado gran reserva maletín",
+   "florencio gomez chorizo ibérico bellota",
+   "surtido de embutidos en lonchas"
+  ],
+  "tableta_de_chocolate": [
+   "chocolate negro con caramelo y sal"
+  ],
+  "tacos_vacuno": [
+   "carne para cocido de vacuno",
+   "carne de ternera para estofar",
+   "carne para cocido"
+  ],
+  "tagliatelle_fresca": [
+   "pasta tagliolini",
+   "tagliolini"
+  ],
+  "tahini": [
+   "crema de sésamo",
+   "crema de frutos secos y semillas",
+   "crema de sésamo y frutos secos"
+  ],
+  "tampones": [
+   "tampones con aplicador"
+  ],
+  "tapas_de_silicona": [
+   "tapa de silicona"
+  ],
+  "tapones_oidos": [
+   "tapones para los oídos"
+  ],
+  "taquitos_jamon": [
+   "jamón curado en taquitos",
+   "jammón y paleta curados reducidos"
+  ],
+  "taralli": [
+   "tarallitos"
+  ],
+  "tarrito_de_pescado_infantil": [
+   "potito de pescado y verdura",
+   "tarrito de verdura y pescado infantil"
+  ],
+  "tarritos": [
+   "tarrito infantil de verduras y legumbres",
+   "tarrito infantil con pasta",
+   "tarrito de verdura infantil",
+   "tarrito de verduras infantil",
+   "potito de verduras",
+   "tarrito de arroz con",
+   "buenas noches tarritos de",
+   "tarritos de lentejas con",
+   "plato infantil con salmón"
+  ],
+  "tartaletas": [
+   "tartaleta de fresa",
+   "tartaletas dulces"
+  ],
+  "tartas": [
+   "mini tarta",
+   "bizcochos y tartas",
+   "tartas",
+   "snack dulce",
+   "tarta sin gluten",
+   "tarta y pastelito individual",
+   "ponche selva negra",
+   "hojaldre con crema y fruta"
+  ],
+  "tartas_congeladas": [
+   "postre selva negra"
+  ],
+  "te": [
+   "té negro",
+   "té blanco",
+   "te oolong"
+  ],
+  "te_latte": [
+   "matcha soluble"
+  ],
+  "te_verde": [
+   "té verde",
+   "te kukicha"
+  ],
+  "tejas_y_cigarrillos_de_tolosa": [
+   "pastas y dulces artesanales",
+   "cigarrillos de pastelería"
+  ],
+  "tequenos_congelados": [
+   "tequeños de chocolate"
+  ],
+  "termometro": [
+   "termómetro digital"
+  ],
+  "tiburon": [
+   "tintorera"
+  ],
+  "tinte": [
+   "tinte para el cabello",
+   "tinte capilar",
+   "tinte para cabello y barba"
+  ],
+  "tinte_y_decoloracion": [
+   "tinte y decolorante"
+  ],
+  "tiras_parches_poros": [
+   "tiras limpiadoras faciales"
+  ],
+  "toallitas_antitransferencias_de_color": [
+   "capturador de color para lavadora"
+  ],
+  "toallitas_corporales": [
+   "toallitas refrescantes",
+   "toallitas húmedas corporales",
+   "toallitas corporales"
+  ],
+  "toallitas_hogar": [
+   "toallitas húmedas limpiadoras",
+   "toallitas desinfectantes multiusos",
+   "toallitas limpiadoras multiusos",
+   "toallitas suelos perfume jabón"
+  ],
+  "toallitas_intimas": [
+   "toallitas íntimas",
+   "toallitas de higiene íntima",
+   "toallitas higienicas intimas"
+  ],
+  "tocino_cerdo": [
+   "tocino"
+  ],
+  "tofu": [
+   "tofú"
+  ],
+  "tomate_conserva": [
+   "tomate entero pelado en conserva",
+   "tomate en conserva",
+   "tomate entero en conserva",
+   "tomate troceado",
+   "tomate entero pelado"
+  ],
+  "tomate_frito": [
+   "tomate frito sin gluten",
+   "tomate frito cosecha con",
+   "tomate frito con pimientos"
+  ],
+  "tomate_passata": [
+   "tomate triturado y passata"
+  ],
+  "tomate_rallado": [
+   "tomate frito y natural en conserva"
+  ],
+  "tomate_seco": [
+   "tomate deshidratado",
+   "tomate seco en aceite"
+  ],
+  "tomate_untar": [
+   "tumaca y tomate triturado en conserva",
+   "tomate triturado con aceite de oliva en conserva",
+   "tumaca",
+   "tomate triturado y preparado",
+   "tomate triturado y tumaca",
+   "tomate concentrado para untar"
+  ],
+  "tonica": [
+   "bebida amarga",
+   "tonica",
+   "refresco de extractos de plantas",
+   "tonica y bitter",
+   "tónica sabor limón aromas",
+   "tónica pink zero azúcares"
+  ],
+  "tonico_facial": [
+   "tónico facial"
+  ],
+  "torrezno": [
+   "torrezno",
+   "morro de cerdo frito",
+   "torreznos precocinados"
+  ],
+  "torrija": [
+   "torrijas"
+  ],
+  "tortas_aceite": [
+   "tortas y tortitas"
+  ],
+  "tortas_y_dulces_tradicionales": [
+   "pasteles y dulces tradicionales"
+  ],
+  "tortilla": [
+   "tortilla de patatas",
+   "tortilla congelada"
+  ],
+  "tortilla_de_garbanzos": [
+   "tortilla de garbanzos"
+  ],
+  "tortilla_de_patata_congelada": [
+   "preparado para tortilla"
+  ],
+  "tortillas_maiz": [
+   "tortitas y fajitas"
+  ],
+  "tortillas_trigo_wrap": [
+   "tortilla wrap",
+   "tortitas de trigo wrap",
+   "tortilla de trigo",
+   "pan de molde y wraps",
+   "tortillas wrap",
+   "tortillas de maíz y trigo",
+   "tortillas de trigo y maíz",
+   "pan de molde y especiales",
+   "tortitas de trigo o wraps",
+   "tortillas de avena"
+  ],
+  "tortitas": [
+   "tortitas de maiz y arroz",
+   "tortitas de arroz integral"
+  ],
+  "tortitas_de_cereales": [
+   "bio tortitas extrafinas de"
+  ],
+  "tortitas_de_espelta": [
+   "tortitas de espelta"
+  ],
+  "tortitas_de_maiz_con_sabores": [
+   "pop corn mini tortitas"
+  ],
+  "tortitas_maiz": [
+   "bio tortitas de proteínas"
+  ],
+  "tostadas_de_arroz": [
+   "tostadas de arroz y maiz",
+   "tostadas de cereales"
+  ],
+  "tostas": [
+   "tostas y picos"
+  ],
+  "trampas_insectos": [
+   "trampa para insectos",
+   "insecticida insectos rastreros",
+   "insecticida insectos voladores"
+  ],
+  "tratamiento_facial": [
+   "tratamiento facial en cápsulas"
+  ],
+  "tratamiento_sin_aclarado": [
+   "aceite capilar",
+   "sérum y aceite capilar",
+   "crema capilar sin aclarado",
+   "aceite para pelo"
+  ],
+  "tronco_de_navidad": [
+   "tronchetto navideño"
+  ],
+  "trucha": [
+   "trucha fresca",
+   "trucha asalmonada fresca"
+  ],
+  "turron": [
+   "turron",
+   "turrón de almendra",
+   "turrón de autor",
+   "turrón de guirlache",
+   "turrón de avellana",
+   "turrón blando y otras variedades",
+   "surtido de miniporciones de",
+   "turrón blando azúcares añadidos",
+   "ingredientes nobles turrón de"
+  ],
+  "turron_blando": [
+   "turrón de crema de almendras",
+   "turrón de crema de frutos secos",
+   "turrón blando de crema",
+   "turrón cremoso de galleta"
+  ],
+  "turron_chocolate": [
+   "turrón de yogur y fresa"
+  ],
+  "turron_de_fruta": [
+   "turrón de frutas sin"
+  ],
+  "turron_duro": [
+   "torta imperial de almendra",
+   "torta imperial de turrón"
+  ],
+  "turron_imperial_de_cacahuete": [
+   "turrón de cacahuete duro"
+  ],
+  "turrones_y_dulces_navidenos": [
+   "peladillas y turrones navideños"
+  ],
+  "unas": [
+   "acetona y quitaesmalte",
+   "utensilio de manicura y pedicura",
+   "accesorios de manicura y pedicura",
+   "alicates de manicura y pedicura",
+   "cortaúñas",
+   "utensilios de manicura y pedicura",
+   "cortauñas",
+   "alicates de manicura",
+   "pintauñas",
+   "utensilio de manicura"
+  ],
+  "utensilios_de_limpieza": [
+   "desatascador de tuberias"
+  ],
+  "uva": [
+   "uva blanca",
+   "uva roja",
+   "uvas en almíbar"
+  ],
+  "vacuno": [
+   "corbata de vacuno",
+   "churrasco de vacuno",
+   "carne para asar de vacuno",
+   "aguja de vacuno",
+   "cadera de ternera",
+   "culata de contra de ternera",
+   "carne de ternera en filetes",
+   "carne de vacuno para asar",
+   "rabillo de cadera de vacuno"
+  ],
+  "vainilla_reposteria": [
+   "aroma de azahar",
+   "vainilla",
+   "aroma de anís",
+   "aroma alimentario",
+   "extracto de vainilla",
+   "aroma para repostería",
+   "aromas y siropes de repostería",
+   "aromas y esencias de repostería",
+   "especias y aditivos"
+  ],
+  "vajilla_y_cubiertos_infantiles": [
+   "accesorios y utensilios de alimentación infantil"
+  ],
+  "varitas_de_pescado_congeladas": [
+   "varitas de pescado"
+  ],
+  "vaselina_antirozaduras": [
+   "estuche de vaselina corporal",
+   "vaselina corporal"
+  ],
+  "vaso": [
+   "vaso de pinta",
+   "vaso de sidra",
+   "vaso de chupito"
+  ],
+  "vasos_desechables": [
+   "vaso desechable",
+   "vaso desechable y reutilizable",
+   "menaje y conservación"
+  ],
+  "vela_de_cumpleanos": [
+   "articulo de fiesta"
+  ],
+  "vela_perfumada": [
+   "vela calientaplatos"
+  ],
+  "velas_carbon": [
+   "carbón vegetal",
+   "gel de encendido"
+  ],
+  "vendas_gasas": [
+   "gasas estériles",
+   "gasas no tejidas",
+   "venda y protección deportiva",
+   "venda cohesiva y sanitaria"
+  ],
+  "verdura_cocido": [
+   "surtido de verdura para cocido"
+  ],
+  "verdura_cocinada": [
+   "verduras preparadas y confitadas",
+   "verdura salteada preparada"
+  ],
+  "verdura_congelada": [
+   "acelga congelada",
+   "ajo congelado",
+   "edamame congelado",
+   "cebolla congelada",
+   "plato preparado con skyr y verduras",
+   "ajo troceado",
+   "calabacín congelado",
+   "pisto de verduras congelado",
+   "ensaladilla congelada",
+   "setas congeladas"
+  ],
+  "verdura_rellena_preparada": [
+   "plato preparado vegetal",
+   "platos preparados con verdura",
+   "plato preparado de verduras"
+  ],
+  "verdura_vapor": [
+   "verdura para microondas"
+  ],
+  "verduras_rellenas_en_conserva": [
+   "pimientos rellenos en conserva"
+  ],
+  "vermut": [
+   "vino quinado",
+   "vermú",
+   "aperitivo de naranja"
+  ],
+  "vieiras": [
+   "vieira"
+  ],
+  "vinagre": [
+   "vinagre de arroz",
+   "vinagre de vino",
+   "vinagre de vino blanco",
+   "vinagre de jerez",
+   "vinagre de vino tinto",
+   "vinagre aromatizado",
+   "vinagre especial",
+   "vinagre de granada"
+  ],
+  "vinagre_balsamico": [
+   "vinagre balsámico",
+   "aceto balsamico"
+  ],
+  "vinagre_manzana": [
+   "vinagre de sidra"
+  ],
+  "vino_blanco": [
+   "vino verdejo",
+   "vino albariño",
+   "vino blanco verdejo",
+   "vino blanco albariño",
+   "vino blanco chardonnay",
+   "vino blanco reserva",
+   "vino blanco treixadura",
+   "vino blanco txakoli",
+   "vino verde",
+   "vino blanco godello",
+   "vino blanco gewurztraminer",
+   "vino blanco maridaje",
+   "vino blanco sauvignon blanc",
+   "vino blanco ribeiro",
+   "vino blanco bordeaux",
+   "vino blanco sauvignon",
+   "vino blanco sancerre"
+  ],
+  "vino_cocinar": [
+   "vino blanco para cocinar"
+  ],
+  "vino_de_oporto": [
+   "vino oporto y generoso"
+  ],
+  "vino_dulce": [
+   "vino tostado",
+   "mistela",
+   "vino moscatel",
+   "vino blanco dulce",
+   "bebida aromatizada a base de vino",
+   "vino oloroso"
+  ],
+  "vino_generoso": [
+   "vino manzanilla",
+   "vino generoso",
+   "vino generoso y licoroso",
+   "vino blanco generoso"
+  ],
+  "vino_rosado": [
+   "vino rosado y clarete"
+  ],
+  "vino_sin_alcohol": [
+   "vino blanco desalcoholizado",
+   "vino rosado sin alcohol",
+   "vino espumoso sin alcohol",
+   "vino tinto sin alcohol"
+  ],
+  "vino_tinto": [
+   "vino tinto joven madurado",
+   "vino tinto mencía",
+   "vino tinto merlot",
+   "vino tinto malbec",
+   "vino tinto joven",
+   "vino tinto grand cru",
+   "vino tinto biodinámico"
+  ],
+  "vino_tinto_bajo_en_alcohol": [
+   "vino tinto bajo en alcohol"
+  ],
+  "vino_tinto_reserva": [
+   "vino reserva"
+  ],
+  "vino_tinto_roble": [
+   "vino tinto robledal"
+  ],
+  "virutas_de_jamon_y_paleta": [
+   "virutas de jamón y paleta"
+  ],
+  "vitaminas": [
+   "vitamina b sin gluten",
+   "vitamina b 12"
+  ],
+  "vodka": [
+   "vodka sabor chicle",
+   "vodka aromatizado"
+  ],
+  "vol_au_vent": [
+   "vol-au-vent"
+  ],
+  "whisky": [
+   "whisky japonés",
+   "whiskey",
+   "whisky internacional",
+   "whisky irlandés",
+   "whisky bourbon",
+   "whisky irlandes",
+   "whiskey de tennessee",
+   "whisky americano"
+  ],
+  "whisky_escoces": [
+   "whisky del mundo"
+  ],
+  "yogur_bolitas": [
+   "yogur con granola",
+   "yogur de vainilla con",
+   "yogur de plátano con",
+   "yogur de fresa con",
+   "yogur natural con grageas",
+   "yogur de vainilla con grageas",
+   "yogur de plátano con grageas",
+   "yogur de fresa con grageas"
+  ],
+  "yogur_de_coco": [
+   "alternativa vegetal al yogur",
+   "base de coco estilo"
+  ],
+  "yogur_de_oveja": [
+   "yogur natural de oveja"
+  ],
+  "yogur_griego": [
+   "yogur griego de sabores",
+   "caprichos yogur natural azucarado"
+  ],
+  "yogur_infantil": [
+   "queso fresco pasteurizado infantil",
+   "bolsita de fruta y leche infantil",
+   "petit"
+  ],
+  "yogur_liquido": [
+   "batido sustitutivo"
+  ],
+  "yogur_sabores": [
+   "yogur sabor vainilla sin gluten"
+  ],
+  "yogures_y_postres_2": [
+   "postre de crema de queso"
+  ],
+  "yuca": [
+   "yuca fresca"
+  ],
+  "zanahoria": [
+   "verduras envasadas",
+   "zanahoria baby"
+  ],
+  "zumo_funcional": [
+   "bebida funcional de frutas",
+   "zumo detox"
+  ],
+  "zumo_leche": [
+   "zumo de fruta con leche",
+   "bebida de frutas con leche"
+  ],
+  "zumo_melocoton": [
+   "nectar y zumo de melocoton"
+  ],
+  "zumo_multifrutas": [
+   "zumo de piña y uva",
+   "néctar de mango y manzana",
+   "nectar de pina y coco",
+   "nectar de frutos del bosque",
+   "zumo de melocotón y uva",
+   "bebida tropical",
+   "zumo de piña, manzana y uva",
+   "zumo de frutas mixto",
+   "nectar de frutas",
+   "zumo multifruta",
+   "néctar de multifrutas azúcares",
+   "bebida de zumo de",
+   "néctar de melocotón y uva",
+   "zumo de piña y mango",
+   "nectar de granada y uva",
+   "zumo de piña y pera"
+  ],
+  "zumo_naranja_exprimido": [
+   "zumo de naranja refrigerado"
+  ],
+  "zumo_pina": [
+   "nectar y zumo de pina"
+  ]
+ }
+}

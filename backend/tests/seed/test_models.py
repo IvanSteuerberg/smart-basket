@@ -8,6 +8,7 @@ from smart_basket.seed.models import (
     BrandsFile,
     ChainCategoriesFile,
     ChainsFile,
+    FormAliasesFile,
     TaxonomyFile,
     validate_seed,
 )
@@ -346,5 +347,42 @@ def test_real_seed_validates():
         path.stem: ChainCategoriesFile.model_validate_json(path.read_text(encoding="utf-8"))
         for path in sorted((DEFAULT_DATA_DIR / "chain_categories").glob("*.json"))
     }
-    validate_seed(taxonomy, chains, mappings, brands)
+    aliases = FormAliasesFile.model_validate_json(
+        (DEFAULT_DATA_DIR / "form_aliases_es.json").read_text(encoding="utf-8")
+    )
+    validate_seed(taxonomy, chains, mappings, brands, aliases)
     assert brands.brands
+    assert aliases.aliases
+
+
+def aliases_file(**aliases: list[str]) -> FormAliasesFile:
+    return FormAliasesFile.model_validate({"version": 1, "aliases": aliases})
+
+
+def test_a_form_alias_cannot_belong_to_two_categories():
+    with pytest.raises(ValidationError, match="form alias 'queso mezcla' belongs to both"):
+        aliases_file(queso_curado=["Queso mezcla "], queso_tierno=["queso mezcla"])
+
+
+def test_a_form_alias_needs_a_valid_key_and_a_text():
+    with pytest.raises(ValidationError, match="invalid category key"):
+        aliases_file(**{"Queso curado": ["queso mezcla"]})
+    with pytest.raises(ValidationError, match="empty form alias"):
+        aliases_file(queso_curado=[" "])
+
+
+def test_a_form_alias_cannot_take_the_form_of_another_seeded_category():
+    taxonomy = taxonomy_file(
+        node("yogur_griego", name="Yogur griego", base_unit="kg"),
+        node("yogur_natural", name="Yogur natural", base_unit="kg"),
+    )
+    chains = chains_file(chain())
+    # A leaf the catalog agent created is not in the taxonomy file and still takes aliases.
+    validate_seed(taxonomy, chains, {}, brands_file(), aliases_file(yogur_de_cabra=["cabra"]))
+    validate_seed(
+        taxonomy, chains, {}, brands_file(), aliases_file(yogur_griego=["yogur griego", "skyr"])
+    )
+    with pytest.raises(ValueError, match="is a form of category 'yogur_natural'"):
+        validate_seed(
+            taxonomy, chains, {}, brands_file(), aliases_file(yogur_griego=["Yogur natural"])
+        )
