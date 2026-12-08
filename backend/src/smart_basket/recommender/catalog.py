@@ -26,8 +26,9 @@ from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
 from smart_basket.seed import DEFAULT_DATA_DIR
 
-#: How strictly a concrete line accepts the products of its canonical product.
-Accept = Literal["exact", "equivalent"]
+#: How strictly a line accepts the products of its canonical product. A generic line ("yogur")
+#: with `any` accepts every canonical below its category, not only the plain ones.
+Accept = Literal["exact", "equivalent", "any"]
 
 #: Measured dimension of each base unit. A product measured by mass cannot satisfy a line
 #: measured by volume or the other way round; counted lines accept weighed products (bread by kg).
@@ -68,6 +69,9 @@ class CategoryInfo:
     is_vague: bool
     #: Leaf of products that are never interchangeable (shades): only a concrete product is bought.
     exact_only: bool = False
+    #: Categories a vague node offers as refinements ("leche" -> leche de vaca, de cabra...): a
+    #: general line on it accepts their products too, since a vague leaf holds none itself.
+    option_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,9 +116,11 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
         return {}
     rows = session.execute(
         text(
-            "select key, id, parent_id, name, default_quantity, base_unit, is_vague, "
-            "exact_only "
-            "from category where key in :keys"
+            "select c.key, c.id, c.parent_id, c.name, c.default_quantity, c.base_unit, "
+            "c.is_vague, c.exact_only, "
+            "array(select o.id from category o where o.key = any(c.options) order by o.id) "
+            "  as option_ids "
+            "from category c where c.key in :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
@@ -130,6 +136,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         base_unit=row["base_unit"],
         is_vague=row["is_vague"],
         exact_only=row["exact_only"],
+        option_ids=tuple(row.get("option_ids") or ()),
     )
 
 
@@ -272,6 +279,8 @@ def fetch_catalog_rows(
                 canonical_ids.add(canonical)
         elif item.category_key and (category := categories.get(item.category_key)):
             category_ids.add(category.category_id)
+            if category.is_vague:
+                category_ids.update(category.option_ids)
     if not (category_ids or canonical_ids or product_ids):
         return []
     return _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
@@ -301,6 +310,15 @@ def _generic_entry(
 ) -> CatalogEntry:
     # Products without a canonical product are never candidates of a generic line.
     item_rows = list(rows.by_ancestor.get(category.category_id, ()))
+    if category.is_vague and category.option_ids:
+        # A vague node also takes the products of the refinements it offers, in fetch order.
+        seen = {id(row) for row in item_rows}
+        for option_id in category.option_ids:
+            for row in rows.by_ancestor.get(option_id, ()):
+                if id(row) not in seen:
+                    seen.add(id(row))
+                    item_rows.append(row)
+        item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
     requested = _requested_variants(item)
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)
@@ -315,6 +333,10 @@ def _generic_entry(
             chosen_ids = {
                 canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
             }
+    elif item.accept == "any":
+        # A general product line ("yogur") accepts every canonical of the category, flavours
+        # and presentations included; explicit variants still narrow it above.
+        chosen_ids = set(groups)
     else:
         # Without a requested variant, the plain canonicals are the ordinary products: one
         # with no variant at all, or only variants that do not really change it.
@@ -559,19 +581,27 @@ def _default_quantity(
 ) -> Decimal | None:
     """The leaf's usual quantity, or the median pack for a counted line of a weighed leaf.
 
-    A line without a quantity ("pollo") counts units of a product sold by kg or l: its candidate
-    products give the typical pack, and the optimizer compares their price per kilo within the
-    normal band (decision 0010).
+    A line without a quantity ("atún") counts units of a product sold by kg or l: the packs on
+    sale give the usual purchase, and the optimizer takes the lowest price per kilo within the
+    normal band around it (decision 0010). A pack is what the shopper takes from the shelf:
+    three tins of 80 g are one pack of 240 g, so the tin alone is not the usual purchase.
+    Products sized only by count say nothing about the weight and are left out.
     """
     if category.default_quantity is not None:
         return category.default_quantity
     if item.unit is not Unit.UD or category.base_unit not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
-    quantities = sorted({row["product_id"]: row["base_quantity"] for row, _ in rows}.values())
-    if not quantities:
+    sizes = sorted(
+        {
+            row["product_id"]: product.net_quantity
+            for row, product in rows
+            if product.base_unit.value == category.base_unit
+        }.values()
+    )
+    if not sizes:
         return None
     # The lower median is one of the sizes actually on sale when the count is even.
-    return quantities[(len(quantities) - 1) // 2]
+    return sizes[(len(sizes) - 1) // 2]
 
 
 def _requested_variants(item: Item) -> frozenset[str]:

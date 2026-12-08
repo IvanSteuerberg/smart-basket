@@ -14,7 +14,7 @@ The author works from several computers, and documents edited outside the repo h
 
 1. **Start:** `git pull`. Read `knowledge/index.md` and the current week in the activity log ("Planificado para el resto de la semana") to see where things stand.
 2. **During:** when a session produces a decision or finding worth recording, offer a prompt log entry with two sources (see below).
-3. **End:** add the session's activities to the activity log; record knowledge changes in `knowledge/log.md`; update `scripts/osf_index.json` if documents or pending assignments changed. Then ask the author before committing, pushing and publishing to OSF.
+3. **End:** add the session's activities to the activity log; record knowledge changes in `knowledge/log.md`; update `scripts/osf_index.json` if documents or pending assignments changed; if the session changed the catalog (canonicals, categories, which product goes where), export `catalog/catalog-snapshot.json` again with `scripts/catalog_snapshot.py export`, because the database is not in the repository. Then ask the author before committing, pushing and publishing to OSF.
 4. **Pace:** the author spreads work across days so the weekly activity log reflects real progress. Propose what to do next day by day instead of chaining many phases in one session.
 
 ## Current phase

@@ -27,3 +27,11 @@ Project settings for the `entregas` skill (planned iterations split into small d
 - ds (native Claude Code with OpenCode Go): `-PermitidosExtra 'Bash(bash scripts/test-backend.sh:*)'` and `-Variables 'TEST_DB_NAME=smart_basket_test_eN'`.
 - agy: a `permitidos.json` with the exact command `bash scripts/test-backend.sh --db <path>` (it uses the default test database, so run it alone or give the others their own `TEST_DB_NAME`). It stops if it tries to read a file outside the worktree.
 - The agy quota is read from PowerShell (`agy -p "/usage"`), not from Git Bash.
+
+## Reasoning effort and batch runs (learned in I21, 2026-12-07)
+- ds through Go runs at effort `high` unless told otherwise. `claude-run.ps1 -Esfuerzo low|medium|high|max` sets it (it exports `CLAUDE_CODE_EFFORT_LEVEL`); `MAX_THINKING_TOKENS=0` has no effect.
+- **Implementers** (code deliveries): keep the default (`high`).
+- **Batch work** (catalog fiches, synonym and merge judgements, guards, sweeps, names): use `-Esfuerzo low`. Before scaling a new kind of batch, check low against high on a pilot with a blind audit, and never switch effort halfway through a batch (it mixes styles). Measured on 60 products: low took 76 s and 13k output tokens, high 204 s and 25k.
+- **Parallelism for batches: 10–15 runs.** About 35 parallel ds runs drained the Go 5-hour window in one afternoon, and the app's production embeddings share that window and key, so a drained window also blocks the app.
+- Long outputs (60+ fiches in one answer): add `-Variables 'CLAUDE_CODE_MAX_OUTPUT_TOKENS=64000'` (the default 32k cut two sweep runs).
+- Batch curation never goes to the paid DeepSeek API without the author's approval.

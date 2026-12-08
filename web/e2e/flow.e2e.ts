@@ -37,12 +37,14 @@ const mockCategories: CategoriesResponse = {
           name: "Leche",
           vague: false,
           products: 2,
+          listed: 2,
           children: [
             {
               key: "leche-entera",
               name: "Leche entera",
               base_unit: "l",
               products: 1,
+              listed: 1,
             },
           ],
         },
@@ -142,6 +144,39 @@ const mockInterpretWithVague: InterpretResponse = {
           name: "Muslos de pollo",
           image_url: null,
           from_unit_price: "1.99",
+          base_unit: "kg",
+          exact_only: false,
+        },
+      ],
+    },
+  ],
+  llm_used: false,
+  degraded: false,
+};
+
+const mockInterpretWithGeneric: InterpretResponse = {
+  items: [
+    {
+      line: 1,
+      text: "yogur",
+      item: "yogur",
+      quantity: "1",
+      unit: "ud",
+      category_key: "yogures",
+      category_name: "Yogur",
+      brand: null,
+      alternatives: [],
+      resolved: true,
+      needs_llm: false,
+      exact_only: false,
+      image_url: null,
+      generic: true,
+      options: [
+        {
+          category_key: "yogur_natural",
+          name: "Yogur natural",
+          image_url: null,
+          from_unit_price: "1.20",
           base_unit: "kg",
           exact_only: false,
         },
@@ -338,6 +373,100 @@ test("vague line presents choices inline and resolves before calculation", async
   await expect(page.getByRole("heading", { name: "Tu plan de compra" })).toBeVisible();
   await expect(page.getByText("Leche entera Pascual 1L")).toBeVisible();
   expect(recRequests).toHaveLength(1);
+});
+
+test("a generic line accepts any product without touching anything", async ({ page }) => {
+  await setPrestoredOrigin(page);
+  await mockJson(page, "**/api/interpret", mockInterpretWithGeneric);
+  await mockJson(page, "**/api/recommendations", mockRecommendation);
+
+  await page.goto("/#/lista");
+  await page.getByRole("textbox", { name: "Escribe tu lista" }).fill("yogur");
+  await page.getByRole("button", { name: "Añadir a la lista", exact: true }).click();
+
+  // Resolved as it is: «Cualquier yogur», the «Cualquiera» chip on, and no blocking question.
+  await expect(page.getByText("Cualquier yogur", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cualquiera", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText("¿Qué yogur?")).toHaveCount(0);
+
+  const recPromise = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  const body = (await recPromise).postDataJSON();
+  expect(body.items).toHaveLength(1);
+  expect(body.items[0]).toMatchObject({ category_key: "yogures", accept: "any" });
+
+  await expect(page.getByRole("heading", { name: "Tu plan de compra" })).toBeVisible();
+});
+
+test("the usual choice of a generic term comes preselected next time", async ({ page }) => {
+  await setPrestoredOrigin(page);
+  await mockJson(page, "**/api/interpret", mockInterpretWithGeneric);
+  await mockJson(page, "**/api/recommendations", mockRecommendation);
+
+  await page.goto("/#/lista");
+  const textarea = page.getByRole("textbox", { name: "Escribe tu lista" });
+  await textarea.fill("yogur");
+  await page.getByRole("button", { name: "Añadir a la lista", exact: true }).click();
+
+  // Narrowing the line remembers the shopper's usual choice for «yogur».
+  await page.getByRole("button", { name: "Yogur natural", exact: true }).click();
+  await expect(page.getByText("Tu habitual: Yogur natural")).toHaveCount(0);
+
+  const firstRec = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  const firstBody = (await firstRec).postDataJSON();
+  expect(firstBody.items[0]).toMatchObject({
+    category_key: "yogur_natural",
+    accept: "equivalent",
+  });
+
+  await expect(page.getByRole("heading", { name: "Tu plan de compra" })).toBeVisible();
+  await page.getByRole("button", { name: "Nueva lista" }).click();
+
+  // The same term in a fresh list starts on the usual choice.
+  await textarea.fill("yogur");
+  await page.getByRole("button", { name: "Añadir a la lista", exact: true }).click();
+  await expect(page.getByText("Tu habitual: Yogur natural")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Yogur natural", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  const secondRec = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  const secondBody = (await secondRec).postDataJSON();
+  expect(secondBody.items[0]).toMatchObject({
+    category_key: "yogur_natural",
+    accept: "equivalent",
+  });
+});
+
+test("«Cualquiera» forgets the usual choice and accepts any product again", async ({ page }) => {
+  await setPrestoredOrigin(page);
+  await mockJson(page, "**/api/interpret", mockInterpretWithGeneric);
+  await mockJson(page, "**/api/recommendations", mockRecommendation);
+
+  await page.goto("/#/lista");
+  const textarea = page.getByRole("textbox", { name: "Escribe tu lista" });
+  await textarea.fill("yogur");
+  await page.getByRole("button", { name: "Añadir a la lista", exact: true }).click();
+
+  await page.getByRole("button", { name: "Yogur natural", exact: true }).click();
+  await page.getByRole("button", { name: "Cualquiera", exact: true }).click();
+
+  await expect(page.getByText("Cualquier yogur", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cualquiera", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  const recPromise = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  const body = (await recPromise).postDataJSON();
+  expect(body.items[0]).toMatchObject({ category_key: "yogures", accept: "any" });
 });
 
 test("a line with shades asks for a concrete product and sends no basket request", async ({

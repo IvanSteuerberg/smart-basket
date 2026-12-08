@@ -1,6 +1,6 @@
-# Plan de Iteración 22 (`feat/i22-catalogo-comparable`): catálogo comparable entre cadenas y emparejado autónomo
+# Plan de Iteración 21 (`feat/i21-catalogo-comparable`): catálogo comparable entre cadenas y emparejado autónomo
 
-> **Estado:** borrador del 5 de diciembre de 2026, **sin implementar** y con preguntas abiertas (§6). Va **después** de la [Iteración 21](i21-precio-de-referencia-y-respaldo.md). El autor no quiere adelantarla, pero sí un plan con un punto de llegada real: con el catálogo de hoy, la app **no está lista** para usarse. Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md).
+> **Estado:** ejecutada entre el 6 y el 8 de diciembre de 2026 y **abierta**: el autor no la da por cerrada hasta que todo el catálogo esté revisado (§7 dice qué falta y por dónde seguir). Nada del trabajo del 7 y del 8 está en un commit todavía. Lo decidido está en las decisiones [0028](../../knowledge/decisions/0028-comparable-catalog-and-reversible-regroup.md) y [0029](../../knowledge/decisions/0029-comparable-unit-and-product-measures.md) y lo medido en la [evaluación del catálogo](../../knowledge/evaluation/catalog-agent-evaluation.md). Este documento se conserva como el plan del 5 de diciembre: durante la Ola 2 las auditorías a ciegas mostraron que fusionar canónicos no bastaba y la capa de canónicos se reconstruyó desde los productos (entrega `E7`, no prevista en §4). Las metas de §2 quedaron como propuesta: R1, R2 y R4 no se alcanzan y R5, R6 y R7 siguen sin medir tras el reagrupado. Iba **después** de la [Iteración 20](i20-separar-canonicos-y-tamanos.md) y **antes** de la [Iteración 22](i22-precio-de-referencia-y-respaldo.md).
 
 ---
 
@@ -80,7 +80,7 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 
 | Entrega | Contenido |
 |---|---|
-| E0 | Contratos: migración `canonical_merge`, clases de atributo (identidad o preferencia), conjunto de oro congelado con su SHA-256, métricas R1–R7 como comando |
+| E0 | Contratos: migración `0016_canonical_merge`, clases de atributo (identidad o preferencia), conjunto de oro congelado con su SHA-256, métricas R1–R7 como comando |
 | E1 | Clasificación de los atributos de la `variant_key` (reglas y diccionario; el LLM solo para lo que quede sin clasificar) |
 | E2 | Fusión: candidatos, juez, aplicar y deshacer, con dry-run e informe en `DATA_DIR` |
 | E3 | Centroides y búsqueda híbrida en `nearest_canonicals` |
@@ -111,3 +111,26 @@ R1, R2 y R7 miden si el comparador sirve. R3 y R5 miden que no se estropee nada 
 1. ~~**Granularidad**~~ **Respondida el 6 de diciembre:** el sabor separa; la línea de marca no separa; el tamaño, el pack y el número de unidades nunca separan. «Yogur» a secas acepta cualquiera, con la preferencia habitual del usuario por defecto si la hay (§3.1).
 2. **Metas de §2:** ¿valen las cifras propuestas?
 3. **Memoria de prompts:** la granularidad del canónico es una decisión de fondo. ¿Le abrimos una Señal de Tiempo, con Opus y Gemini 4 Neon por `agy` como fuentes?
+
+## 7. Estado a 8 de diciembre de 2026 y por dónde seguir
+
+**Hecho y aplicado en la base de datos real** (reagrupaciones 3 a 20, todas reversibles con `undo-regroup`):
+
+- 27.615 canónicos con productos; ningún nombre repetido en dos canónicos; ningún producto activo en un canónico retirado.
+- La hoja de los **20.871 canónicos que están en hojas oficiales** está auditada con juez, refutador y revisión a mano de los rechazos (reagrupaciones 16 a 19).
+- Un canónico admite productos que las cadenas miden de forma distinta y nunca se estima una medida (decisión 0029, migración `0019`). 969 productos se comparan en una medida distinta de la que declaran; 1.020 (571 canónicos) no declaran la de su canónico y se listan sin compararse.
+- Una pieza entera cuenta como una unidad y las bolsas cortadas van aparte de las piezas (lechugas, reagrupación 20). Una línea sin cantidad compra el menor precio por kilo alrededor del envase habitual; el autor lo confirmó el 8 de diciembre: prefiere el formato familiar al individual cuando supone ahorro (la malla de aguacates frente a la bandeja de dos, el pack de yogures frente al suelto).
+- Medido: R1 80,0 %, R2 56,8 %, R4 94,7 % entre los ocho primeros (51,7 % el primero). Las tres listas reales del autor no dejan ningún producto sin encontrar. 2.982 pruebas del backend en verde.
+
+**Lo que falta para darla por cerrada**, un bloque por sesión y en este orden:
+
+1. **Canónicos en hojas creadas: 6.744**, repartidos en 2.023 hojas (954 con un solo canónico). No están revisados uno a uno; de ahí el árbol fragmentado (cinco hojas de lacón, unas 25 de pizza que mezclan fresca y congelada). Es lo que más se nota al navegar y lo que decide qué entra en una línea genérica.
+2. **Gemelos entre los canónicos de un solo producto: 15.691.** No se ha buscado si tienen el mismo artículo con otro nombre en otra cadena. Es el bloque que sube R1 y baja R2. La pureza de los canónicos solo está corregida donde un juez la señaló.
+3. **A mano, sin subagentes:** hojas que no existen (guantes de esquí y de piel, bolsa de red para lavadora), los casos sueltos sin tocar, las piezas enteras de las que la cadena solo da el peso (trocadero de Mercadona, hoja de roble de Carrefour) y el QA en navegador de las hojas tocadas.
+4. R5, R6 y R7 siguen sin medir tras el reagrupado, y falta el camino de entrada de los productos nuevos (1.180 sin emparejar).
+
+Los bloques 1 y 2 necesitan tandas de subagentes: antes de lanzarlas hay que dar al autor el plan y el coste.
+
+**Dónde está el material de trabajo.** No está en el repositorio porque contiene datos de las cadenas: vive en `data/i21-work/units/` del equipo principal del autor (agrupaciones `grouping-NN.json`, informes `regroup-NN.json`, guiones de consulta y `leaves/pendientes-regroup-18.md` con los casos sin tocar, id por id). La base de datos reagrupada también está solo en ese equipo; las copias previas a cada paso, en `data/backups/`.
+
+**Copia ligera del catálogo.** `scripts/catalog_snapshot.py export` guarda en `catalog/catalog-snapshot.json` (unos 13 MB de texto, una entrada por línea) lo que un rastreo no devuelve: el árbol de categorías y, de cada canónico, su nombre, hoja, unidad, cantidad habitual y los productos que agrupa (por cadena y una huella del SKU y del nombre). Con `restore`, la reagrupación y `finish` se reconstruye sobre una base rastreada de nuevo (el README lo explica). Probado el 8 de diciembre en una base de pruebas vaciada de canónicos y de las categorías creadas: los 97.347 productos volvieron a su canónico y a su hoja. El archivo va en el repositorio porque no lleva nada de lo que publica una cadena: el SKU y el nombre de cada producto se guardan como huella (en varias cadenas el SKU es el propio nombre). Hay que exportarlo de nuevo tras cada sesión que cambie el catálogo.

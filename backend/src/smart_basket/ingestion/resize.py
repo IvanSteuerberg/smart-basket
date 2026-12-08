@@ -4,6 +4,10 @@
 whether it is believable for each zone. A product whose name gives no size is left alone and
 counted as still missing; one whose size the guard rejects is counted as rejected and nothing is
 written. Existing sizes are never overwritten.
+
+A product compared in another measure than the one it states (`stated_quantity` is set,
+decision 0029) is left alone: its size is derived by `sync_comparable_sizes`, which the CLI
+runs after these repairs.
 """
 
 from __future__ import annotations
@@ -13,13 +17,32 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from smart_basket.db import session_scope
 from smart_basket.ingestion.quality import derived_price_per_unit, sanitize_unit_pricing
-from smart_basket.ingestion.sizes import parse_size
+from smart_basket.ingestion.sizes import (
+    NAME_AND_PACKAGING,
+    grade_numbers,
+    has_sized_pack,
+    has_weight_range,
+    parse_size,
+    read_size,
+    size_text,
+)
 
 #: Chains whose adapters read the size from structured fields, not from the product name.
-NAME_SIZE_EXCLUDED = ("mercadona", "elcorteingles")
+NAME_SIZE_EXCLUDED = ("mercadona",)
+
+__all__ = [
+    "NAME_AND_PACKAGING",
+    "NAME_SIZE_EXCLUDED",
+    "ResizeSummary",
+    "resize_count_sizes",
+    "resize_missing_sizes",
+    "resize_packs",
+    "resize_weight_ranges",
+]
 
 
 @dataclass(slots=True)
@@ -33,15 +56,26 @@ class ResizeSummary:
     dry_run: bool = False
     #: True for `resize_count_sizes`: `filled` then counts counts turned into weight or volume.
     counts: bool = False
+    #: True for `resize_weight_ranges`: `filled` counts sizes read again without the range.
+    ranges: bool = False
+    #: True for `resize_packs`: `filled` counts single units read again as the pack they are.
+    packs: bool = False
 
     def message(self) -> str:
         """The summary the CLI prints, one line per chain plus a few sample sizes."""
         chains = sorted(set(self.filled) | set(self.rejected) | set(self.still_missing))
-        name = "resize-counts" if self.counts else "resize"
+        if self.packs:
+            name = "resize-packs"
+        else:
+            name = "resize-ranges" if self.ranges else "resize-counts" if self.counts else "resize"
         if not chains:
             return f"{name}: nothing to resize"
         prefix = f"{name} (dry run)" if self.dry_run else name
-        if self.counts:
+        if self.packs:
+            done, left = "read as a pack", "left as they were"
+        elif self.ranges:
+            done, left = "read again", "left without size"
+        elif self.counts:
             done, left = "converted", "kept as a count"
         else:
             done, left = "filled", "still without size"
@@ -65,7 +99,7 @@ def resize_missing_sizes(
 ) -> ResizeSummary:
     """Fill `base_quantity`, `base_unit` and `pack_count` of active products that have none.
 
-    The size comes from the product name (`parse_size`) and is written only when
+    The size comes from the text its chain writes it in (`size_text`) and is written only when
     `sanitize_unit_pricing` accepts it in every zone; `price_current.price_per_unit` is then
     recomputed for those zones. `price` and `price_history` are never touched, a product that
     already had a size is never rewritten, and running it twice changes nothing the second
@@ -75,7 +109,7 @@ def resize_missing_sizes(
     with session_scope(database_url) as session:
         rows = session.execute(
             text(
-                "select p.id as product_id, p.name, ch.code as chain_code, "
+                "select p.id as product_id, p.name, p.packaging, ch.code as chain_code, "
                 "c.zone_id, c.price, c.price_per_unit "
                 "from chain_product p "
                 "join chain ch on ch.id = p.chain_id "
@@ -91,12 +125,13 @@ def resize_missing_sizes(
         for price_rows in grouped.values():
             first = price_rows[0]
             chain = first.chain_code
-            quantity, unit, pack_count = parse_size(first.name)
+            size_name = _size_text(first)
+            quantity, unit, pack_count = parse_size(size_name)
             if quantity is None or unit is None:
                 _bump(summary.still_missing, chain)
                 continue
             rejected, updates, size = _zone_updates(
-                first.name, quantity, unit, pack_count, price_rows
+                size_name, quantity, unit, pack_count, price_rows
             )
             if rejected:
                 _bump(summary.rejected, chain)
@@ -106,30 +141,7 @@ def resize_missing_sizes(
             _add_example(summary, chain, first.name, quantity, unit, pack_count)
             if dry_run:
                 continue
-            session.execute(
-                text(
-                    "update chain_product set base_quantity = :quantity, base_unit = :unit, "
-                    "pack_count = :pack_count where id = :product and base_quantity is null"
-                ),
-                {
-                    "product": first.product_id,
-                    "quantity": quantity,
-                    "unit": unit,
-                    "pack_count": pack_count,
-                },
-            )
-            for zone_id, price_per_unit in updates:
-                session.execute(
-                    text(
-                        "update price_current set price_per_unit = :price_per_unit "
-                        "where chain_product_id = :product and zone_id = :zone"
-                    ),
-                    {
-                        "product": first.product_id,
-                        "zone": zone_id,
-                        "price_per_unit": price_per_unit,
-                    },
-                )
+            _write_size(session, first.product_id, quantity, unit, pack_count, updates)
     return summary
 
 
@@ -140,19 +152,22 @@ def resize_count_sizes(database_url: str | None = None, *, dry_run: bool = False
     with the rest of its canonical. The ingestion now reads the weight (`parse_size` and the
     RadarSuper adapter); this applies the same reading to the products already stored, so the
     next ingestion does not flip them back. Chains whose adapters take the size from structured
-    fields rather than the name (`NAME_SIZE_EXCLUDED`) are left alone. The outlier guard decides
+    fields rather than the name (`NAME_SIZE_EXCLUDED`) are left alone, and those that read the
+    name followed by the packaging (`NAME_AND_PACKAGING`) are read the same way. The outlier
+    guard decides
     per zone as in `resize_missing_sizes`; running it twice changes nothing the second time.
     """
     summary = ResizeSummary(dry_run=dry_run, counts=True)
     with session_scope(database_url) as session:
         rows = session.execute(
             text(
-                "select p.id as product_id, p.name, ch.code as chain_code, "
+                "select p.id as product_id, p.name, p.packaging, ch.code as chain_code, "
                 "  c.zone_id, c.price, c.price_per_unit "
                 "from chain_product p "
                 "join chain ch on ch.id = p.chain_id "
                 "left join price_current c on c.chain_product_id = p.id "
-                "where p.is_active and p.base_unit = 'ud' and ch.code <> all(:excluded) "
+                "where p.is_active and p.base_unit = 'ud' and p.stated_quantity is null "
+                "  and ch.code <> all(:excluded) "
                 "order by p.id, c.zone_id"
             ),
             {"excluded": list(NAME_SIZE_EXCLUDED)},
@@ -164,9 +179,94 @@ def resize_count_sizes(database_url: str | None = None, *, dry_run: bool = False
         for price_rows in grouped.values():
             first = price_rows[0]
             chain = first.chain_code
-            quantity, unit, pack_count = parse_size(first.name)
+            quantity, unit, pack_count = parse_size(_size_text(first))
             if quantity is None or unit not in ("kg", "l"):
                 _bump(summary.still_missing, chain)
+                continue
+            rejected, updates, size = _zone_updates(
+                first.name, quantity, unit, pack_count, price_rows
+            )
+            if rejected:
+                _bump(summary.rejected, chain)
+                continue
+            quantity, unit, pack_count = size
+            if unit not in ("kg", "l"):
+                # The price guard fell back to the count (saffron by the gram): nothing changes.
+                _bump(summary.still_missing, chain)
+                continue
+            _bump(summary.filled, chain)
+            _add_example(summary, chain, first.name, quantity, unit, pack_count)
+            if dry_run:
+                continue
+            _write_size(session, first.product_id, quantity, unit, pack_count, updates)
+    return summary
+
+
+def resize_weight_ranges(
+    database_url: str | None = None, *, dry_run: bool = False
+) -> ResizeSummary:
+    """Read again the size of products whose stored weight came from a weight range.
+
+    `"Pañales T4 (9-14 kg) 60 ud."` was stored as 14 kg and `"Pulpo (1-2 kg) kilo"` as 2 kg.
+    `parse_size` now drops the range first; this applies the same reading to the products
+    already stored. The same goes for a size that came from a grade or from a fraction:
+    `"Cordero 6/7 kilo"` stored as 7 kg, `"Café intensidad 7 cápsulas ... 18 cápsulas"` as
+    7 units, `"Mantequilla rulo 1/2 kilo"` as 2 kg. A name left
+    without any size loses its size and its unit price; any other goes through the outlier
+    guard as in `resize_missing_sizes`. Chains with structured sizes are left alone, and
+    running it twice changes nothing the second time.
+    """
+    summary = ResizeSummary(dry_run=dry_run, ranges=True)
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select p.id as product_id, p.name, p.packaging, ch.code as chain_code, "
+                "  p.base_quantity, p.base_unit, p.pack_count, "
+                "  c.zone_id, c.price, c.price_per_unit "
+                "from chain_product p "
+                "join chain ch on ch.id = p.chain_id "
+                "left join price_current c on c.chain_product_id = p.id "
+                "where p.is_active and p.base_quantity is not null "
+                "  and p.stated_quantity is null and ch.code <> all(:excluded) "
+                "  and (p.base_unit = 'kg' and p.name ~* '[0-9] *(kg|kilos)' "
+                "       or p.name ~* '(calibre|intensidad) +[0-9]' "
+                r"       or p.name ~* '[0-9] *[/-] *[0-9]+ *(kg|kilo|l\M|litro)') "
+                "order by p.id, c.zone_id"
+            ),
+            {"excluded": list(NAME_SIZE_EXCLUDED)},
+        ).all()
+        grouped: dict[int, list[Any]] = {}
+        for row in rows:
+            if _stored_from_range(row):
+                grouped.setdefault(row.product_id, []).append(row)
+
+        for price_rows in grouped.values():
+            first = price_rows[0]
+            chain = first.chain_code
+            quantity, unit, pack_count = parse_size(_size_text(first))
+            if (quantity, unit, pack_count) == (
+                first.base_quantity,
+                first.base_unit,
+                first.pack_count,
+            ):
+                continue
+            if quantity is None or unit is None:
+                _bump(summary.still_missing, chain)
+                if not dry_run:
+                    session.execute(
+                        text(
+                            "update chain_product set base_quantity = null, base_unit = null, "
+                            "pack_count = 1 where id = :product"
+                        ),
+                        {"product": first.product_id},
+                    )
+                    session.execute(
+                        text(
+                            "update price_current set price_per_unit = null "
+                            "where chain_product_id = :product"
+                        ),
+                        {"product": first.product_id},
+                    )
                 continue
             rejected, updates, size = _zone_updates(
                 first.name, quantity, unit, pack_count, price_rows
@@ -179,31 +279,105 @@ def resize_count_sizes(database_url: str | None = None, *, dry_run: bool = False
             _add_example(summary, chain, first.name, quantity, unit, pack_count)
             if dry_run:
                 continue
-            session.execute(
-                text(
-                    "update chain_product set base_quantity = :quantity, base_unit = :unit, "
-                    "pack_count = :pack_count where id = :product and base_unit = 'ud'"
-                ),
-                {
-                    "product": first.product_id,
-                    "quantity": quantity,
-                    "unit": unit,
-                    "pack_count": pack_count,
-                },
-            )
-            for zone_id, price_per_unit in updates:
-                session.execute(
-                    text(
-                        "update price_current set price_per_unit = :price_per_unit "
-                        "where chain_product_id = :product and zone_id = :zone"
-                    ),
-                    {
-                        "product": first.product_id,
-                        "zone": zone_id,
-                        "price_per_unit": price_per_unit,
-                    },
-                )
+            _write_size(session, first.product_id, quantity, unit, pack_count, updates)
     return summary
+
+
+def resize_packs(database_url: str | None = None, *, dry_run: bool = False) -> ResizeSummary:
+    """Read again as a pack the products stored with the size of one of its units.
+
+    `"Pepsi pack de 12 latas de 33 cl"` was stored as 0.33 l, twelve times its price per litre.
+    `parse_size` now keeps the size of each unit and the count; this applies the same reading
+    to the products already stored. Only the count is written, on a product stored with
+    exactly the size of one unit: one whose stored size is already the one of the whole pack,
+    or any other than its name gives, is left alone. The outlier guard decides per zone as in
+    `resize_missing_sizes`;
+    chains with structured sizes are left alone, and running it twice changes nothing the
+    second time.
+    """
+    summary = ResizeSummary(dry_run=dry_run, packs=True)
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select p.id as product_id, p.name, p.packaging, ch.code as chain_code, "
+                "  p.base_quantity, p.base_unit, p.pack_count, "
+                "  c.zone_id, c.price, c.price_per_unit "
+                "from chain_product p "
+                "join chain ch on ch.id = p.chain_id "
+                "left join price_current c on c.chain_product_id = p.id "
+                "where p.is_active and p.base_unit in ('kg', 'l') and p.stated_quantity is null "
+                "  and ch.code <> all(:excluded) "
+                "order by p.id, c.zone_id"
+            ),
+            {"excluded": list(NAME_SIZE_EXCLUDED)},
+        ).all()
+        grouped: dict[int, list[Any]] = {}
+        for row in rows:
+            if has_sized_pack(row.chain_code, row.name, row.packaging):
+                grouped.setdefault(row.product_id, []).append(row)
+
+        for price_rows in grouped.values():
+            first = price_rows[0]
+            chain = first.chain_code
+            quantity, unit, pack_count = read_size(chain, first.name, first.packaging)
+            if pack_count < 2 or (quantity, unit, 1) != (
+                first.base_quantity,
+                first.base_unit,
+                first.pack_count,
+            ):
+                continue
+            rejected, updates, size = _zone_updates(
+                first.name, quantity, unit, pack_count, price_rows
+            )
+            if rejected or size != (quantity, unit, pack_count):
+                # The guard would null it or read another size from the name: left as it was.
+                _bump(summary.rejected, chain)
+                continue
+            _bump(summary.filled, chain)
+            _add_example(summary, chain, first.name, quantity, unit, pack_count)
+            if dry_run:
+                continue
+            _write_size(session, first.product_id, quantity, unit, pack_count, updates)
+    return summary
+
+
+def _stored_from_range(row: Any) -> bool:
+    """Whether the stored size of the row came from a weight range, a grade or a fraction."""
+    size_source = _size_text(row)
+    if row.base_unit == "kg" and has_weight_range(size_source):
+        return True
+    return row.base_quantity * row.pack_count in grade_numbers(size_source)
+
+
+def _write_size(
+    session: Session,
+    product_id: int,
+    quantity: Decimal,
+    unit: str,
+    pack_count: int,
+    updates: list[tuple[int, Decimal | None]],
+) -> None:
+    """Store a size read again, with the unit prices that follow from it."""
+    session.execute(
+        text(
+            "update chain_product set base_quantity = :quantity, base_unit = :unit, "
+            "pack_count = :pack_count where id = :product and stated_quantity is null"
+        ),
+        {"product": product_id, "quantity": quantity, "unit": unit, "pack_count": pack_count},
+    )
+    for zone_id, price_per_unit in updates:
+        session.execute(
+            text(
+                "update price_current set price_per_unit = :price_per_unit "
+                "where chain_product_id = :product and zone_id = :zone"
+            ),
+            {"product": product_id, "zone": zone_id, "price_per_unit": price_per_unit},
+        )
+
+
+def _size_text(row: Any) -> str:
+    """The text the chain's adapter reads the size from."""
+    return size_text(row.chain_code, row.name, row.packaging)
 
 
 def _zone_updates(

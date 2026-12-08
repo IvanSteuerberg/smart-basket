@@ -25,6 +25,9 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     pinBrand: false,
     exactOnly: false,
     options: [],
+    generic: false,
+    genericKey: null,
+    usual: false,
     ...overrides,
   };
 }

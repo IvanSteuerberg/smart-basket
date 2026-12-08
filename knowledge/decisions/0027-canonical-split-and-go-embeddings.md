@@ -26,9 +26,9 @@ sources:
   - id: plan-i20
     resource: ../../docs/planes/i20-separar-canonicos-y-tamanos.md
     title: Plan de Iteración 20 (Spanish)
-  - id: plan-i22
-    resource: ../../docs/planes/i22-catalogo-comparable-y-emparejado-autonomo.md
-    title: Plan de Iteración 22 (Spanish)
+  - id: plan-i21
+    resource: ../../docs/planes/i21-catalogo-comparable-y-emparejado-autonomo.md
+    title: Plan de Iteración 21 (Spanish)
   - id: opencode-go
     resource: https://opencode.ai/docs/go/
     title: OpenCode Go documentation
@@ -77,9 +77,9 @@ The residual products without size are mostly non-food (El Corte Inglés, Aldi),
 
 * Comparisons inside a canonical are cleaner: no canonical mixes units, and the clearest segment mixtures are separated with a trace that can be undone by run or by split.
 * Spend is visible per day and component: this iteration cost about USD 1.03 of DeepSeek (two segment runs, 1,294 calls) and about USD 0.24 of Go embeddings at list price (selection of three models plus the full re-embed), with no thinking tokens.
-* **The catalog is not ready yet.** Splitting cannot fix fragmentation: 74 % of canonicals with products are singletons and split children can duplicate an existing sibling (19 of 1,519 children share a name with another canonical, for example «Yogur natural — yogur natural azucarado» next to «Yogur natural — azucarado»). Merging duplicates, identity versus preference attributes and centroid search are planned for [iteration 22](../../docs/planes/i22-catalogo-comparable-y-emparejado-autonomo.md).
+* **The catalog is not ready yet.** Splitting cannot fix fragmentation: 74 % of canonicals with products are singletons and split children can duplicate an existing sibling (19 of 1,519 children share a name with another canonical, for example «Yogur natural — yogur natural azucarado» next to «Yogur natural — azucarado»). Merging duplicates, identity versus preference attributes and centroid search are planned for [iteration 21](../../docs/planes/i21-catalogo-comparable-y-emparejado-autonomo.md).
 * **Found in the final QA and fixed in this iteration (2026-12-06):**
-  * **The rule matcher undid part of the splits.** `docker compose up` runs `smart-basket-match sync`, which derives each rule-matched product's canonical from its name and re-applies the author's decisions; both pulled the products a split had moved back into the source (477 products, 112 canonicals mixing units again). The rules, the imported decisions, the catalog agent's assignments and its taxonomy expansion now follow the active splits (`SplitRoutes`: by unit for unit splits, by the recorded product list for segment splits, along chains of splits), and an export writes the first canonical the human chose instead of a child's key. Merged children are not followed yet; iteration 22 must add that before merging. Re-run live twice: 0 canonicals mixing units, 0 moved products back in their source.
+  * **The rule matcher undid part of the splits.** `docker compose up` runs `smart-basket-match sync`, which derives each rule-matched product's canonical from its name and re-applies the author's decisions; both pulled the products a split had moved back into the source (477 products, 112 canonicals mixing units again). The rules, the imported decisions, the catalog agent's assignments and its taxonomy expansion now follow the active splits (`SplitRoutes`: by unit for unit splits, by the recorded product list for segment splits, along chains of splits), and an export writes the first canonical the human chose instead of a child's key. Merged children are not followed yet; iteration 21 must add that before merging. Re-run live twice: 0 canonicals mixing units, 0 moved products back in their source.
   * **Mercadona pack sizes.** Mercadona's `unit_size` is the whole pack (6 × 125 g arrives as 0.75 kg) while `base_quantity` is the size of one item, so 401 active packs showed their price per unit divided by the pack count (Hacendado natural yogurt, 6 × 125 g at 1.00 €, showed 0.22 €/kg). The adapter now divides by `total_units` (not by `pack_size`, which is the drained weight in canned fish) and the stored rows were corrected. It predates this iteration; the spread and outlier counts did not change, because both use the chain's own price per unit.
   * **Leaves without a parent.** The catalog agent's new-leaf action accepted a leaf when no parent followed from the products' chain sections, and 8 such leaves (Aldi non-food, Alcampo whiskies and supplements, Dia air fresheners; 1 December) appeared as top-level sections on the home page. The action now refuses a leaf without a parent; the 8 proposals were undone and their 56 products went back to review.
 * **Found in the final QA, not fixed here:**
@@ -90,6 +90,6 @@ The residual products without size are mostly non-food (El Corte Inglés, Aldi),
 
 # Revisit when
 
-* Iteration 22 merges duplicate canonicals: re-measure price spread, outliers and embedding top-1 with centroids before judging the model choice again.
+* Iteration 21 merges duplicate canonicals: re-measure price spread, outliers and embedding top-1 with centroids before judging the model choice again.
 * OpenCode Go changes its embedding models or terms for application traffic.
 * A chain's ingestion changes the meaning of its size fields (the Mercadona pack contract above).

@@ -45,7 +45,7 @@ GEOCODING_ERROR = "No se ha podido buscar la dirección. Prueba a marcar el punt
 _CATEGORIES_SQL = text(
     "select c.id, c.key, c.name, c.parent_id, c.level, c.base_unit, c.forms, c.is_vague,"
     "  c.exact_only,"
-    "  coalesce(p.products, 0) as products"
+    "  coalesce(p.products, 0) as products, coalesce(l.listed, 0) as listed"
     " from category c"
     " left join ("
     "   select cc.ancestor_id as category_id, count(distinct cp.id) as products"
@@ -56,6 +56,18 @@ _CATEGORIES_SQL = text(
     "     on cpz.chain_product_id = cp.id and cpz.is_available"
     "   group by cc.ancestor_id"
     " ) p on p.category_id = c.id"
+    # What the catalog lists under a category: a product lives in the leaf of its canonical,
+    # else in the one its chain category maps to (the effective category of `products.py`).
+    " left join ("
+    "   select cc.ancestor_id as category_id, count(*) as listed"
+    "   from chain_product cp"
+    "   left join canonical_product canon on canon.id = cp.canonical_id"
+    "   left join chain_category ccat on ccat.id = cp.chain_category_id"
+    "   join category_closure cc"
+    "     on cc.descendant_id = coalesce(canon.category_id, ccat.category_id)"
+    "   where cp.is_active"
+    "   group by cc.ancestor_id"
+    " ) l on l.category_id = c.id"
     " order by c.name, c.key"
 )
 
@@ -68,6 +80,8 @@ class LeafCategory(BaseModel):
     name: str
     base_unit: str | None
     products: int
+    #: Active products the catalog lists under it; the filters hide a category with none.
+    listed: int
 
 
 class GroupCategory(BaseModel):
@@ -75,6 +89,7 @@ class GroupCategory(BaseModel):
     name: str
     vague: bool
     products: int
+    listed: int
     children: list[LeafCategory]
 
 
@@ -129,12 +144,14 @@ def categories(session: SessionDep) -> CategoriesResponse:
                     name=group.name,
                     vague=group.is_vague,
                     products=group.products,
+                    listed=group.listed,
                     children=[
                         LeafCategory(
                             key=leaf.key,
                             name=leaf.name,
                             base_unit=leaf.base_unit,
                             products=leaf.products,
+                            listed=leaf.listed,
                         )
                         for leaf in sorted(children[group.id], key=_order)
                     ],
@@ -254,6 +271,9 @@ class InterpretedItem(BaseModel):
     exact_only: bool
     #: Photo of the cheapest product per unit of its category and descendants, if any.
     image_url: str | None
+    #: The line names a general product ("yogur"): any canonical below its category is accepted;
+    #: `options` stay as refinements.
+    generic: bool = False
     options: list[OptionOut]
 
 
@@ -327,6 +347,7 @@ def _interpreted_item(
         resolved=(source.resolved if source is not None else True) and not vague and not exact_only,
         needs_llm=source.needs_llm if source is not None else False,
         exact_only=exact_only,
+        generic=vague,
         image_url=image_url,
         options=list(options),
     )

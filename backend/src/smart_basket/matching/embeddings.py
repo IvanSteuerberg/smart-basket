@@ -115,6 +115,11 @@ def _vector_literal(vector: Sequence[float]) -> str:
     return "[" + ",".join(repr(float(value)) for value in vector) + "]"
 
 
+def _name_embedding_sql(table: str) -> str:
+    """Keep a canonical's name vector when its embedding is computed from the name (I21 E3)."""
+    return ", name_embedding = cast(:vec as vector)" if table == "canonical_product" else ""
+
+
 def build_canonical_text(name: str, category_name: str | None, variant_key: str) -> str:
     """The public text embedded for a canonical: its name, its leaf and its variant."""
     parts = [name.strip()]
@@ -205,6 +210,157 @@ def nearest_canonicals(
         )
         for row in rows
     ]
+
+
+#: Reciprocal rank fusion constant; 60 is the usual default from the RRF literature.
+RRF_K: int = 60
+#: Nearest candidates pulled from each of the two rankings before fusing them.
+HYBRID_POOL: int = 50
+
+
+def nearest_canonicals_hybrid(
+    session: Session,
+    embedding: Sequence[float],
+    name: str,
+    *,
+    model: str | None,
+    base_unit: str | None = None,
+    top_k: int = 8,
+    pool: int = HYBRID_POOL,
+    rrf_k: int = RRF_K,
+) -> list[CanonicalMatch]:
+    """Reciprocal rank fusion of the `pool` nearest canonicals by vector and by pg_trgm name
+    similarity, filtered by base unit; `similarity` stays the cosine.
+
+    The vector list uses the same conditions as `nearest_canonicals`; the trigram list uses the
+    `%` word-similarity operator so the GIN index on `canonical_product.name` is used. A canonical
+    found only by name gets a cosine of 0.0 unless it also has a vector of `model`.
+    """
+    if top_k <= 0:
+        return []
+    _check_vector(embedding)
+    unit_filter = "" if base_unit is None else "and cp.base_unit = :base_unit"
+    params: dict[str, object] = {
+        "vec": _vector_literal(embedding),
+        "name": name,
+        "model": model,
+        "pool": pool,
+        "rrf_k": rrf_k,
+        "top_k": top_k,
+    }
+    if base_unit is not None:
+        params["base_unit"] = base_unit
+    rows = session.execute(
+        text(
+            "with vec as ("
+            "  select cp.id as id,"
+            "    row_number() over (order by cp.embedding <=> cast(:vec as vector), cp.id) as rank"
+            "  from canonical_product cp"
+            "  where cp.embedding is not null and cp.merged_into is null"
+            "    and cp.embedding_model is not distinct from :model "
+            f"   {unit_filter} "
+            "  order by cp.embedding <=> cast(:vec as vector), cp.id"
+            "  limit :pool"
+            "), trg as ("
+            "  select cp.id as id,"
+            "    row_number() over (order by word_similarity(cp.name, :name) desc, cp.id) as rank"
+            "  from canonical_product cp"
+            "  where cp.name <% :name and cp.merged_into is null "
+            f"   {unit_filter} "
+            "  order by word_similarity(cp.name, :name) desc, cp.id"
+            "  limit :pool"
+            "), fused as ("
+            "  select coalesce(vec.id, trg.id) as canonical_id,"
+            "    coalesce(1.0 / (:rrf_k + vec.rank), 0.0)"
+            "      + coalesce(1.0 / (:rrf_k + trg.rank), 0.0) as score"
+            "  from vec full outer join trg on vec.id = trg.id"
+            ") "
+            "select cp.id as canonical_id, cp.category_id, cat.key as category_key, cp.name, "
+            "  cp.variant_key, "
+            "  case when cp.embedding is not null"
+            "            and cp.embedding_model is not distinct from :model"
+            "       then 1 - (cp.embedding <=> cast(:vec as vector))"
+            "       else 0.0 end as similarity "
+            "from fused "
+            "join canonical_product cp on cp.id = fused.canonical_id "
+            "join category cat on cat.id = cp.category_id "
+            "order by fused.score desc, cp.id asc "
+            "limit :top_k"
+        ),
+        params,
+    ).mappings()
+    return [
+        CanonicalMatch(
+            canonical_id=row["canonical_id"],
+            category_id=row["category_id"],
+            category_key=row["category_key"],
+            name=row["name"],
+            variant_key=row["variant_key"],
+            similarity=float(row["similarity"]),
+        )
+        for row in rows
+    ]
+
+
+def refresh_centroids(
+    session: Session,
+    canonical_ids: Sequence[int] | None = None,
+    *,
+    model: str | None,
+) -> int:
+    """Set each canonical's embedding to the normalized mean of its active products' vectors of
+    the same model, or to its name_embedding when it has none; returns how many changed.
+
+    Merged canonicals are left alone, and only rows whose vector actually changes are written, so
+    a second run over an unchanged catalog returns 0. The caller owns the transaction.
+    """
+    id_filter = "" if canonical_ids is None else "and cp.canonical_id = any(:ids)"
+    fallback_filter = "" if canonical_ids is None else "and c.id = any(:ids)"
+    params: dict[str, object] = {"model": model}
+    if canonical_ids is not None:
+        params["ids"] = list(canonical_ids)
+    centroids = session.execute(
+        text(
+            "with centroids as ("
+            "  select cp.canonical_id as canonical_id,"
+            "    l2_normalize(avg(cp.embedding)) as vec"
+            "  from chain_product cp"
+            "  where cp.canonical_id is not null and cp.is_active"
+            "    and cp.embedding is not null"
+            "    and cp.embedding_model is not distinct from :model "
+            f"   {id_filter} "
+            "  group by cp.canonical_id"
+            ") "
+            "update canonical_product c "
+            "set embedding = centroids.vec, embedding_model = :model "
+            "from centroids "
+            "where c.id = centroids.canonical_id"
+            "  and c.merged_into is null"
+            "  and (c.embedding is distinct from centroids.vec"
+            "    or c.embedding_model is distinct from :model)"
+        ),
+        params,
+    )
+    changed = centroids.rowcount
+    fallback = session.execute(
+        text(
+            "update canonical_product c "
+            "set embedding = c.name_embedding, embedding_model = :model "
+            "where c.merged_into is null"
+            "  and c.name_embedding is not null"
+            "  and (c.embedding is distinct from c.name_embedding"
+            "    or c.embedding_model is distinct from :model) "
+            f" {fallback_filter} "
+            "  and not exists ("
+            "    select 1 from chain_product p"
+            "    where p.canonical_id = c.id and p.is_active"
+            "      and p.embedding is not null"
+            "      and p.embedding_model is not distinct from :model"
+            "  )"
+        ),
+        params,
+    )
+    return changed + fallback.rowcount
 
 
 def cluster_unmatched_products(
@@ -306,7 +462,8 @@ def _embed_missing(
             _check_vector(vector)
             session.execute(
                 text(
-                    f"update {table} set embedding = cast(:vec as vector), "
+                    f"update {table} set embedding = cast(:vec as vector)"
+                    f"{_name_embedding_sql(table)}, "
                     "embedding_model = :model where id = :id and embedding is null"
                 ),
                 {"vec": _vector_literal(vector), "model": provider.model, "id": row["id"]},
@@ -395,7 +552,8 @@ def _reembed_table(
             _check_vector(vector)
             session.execute(
                 text(
-                    f"update {table} set embedding = cast(:vec as vector), "
+                    f"update {table} set embedding = cast(:vec as vector)"
+                    f"{_name_embedding_sql(table)}, "
                     "embedding_model = :model where id = :id"
                 ),
                 {"vec": _vector_literal(vector), "model": model, "id": row["id"]},

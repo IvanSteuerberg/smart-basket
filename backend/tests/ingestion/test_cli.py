@@ -177,11 +177,15 @@ def test_resize_prints_the_summary_without_creating_an_adapter(monkeypatch, caps
     )
     monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
     monkeypatch.setattr(cli, "resize_count_sizes", fake_resize)
+    monkeypatch.setattr(cli, "resize_weight_ranges", fake_resize)
+    monkeypatch.setattr(cli, "resize_packs", fake_resize)
+    monkeypatch.setattr(cli, "_sync_comparable_sizes", lambda url: calls.append((url, "sync")))
     monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
 
     assert cli.main(["--resize"]) == 0
-    assert calls == [("postgresql://test/db", False)] * 2
-    assert capsys.readouterr().out == (summary.message() + "\n") * 2
+    # The comparable sizes are derived again once the repairs changed the stated ones.
+    assert calls == [("postgresql://test/db", False)] * 4 + [("postgresql://test/db", "sync")]
+    assert capsys.readouterr().out == (summary.message() + "\n") * 4
 
 
 def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch, capsys):
@@ -200,11 +204,13 @@ def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch,
     )
     monkeypatch.setattr(cli, "resize_missing_sizes", fake_resize)
     monkeypatch.setattr(cli, "resize_count_sizes", fake_resize)
+    monkeypatch.setattr(cli, "resize_weight_ranges", fake_resize)
+    monkeypatch.setattr(cli, "resize_packs", fake_resize)
     monkeypatch.setattr(cli, "ADAPTERS", {"mercadona": ChainEntry(no_adapter, lambda s: [])})
 
     assert cli.main(["--resize-dry-run"]) == 0
-    assert calls == [("postgresql://test/db", True)] * 2
-    assert capsys.readouterr().out == (summary.message() + "\n") * 2
+    assert calls == [("postgresql://test/db", True)] * 4
+    assert capsys.readouterr().out == (summary.message() + "\n") * 4
 
 
 def test_dry_run_prints_each_zone_without_persisting(monkeypatch, capsys):

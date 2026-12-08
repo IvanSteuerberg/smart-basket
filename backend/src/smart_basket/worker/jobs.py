@@ -7,17 +7,24 @@ from sqlalchemy import text
 
 from smart_basket import stores
 from smart_basket.agent.catalog_executors import run_catalog_agent
+from smart_basket.agent.catalog_gate import GatedCatalogPolicy, load_auto_tau
+from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.ingestion.__main__ import ADAPTERS
 from smart_basket.ingestion.store import ingest_catalog, log_ingest_summary
-from smart_basket.llm.base import LLMError
+from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
-from smart_basket.matching.embeddings import embed_missing_canonicals, embed_missing_products
+from smart_basket.matching.attributes import classify_variant_tokens
+from smart_basket.matching.embeddings import (
+    embed_missing_canonicals,
+    embed_missing_products,
+    refresh_centroids,
+)
 
 log = logging.getLogger(__name__)
 
@@ -56,18 +63,56 @@ def ingest_catalogs() -> None:
         _run_catalog_agent_step(settings)
 
 
+def _classify_new_attributes(settings: Settings) -> None:
+    """Classify the new variant tokens so the next matching uses the real identity keys.
+
+    Classification only refines the rules, so a missing provider or a failing call is logged
+    and skipped instead of taking the ingestion job down (NFR-09).
+    """
+    try:
+        provider = provider_from_settings(settings)
+        if provider is None:
+            return
+        with session_scope() as session:
+            classify_variant_tokens(session, provider, dry_run=False, limit=500)
+    except Exception as error:
+        log.warning("variant attribute classification skipped: %s", error)
+
+
 def _run_catalog_agent_step(settings: Settings) -> None:
     """Embed the new catalog text and let the catalog agent refine the rule-based matching.
 
     A missing API key, an unreachable provider or a malformed batch is logged and skipped: the
     ingestion job keeps its result from the rule-based matching instead of failing (NFR-09).
     """
+    _classify_new_attributes(settings)
     try:
         provider = embedding_provider_from_settings(settings)
+        # A broken LLM configuration degrades to the rule-based path instead of skipping the step.
+        try:
+            llm_provider = provider_from_settings(settings)
+        except LLMError as error:
+            log.warning("catalog agent policy skipped: %s", error)
+            llm_provider = None
         with session_scope() as session:
             embedded_canonicals = embed_missing_canonicals(session, provider)
             embedded_products = embed_missing_products(session, provider)
-            summary = run_catalog_agent(session)
+            try:
+                # A savepoint: a failed SQL statement must not poison the agent's transaction.
+                with session.begin_nested():
+                    refresh_centroids(session, model=provider.model)
+            except Exception:
+                log.exception("canonical centroid refresh failed; the catalog agent keeps running")
+            if llm_provider is None:
+                summary = run_catalog_agent(session)
+            else:
+                summary = run_catalog_agent(
+                    session,
+                    policy=GatedCatalogPolicy(
+                        LLMVerifiedCatalogPolicy(llm_provider),
+                        tau=load_auto_tau(session),
+                    ),
+                )
     except (LLMError, ValueError) as error:
         log.warning("catalog agent step skipped: %s", error)
         return

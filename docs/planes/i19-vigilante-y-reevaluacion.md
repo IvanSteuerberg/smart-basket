@@ -314,5 +314,5 @@ CLI watcher         smart-basket-watcher-eval           y pulido menor QA I18
 
 **Siguiente:**
 - Iteración 20: separar los canónicos demasiado amplios.
-- Iteración 21: [precio de referencia y respaldo](i21-precio-de-referencia-y-respaldo.md).
+- Iteración 22: [precio de referencia y respaldo](i22-precio-de-referencia-y-respaldo.md).
 - Medidas de ahorro en la API de Gemini (registro de actividad, plan de la semana).

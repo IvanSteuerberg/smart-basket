@@ -375,7 +375,9 @@ def _reject_vague_lines(query: RecommendationQuery, categories: Mapping[str, Cat
         category = categories.get(item.category_key)
         if category is None:
             continue
-        if category.is_vague:
+        # A line that accepts any canonical of the category ("yogur") is not a question: the
+        # shopper already said the general product. Without `any`, the pause stays as before.
+        if category.is_vague and item.accept != "any":
             message = f"Elige qué {category.name.lower()} quieres antes de calcular la cesta."
             raise ChoiceRequired("VAGUE_LINE", index, item.category_key, message)
         if category.exact_only:

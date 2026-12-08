@@ -4,6 +4,7 @@ import { unifiedLineCount, type UnifiedLine } from "../listStore";
 import type { SavedList } from "../storage";
 import {
   anyBrandOf,
+  anyChoiceLine,
   BRAND_ANY,
   BRAND_EXACT_ONLY,
   BRAND_SWITCH,
@@ -34,11 +35,17 @@ const ALL_ACTIVE = `inline-flex min-h-11 items-center justify-center rounded-xl 
 /** A line the recommender can already use: it has a product or a category and no pending choice. */
 export function isLineResolved(line: UnifiedLine): boolean {
   if (line.exactOnly && line.productId === null) return false;
+  // A generic line accepts anything below its vague node, even with its chips showing.
+  if (line.generic && line.categoryKey !== null) return true;
   return line.options.length === 0 && (line.productId !== null || line.categoryKey !== null);
 }
 
 /** Name shown for a line: the product when it is concrete, the generic name otherwise. */
 export function lineTitle(line: UnifiedLine): string {
+  // A generic line on «Cualquiera» reads «Cualquier yogur».
+  if (line.generic && line.categoryKey === line.genericKey) {
+    return anyChoiceLine(line.text);
+  }
   return line.productId !== null ? line.text : line.categoryName || line.text;
 }
 

@@ -21,7 +21,12 @@ from smart_basket.ingestion.gadis import GadisAdapter
 from smart_basket.ingestion.lidl import LidlAdapter
 from smart_basket.ingestion.lupa import LupaAdapter
 from smart_basket.ingestion.mercadona import MercadonaAdapter
-from smart_basket.ingestion.resize import resize_count_sizes, resize_missing_sizes
+from smart_basket.ingestion.resize import (
+    resize_count_sizes,
+    resize_missing_sizes,
+    resize_packs,
+    resize_weight_ranges,
+)
 from smart_basket.ingestion.store import IngestSetupError, ingest_catalog, log_ingest_summary
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -96,6 +101,15 @@ def _non_negative_int(value: str) -> int:
     return number
 
 
+def _sync_comparable_sizes(database_url: str) -> None:
+    """Derive again the comparable sizes after a repair changed the stated ones."""
+    from smart_basket.db import session_scope
+    from smart_basket.matching.comparable import sync_comparable_sizes
+
+    with session_scope(database_url) as session:
+        print(sync_comparable_sizes(session).message())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="smart-basket-ingest")
     parser.add_argument(
@@ -154,9 +168,16 @@ def main(argv: list[str] | None = None) -> int:
         print(summary.message())
         counts = resize_count_sizes(settings.database_url, dry_run=args.resize_dry_run)
         print(counts.message())
+        ranges = resize_weight_ranges(settings.database_url, dry_run=args.resize_dry_run)
+        print(ranges.message())
+        packs = resize_packs(settings.database_url, dry_run=args.resize_dry_run)
+        print(packs.message())
+        if not args.resize_dry_run:
+            _sync_comparable_sizes(settings.database_url)
         return 0
     if args.backfill_quality:
         print(backfill_catalog_quality(settings.database_url).message())
+        _sync_comparable_sizes(settings.database_url)
         return 0
     if args.chain is None:
         parser.error(

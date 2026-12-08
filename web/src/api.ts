@@ -21,6 +21,8 @@ export interface LeafCategory {
   name: string;
   base_unit: string;
   products: number;
+  /** Active products the catalog lists under it; the filters hide a category with none. */
+  listed: number;
 }
 
 export interface GroupCategory {
@@ -28,6 +30,7 @@ export interface GroupCategory {
   name: string;
   vague: boolean;
   products: number;
+  listed: number;
   children: LeafCategory[];
 }
 
@@ -70,6 +73,11 @@ export interface InterpretedItem {
   exact_only: boolean;
   /** Photo of the cheapest product per unit of its category, if any. */
   image_url: string | null;
+  /**
+   * The line names a general product ("yogur"): any canonical below its category is accepted;
+   * `options` stay as refinements.
+   */
+  generic?: boolean;
   /** Choices for a vague term ("pollo", "fruta"); empty when the line is not vague. */
   options: InterpretOption[];
 }
@@ -228,13 +236,17 @@ export interface LatLon {
   lon: number;
 }
 
-/** "exact": that product; "equivalent": any product of its canonical. */
-export type Accept = "exact" | "equivalent";
+/**
+ * "exact": that product; "equivalent": any product of its canonical; "any": any product below
+ * the vague category of a generic line (`category_key` names that category).
+ */
+export type Accept = "exact" | "equivalent" | "any";
 
 /**
  * A list line. It carries either `category_key` (generic) or `product_id`
  * (concrete), never both. With `product_id`, `quantity` is the number of packs
- * and `unit` is "ud". A generic line only accepts "equivalent".
+ * and `unit` is "ud". A generic line accepts "equivalent" (or "any" when
+ * `category_key` is the vague node and the shopper accepts whatever hangs below it).
  */
 export interface RecommendationItemRequest {
   text: string;
@@ -556,8 +568,31 @@ export async function getHealth(signal?: AbortSignal): Promise<Health> {
   return (await response.json()) as Health;
 }
 
+let categoriesRequest: Promise<CategoriesResponse> | null = null;
+
+/**
+ * The category tree is large (about 700 kB) and only changes with a deployment, so it is
+ * requested once per page load and shared by every caller. A failed request is forgotten, so the
+ * next call asks again. `signal` only stops waiting: it never cancels the shared request.
+ */
 export function getCategories(signal?: AbortSignal): Promise<CategoriesResponse> {
-  return request<CategoriesResponse>("/api/categories", { signal });
+  if (categoriesRequest === null) {
+    const pending = request<CategoriesResponse>("/api/categories");
+    pending.catch(() => {
+      if (categoriesRequest === pending) categoriesRequest = null;
+    });
+    categoriesRequest = pending;
+  }
+  const shared = categoriesRequest;
+  if (signal === undefined) return shared;
+  return new Promise<CategoriesResponse>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    shared.then(resolve, reject);
+  });
 }
 
 export function searchProducts(query: string, signal?: AbortSignal): Promise<SearchResult[]> {

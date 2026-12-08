@@ -133,7 +133,10 @@ def eligible(line: Line, store: Store) -> tuple[BaseUnit | None, list[Product]]:
         return None, []
     lb = TO_BASE[line.unit][0]
     present = {p.base_unit for p in cands}
-    if lb in present:
+    weighed = present - {BaseUnit.UD}
+    if line.unit is Unit.UD and line.default_quantity is not None and weighed:
+        base = sorted(weighed, key=lambda u: u.value)[0]
+    elif lb in present:
         base = lb
     elif line.unit is Unit.UD:
         base = sorted(present, key=lambda u: u.value)[0]

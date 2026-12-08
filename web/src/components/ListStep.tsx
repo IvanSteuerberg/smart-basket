@@ -6,7 +6,9 @@ import { unifiedLineCount, type UnifiedLine } from "../listStore";
 import { CATALOG_HASH } from "../router";
 import type { SavedList, StoredOrigin } from "../storage";
 import {
+  ANY_CHOICE,
   EXACT_ONLY_PICK,
+  USUAL_CHOICE_PREFIX,
   exactOnlyLine,
   LIST_ADD_FROM_CATALOG,
   LIST_ADD_TEXT,
@@ -42,6 +44,10 @@ const PRIMARY = `inline-flex min-h-11 items-center justify-center rounded-xl bg-
 const REMOVE = `inline-flex min-h-11 items-center px-2 text-[0.8125rem] font-semibold text-[var(--ink-secondary)] underline hover:text-[var(--danger-fg)] ${FOCUS}`;
 const ALERT =
   "rounded-xl bg-[var(--alert-bg)] p-3 text-[0.9375rem] font-semibold text-[var(--alert-fg)]";
+const CHIP = `inline-flex min-h-11 items-center rounded-xl border px-3 text-[0.8125rem] font-semibold transition-colors ${FOCUS}`;
+const CHIP_ON = "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]";
+const CHIP_OFF =
+  "border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:border-[var(--accent-primary)]";
 
 /** A reason to look at the list again: lines left to resolve, or no origin yet. `tick` is new on every attempt. */
 export interface ListNotice {
@@ -73,6 +79,8 @@ export interface ListStepProps {
   onUpdateLine: (id: string, patch: Partial<Omit<UnifiedLine, "id">>) => void;
   onRemoveLine: (id: string) => void;
   onSetPinBrand: (id: string, pinBrand: boolean) => void;
+  /** A generic line narrowed to one of its options (`null` = «Cualquiera»). */
+  onChooseGeneric: (id: string, option: InterpretOption | null) => void;
   /** Opens the catalog searching for the text of a line that needs a concrete product. */
   onChooseInCatalog: (query: string) => void;
 
@@ -116,6 +124,7 @@ export function ListStep({
   onUpdateLine,
   onRemoveLine,
   onSetPinBrand,
+  onChooseGeneric,
   onChooseInCatalog,
   text,
   onTextChange,
@@ -277,6 +286,46 @@ export function ListStep({
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <p className="text-[0.9375rem] font-semibold">{lineTitle(line)}</p>
                     <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{lineSubline(line)}</p>
+                    {line.generic && (
+                      <div className="flex flex-col gap-1">
+                        <div
+                          role="group"
+                          aria-label={`Afinar ${lineTitle(line)}`}
+                          className="flex flex-wrap items-center gap-2"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={line.categoryKey === line.genericKey}
+                            onClick={() => onChooseGeneric(line.id, null)}
+                            className={`${CHIP} ${
+                              line.categoryKey === line.genericKey ? CHIP_ON : CHIP_OFF
+                            }`}
+                          >
+                            {ANY_CHOICE}
+                          </button>
+                          {line.options.map((option) => {
+                            const active = line.categoryKey === option.category_key;
+                            return (
+                              <button
+                                key={option.category_key}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onChooseGeneric(line.id, option)}
+                                className={`${CHIP} ${active ? CHIP_ON : CHIP_OFF}`}
+                              >
+                                {option.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {line.usual && (
+                          <p className="text-[0.8125rem] font-semibold text-[var(--accent-primary)]">
+                            {USUAL_CHOICE_PREFIX}
+                            {line.categoryName}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <BrandControl line={line} onChange={(pin) => onSetPinBrand(line.id, pin)} />
                     <div className="flex flex-wrap items-center gap-3">
                       {renderQuantity(line)}

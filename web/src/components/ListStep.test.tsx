@@ -27,8 +27,36 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     pinBrand: true,
     exactOnly: false,
     options: [],
+    generic: false,
+    genericKey: null,
+    usual: false,
     ...overrides,
   };
+}
+
+const YOGUR_OPTION = {
+  category_key: "yogur_natural",
+  name: "Yogur natural",
+  image_url: null,
+  from_unit_price: "1.20",
+  base_unit: "kg" as const,
+  exact_only: false,
+};
+
+function genericLine(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
+  return line({
+    id: "generic",
+    text: "yogur",
+    categoryKey: "yogures",
+    categoryName: "Yogur",
+    productId: null,
+    brand: "",
+    pinBrand: false,
+    options: [YOGUR_OPTION],
+    generic: true,
+    genericKey: "yogures",
+    ...overrides,
+  });
 }
 
 const VAGUE = line({
@@ -53,6 +81,7 @@ function render(overrides: Partial<ListStepProps> = {}): string {
       onUpdateLine={() => undefined}
       onRemoveLine={() => undefined}
       onSetPinBrand={() => undefined}
+      onChooseGeneric={() => undefined}
       onChooseInCatalog={() => undefined}
       text=""
       onTextChange={() => undefined}
@@ -159,6 +188,63 @@ describe("ListStep", () => {
       expect(button).toContain("min-h-11");
     }
     expect(html).not.toMatch(/transition-all|bg-white|bg-stone-|text-slate-|#2f6f4e|—| – /);
+  });
+});
+
+describe("generic line", () => {
+  it("accepts any product by default, with the chips to narrow it", () => {
+    const html = render({ lines: [genericLine()] });
+
+    expect(html).toContain("Cualquier yogur");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Cualquiera</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Yogur natural</);
+    expect(html).not.toContain("¿Qué yogur?");
+    expect(html).not.toContain("data-unresolved");
+    expect(html).not.toContain("Tu habitual");
+  });
+
+  it("shows the usual choice preselected and marks it", () => {
+    const html = render({
+      lines: [
+        genericLine({
+          categoryKey: "yogur_natural",
+          categoryName: "Yogur natural",
+          usual: true,
+        }),
+      ],
+    });
+
+    expect(html).toContain("Tu habitual: Yogur natural");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Yogur natural</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Cualquiera</);
+  });
+
+  it("marks a choice made in this list without calling it usual", () => {
+    const html = render({
+      lines: [
+        genericLine({ categoryKey: "yogur_natural", categoryName: "Yogur natural" }),
+      ],
+    });
+
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Yogur natural</);
+    expect(html).not.toContain("Tu habitual");
+  });
+
+  it("goes back to any product when «Cualquiera» is selected", () => {
+    const html = render({
+      lines: [genericLine({ categoryKey: "yogures", categoryName: "Yogur" })],
+    });
+
+    expect(html).toContain("Cualquier yogur");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Cualquiera</);
+  });
+
+  it("keeps blocking a vague line the server did not mark as generic", () => {
+    const html = render({ lines: [VAGUE] });
+
+    expect(html).toContain("¿Qué pollo?");
+    expect(html).toContain("data-unresolved");
+    expect(html).not.toContain("Cualquiera");
   });
 });
 

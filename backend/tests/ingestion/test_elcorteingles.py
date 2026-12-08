@@ -139,10 +139,11 @@ def test_parse_eci_products_extracts_sku_name_packaging_price_size_and_image():
     assert p.name == "Palitos de turrón tradicional 16 unidades Calidad Suprema EL ALMENDRO"
     assert p.packaging == "lata | 136 g"
     assert p.price == Decimal("8.45")
-    assert p.base_quantity == Decimal("16.0000")
-    assert p.base_unit == "ud"
+    # The count of the name gives way to the weight of the packaging text.
+    assert p.base_quantity == Decimal("0.1360")
+    assert p.base_unit == "kg"
     assert p.pack_count == 1
-    assert p.price_per_unit == Decimal("0.5281")
+    assert p.price_per_unit == Decimal("62.1324")
     assert p.url == f"{BASE_URL}{TURRON_URL}"
     assert p.image_url == TURRON_IMG
 

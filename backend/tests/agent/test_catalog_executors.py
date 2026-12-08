@@ -12,6 +12,7 @@ import math
 import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 import pytest
 from alembic import command
@@ -33,8 +34,10 @@ from smart_basket.agent.catalog_executors import (
     run_catalog_agent,
     undo_leaf_proposal,
 )
+from smart_basket.agent.catalog_gate import GatedCatalogPolicy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.db.migrate import alembic_config
+from smart_basket.llm.offline import OfflineProvider
 from smart_basket.matching.embeddings import (
     EMBEDDING_DIMENSIONS,
     build_canonical_text,
@@ -153,13 +156,15 @@ def add_product(
     canonical_id: int | None = None,
     match_method: str | None = None,
     embedding: Sequence[float] | None = None,
+    base_unit: str | None = None,
 ) -> int:
     return world.session.execute(
         text(
             "insert into chain_product "
             "  (chain_id, chain_sku, name, chain_category_id, canonical_id, match_method, "
-            "   embedding) "
-            "values (:chain, :sku, :name, :category, :canonical, :method, cast(:vec as vector)) "
+            "   base_quantity, base_unit, embedding) "
+            "values (:chain, :sku, :name, :category, :canonical, :method, :quantity, :unit, "
+            "        cast(:vec as vector)) "
             "returning id"
         ),
         {
@@ -169,6 +174,8 @@ def add_product(
             "category": world.chain_categories[chain_category],
             "canonical": canonical_id,
             "method": match_method,
+            "quantity": None if base_unit is None else 1,
+            "unit": base_unit,
             "vec": None if embedding is None else _literal(embedding),
         },
     ).scalar_one()
@@ -807,6 +814,65 @@ def test_run_catalog_agent_never_assigns_across_variants(db):
     assert canonical is None
 
 
+def test_run_catalog_agent_places_a_product_in_a_canonical_of_another_unit(db):
+    world = db
+    by_weight = add_canonical(world, "leche", "Mayonesa", base_unit="kg", embedding=vector(1, 0, 0))
+    product = add_product(
+        world,
+        "L1",
+        "Mayonesa 430 g (450 ml)",
+        chain_category="lacteos",
+        base_unit="l",
+        embedding=vector(1, 0, 0),
+    )
+    world.session.execute(
+        text("update chain_product set base_quantity = 0.45 where id = :product"),
+        {"product": product},
+    )
+
+    summary = run_catalog_agent(world.session, tau_high=0.5, top_k=5)
+
+    # The unit a chain states never hides the canonical of the product (decision 0029), and
+    # the product is compared in the unit of its canonical when it states it.
+    assert summary["assigned"] == 1
+    row = world.session.execute(
+        text(
+            "select canonical_id, base_quantity, base_unit, stated_quantity, stated_unit "
+            "from chain_product where id = :product"
+        ),
+        {"product": product},
+    ).one()
+    assert tuple(row) == (by_weight, Decimal("0.4300"), "kg", Decimal("0.4500"), "l")
+
+
+def test_send_to_review_suggests_canonicals_of_any_unit(db):
+    world = db
+    litre = add_canonical(world, "leche", "Leche entera", base_unit="l", embedding=vector(0.6, 0.8))
+    kilo = add_canonical(
+        world, "leche", "Leche entera clásica", base_unit="kg", embedding=vector(1, 0, 0)
+    )
+    product = add_product(
+        world,
+        "L1",
+        "Leche entera 1 l",
+        chain_category="lacteos",
+        base_unit="l",
+        embedding=vector(1, 0, 0),
+    )
+
+    run_action(
+        world,
+        CatalogActionKind.ENVIAR_A_REVISION,
+        {"product_id": product, "reason": "duda"},
+    )
+
+    candidates = world.session.execute(
+        text("select candidates from match_review where chain_product_id = :product"),
+        {"product": product},
+    ).scalar_one()
+    assert {candidate["canonical_id"] for candidate in candidates} == {litre, kilo}
+
+
 def test_run_catalog_agent_applies_a_low_cosine_match_verified_by_the_model(db):
     world = db
     canonical = add_canonical(
@@ -843,6 +909,116 @@ def test_run_catalog_agent_applies_a_low_cosine_match_verified_by_the_model(db):
     )
     assert row["canonical_id"] == canonical
     assert row["match_confidence"] == pytest.approx(1 / math.sqrt(1 + 0.88**2), abs=1e-4)
+
+
+def test_run_catalog_agent_sends_a_second_candidate_choice_to_review(db):
+    world = db
+    add_canonical(
+        world,
+        "leche",
+        "Leche entera sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0.5),
+    )
+    add_canonical(
+        world,
+        "leche",
+        "Leche semidesnatada sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0, 0),
+    )
+    product = add_product(
+        world,
+        "L1",
+        "Leche semidesnatada sin lactosa Dia 1 l",
+        chain_category="lacteos",
+        embedding=vector(1, 0.88),
+    )
+    verifier = FakeCatalogVerifier("asignar_canonico:1")
+    policy = GatedCatalogPolicy(
+        LLMVerifiedCatalogPolicy(verifier, model_name="fake-verifier"), tau=0.85
+    )
+
+    summary = run_catalog_agent(world.session, top_k=5, policy=policy)
+
+    assert verifier.calls == 1
+    assert summary["assigned"] == 0
+    assert summary["sent_to_review"] == 1
+    row = (
+        world.session.execute(
+            text("select canonical_id, match_method from chain_product where id = :product"),
+            {"product": product},
+        )
+        .mappings()
+        .one()
+    )
+    assert row["canonical_id"] is None
+    assert row["match_method"] is None
+
+
+def test_an_offline_verifier_answers_on_the_second_pass(db, tmp_path):
+    # First pass: the request is written and the product degrades to review; the CLI runs this
+    # pass with --dry-run. Second pass: the same prompt reads the answer and the gate assigns.
+    world = db
+    add_canonical(world, "leche", "Leche entera", embedding=vector(1, 0.5))
+    product = add_product(
+        world, "OFF1", "Leche entera Dia 1 l", chain_category="lacteos", embedding=vector(1, 0.6)
+    )
+
+    def gated() -> GatedCatalogPolicy:
+        offline = OfflineProvider(tmp_path)
+        return GatedCatalogPolicy(LLMVerifiedCatalogPolicy(offline, model_name="offline"), tau=0.85)
+
+    savepoint = world.session.begin_nested()
+    first = run_catalog_agent(world.session, top_k=5, policy=gated())
+    savepoint.rollback()
+    (request,) = tmp_path.glob("*.request.json")
+    payload = json.loads(request.read_text(encoding="utf-8"))
+    keys = payload["schema"]["properties"]["action_key"]["enum"]
+    top = next(key for key in keys if key.startswith("asignar_canonico"))
+    answer = tmp_path / request.name.replace(".request.", ".answer.")
+    answer.write_text(json.dumps({"action_key": top}), encoding="utf-8")
+
+    second = run_catalog_agent(world.session, top_k=5, policy=gated())
+
+    assert first["assigned"] == 0
+    assert second["assigned"] == 1
+    assert (
+        world.session.execute(
+            text("select match_method from chain_product where id = :id"), {"id": product}
+        ).scalar_one()
+        == "embedding"
+    )
+
+
+def test_a_gated_policy_keeps_the_verifier_floor_and_budgets(db):
+    world = db
+    canonical = add_canonical(
+        world,
+        "leche",
+        "Leche semidesnatada sin lactosa",
+        variant_key="sin_lactosa",
+        embedding=vector(1, 0, 0),
+    )
+    add_product(
+        world,
+        "L1",
+        "Leche semidesnatada sin lactosa Dia 1 l",
+        chain_category="lacteos",
+        embedding=vector(1, 0.88),
+    )
+    verifier = FakeCatalogVerifier("asignar_canonico:0")
+    policy = GatedCatalogPolicy(
+        LLMVerifiedCatalogPolicy(verifier, model_name="fake-verifier"), tau=0.6
+    )
+
+    summary = run_catalog_agent(world.session, top_k=5, policy=policy)
+
+    assert summary["assigned"] == 1
+    row = world.session.execute(
+        text("select canonical_id from chain_product where chain_sku = 'L1'")
+    ).scalar_one()
+    assert row == canonical
 
 
 def test_calibrate_thresholds_and_export_audit_sample(db):

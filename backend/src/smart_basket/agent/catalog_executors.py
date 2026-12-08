@@ -55,9 +55,10 @@ from smart_basket.agent.core import (
     RunResult,
 )
 from smart_basket.matching.catalog import PROTECTED_METHODS, SplitRoutes, split_routes
+from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.embeddings import (
     cluster_unmatched_products,
-    nearest_canonicals,
+    nearest_canonicals_hybrid,
 )
 
 #: Selective-classification threshold: above it an assignment is applied without review.
@@ -130,6 +131,11 @@ class ThresholdCatalogPolicy:
         )
 
 
+def _inner_policy(policy: Policy) -> Policy:
+    """The wrapped policy of a decorator such as the autonomy gate, or `policy` itself."""
+    return getattr(policy, "inner", policy)
+
+
 def run_catalog_agent(
     session: Session,
     *,
@@ -154,7 +160,7 @@ def run_catalog_agent(
     """
     chosen_policy = policy if policy is not None else ThresholdCatalogPolicy(tau_high=tau_high)
     floor = tau_high if policy is None else min_auto_confidence
-    is_llm_policy = isinstance(chosen_policy, LLMVerifiedCatalogPolicy)
+    is_llm_policy = isinstance(_inner_policy(chosen_policy), LLMVerifiedCatalogPolicy)
     if is_llm_policy:
         floor = min(floor, LLM_MIN_AUTO_CONFIDENCE)
 
@@ -175,9 +181,10 @@ def run_catalog_agent(
                         "variant_key": match.variant_key,
                         "confidence": _clamp_similarity(match.similarity),
                     }
-                    for match in nearest_canonicals(
+                    for match in nearest_canonicals_hybrid(
                         session,
                         row["embedding"],
+                        row["name"],
                         model=row["embedding_model"],
                         top_k=top_k,
                     )
@@ -425,7 +432,7 @@ class _DbAssignCanonical:
         if self._routes is None:
             self._routes = split_routes(self.session)
         unit = self.session.execute(
-            text("select base_unit from chain_product where id = :product"),
+            text("select coalesce(stated_unit, base_unit) from chain_product where id = :product"),
             {"product": product_id},
         ).scalar_one_or_none()
         return self._routes.follow(canonical_id, product_id, unit)
@@ -525,6 +532,8 @@ class _DbAssignCanonical:
                 ),
                 {"product": payload["product_id"]},
             )
+            # The canonical may be compared in another measure than the product states.
+            sync_comparable_sizes(self.session, products=[payload["product_id"]])
             if canonical_name is None:
                 canonical_name = self.session.execute(
                     text("select name from canonical_product where id = :canonical"),
@@ -707,6 +716,7 @@ class _DbProposeNewLeaf:
                     "products": json.dumps(products),
                 },
             ).scalar_one()
+            sync_comparable_sizes(self.session, products=products)
         record = {
             "proposal_id": proposal_id,
             "cluster_id": payload["cluster_id"],
@@ -797,7 +807,7 @@ class _DbSendToReview:
     def _suggestions(self, product_id: int) -> list[dict[str, Any]]:
         row = self.session.execute(
             text(
-                "select embedding::real[] as embedding, embedding_model "
+                "select name, embedding::real[] as embedding, embedding_model "
                 "from chain_product where id = :product"
             ),
             {"product": product_id},
@@ -811,8 +821,12 @@ class _DbSendToReview:
                 "name": match.name,
                 "similarity": round(match.similarity, 4),
             }
-            for match in nearest_canonicals(
-                self.session, row.embedding, model=row.embedding_model, top_k=DEFAULT_TOP_K
+            for match in nearest_canonicals_hybrid(
+                self.session,
+                row.embedding,
+                row.name,
+                model=row.embedding_model,
+                top_k=DEFAULT_TOP_K,
             )
         ]
 
@@ -827,7 +841,7 @@ def _load_unmatched_products(
         params["chain"] = chain_code
     sql = (
         "select cp.id, cp.name, cp.embedding::real[] as embedding, cp.embedding_model, "
-        "  cc.name as category_name "
+        "  cp.base_unit, cc.name as category_name "
         "from chain_product cp "
         "join chain ch on ch.id = cp.chain_id "
         "left join chain_category cc on cc.id = cp.chain_category_id "

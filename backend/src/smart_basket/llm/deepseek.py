@@ -122,10 +122,18 @@ class DeepSeekProvider:
         model: str = DEFAULT_MODEL,
         timeout: float = 30.0,
         client: httpx.Client | None = None,
+        *,
+        thinking: bool = False,
     ) -> None:
         self.model = model
         self._api_key = api_key
         self._client = client or httpx.Client(timeout=timeout)
+        #: Reasoning before the JSON answer: slower and dearer, for strict verifications only.
+        self.thinking = thinking
+
+    def with_thinking(self, timeout: float = 180.0) -> DeepSeekProvider:
+        """The same model and key, reasoning before answering, with a longer timeout."""
+        return DeepSeekProvider(self._api_key, self.model, timeout=timeout, thinking=True)
 
     def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         text = chat(
@@ -136,7 +144,8 @@ class DeepSeekProvider:
                 {"role": "system", "content": f"{system}\n\n{json_instruction(schema)}"},
                 {"role": "user", "content": user},
             ],
-            max_tokens=8192,
+            max_tokens=16384 if self.thinking else 8192,
+            thinking=self.thinking,
         )
         try:
             answer = json.loads(text)

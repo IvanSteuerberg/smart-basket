@@ -5,7 +5,17 @@ from decimal import Decimal as D
 
 import pytest
 
-from smart_basket.ingestion.sizes import _legacy_parse, parse_size
+from smart_basket.ingestion.sizes import (
+    _legacy_parse,
+    comparable_size,
+    grade_numbers,
+    has_sized_pack,
+    parse_measures,
+    parse_size,
+    product_measures,
+    read_size,
+    size_text,
+)
 
 
 @pytest.mark.parametrize(
@@ -141,3 +151,309 @@ def test_more_count_words_and_trailing_kilo(name, quantity, unit, pack):
 )
 def test_a_weight_after_a_unit_count_wins_over_the_count(name, quantity, unit, pack):
     assert parse_size(name) == (quantity, unit, pack)
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit", "pack"),
+    [
+        # A weight range says who the product is for, not how much the package holds.
+        ("Pañales Dodot bebé seco T5 (11-16 kg.) 152 ud.", "152", "ud", 1),
+        ("Pañales 8-15 kg talla 4 Dia Planeta Bebé 44 unidades", "44", "ud", 1),
+        ("Pañales premium Carrefour Baby T4 (7kg.-18kg.) 40 ud.", "40", "ud", 1),
+        ("Pienso para perros de 10 a 25 kg Marca 3 kg", "3", "kg", 1),
+        ("Pulpo congelado mediano REY DEL PULPO (1-2 kg) kilo", "1", "kg", 1),
+        # Spelled-out units and a count with the size somewhere else in the name.
+        ("HOLBRAND Cerveza sin alcohol pack de 12 latas de 33 centilitros.", "0.33", "l", 12),
+        ("AGUA mineral con gas pack de 6 uds. de botellas de 25 cl.", "0.25", "l", 6),
+        ("NESTEA Bebida te al limón pack 6 uds lata 33 cl", "0.33", "l", 6),
+        ("MAHOU Cerveza pack 12 uds. x. 25 cl.", "0.25", "l", 12),
+        ("MEXIFOODS Tortillas de trigo 6 uds, 370 g.", "0.37", "kg", 1),
+        ("ORBIT Chicles sabor fresa, 46 uds, 64 g.", "0.064", "kg", 1),
+    ],
+)
+def test_ranges_spelled_units_and_a_size_apart_from_the_count(name, quantity, unit, pack):
+    assert parse_size(name) == (D(quantity).quantize(D("0.0001")), unit, pack)
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit", "pack"),
+    [
+        # An open weight bound says whom the product is for; the count is the size.
+        ("Pañal Dodot T-7 (+15 Kg) 60 Unds", "60", "ud", 1),
+        ("Pañal DODOT Activity extra T6+ 14kg+ 44 unidades", "44", "ud", 1),
+        ("Pañal DODOT sensitive T6 >13KG 37 unidades", "37", "ud", 1),
+        ("Pañales Dodot Sensitive T0 (hasta 3 kg) 24 ud.", "24", "ud", 1),
+        ("Pañales prematuro menos de 3 kg talla 0 DODOT bolsa | 24 unidades", "24", "ud", 1),
+        # Without another size in the name the bound is all there is, and it stays.
+        ("Dorada de más de 1 kg", "1", "kg", 1),
+        ("Naranjas malla +2 kg", "2", "kg", 1),
+        ("Patata malla 3 kg+1 kg gratis", "3", "kg", 1),
+    ],
+)
+def test_an_open_weight_bound_gives_way_to_a_size_of_its_own(name, quantity, unit, pack):
+    assert parse_size(name) == (D(quantity).quantize(D("0.0001")), unit, pack)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Pañales unisex de 9 a 15 kg talla 4 elásticos EL CORTE INGLES",
+        "Langostino vannamei cocido 40 - 50 kg",
+        "Merluza del pincho 2-3 kg",
+    ],
+)
+def test_a_weight_range_alone_is_not_a_size(name):
+    assert parse_size(name) == (None, None, 1)
+
+
+def test_a_whole_piece_keeps_the_weight_of_its_range():
+    assert parse_size("Jamón serrano COREN reserva pieza (7-8 kilos)")[1] == "kg"
+
+
+@pytest.mark.parametrize(
+    ("name", "measures"),
+    [
+        ("Café molido 16 unidades de 11,5 g", {"kg": D("0.1840"), "ud": D("16")}),
+        ("Café en cápsulas 10 cápsulas 52 g", {"kg": D("0.0520"), "ud": D("10")}),
+        ("Helado de vainilla 1000 ml 500 g", {"l": D("1"), "kg": D("0.5")}),
+        ("Suavizante 59 lavados 1,298 litros", {"l": D("1.298"), "ud": D("59")}),
+        ("Yogur natural 6 x 125 g", {"kg": D("0.75"), "ud": D("6")}),
+        ("Atún claro pack 3 uds x 52 g", {"kg": D("0.156"), "ud": D("3")}),
+        ("Tortillas de trigo 8 uds 370 g", {"kg": D("0.37"), "ud": D("8")}),
+        ("Mayonesa 450 ml", {"l": D("0.45")}),
+        ("Mayonesa 430 g (450 ml)", {"kg": D("0.43"), "l": D("0.45")}),
+        ("Detergente 40 lavados", {"ud": D("40")}),
+        ("Arroz redondo 1 kg", {"kg": D("1")}),
+        ("Espárragos 300 Grs. 130 Gr.p.e.", {"kg": D("0.3")}),
+        ("Pan de molde", {}),
+        ("", {}),
+    ],
+)
+def test_parse_measures_reads_every_measure_of_the_package(name, measures):
+    assert parse_measures(name) == measures
+
+
+@pytest.mark.parametrize(
+    ("name", "measures"),
+    [
+        # A weight range or an open bound says whom the product is for.
+        ("Pañales T4 (9-14 kg) 60 ud.", {"ud": D("60")}),
+        ("Pienso perros de 10 a 25 kg saco 3 kg", {"kg": D("3")}),
+        ("Pañales T7 (+15 kg) 28 unidades", {"ud": D("28")}),
+        # A count written as a sum is a promotion whose total nobody wrote.
+        ("Detergente cápsulas 16+16 u", {}),
+        ("Suavizante 40 + 14 lavados 1,2 l", {"l": D("1.2")}),
+    ],
+)
+def test_parse_measures_leaves_ranges_and_summed_counts_out(name, measures):
+    assert parse_measures(name) == measures
+
+
+@pytest.mark.parametrize(
+    ("name", "size", "measures"),
+    [
+        # Sold by the piece and said so without a count: one unit.
+        ("Lechuga iceberg unidad", (D("1"), "ud", 1), {"ud": D("1")}),
+        ("Lechuga Viva Verde, Unidad", (D("1"), "ud", 1), {"ud": D("1")}),
+        ("Fregona Am Microfibra Und.", (D("1"), "ud", 1), {"ud": D("1")}),
+        ("Gelatina ud Vahiné", (D("1"), "ud", 1), {"ud": D("1")}),
+        # The weight stays the size; the piece is one more measure.
+        (
+            "Lechuga lisa categoría 1ª (peso mínimo 200 g) unidad",
+            (D("0.2"), "kg", 1),
+            {"kg": D("0.2"), "ud": D("1")},
+        ),
+        ("Hoja de roble la ud", (D("1"), "ud", 1), {"ud": D("1")}),
+        # A count already says how many.
+        ("Cogollos 3 unidades", (D("3"), "ud", 1), {"ud": D("3")}),
+        # An ordinal is a promotion; a weight per piece gives no count.
+        ("Cerveza y te descontamos el 50% de la 2ª unidad", (None, None, 1), {}),
+        ("Burguer Meat Mixta 300 Grs/Ud", (D("0.3"), "kg", 1), {"kg": D("0.3")}),
+    ],
+)
+def test_a_product_sold_by_the_piece_is_one_unit(name, size, measures):
+    assert parse_size(name) == size
+    assert parse_measures(name) == measures
+
+
+def test_a_whole_piece_packaging_adds_one_unit_to_the_measures():
+    # Mercadona files a lettuce head as "Pieza" with its approximate weight.
+    assert product_measures(D("0.4"), "kg", 1, "Lechuga Batavia", "Pieza") == {
+        "kg": D("0.4"),
+        "ud": D("1"),
+    }
+    name = "Lechuga iceberg selección pieza | 500 g"
+    assert product_measures(D("0.5"), "kg", 1, name, "pieza | 500 g") == {
+        "kg": D("0.5"),
+        "ud": D("1"),
+    }
+    # Half a piece or any other packaging says nothing about a count.
+    assert product_measures(D("0.75"), "kg", 1, "Merluza media pieza", "1/2 pieza") == {
+        "kg": D("0.75")
+    }
+    assert product_measures(D("0.4"), "kg", 1, "Lechuga trocadero", "Paquete") == {"kg": D("0.4")}
+
+
+def test_product_measures_trust_the_stored_size_and_add_the_other_kinds():
+    # The stored size wins for its own kind; a multipack is also that many units.
+    assert product_measures(D("0.125"), "kg", 4, "Yogur natural") == {
+        "kg": D("0.5"),
+        "ud": D("4"),
+    }
+    assert product_measures(D("10"), "ud", 1, "Café 10 cápsulas 52 g") == {
+        "ud": D("10"),
+        "kg": D("0.052"),
+    }
+    assert product_measures(D("0.45"), "l", 1, "Mayonesa 430 g") == {
+        "l": D("0.45"),
+        "kg": D("0.43"),
+    }
+    # A product stored without a size has no measures, whatever its name says: the price guard
+    # may have rejected that size.
+    assert product_measures(None, None, 1, "Escoba") == {}
+    assert product_measures(None, None, 1, "Azafrán en hebra 0,4 g") == {}
+
+
+def test_comparable_size_converts_only_what_the_product_states():
+    stated = (D("10"), "ud", 1)
+    measures = {"ud": D("10"), "kg": D("0.052")}
+    # In its own unit a product keeps its size, pack count included.
+    assert comparable_size((D("0.125"), "kg", 4), {"kg": D("0.5"), "ud": D("4")}, "kg") == (
+        D("0.125"),
+        "kg",
+        4,
+    )
+    # In another unit it states, the package total of that measure.
+    assert comparable_size(stated, measures, "kg") == (D("0.052"), "kg", 1)
+    # A unit it does not state is never estimated: the stated size stays.
+    assert comparable_size(stated, measures, "l") == stated
+    # No canonical, or no size: nothing to convert.
+    assert comparable_size(stated, measures, None) == stated
+    assert comparable_size((None, None, 1), {"kg": D("1")}, "kg") == (None, None, 1)
+
+
+def test_size_text_adds_the_packaging_only_where_the_adapter_reads_it():
+    assert size_text("elcorteingles", "Café", "10 cápsulas") == "Café 10 cápsulas"
+    assert size_text("elcorteingles", "Café", None) == "Café"
+    assert size_text("dia", "Café", "10 cápsulas") == "Café"
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit", "pack"),
+    [
+        ("Pepsi pack de 12 latas de 33 cl.", "0.33", "l", 12),
+        ("Pepsi zero pack 9 latas 33 cl.", "0.33", "l", 9),
+        ("Kas de limón pack de 2 botellas PET de 2 l.", "2", "l", 2),
+        ("Cerveza pack 24 unds de 330ml", "0.33", "l", 24),
+        ("Atún claro lata de 78 g. pack de 2 uds.", "0.078", "kg", 2),
+        ("Cerveza Estrella Galicia Lata 33 Cl. Pack 12 Unds", "0.33", "l", 12),
+        ("Batido Cacaolat Original Pack 6 Unds X 200 Ml.", "0.2", "l", 6),
+        ("Zumo Alteza Manzana Brik P-6 Unid X 200 Ml", "0.2", "l", 6),
+        ("Jamón de cebo ibérico 12 sobres de 100 g", "0.1", "kg", 12),
+        ("Barrita de cereales barrita de 21 gr, pack de 6 uds.", "0.021", "kg", 6),
+        ("Azúcar blanco 50 sticks x 8 g", "0.008", "kg", 50),
+        ("Batido sabor fresa y plátano pack 6 200 ml", "0.2", "l", 6),
+        ("Cerveza japonesa estuche 4 botellas de 33 cl + vaso", "0.33", "l", 4),
+    ],
+)
+def test_a_pack_of_units_with_their_own_size_keeps_the_size_and_the_count(
+    name, quantity, unit, pack
+):
+    assert parse_size(name) == (D(quantity), unit, pack)
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit"),
+    [
+        # The weight is of the whole pack, or nothing says whose it is.
+        ("Croissant Pasquier 240 Gr. Pack 6.", "0.24", "kg"),
+        ("Yogur natural 125 g. pack 4", "0.125", "kg"),
+        ("Aceituna Rellena Pack 3 Bolsa 360 Grs.150Gr.p.e", "0.15", "kg"),
+        ("Patata 9/9 Bolsa De 2,5 Kilos", "2.5", "kg"),
+        ("Cubitos de caldo 32 pastillas x 128 g.", "0.128", "kg"),
+        ("Chicles de menta paquete 4 barritas x 56 gr.", "0.056", "kg"),
+        ("Chocolatina pack 108 g", "0.108", "kg"),
+        # A misprint of the chain: six bottles of 3.3 l are no pack.
+        ("Agua mineral botella de 3300 ml pack de 6 uds.", "3.3", "l"),
+        # A lot that adds more units: the total is the sum nobody wrote.
+        ("Vino tinto 3 botellas de 75 cl + vino blanco 3 botellas", "0.75", "l"),
+        ("Cerveza 33 cl. pack 4 + 2 y copa", "0.33", "l"),
+    ],
+)
+def test_a_weight_that_may_be_of_the_whole_pack_stays_a_single_size(name, quantity, unit):
+    assert parse_size(name) == (D(quantity), unit, 1)
+
+
+def test_unit_then_pack_reads_the_size_before_the_pack_per_unit():
+    assert parse_size("Yogur natural 125 g. pack 4", unit_then_pack=True) == (D("0.125"), "kg", 4)
+    assert parse_size("Tomate triturado 140 g. x 2", unit_then_pack=True) == (D("0.14"), "kg", 2)
+    assert parse_size("Refresco 33 cl. pack 12", unit_then_pack=True) == (D("0.33"), "l", 12)
+    # A pack counted in units after the weight stays ambiguous even then.
+    single = (D("0.34"), "kg", 1)
+    assert parse_size("Atún 340 gr pack 2 uds", unit_then_pack=True) == single
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit"),
+    [
+        ("Cordero lechal 6/7 kilo", "1", "kg"),
+        ("Langostino cocido 30/40 kilo", "1", "kg"),
+        ("Almendra con cáscara calibre 14/16 kilo", "1", "kg"),
+        ("Merluza volanta 1-2 kilo", "1", "kg"),
+        ("Café intensidad 7 cápsulas compatibles estuche 18 cápsulas", "18", "ud"),
+        ("Café en grano intensidad 6 bolsa 1 kg", "1", "kg"),
+        ("Pimentón dulce lata 1/8 kg 75 g pn.", "0.075", "kg"),
+    ],
+)
+def test_a_grade_is_not_a_size(name, quantity, unit):
+    assert parse_size(name) == (D(quantity), unit, 1)
+
+
+def test_a_grade_alone_leaves_no_size():
+    assert parse_size("Langostino cocido 20/30 kg") == (None, None, 1)
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "unit"),
+    [
+        ("Mantequilla Asturiana Rulo 1/2 Kilo", "0.5", "kg"),
+        ("Pimentón picante esencia bolsa 1/4 kg", "0.25", "kg"),
+        ("Vinagre botella pvc 1/2 l", "0.5", "l"),
+        ("Aceite de oliva botella 3/4 litro", "0.75", "l"),
+        # The nominal format gives way to the weight written next to it.
+        ("Champiñón laminado lata 1/2 kg 355 g", "0.355", "kg"),
+    ],
+)
+def test_a_fraction_of_a_kilo_or_a_litre_is_that_fraction(name, quantity, unit):
+    assert parse_size(name) == (D(quantity), unit, 1)
+
+
+def test_grade_numbers_are_the_numbers_a_stored_size_may_have_come_from():
+    assert grade_numbers("Cordero lechal 6/7 kilo") == {6, 7}
+    assert grade_numbers("Café intensidad 11 cápsulas 18 cápsulas") == {11}
+    assert grade_numbers("Almendra calibre 14/16 kilo") == {14, 16}
+    assert grade_numbers("Queso tierno 1/2 kilo") == {2}
+    assert grade_numbers("Arroz 1 kg") == set()
+
+
+def test_parse_measures_ignores_the_grade_and_counts_capsules():
+    assert parse_measures("Café intensidad 7 cápsulas compatibles 18 cápsulas") == {"ud": D("18")}
+    assert parse_measures("Cafe Alteza Cortado 16Caps.120 Grs") == {"kg": D("0.12"), "ud": D("16")}
+
+
+def test_parse_measures_reads_a_fraction_of_a_kilo_as_that_fraction():
+    assert parse_measures("Mantequilla Asturiana Rulo 1/2 Kilo") == {"kg": D("0.5")}
+    assert parse_measures("Vinagre botella pvc 1/2 l") == {"l": D("0.5")}
+    assert parse_measures("Champiñón laminado lata 1/2 kg 355 g") == {"kg": D("0.355")}
+
+
+def test_read_size_and_has_sized_pack_read_the_text_of_the_chain():
+    assert read_size("elcorteingles", "Mayonesa 12 bolsitas de 10 ml", "120 ml") == (
+        D("0.01"),
+        "l",
+        12,
+    )
+    assert read_size("dia", "Arroz redondo", "1 kg") == (None, None, 1)
+    assert has_sized_pack("alcampo", "Pepsi pack de 12 latas de 33 cl.", None)
+    assert not has_sized_pack("alimerka", "Yogur natural 125 g. pack 4", None)
+    assert not has_sized_pack("lupa", "Arroz redondo 1 kg", None)

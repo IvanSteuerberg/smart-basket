@@ -281,6 +281,29 @@ WHERE day >= CURRENT_DATE - INTERVAL '30 days'
 ORDER BY day DESC, component;
 """.strip(),
     },
+    {
+        "name": "Catálogo — Fusiones de canónicos",
+        "description": (
+            "Fusiones de canónicos por tipo (kind): activas, deshechas, fuentes agrupadas y "
+            "productos movidos (bi.v_catalog_merge)."
+        ),
+        "display": "table",
+        "size_x": 9,
+        "size_y": 6,
+        "row": 35,
+        "col": 0,
+        "sql": """
+SELECT
+    kind AS tipo,
+    COUNT(*) FILTER (WHERE active) AS activas,
+    COUNT(*) FILTER (WHERE NOT active) AS deshechas,
+    COALESCE(SUM(sources_count), 0) AS fuentes_agrupadas,
+    COALESCE(SUM(products_moved), 0) AS productos_movidos
+FROM bi.v_catalog_merge
+GROUP BY kind
+ORDER BY activas DESC;
+""".strip(),
+    },
 ]
 
 

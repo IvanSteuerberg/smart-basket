@@ -20,7 +20,11 @@ const categories: SectionCategory[] = [
         name: "Leches",
         vague: false,
         products: 10,
-        children: [{ key: "leche_entera", name: "Leche entera", base_unit: "l", products: 5 }],
+        listed: 7,
+        children: [
+          { key: "leche_entera", name: "Leche entera", base_unit: "l", products: 5, listed: 7 },
+          { key: "leche_cabra", name: "Leche de cabra", base_unit: "l", products: 0, listed: 0 },
+        ],
       },
     ],
   },
@@ -33,7 +37,18 @@ const categories: SectionCategory[] = [
         name: "Aguas",
         vague: false,
         products: 3,
-        children: [{ key: "agua_mineral", name: "Agua mineral", base_unit: "l", products: 3 }],
+        listed: 3,
+        children: [
+          { key: "agua_mineral", name: "Agua mineral", base_unit: "l", products: 3, listed: 3 },
+        ],
+      },
+      {
+        key: "hielo",
+        name: "Hielo",
+        vague: false,
+        products: 0,
+        listed: 0,
+        children: [{ key: "hielo_cubitos", name: "Cubitos", base_unit: "kg", products: 0, listed: 0 }],
       },
     ],
   },
@@ -95,6 +110,15 @@ describe("CatalogFilterFields", () => {
     const only = fields({}, true, "bebidas");
     expect(only).toContain("Aguas");
     expect(only).not.toContain("Leches");
+  });
+
+  it("hides the categories with nothing listed, except the one in force", () => {
+    const html = fields();
+    expect(html).toContain("Leche entera");
+    expect(html).not.toContain("Leche de cabra");
+    expect(html).not.toContain("Hielo");
+    expect(fields({ sub: "leche_cabra" })).toContain("Leche de cabra");
+    expect(fields({ sub: "hielo" })).toContain("Todo en Hielo");
   });
 
   it("marks the selected chains with aria-pressed", () => {

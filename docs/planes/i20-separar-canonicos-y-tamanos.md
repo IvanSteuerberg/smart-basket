@@ -1,8 +1,8 @@
 # Plan de Iteración 20 (`feat/i20-separar-canonicos`): separar los canónicos que mezclan productos incomparables y completar los tamaños
 
-> **Estado (5 de diciembre de 2026, noche):** **implementada y medida en vivo**, pendiente de integrar en `main`. Cumple 8 de los 12 objetivos de §6; los cuatro que no (tamaños ≤ 5 %, dispersión ≤ 150, precios extremos a la mitad y precisión de los embeddings) y los hallazgos de la QA final están en la [decisión 0027](../../knowledge/decisions/0027-canonical-split-and-go-embeddings.md) y en la evaluación del agente catalogador. La fragmentación pasa a la [Iteración 22](i22-catalogo-comparable-y-emparejado-autonomo.md).
+> **Estado (5 de diciembre de 2026, noche):** **implementada y medida en vivo**, integrada en `main` el 6 de diciembre (PR #10, con las correcciones de la QA final). Cumple 8 de los 12 objetivos de §6; los cuatro que no (tamaños ≤ 5 %, dispersión ≤ 150, precios extremos a la mitad y precisión de los embeddings) y los hallazgos de la QA final están en la [decisión 0027](../../knowledge/decisions/0027-canonical-split-and-go-embeddings.md) y en la evaluación del agente catalogador. La fragmentación pasa a la [Iteración 21](i21-catalogo-comparable-y-emparejado-autonomo.md).
 >
-> **Estado original:** borrador preparado el 5 de diciembre de 2026, **sin implementar**. El autor fijó ese día el alcance y el uso de modelos (§7). Ese mismo día DeepSeek V4.1 Flash, llamado por su API oficial, pasó los benchmarks congelados y sustituyó a Gemini en la app ([decisión 0026](../../knowledge/decisions/0026-deepseek-agent-model.md)). Por eso la separación por segmento se hace dentro de la app (§3.4) y no por lotes fuera de ella. Va **antes** de la [Iteración 21](i21-precio-de-referencia-y-respaldo.md). Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md): Opus orquesta, DeepSeek V4.1 Flash (`ds`) implementa en worktrees paralelos, Claude Sonnet revisa cada entrega y otro Opus hace la QA final (*Find, Never Fix*).
+> **Estado original:** borrador preparado el 5 de diciembre de 2026, **sin implementar**. El autor fijó ese día el alcance y el uso de modelos (§7). Ese mismo día DeepSeek V4.1 Flash, llamado por su API oficial, pasó los benchmarks congelados y sustituyó a Gemini en la app ([decisión 0026](../../knowledge/decisions/0026-deepseek-agent-model.md)). Por eso la separación por segmento se hace dentro de la app (§3.4) y no por lotes fuera de ella. Va **antes** de la [Iteración 22](i22-precio-de-referencia-y-respaldo.md). Formato y flujo de trabajo iguales que en [I19](i19-vigilante-y-reevaluacion.md): Opus orquesta, DeepSeek V4.1 Flash (`ds`) implementa en worktrees paralelos, Claude Sonnet revisa cada entrega y otro Opus hace la QA final (*Find, Never Fix*).
 
 ---
 
@@ -33,8 +33,8 @@ La decisión 0025 (*Revisit when*) dejó pendiente separar los canónicos demasi
 6. **Embeddings por OpenCode Go** (§3.8): sin créditos de Gemini, los productos nuevos se quedan sin embedding y solo los emparejan las reglas. Go permite llamar a sus modelos de embeddings desde cualquier aplicación, sin la cabecera de sesión de los agentes de código.
 
 **Fuera de alcance:**
-- unir canónicos fragmentados (posible Iteración 22);
-- todo lo de la Iteración 21: ofertas, caducidad y respaldo de eventos.
+- unir canónicos fragmentados (posible Iteración 21);
+- todo lo de la Iteración 22: ofertas, caducidad y respaldo de eventos.
 
 ---
 
@@ -316,7 +316,7 @@ tamaños y   separación    por segmento  todos los      por Go,
 
 ## 7. Decisiones del autor (5 de diciembre de 2026)
 
-1. **Alcance:** separar los canónicos mezclados y completar los tamaños. Unir los canónicos fragmentados queda fuera y podría ser una Iteración 22.
+1. **Alcance:** separar los canónicos mezclados y completar los tamaños. Unir los canónicos fragmentados queda fuera y podría ser una Iteración 21.
 2. **Gasto:** las medidas 1 y 2 entran en la Ola 0.
 3. **Modelo:** se usa DeepSeek en lugar de Gemini, porque no quedan créditos. El autor ya tiene una clave de su API oficial y pidió probarlo antes: «si funciona como flash lite o mejor pues adelante con la iteración». Lo cumplió en los tres agentes (decisión 0026), y desde el 5 de diciembre es el modelo configurado en `.env`. Para este cambio no hace falta Señal de Tiempo: se decidió con los mismos benchmarks congelados.
 4. **Embeddings:** por OpenCode Go, que lo permite desde la app (§3.8).
@@ -329,4 +329,4 @@ tamaños y   separación    por segmento  todos los      por Go,
 - **DeepSeek es de pago por uso** y sus peticiones salen del Espacio Económico Europeo (decisión 0026). Con la tarjeta de gasto de E4 se ve lo que cuesta cada día. Si se acaba el saldo, E0 hace que la app pase al modo por reglas al momento.
 - **Go no se usa desde la app.** Está pensado para el tráfico de agentes de código, y no se falsifica su cabecera de sesión. Los implementadores de las entregas sí siguen usando `ds` por Go.
 - **Embeddings.** Los hijos de una separación usan la media de los embeddings de sus productos. Por eso la Ola 2 recalcula los embeddings con el modelo nuevo **antes** de separar. Go vigila el abuso de su servicio: el recálculo completo va en lotes con pausa y se interrumpe si aparece un 429.
-- **Iteración 21:** su migración pasa a ser la `0016`. Su Ola 2 (vigilante real y benchmarks k=3) se hará con DeepSeek. Ver la nota en su plan.
+- **Iteración 22** (antes 21): su migración pasa a ser la `0017`, porque la Iteración 21 (catálogo comparable) usa la `0016`. Su Ola 2 (vigilante real y benchmarks k=3) se hará con DeepSeek. Ver la nota en su plan.

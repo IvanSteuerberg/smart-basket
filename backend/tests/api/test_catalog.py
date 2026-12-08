@@ -30,13 +30,14 @@ def test_categories_are_sections_groups_and_leaves(client):
     section = node(sections, "panaderia")
     assert set(section) == {"key", "name", "children"}
     group = node(section["children"], "pan")
-    assert set(group) == {"key", "name", "vague", "products", "children"}
+    assert set(group) == {"key", "name", "vague", "products", "listed", "children"}
     assert group["vague"] is False
     assert node(sections, "yogures")["vague"] is True
     leaf = node(group["children"], "pan_molde")
-    assert set(leaf) == {"key", "name", "base_unit", "products"}
+    assert set(leaf) == {"key", "name", "base_unit", "products", "listed"}
     assert leaf["base_unit"] == "kg"
     assert leaf["products"] == 0
+    assert leaf["listed"] == 0
 
 
 def test_stale_categories_are_left_out(client, session):
@@ -88,6 +89,33 @@ def test_products_count_availability_of_the_category_and_its_descendants(client,
     assert leaf["products"] == 2
     assert group["products"] == 2
     assert node(sections, "yogur_natural")["products"] == 1
+
+
+def test_listed_counts_products_under_the_leaf_of_their_canonical(client, session, add_product):
+    add_product("pan_molde", sku="pan-1")
+    moved = add_product("pan_molde", sku="pan-2")
+    add_product("pan_molde", sku="pan-3", active=False)
+    canonical = session.execute(
+        text(
+            "insert into canonical_product (category_id, name, base_unit)"
+            " select id, 'Yogur de prueba', 'kg' from category where key = 'yogur_natural'"
+            " returning id"
+        )
+    ).scalar_one()
+    session.execute(
+        text(
+            "update chain_product set canonical_id = :canonical, match_method = 'rule'"
+            " where id = :id"
+        ),
+        {"canonical": canonical, "id": moved},
+    )
+    session.flush()
+
+    sections = client.get("/api/categories").json()["sections"]
+    assert node(sections, "pan_molde")["listed"] == 1
+    assert node(sections, "pan")["listed"] == 1
+    assert node(sections, "yogur_natural")["listed"] == 1
+    assert node(sections, "yogures")["listed"] == 1
 
 
 def test_search_finds_the_most_specific_category_first(client):

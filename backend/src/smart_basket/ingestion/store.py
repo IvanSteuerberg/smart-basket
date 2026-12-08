@@ -32,10 +32,12 @@ from smart_basket.ingestion.base import (
     collect,
 )
 from smart_basket.ingestion.quality import (
+    derived_price_per_unit,
     extract_dietary_tags,
     normalize_image_url,
     sanitize_unit_pricing,
 )
+from smart_basket.ingestion.sizes import comparable_size, product_measures, size_text
 
 log = logging.getLogger("smart_basket.ingestion")
 
@@ -354,14 +356,21 @@ def _persist(
     prices_changed = 0
     for observed in result.products:
         product = _quality_checked(observed)
-        product_id = _upsert_product(
+        product_id, converted = _upsert_product(
             session,
             chain_id=chain_id,
+            chain_code=chain_code,
             zone_id=zone_id,
             product=product,
             category_id=category_ids.get(product.category_code),
             observation_time=observation_time,
         )
+        if converted is not None:
+            # Compared in the unit of its canonical: the unit price follows that size, or every
+            # run would see the price per stated unit as a price change.
+            product = replace(
+                product, price_per_unit=derived_price_per_unit(product.price, *converted)
+            )
         prices_changed += _update_price(
             session,
             product_id=product_id,
@@ -473,16 +482,31 @@ def _upsert_categories(
         )
 
 
+#: The stored product is compared in another measure and still states the size observed now.
+_STILL_CONVERTED = (
+    "chain_product.stated_quantity is not null and "
+    "(chain_product.stated_quantity, chain_product.stated_unit, chain_product.stated_pack_count)"
+    " is not distinct from (excluded.base_quantity, excluded.base_unit, excluded.pack_count)"
+)
+
+
 def _upsert_product(
     session: Session,
     *,
     chain_id: int,
+    chain_code: str,
     zone_id: int,
     product: ProductObservation,
     category_id: int | None,
     observation_time: datetime,
-) -> int:
-    product_id = session.execute(
+) -> tuple[int, tuple[Decimal, str, int] | None]:
+    """Store the product; return its id and, when it differs from the observed one, its size.
+
+    The observed size is the one the chain states. A product matched to a canonical compared in
+    another unit is stored with its size in that unit when it states it, next to the stated
+    size (decision 0029), and that comparable size is returned.
+    """
+    row = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, packaging, url, image_url, "
             "base_quantity, base_unit, pack_count, dietary_tags, chain_category_id, first_seen, "
@@ -491,11 +515,24 @@ def _upsert_product(
             "on conflict (chain_id, chain_sku) do update set name = excluded.name, "
             "packaging = excluded.packaging, url = excluded.url, "
             "image_url = excluded.image_url, "
-            "base_quantity = excluded.base_quantity, base_unit = excluded.base_unit, "
-            "pack_count = excluded.pack_count, dietary_tags = excluded.dietary_tags, "
+            f"base_quantity = case when {_STILL_CONVERTED} "
+            "  then chain_product.base_quantity else excluded.base_quantity end, "
+            f"base_unit = case when {_STILL_CONVERTED} "
+            "  then chain_product.base_unit else excluded.base_unit end, "
+            f"pack_count = case when {_STILL_CONVERTED} "
+            "  then chain_product.pack_count else excluded.pack_count end, "
+            f"stated_quantity = case when {_STILL_CONVERTED} "
+            "  then chain_product.stated_quantity end, "
+            f"stated_unit = case when {_STILL_CONVERTED} then chain_product.stated_unit end, "
+            f"stated_pack_count = case when {_STILL_CONVERTED} "
+            "  then chain_product.stated_pack_count end, "
+            "dietary_tags = excluded.dietary_tags, "
             "chain_category_id = excluded.chain_category_id, "
             "last_seen = excluded.last_seen, is_active = true "
-            "returning id"
+            "returning id, base_quantity, base_unit, pack_count, "
+            "  stated_quantity is not null as converted, "
+            "  (select c.base_unit from canonical_product c "
+            "   where c.id = chain_product.canonical_id) as canonical_unit"
         ),
         {
             "chain": chain_id,
@@ -513,7 +550,47 @@ def _upsert_product(
             "category": category_id,
             "now": observation_time,
         },
-    ).scalar_one()
+    ).one()
+    product_id = row.id
+    stated = (product.base_quantity, product.base_unit, product.pack_count)
+    converted: tuple[Decimal, str, int] | None = None
+    if row.canonical_unit is not None and stated[1] not in (None, row.canonical_unit):
+        measures = product_measures(
+            *stated, size_text(chain_code, product.name, product.packaging), product.packaging
+        )
+        quantity, unit, pack_count = comparable_size(stated, measures, row.canonical_unit)
+        if quantity is not None and unit == row.canonical_unit:
+            converted = (quantity, unit, pack_count)
+    stored = (row.base_quantity, row.base_unit, row.pack_count)
+    if converted is not None and not (row.converted and converted == stored):
+        session.execute(
+            text(
+                "update chain_product set base_quantity = :quantity, base_unit = :unit, "
+                "pack_count = :pack_count, stated_quantity = :stated_quantity, "
+                "stated_unit = :stated_unit, stated_pack_count = :stated_pack_count "
+                "where id = :product"
+            ),
+            {
+                "product": product_id,
+                "quantity": converted[0],
+                "unit": converted[1],
+                "pack_count": converted[2],
+                "stated_quantity": stated[0],
+                "stated_unit": stated[1],
+                "stated_pack_count": stated[2],
+            },
+        )
+    elif converted is None and row.converted:
+        # It no longer states the unit of its canonical: back to the stated size.
+        session.execute(
+            text(
+                "update chain_product set base_quantity = stated_quantity, "
+                "base_unit = stated_unit, pack_count = stated_pack_count, "
+                "stated_quantity = null, stated_unit = null, stated_pack_count = null "
+                "where id = :product"
+            ),
+            {"product": product_id},
+        )
     session.execute(
         text(
             "insert into chain_product_zone "
@@ -524,7 +601,7 @@ def _upsert_product(
         ),
         {"product": product_id, "zone": zone_id, "now": observation_time},
     )
-    return product_id
+    return product_id, converted
 
 
 def _update_price(
