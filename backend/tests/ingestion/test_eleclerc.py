@@ -116,6 +116,83 @@ def test_parse_eleclerc_page_text_skips_a_price_only_banner():
     assert products == []
 
 
+def page(text: str) -> list:
+    return parse_eleclerc_page_text(
+        text,
+        category_code="folletos/h-o-20",
+        flyer_url="https://folletos.e-leclerc.es/eleclerc-spain/leon-ho20/",
+    )
+
+
+def test_parse_eleclerc_page_text_keeps_the_product_after_a_card_refund():
+    # The refund of the product before runs into this one, with its own euro integer.
+    products = page(
+        "Comprando 2 unidades 2 € ACUMULA ,10 En tu tarjeta E.Leclerc 70 % La 2 nda "
+        "REEMBOLSADA* Alimentación 1 € NAPOLITANAS “CUÉTARA”. 150 g. (El kg a 10,67 € ). "
+        ",60 LA UNIDAD"
+    )
+    assert [(product.name, product.price) for product in products] == [
+        ("NAPOLITANAS “CUÉTARA”. 150 g", D("1.60"))
+    ]
+    assert products[0].price_per_unit == D("10.6700")
+
+
+def test_parse_eleclerc_page_text_reads_a_litre_price():
+    (product,) = page("4 € VINO TINTO CRIANZA “BIANAI”. 75 cl. (El litro a 6,65 € ). ,99 LA UNIDAD")
+    assert product.name == "VINO TINTO CRIANZA “BIANAI”. 75 cl"
+    assert (product.base_quantity, product.base_unit) == (D("0.7500"), "l")
+    assert product.price_per_unit == D("6.6500")
+
+
+def test_parse_eleclerc_page_text_drops_a_price_its_unit_price_does_not_confirm():
+    # 3.99 € for 400 g is 9.98 €/kg: a printed 5.00 €/kg belongs to another product.
+    assert page("3 € GALLETAS “CUÉTARA”. 400 g. (El kg a 5,00 € ). ,99 LA UNIDAD") == []
+    # Without a printed unit price nothing ties the price to the name.
+    assert page("3 € GALLETAS “CUÉTARA”. 400 g. ,99 LA UNIDAD") == []
+
+
+def test_parse_eleclerc_page_text_leaves_out_toys_priced_beside_their_neighbours():
+    assert (
+        page(
+            "+4 años 14 € LECTRON LÁPIZ BLUEY. ,98 LA UNIDAD +3 años BLUEY JUEGO DEL "
+            "ESCONDITE. 29 , € 95 LA UNIDAD +3 años 39 € ORDENADOR DE ACTIVIDADES. "
+            "LA UNIDAD ,98 6 € ACUMULA ,00 En tu tarjeta E.Leclerc 15 % REEMBOLSADA*"
+        )
+        == []
+    )
+
+
+def test_parse_eleclerc_page_text_leaves_out_a_block_holding_two_products():
+    # The price of «HUESITOS» came before its name, so its name falls in the next block.
+    assert (
+        page(
+            "1 € ,99 LA UNIDAD “HUESITOS”. 200 g. (El kg a 9,95 € ). 0 € GALLETAS MINI "
+            "RELLENAS “ELIGES”. Pack 5 x 44 g. (El kg a 4,27 € ). ,94 EL PACK"
+        )
+        == []
+    )
+
+
+def test_parse_eleclerc_page_text_leaves_out_variants_of_different_size():
+    assert (
+        page(
+            "“DONUTS”. Bombón, 220 g (1) o glacé, 208 g (2) . (1)(El kg a 13,14 € ). 2 € "
+            "(2)(El kg a 13,89 € ). ,89 LA UNIDAD"
+        )
+        == []
+    )
+
+
+def test_parse_eleclerc_page_text_leaves_out_a_page_of_several_before_and_now_pairs():
+    assert (
+        page(
+            "79 ANTES: € ,95 EL SET 59 € AHORA: ,95 EL SET SET DE 2 OLLAS RÁPIDAS "
+            "469 ANTES: € ,00 LA UNIDAD 389 AHORA: € ,00 LA UNIDAD LAVADORA BALAY"
+        )
+        == []
+    )
+
+
 def test_parse_eleclerc_ipaper_html_reads_static_settings_and_page_texts():
     html = ipaper_html("H.O. 20 Del 9 al 21 de nov. de 2026", PAGE_TEXTS)
     categories, products = parse_eleclerc_ipaper_html(

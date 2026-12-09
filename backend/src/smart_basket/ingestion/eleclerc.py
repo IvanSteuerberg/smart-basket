@@ -7,6 +7,14 @@ lines use two shapes: a split euro price (`2 € ... ,99 LA UNIDAD` = 2.99 € p
 reference kilo price in `(El kg a 6,64 €)`) and an `ANTES:`/`AHORA:` pair where the regular and
 offer prices come as integers before each label and cents after it. Prices and quantities stay
 `Decimal` (decision 0016).
+
+The OCR follows no reading order: a price often sits beside the neighbouring product, and
+card refunds, second-unit offers and legal notes run into the names. So a block becomes a
+product only when it reads as one product and its price is confirmed: a unit-price block needs
+one euro price, one size in its name and a printed kilo or litre price that agrees with both;
+an `ANTES:`/`AHORA:` page needs a single pair and a single product name. Anything else (most
+toys, appliances, lots and refund banners) is left out rather than given a price that may
+belong to something else.
 """
 
 from __future__ import annotations
@@ -42,9 +50,43 @@ _STATIC_SETTINGS_RE = re.compile(r"window\.staticSettings\s*=\s*")
 _STANDALONE_INT_EUR_RE = re.compile(r"(?<![\d,])(\d+)\s*€")
 # The closing cents of a price line, always exactly two digits before a space or the end.
 _CENTS_RE = re.compile(r",\s*(\d{2})(?=\s|$)")
-# `(El kg a 6,64 € )` and its numbered variants `(1)(El kg a 13,28 € )`.
-_KG_PRICE_RE = re.compile(r"El\s+kg\s+a\s+(\d+(?:[.,]\d{1,2})?)\s*€", re.IGNORECASE)
-_KG_PARENS_RE = re.compile(r"\(\s*\d*\s*\)?\s*\(?\s*El\s+kg\s+a\s+[\d.,]+\s*€?\s*\)", re.IGNORECASE)
+# `(El kg a 6,64 € )`, `(El litro a 2,73 € )` and their numbered variants
+# `(1)(El kg a 13,28 € )`.
+_UNIT_PRICE_RE = re.compile(r"El\s+(kg|kilo|litro)\s+a\s+(\d+(?:[.,]\d{1,2})?)\s*€", re.IGNORECASE)
+_KG_PARENS_RE = re.compile(
+    r"\(\s*\d*\s*\)?\s*\(?\s*El\s+(?:kg|kilo|litro)\s+a\s+[\d.,]+\s*€?\s*\)", re.IGNORECASE
+)
+_UNIT_OF_REFERENCE = {"kg": "kg", "kilo": "kg", "litro": "l"}
+# How far the printed unit price may drift from price / size: the leaflet rounds it to cents.
+_UNIT_PRICE_TOLERANCE = Decimal("0.02")
+# Leaflet text that is no product: card refunds, second-unit and lot offers, direct discounts,
+# 3x2 offers, availability notes, the cover and the legal footnotes. A block keeps only what
+# follows the last of them.
+_PROMO_RE = re.compile(
+    r"ACUMULA|REEMBOLS\w*\*?|TE\s+(?:REGALAMOS|DEVOLVEMOS)|DESCUENTO\s+DIRECTO|"
+    r"COMPRANDO\s+\d+(?:\s+UNIDADES)?|LL[ÉE]VATE|POR\s+\d+\s+UNIDADES|UNIDADES\s+POR|"
+    r"PRECIO\s+2|EN\s+LA\s+2|LA\s+2\s*nda|AHORRAS|\b\d+\s*x\s*\d+\b(?!\s*(?:g|kg|ml|cl|l)\b)|"
+    r"TAMBI[ÉE]N\s+DISPONIBLE|EN\s+TU\s+TARJETA(?:\s+E\.\s*Leclerc)?|PUBLICIDAD|"
+    r"PRECIOS\s+V[ÁA]LIDOS|V[ÁA]LIDO\s+PARA|OFERTAS?\s+(?:NO\s+ACUMULABLES|APLICABLE)|"
+    r"[ÚU]LTIMAS\s+UNIDADES|MISMO\s+TICKET\s+DE\s+COMPRA\.?|\*El\s+importe\s+indicado|"
+    r"ART[ÍI]CULOS\s+CON\s+EL\s+MISMO\s+PVP\.?|EL\s+DE\s+MENOR\s+IMPORTE\.?|"
+    r"M[ÁA]S\s+CALIDAD,?\s+M[ÁA]S\s+BARATO|"
+    r"\bDESDE\s+\d+(?:,\d+)?\s*€?\s+HASTA\s+\d+(?:,\d+)?(?:\s*€)?|"
+    # A unit price the OCR broke (`EL LITRO A` with no figure) and a badge (`CA %`).
+    r"\bEL\s+(?:LITRO|KG|KILO)\s+A\b(?!\s*\d)|\b[A-ZÁÉÍÓÚÑ]+\s+%(?=\s)",
+    re.IGNORECASE,
+)
+# A toy's age band: the leaflet starts each toy with it, so two of them mean two products.
+_AGE_RE = re.compile(r"\+\s*\d+\s*,?\s*(?:años|meses)", re.IGNORECASE)
+# A stated size; a name with two of them (`Desde 165 g hasta 200 g`) holds two products.
+_SIZE_MENTION_RE = re.compile(
+    r"(?<![\w,.])\d+(?:[.,]\d+)?\s*(?:kg|g|gr|grs|ml|cl|l|lt|litros?)\b", re.IGNORECASE
+)
+# A price inside a name (`29 , 95`): the block runs into another product's price.
+_INNER_PRICE_RE = re.compile(r"\b\d+\s+,\s*\d{2}\b")
+# Numbered alternatives (`(1) ... (2)`) not split by an upper-case `O` into two names.
+_SECOND_ALTERNATIVE_RE = re.compile(r"\(\s*2\s*\)")
+_MAX_NAME_LENGTH = 160
 _MARKER_RE = re.compile(r"\(\s*\d\s*\)")
 _UNIT_LABELS_RE = re.compile(r"\b(?:LA UNIDAD|LA PIEZA|EL PACK|EL KILO)\b")
 _PRICE_TERMINAL_RE = re.compile(r",\s*(\d{2})\s*(LA UNIDAD|LA PIEZA|EL PACK|EL KILO)")
@@ -210,40 +252,40 @@ def _parse_unit_price(
     flyer_url: str,
     image_url: str | None = None,
 ) -> list[ProductObservation]:
-    """Parse one or more `2 € NAME ... (El kg a 6,64 € ) ... ,99 LA UNIDAD` blocks on a page."""
+    """Parse the `2 € NAME ... (El kg a 6,64 € ) ... ,99 LA UNIDAD` blocks of a page.
+
+    A block runs from the previous price label to its own and keeps what follows the last
+    promotion in it. It yields a product only with one euro integer (the price), a name that
+    reads as one product with one size, and a printed kilo or litre price within 2 % of
+    price / size: the three come from different places of the OCR, so their agreement is what
+    ties the price to the name.
+    """
     terminals = list(_PRICE_TERMINAL_RE.finditer(text))
     if not terminals:
         return []
     out: list[ProductObservation] = []
     prev_end = 0
     for terminal in terminals:
-        segment = text[prev_end : terminal.end()]
+        body = _after_promotions(text[prev_end : terminal.start()])
         prev_end = terminal.end()
+        integers = list(_STANDALONE_INT_EUR_RE.finditer(_KG_PARENS_RE.sub(" ", body)))
+        if len(integers) != 1:
+            continue
         cents = Decimal(terminal.group(1)) / Decimal(100)
-        seg_terminal_start = len(segment) - (terminal.end() - terminal.start())
-        integers = [
-            match
-            for match in _STANDALONE_INT_EUR_RE.finditer(segment)
-            if match.end() <= seg_terminal_start
-        ]
-        price = (Decimal(integers[-1].group(1)) + cents).quantize(PRICE_STEP) if integers else cents
-        kg_price = _kg_price_before(segment, seg_terminal_start)
-        name = _clean_product_text(segment)
-        if not name:
+        price = (Decimal(integers[0].group(1)) + cents).quantize(PRICE_STEP)
+        name = _single_product_name(body, needs_size=True)
+        if name is None:
             continue
         base_quantity, base_unit, pack_count = parse_dia_size(name)
-        if base_quantity is None and base_unit is None and kg_price is not None and price > 0:
-            # No readable weight, but the kilo price is enough to infer it.
-            base_quantity = (price / kg_price).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
-            base_unit = "kg"
-        if base_quantity is None or base_unit is None or base_quantity <= 0:
-            base_quantity, base_unit = None, None
+        unit_price = _confirmed_unit_price(body, price, base_quantity, base_unit, pack_count)
+        if unit_price is None:
+            continue
         out.append(
             _eleclerc_observation(
                 name,
                 price=price,
                 regular_price=None,
-                price_per_unit=kg_price,
+                price_per_unit=unit_price,
                 base_quantity=base_quantity,
                 base_unit=base_unit,
                 pack_count=pack_count,
@@ -267,8 +309,14 @@ def _parse_antes_ahora(
     The OCR of two-column layouts sometimes scrambles the order into `14 11 € ANTES:`; the
     two integers then arrive together (regular first) and the cents list `,,95 ,95` supplies
     the decimals in the same order. A line whose scaffold removal leaves no name (a pure
-    price banner) yields nothing, because there is no sku to key the product by.
+    price banner) yields nothing, because there is no sku to key the product by. Nor does a
+    page with more than one pair or whose name is not one product: which price goes with
+    which name cannot be told.
     """
+    if len(re.findall(r"ANTES\s*:", text, re.IGNORECASE)) != 1:
+        return []
+    if len(re.findall(r"AHORA\s*:", text, re.IGNORECASE)) != 1:
+        return []
     pair = _B_PAIR_INTS_RE.search(text)
     if pair is not None:
         antes_int, ahora_int = int(pair.group(1)), int(pair.group(2))
@@ -285,8 +333,8 @@ def _parse_antes_ahora(
         return []
     regular = (Decimal(antes_int) + Decimal(cents[0]) / Decimal(100)).quantize(PRICE_STEP)
     price = (Decimal(ahora_int) + Decimal(cents[1]) / Decimal(100)).quantize(PRICE_STEP)
-    name = _clean_product_text(scaffold)
-    if not name:
+    name = _single_product_name(scaffold, needs_size=False)
+    if name is None:
         return []
     base_quantity, base_unit, pack_count = parse_dia_size(name)
     return [
@@ -305,12 +353,74 @@ def _parse_antes_ahora(
     ]
 
 
-def _kg_price_before(text: str, position: int) -> Decimal | None:
-    """The last `(El kg a X €)` reference before `position`, as a per-kilo price."""
-    references = [match for match in _KG_PRICE_RE.finditer(text) if match.end() <= position]
-    if not references:
+def _after_promotions(text: str) -> str:
+    """What follows the last promotion or legal note of a block: the product's own text."""
+    end = 0
+    for match in _PROMO_RE.finditer(text):
+        end = match.end()
+    return text[end:]
+
+
+def _single_product_name(text: str, *, needs_size: bool) -> str | None:
+    """The product name of a block, or None when the block is not exactly one product.
+
+    Leading section titles and taglines in mixed case («Alimentación», «Dale juego a tu
+    aura») go: a product name starts with an upper-case word or a quoted brand. A name with
+    two brands, a toy age band, a price inside it, more than one size (or none, when a size
+    is needed) or a leftover promotion holds more than one product, or none.
+    """
+    compact = re.sub(r"\s+", " ", text)
+    if _SECOND_ALTERNATIVE_RE.search(compact) and " O " not in compact:
+        # `100 g (1) , arándanos o trufa, 90 g (2)`: variants of different size, one price.
         return None
-    return _decimal(references[-1].group(1), PER_UNIT_STEP)
+    name = _clean_product_text(text)
+    words = name.split(" ")
+    start = next((index for index, word in enumerate(words) if _is_heading_word(word)), None)
+    if start is None:
+        return None
+    name = " ".join(words[start:]).strip(" .:;·-")
+    sizes = len(_SIZE_MENTION_RE.findall(name))
+    if (
+        not name
+        or len(name) > _MAX_NAME_LENGTH
+        or name.count("“") > 1
+        or name.count('"') > 2
+        or _AGE_RE.search(name)
+        or _INNER_PRICE_RE.search(name)
+        or _PROMO_RE.search(name)
+        or sizes > 1
+        or (needs_size and sizes == 0)
+    ):
+        return None
+    return name
+
+
+def _is_heading_word(word: str) -> bool:
+    """An upper-case word of two letters or more, quotes and punctuation aside."""
+    letters = [char for char in word if char.isalpha()]
+    return len(letters) >= 2 and all(char.isupper() for char in letters)
+
+
+def _confirmed_unit_price(
+    text: str,
+    price: Decimal,
+    base_quantity: Decimal | None,
+    base_unit: str | None,
+    pack_count: int,
+) -> Decimal | None:
+    """The printed kilo or litre price that agrees with price / size, if there is one."""
+    if base_quantity is None or base_unit not in ("kg", "l") or base_quantity <= 0:
+        return None
+    expected = price / (base_quantity * max(pack_count, 1))
+    for match in _UNIT_PRICE_RE.finditer(text):
+        if _UNIT_OF_REFERENCE[match.group(1).lower()] != base_unit:
+            continue
+        printed = _decimal(match.group(2), PER_UNIT_STEP)
+        if printed is None or printed <= 0:
+            continue
+        if abs(expected - printed) <= printed * _UNIT_PRICE_TOLERANCE + PRICE_STEP:
+            return printed
+    return None
 
 
 def _clean_product_text(text: str) -> str:
