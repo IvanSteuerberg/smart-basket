@@ -1,5 +1,13 @@
 # Log
 
+## 2026-12-09
+
+* **Update** Iteration 21 on `feat/i21-catalogo-comparable` (no concept changes; the work is under decisions 0028 and 0029):
+  * Twins among single-product canonicals (block 2): the 15,691 canonicals with one product were split into 2,004 blocks by leaf (slices of 60 cut by name similarity in large leaves), each shown with every canonical of its leaf and up to three products. A first judge proposed sets of the same product (DeepSeek V4.1 Flash through OpenCode Go or Sonnet), a judge of the other model tried to refute each set with all its products in view, and Opus made a strict last check; a union stood only if all three agreed. Sets whose canonicals use different comparable units, or whose median price per base unit differs more than three times, were set aside (205).
+  * Applied as one reversible regroup per family (25 to 38; 29 was undone as a precaution and repeated as 31 after a hand check): 664 canonicals joined their twin, 3 unions turned down by hand (calibres of green asparagus, a stevia sweetener of unknown form, a turkey breast without the reduced-salt claim). Hand samples per family found no wrong union; scents of cleaning and hygiene products were joined, as the twin rule says.
+  * After it: 26,918 canonicals with products, R1 80.9 %, R2 55.6 %, R4 top-8 95.0 % (top-1 51.0 %); no name twice in a leaf, no leaf emptied. The author's three real lists cost and buy the same as on 2026-12-08. Verification: 2,992 backend `--db` tests; `catalog/catalog-snapshot.json` exported again.
+  * Left open: the 205 sets set aside by unit or price, twins across sibling leaves.
+
 ## 2026-12-08
 
 * **Create** Decision 0029 (one comparable unit per canonical, every stated measure per product, draft) and list it in the index; **Update** Evaluation `catalog-agent-evaluation.md` (state on 2026-12-08) — Iteration 21, still on `feat/i21-catalogo-comparable`, nothing committed:
