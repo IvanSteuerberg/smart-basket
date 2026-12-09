@@ -61,15 +61,25 @@ _CATEGORIES_SQL = text(
     "   group by cc.ancestor_id"
     " ) p on p.category_id = c.id"
     # What the catalog lists under a category: a product lives in the leaf of its canonical,
-    # else in the one its chain category maps to (the effective category of `products.py`).
+    # else in the one its chain category maps to (the effective category of `products.py`), and
+    # is also listed under the leaves its canonical is linked to (decision 0030); a product
+    # counts once under a category it reaches both ways.
     " left join ("
-    "   select cc.ancestor_id as category_id, count(*) as listed"
-    "   from chain_product cp"
-    "   left join canonical_product canon on canon.id = cp.canonical_id"
-    "   left join chain_category ccat on ccat.id = cp.chain_category_id"
-    "   join category_closure cc"
-    "     on cc.descendant_id = coalesce(canon.category_id, ccat.category_id)"
-    "   where cp.is_active"
+    "   select cc.ancestor_id as category_id, count(distinct placed.id) as listed"
+    "   from ("
+    "     select cp.id, coalesce(canon.category_id, ccat.category_id) as category_id"
+    "     from chain_product cp"
+    "     left join canonical_product canon on canon.id = cp.canonical_id"
+    "     left join chain_category ccat on ccat.id = cp.chain_category_id"
+    "     where cp.is_active"
+    "     union all"
+    "     select cp.id, link.category_id"
+    "     from chain_product cp"
+    "     join canonical_category_link link"
+    "       on link.canonical_id = cp.canonical_id and link.accepted"
+    "     where cp.is_active"
+    "   ) placed"
+    "   join category_closure cc on cc.descendant_id = placed.category_id"
     "   group by cc.ancestor_id"
     " ) l on l.category_id = c.id"
     " order by c.name, c.key"

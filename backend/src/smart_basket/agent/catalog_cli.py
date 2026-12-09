@@ -89,6 +89,7 @@ from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
 from smart_basket.llm.offline import OfflineProvider
 from smart_basket.llm.usage import install_db_usage_sink
+from smart_basket.matching import links
 from smart_basket.matching.attributes import (
     AttributeClasses,
     classify_variant_tokens,
@@ -349,6 +350,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     undo_regroup_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
 
+    links_check = commands.add_parser(
+        "links-check", help="count the leaf-link candidates without a verdict (decision 0030)"
+    )
+    links_check.add_argument(
+        "--write", type=Path, default=None, help="write the candidates without a verdict here"
+    )
+    link_parser = commands.add_parser(
+        "link", help="store judged leaf-link verdicts under a batch name (decision 0030)"
+    )
+    link_parser.add_argument(
+        "--verdicts",
+        type=Path,
+        required=True,
+        help='JSON list of {"canonical_id", "category_key", "accepted"}',
+    )
+    link_parser.add_argument("--batch", required=True, help="name to undo the batch by")
+    link_parser.add_argument("--model", default=None, help="the model that judged them")
+    link_parser.add_argument("--dry-run", action="store_true", help="count without storing")
+    unlink = commands.add_parser("unlink", help="remove the verdicts of one link batch (0030)")
+    unlink.add_argument("--batch", required=True, help="the batch name given to link")
+
     centroids = commands.add_parser(
         "centroids", help="refresh the canonicals' centroid embeddings (I21)"
     )
@@ -596,6 +618,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _regroup(args)
     elif args.command == "undo-regroup":
         return _undo_regroup(args)
+    elif args.command in ("links-check", "link", "unlink"):
+        return _links(args)
     elif args.command == "classify-attributes":
         settings = get_settings()
         provider = _llm_provider(args, settings)
@@ -1203,6 +1227,43 @@ def _undo_regroup(args: argparse.Namespace) -> int:
             raise SystemExit(str(error)) from error
     restored = sum(result.products_returned for result in results)
     print(f"products restored: {restored}")
+    return 0
+
+
+def _links(args: argparse.Namespace) -> int:
+    """The leaf links of decision 0030: check the coverage, store a batch or remove one."""
+    with session_scope() as session:
+        if args.command == "links-check":
+            report = links.coverage(session)
+            print(report.message())
+            if args.write is not None:
+                args.write.write_text(
+                    json.dumps(
+                        [dataclasses.asdict(item) for item in report.unreviewed],
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+                print(f"candidates without a verdict written to {args.write}")
+            return 0
+        if args.command == "unlink":
+            print(f"verdicts removed: {links.undo_batch(session, args.batch)}")
+            return 0
+        entries = json.loads(args.verdicts.read_text(encoding="utf-8"))
+        verdicts = [
+            links.Verdict(int(e["canonical_id"]), str(e["category_key"]), bool(e["accepted"]))
+            for e in entries
+        ]
+        try:
+            written = links.store_verdicts(session, verdicts, batch=args.batch, model=args.model)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        accepted = sum(verdict.accepted for verdict in verdicts)
+        print(f"verdicts: {len(verdicts)} ({accepted} accepted); stored {written}")
+        print(links.coverage(session).message())
+        if args.dry_run:
+            session.rollback()
+            print("nothing stored (dry run)")
     return 0
 
 

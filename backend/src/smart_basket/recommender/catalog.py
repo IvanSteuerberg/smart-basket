@@ -159,7 +159,10 @@ class _RowIndex:
             if canonical is None:
                 continue
             by_canonical.setdefault(canonical, []).append(row)
-            for ancestor in row["ancestor_ids"] or []:
+            # A canonical listed under a sibling leaf too (decision 0030) is a candidate of the
+            # generic lines of that leaf and of the categories above it, once per category.
+            linked = row.get("link_ancestor_ids") or []
+            for ancestor in dict.fromkeys([*(row["ancestor_ids"] or []), *linked]):
                 by_ancestor.setdefault(ancestor, []).append(row)
         self.by_ancestor = {key: tuple(value) for key, value in by_ancestor.items()}
         self.by_canonical = {key: tuple(value) for key, value in by_canonical.items()}
@@ -489,8 +492,11 @@ def _product_rows(
 ) -> list[Mapping[str, Any]]:
     """Active products with a current price in each zone, with their canonical category.
 
-    Only the products under `category_ids` (descendants through the closure), of the
-    `canonical_ids` or with one of the `product_ids`.
+    Only the products under `category_ids` (descendants through the closure, or a leaf their
+    canonical is linked to), of the `canonical_ids` or with one of the `product_ids`.
+    `ancestor_ids` are the categories above the product's own; `link_ancestor_ids` those above
+    the leaves its canonical is linked to (decision 0030), which only widen the generic lines:
+    a promotion on a category still reaches the products of its own subtree alone.
     """
     if not zone_ids or not (category_ids or canonical_ids or product_ids):
         return []
@@ -520,6 +526,11 @@ def _product_rows(
                       and (
                           coalesce(canon.category_id, cc.category_id)
                               in (select descendant_id from wanted)
+                          or cp.canonical_id in (
+                              select link.canonical_id from canonical_category_link link
+                              where link.accepted
+                                and link.category_id in (select descendant_id from wanted)
+                          )
                           or cp.canonical_id = any(cast(:canonical_ids as bigint[]))
                           or cp.id = any(cast(:product_ids as bigint[]))
                       )
@@ -529,13 +540,24 @@ def _product_rows(
                     from category_closure
                     where descendant_id in (select category_id from matched)
                     group by descendant_id
+                ),
+                link_ancestors as (
+                    select link.canonical_id,
+                           array_agg(distinct closure.ancestor_id) as ancestor_ids
+                    from canonical_category_link link
+                    join category_closure closure on closure.descendant_id = link.category_id
+                    where link.accepted
+                      and link.canonical_id in (select canonical_id from matched)
+                    group by link.canonical_id
                 )
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.zone_id, m.price,
-                       coalesce(anc.ancestor_ids, '{}') as ancestor_ids
+                       coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
+                       coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids
                 from matched m
                 left join ancestors anc on anc.descendant_id = m.category_id
+                left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
                 order by m.product_id, m.zone_id
                 """
             ).bindparams(bindparam("zones", expanding=True)),

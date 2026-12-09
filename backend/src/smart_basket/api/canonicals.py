@@ -47,8 +47,11 @@ from smart_basket.api.products import (
     _to_product,
     _unit_price,
     _validate_price_bounds,
+    linked_canonicals_sql,
+    linked_rows,
     ranked_page,
     search_params,
+    taxonomy_with_links,
 )
 from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
@@ -301,6 +304,7 @@ def _search_ctes(canon_name_match: str, product_name_match: str, in_categories: 
     below_categories = (
         " union select canon.id from canonical_product canon"
         f" where canon.category_id in ({in_categories})"
+        f" union {linked_canonicals_sql(in_categories)}"
         if in_categories
         else ""
     )
@@ -391,6 +395,12 @@ def _canonicals_order(sort: str) -> str:
 
 default_catalog_order_cache = CatalogOrderCache()
 
+#: The canonicals linked to the categories of a listing besides their own leaf (decision 0030).
+_LINKED_CANONICALS_SQL = text(
+    "select canonical_id from canonical_category_link"
+    " where accepted and category_id = any(:categories)"
+)
+
 
 @router.get("/canonicals", response_model=CanonicalsResponse)
 def canonicals(
@@ -436,7 +446,9 @@ def canonicals(
     brands = brands_for(session)
     params: dict[str, Any] = {}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
-    where_parts = list(taxonomy)
+    # A canonical is listed under its own leaf and under the leaves it is linked to (0030).
+    narrowed = taxonomy_with_links(taxonomy, "canon.id") if taxonomy else ""
+    where_parts = [narrowed] if narrowed else []
 
     query, category_ids = search_params(q, search_forms_for(session), params)
     search = rank = ""
@@ -455,8 +467,9 @@ def canonicals(
         match = f"({canon_name_match}) or cs.name_match"
         if in_categories:
             match += f" or ec.id in ({in_categories})"
+            match += f" or canon.id in ({linked_canonicals_sql(in_categories)})"
         where_parts.append(f"({match})")
-        rank = _relevance_rank_sql(("canon.name",), bool(category_ids))
+        rank = _relevance_rank_sql(("canon.name",), bool(category_ids), "canon.id")
 
     brand_name = (brand or "").strip() or None
     product_conditions = _product_conditions(
@@ -475,21 +488,23 @@ def canonicals(
     offset = (page - 1) * size
     if not query and not product_conditions:
         # Nothing but the section narrows the listing: a slice of the cached catalog order.
+        categories = _taxonomy_categories(session, taxonomy, params)
         ids, total = default_catalog_order_cache.page(
             sort,
             lambda: session.execute(
                 text(_listed_ctes() + _CATALOG_ORDER_SQL.format(order=_canonicals_order(sort)))
             ),
-            _taxonomy_categories(session, taxonomy, params),
+            categories,
             offset,
             size,
+            linked_rows(session, _LINKED_CANONICALS_SQL, categories),
         )
     else:
         ids, total = ranked_page(
             session,
             _listed_ctes(
                 keep=" and ".join(product_conditions),
-                taxonomy=" and ".join(taxonomy),
+                taxonomy=narrowed,
                 search=search,
                 brand=_brand_condition(brand_name, brands, params) if brand_name else "",
                 needs_chain=bool(chains_set),
