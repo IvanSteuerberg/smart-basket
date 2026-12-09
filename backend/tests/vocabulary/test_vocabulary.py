@@ -14,6 +14,7 @@ from smart_basket.preprocessor import InMemoryLexicon, Preprocessor
 from smart_basket.seed import DEFAULT_DATA_DIR
 from smart_basket.seed.loader import load_seed
 from smart_basket.vocabulary import build_lexicon, export_lexicon
+from smart_basket.vocabulary.build import hidden_category_ids
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -188,6 +189,42 @@ def test_a_leaf_the_agent_never_filled_gives_no_term(session):
             {"leaf": leaf},
         )
         assert "peras_de_agua" in {t.key for t in build_lexicon(session).generic_terms()}
+    finally:
+        session.rollback()
+
+
+def test_a_leaf_that_only_offers_linked_canonicals_keeps_its_term(session):
+    # Decision 0030: a canonical of «Pera» listed under the agent's leaf is on sale there too.
+    try:
+        leaf = _agent_leaf(session, "peras_de_agua", "Peras de agua", "peras de agua")
+        canonical = session.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "select id, 'Pera de agua', '', 'kg' from category where key = 'pera' "
+                "returning id"
+            )
+        ).scalar_one()
+        session.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, canonical_id, match_method) "
+                "select id, 'p-agua', 'Pera de agua', :canonical, 'rule' "
+                "from chain order by id limit 1"
+            ),
+            {"canonical": canonical},
+        )
+        link = text(
+            "insert into canonical_category_link (canonical_id, category_id, accepted, source, "
+            "batch) values (:canonical, :leaf, :accepted, 'llm', 'test')"
+        )
+        session.execute(link, {"canonical": canonical, "leaf": leaf, "accepted": False})
+        assert "peras_de_agua" not in {t.key for t in build_lexicon(session).generic_terms()}
+        assert leaf in hidden_category_ids(session)
+        session.execute(
+            text("update canonical_category_link set accepted = true where category_id = :leaf"),
+            {"leaf": leaf},
+        )
+        assert "peras_de_agua" in {t.key for t in build_lexicon(session).generic_terms()}
+        assert leaf not in hidden_category_ids(session)
     finally:
         session.rollback()
 

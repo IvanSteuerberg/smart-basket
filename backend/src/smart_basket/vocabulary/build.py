@@ -27,9 +27,19 @@ from smart_basket.seed import DEFAULT_DATA_DIR
 #: General Spanish variants shipped with the seed; they are not personal vocabulary.
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 
+#: Nothing linked: no canonical of another leaf listed under it (decision 0030) has a product on
+#: sale. A leaf that offers only linked canonicals still has something to offer.
+_NOTHING_LINKED = (
+    "not exists (select 1 from category_closure cc "
+    "            join canonical_category_link l on l.category_id = cc.descendant_id and l.accepted "
+    "            join canonical_product cp on cp.id = l.canonical_id and cp.merged_into is null "
+    "            join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "            where cc.ancestor_id = c.id)"
+)
+
 #: Emptied: a regroup moved canonicals out of it, or one of its canonicals was merged into one
-#: outside it, and no product on sale is left under it. A category that never held a canonical
-#: is not emptied, and neither is one whose products are only off sale today.
+#: outside it, and no product on sale is left under it, its own or linked. A category that never
+#: held a canonical is not emptied, and neither is one whose products are only off sale today.
 _EMPTIED = (
     "(not c.is_vague "
     " and (exists (select 1 from canonical_regroup_canonical h "
@@ -45,16 +55,17 @@ _EMPTIED = (
     "                 join canonical_product cp on cp.category_id = cc.descendant_id "
     "                   and cp.merged_into is null "
     "                 join chain_product p on p.canonical_id = cp.id and p.is_active "
-    "                 where cc.ancestor_id = c.id))"
+    f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
 )
 
-#: Never filled: a leaf the catalog agent proposed that no canonical ever lived under.
+#: Never filled: a leaf the catalog agent proposed that no canonical ever lived under and that
+#: offers no linked canonical either.
 _NEVER_FILLED = (
     "(exists (select 1 from catalog_leaf_proposal lp "
     "         where lp.category_key = c.key and lp.status = 'applied') "
     " and not exists (select 1 from category_closure cc "
     "                 join canonical_product cp on cp.category_id = cc.descendant_id "
-    "                 where cc.ancestor_id = c.id))"
+    f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
 )
 
 _CATEGORIES_SQL = text(
