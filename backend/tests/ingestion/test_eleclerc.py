@@ -151,6 +151,40 @@ def test_parse_eleclerc_page_text_drops_a_price_its_unit_price_does_not_confirm(
     assert page("3 € GALLETAS “CUÉTARA”. 400 g. ,99 LA UNIDAD") == []
 
 
+def test_parse_eleclerc_page_text_confirms_a_kilo_pack_by_its_second_unit_refund():
+    # A 1 kg pack prints no unit price: the refund, 20 % of 1,09 €, ties the price to it.
+    (product,) = page(
+        "1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades 0 € ACUMULA "
+        ",22 En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*"
+    )
+    assert (product.name, product.price) == ("ARROZ LARGO “ELIGES”. 1 kg", D("1.09"))
+    assert (product.base_quantity, product.base_unit) == (D("1.0000"), "kg")
+    assert product.price_per_unit == D("1.09")
+
+
+def test_parse_eleclerc_page_text_confirms_a_litre_pack_by_its_label():
+    (product,) = page("3 € ACEITE DE OLIVA “CARBONELL”. Original o sabor. 1 litro. ,69 EL LITRO")
+    assert (product.price, product.base_unit, product.price_per_unit) == (
+        D("3.69"),
+        "l",
+        D("3.69"),
+    )
+
+
+def test_parse_eleclerc_page_text_leaves_out_an_unconfirmed_kilo_pack():
+    # No refund, and a refund that is not 20 % of the price.
+    assert page("1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD") == []
+    assert (
+        page(
+            "1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades 0 € ACUMULA "
+            ",50 En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*"
+        )
+        == []
+    )
+    # Another product's name before the price: the layout is not the leaflet's own.
+    assert page("PEPSI 1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 EL KILO") == []
+
+
 def test_parse_eleclerc_page_text_leaves_out_toys_priced_beside_their_neighbours():
     assert (
         page(

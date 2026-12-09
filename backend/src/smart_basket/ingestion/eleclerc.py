@@ -11,10 +11,12 @@ offer prices come as integers before each label and cents after it. Prices and q
 The OCR follows no reading order: a price often sits beside the neighbouring product, and
 card refunds, second-unit offers and legal notes run into the names. So a block becomes a
 product only when it reads as one product and its price is confirmed: a unit-price block needs
-one euro price, one size in its name and a printed kilo or litre price that agrees with both;
-an `ANTES:`/`AHORA:` page needs a single pair and a single product name. Anything else (most
-toys, appliances, lots and refund banners) is left out rather than given a price that may
-belong to something else.
+one euro price, one size in its name and a printed kilo or litre price that agrees with both
+(a 1 kg or 1 l pack, whose unit price the leaflet leaves out, needs its own layout and a
+matching `EL LITRO`/`EL KILO` label or second-unit refund instead); an `ANTES:`/`AHORA:`
+page needs a single pair and a single product name. Anything else (most toys, appliances,
+lots and refund banners) is left out rather than given a price that may belong to something
+else.
 """
 
 from __future__ import annotations
@@ -88,8 +90,21 @@ _INNER_PRICE_RE = re.compile(r"\b\d+\s+,\s*\d{2}\b")
 _SECOND_ALTERNATIVE_RE = re.compile(r"\(\s*2\s*\)")
 _MAX_NAME_LENGTH = 160
 _MARKER_RE = re.compile(r"\(\s*\d\s*\)")
-_UNIT_LABELS_RE = re.compile(r"\b(?:LA UNIDAD|LA PIEZA|EL PACK|EL KILO)\b")
-_PRICE_TERMINAL_RE = re.compile(r",\s*(\d{2})\s*(LA UNIDAD|LA PIEZA|EL PACK|EL KILO)")
+_UNIT_LABELS_RE = re.compile(r"\b(?:LA UNIDAD|LA PIEZA|EL PACK|EL KILO|EL LITRO)\b")
+_PRICE_TERMINAL_RE = re.compile(r",\s*(\d{2})\s*(LA UNIDAD|LA PIEZA|EL PACK|EL KILO|EL LITRO)")
+# A label that states the price per kilo or per litre: on a 1 kg or 1 l pack it is the price.
+_LABEL_UNIT = {"EL KILO": "kg", "EL LITRO": "l"}
+# The second-unit refund printed right after a price: `Comprando 2 unidades 0 € ACUMULA ,22
+# En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*` (20 % of 1,09 €).
+_REFUND_RE = re.compile(
+    r"\s*Comprando\s+2\s+\w+\s+(\d+)\s*€\s*ACUMULA\s*,\s*(\d{2})\s+En\s+tu\s+tarjeta\s+"
+    r"E\.\s*Leclerc\s+(\d+)\s*%\s*(?:La\s+2\s*nda|El\s+2\s*ndo)",
+    re.IGNORECASE,
+)
+_REFUND_WINDOW = 160
+# The block of a 1 kg or 1 l pack, as the leaflet lays it out: its euro integer first, then
+# its name, with nothing but section titles in mixed case before.
+_LEADING_PRICE_RE = re.compile(r"(?P<lead>[^€\d]*?)(?<![\d,])\d+\s*€\s")
 # `14 11 € ANTES:` keeps both integer parts together; `5 € ANTES:` carries only its own.
 _B_PAIR_INTS_RE = re.compile(r"(?<![\d,])(\d+)\s+(\d+)\s*€\s*ANTES", re.IGNORECASE)
 _B_BEFORE_RE = re.compile(r"(?<![\d,])(\d+)\s*€?\s*ANTES", re.IGNORECASE)
@@ -278,6 +293,14 @@ def _parse_unit_price(
             continue
         base_quantity, base_unit, pack_count = parse_dia_size(name)
         unit_price = _confirmed_unit_price(body, price, base_quantity, base_unit, pack_count)
+        if unit_price is None and _confirmed_one_unit_pack(
+            body,
+            price,
+            label=terminal.group(2),
+            after=text[terminal.end() : terminal.end() + _REFUND_WINDOW],
+            size=(base_quantity, base_unit, pack_count),
+        ):
+            unit_price = price
         if unit_price is None:
             continue
         out.append(
@@ -399,6 +422,43 @@ def _is_heading_word(word: str) -> bool:
     """An upper-case word of two letters or more, quotes and punctuation aside."""
     letters = [char for char in word if char.isalpha()]
     return len(letters) >= 2 and all(char.isupper() for char in letters)
+
+
+def _confirmed_one_unit_pack(
+    text: str,
+    price: Decimal,
+    *,
+    label: str,
+    after: str,
+    size: tuple[Decimal | None, str | None, int],
+) -> bool:
+    """Whether the price of a 1 kg or 1 l pack is confirmed without a printed unit price.
+
+    The leaflet leaves out the unit price when it equals the price, so a 1 kg or 1 l pack
+    needs another tie: its block laid out as the leaflet does (euro integer, then the one
+    name, no other price) and either a label stating the same unit (`EL LITRO` beside
+    «1 litro») or the second-unit refund right after it agreeing with the price
+    (`0 € ACUMULA ,22 … 20 %` for 1,09 €).
+    """
+    base_quantity, base_unit, pack_count = size
+    if base_quantity is None or base_unit not in ("kg", "l"):
+        return False
+    if base_quantity * max(pack_count, 1) != 1 or _UNIT_PRICE_RE.search(text):
+        return False
+    stripped = text.strip()
+    leading = _LEADING_PRICE_RE.match(stripped)
+    if leading is None or "€" in stripped[leading.end() :]:
+        return False
+    if any(_is_heading_word(word) for word in leading.group("lead").split()):
+        return False
+    if _LABEL_UNIT.get(label) == base_unit:
+        return True
+    refund = _REFUND_RE.match(after)
+    if refund is None:
+        return False
+    amount = Decimal(refund.group(1)) + Decimal(refund.group(2)) / Decimal(100)
+    expected = price * Decimal(refund.group(3)) / Decimal(100)
+    return abs(expected - amount) <= PRICE_STEP
 
 
 def _confirmed_unit_price(
