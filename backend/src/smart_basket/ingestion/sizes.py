@@ -186,7 +186,9 @@ _GRADE = re.compile(
     r"\bcalibre\s+\d+(?:\s*/\s*\d+)?"
     r"|\bintensidad\s+\d{1,2}\b"
     r"|(?<![\d/.,])(?![13]\s*/\s*[24]\b)\d+\s*/\s*\d+(?=\s*(?:kg|kilos?)\b)"
-    r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)",
+    r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)"
+    # `"langostino cocido 40-60 piezas/kg"`, `"carabinero 6-7 pzas/kg"`: pieces per kilo.
+    r"|(?<![\d.,-])\d+(?:\s*-\s*\d+)?\s*(?:piezas|pzas|pzs)\s*/\s*(?=kg\b|kilos?\b)",
     re.IGNORECASE,
 )
 # Half, a quarter or three quarters of a kilo or a litre (`"mantequilla rulo 1/2 kilo"`), which
@@ -238,12 +240,33 @@ _SIZE_THEN_PACK = re.compile(
     re.IGNORECASE,
 )
 _LOT_TAIL = re.compile(r"[+].*[0-9]")
+# El Corte Inglés writes the count of a pack in the name (`"Refresco pack 9 SPRITE"`) and the
+# size of each container in its packaging (`"latas | 33 cl"`). Compared with the other chains'
+# prices, the per-unit reading is the right one for 607 of 631 such packs (2026-12-09). It is not
+# taken when the packaging is the outer box (`"estuche | 120 g"`, `"caja | 140 g"`), when the
+# count is followed by more than a count of units or containers (`"pack 2 de 2 barritas"`,
+# `"pack 4x2"`, `"pack 2 medallones"`), or when the name gives a size of its own.
+_PACKAGING_SIZE = re.compile(
+    rf"^\s*(?P<container>[^|\d]+?)\s*\|\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
+    re.IGNORECASE,
+)
+_NAMED_PACK = re.compile(
+    rf"\b(?i:pack)\s+(?:(?i:de)\s+)?(?P<pack>\d{{1,2}})\b(?:\s+(?i:{_PACK_UNITS})\b\.?)?"
+    r"(?!\s*(?:[x×]|(?i:de)\b|[.,]?\d))(?:\s+(?P<noun>[a-záéíóúñ]+s)\b)?"
+)
+_CONTAINER_WORD = re.compile(rf"^(?:{_PACK_CONTAINERS}|envases|frascos|tarritos|vasos)$")
+_OUTER_PACKAGING = frozenset(
+    {"estuche", "estuches", "caja", "cajas", "paquete", "bandeja", "bolsa", "blister", "lote"}
+)
 _VOLUME_UNITS = ("l", "ml", "cl", "lt", "lts", "litro", "litros", "mililitros", "centilitros")
 _DIGIT = re.compile(r"\d")
 _INTEGER = re.compile(r"\d+")
 # A name that ends in its selling unit (`"rodaballo 1-2 el kilo"`, `"nuez calibre 32mm+ kilo"`,
-# `"tomate al peso."`) is priced per kilogram even when it carries other numbers.
-_BULK_TAIL = re.compile(r"(?:\bkilos?|\bal peso)\s*\.?\s*$", re.IGNORECASE)
+# `"tomate al peso."`, `"pimiento rojo kg"`) is priced per kilogram even when it carries other
+# numbers. A `kg` right after a number (`"naranja 3 kg"`) is the size of the package instead.
+_BULK_TAIL = re.compile(
+    r"(?:\bkilos?|\bal peso|(?<![\d.,/])(?<![\d.,]\s)\bkg)\s*\.?\s*$", re.IGNORECASE
+)
 
 
 def parse_size(
@@ -331,6 +354,19 @@ def parse_size(
 def _fraction_as_decimal(match: re.Match[str]) -> str:
     value = _FRACTIONS.get((match.group("num"), match.group("den")))
     return match.group(0) if value is None else f"{value} {match.group('unit')}"
+
+
+def sold_by_the_kilo(name: str) -> bool:
+    """Whether the name says the product is priced per kilogram and gives no other number.
+
+    `"Pimiento rojo kg"`, `"Ternera para asar Kg."`, `"Langostino cocido 40-60 piezas/kg"`: the
+    price is the one of a kilogram, whatever a piece weighs.
+    """
+    if not isinstance(name, str):
+        return False
+    text = _GRADE.sub(" ", unicodedata.normalize("NFC", name))
+    tail = _BULK_TAIL.search(text)
+    return tail is not None and not _DIGIT.search(text[: tail.start()])
 
 
 def has_weight_range(name: str) -> bool:
@@ -443,12 +479,41 @@ def size_text(chain_code: str, name: str, packaging: str | None) -> str:
 def read_size(
     chain_code: str, name: str, packaging: str | None
 ) -> tuple[Decimal | None, str | None, int]:
-    """The size of a product as its chain writes it: `parse_size` over the chain's size text."""
+    """The size of a product as its chain writes it: `parse_size` over the chain's size text.
+
+    A chain that writes the size in its packaging and the count of a pack in the name
+    (`NAME_AND_PACKAGING`) gives the size of each unit and that count.
+    """
+    if chain_code in NAME_AND_PACKAGING:
+        packed = _pack_of_packaging_size(name, packaging)
+        if packed is not None:
+            return packed
     return parse_size(size_text(chain_code, name, packaging))
+
+
+def _pack_of_packaging_size(name: str, packaging: str | None) -> tuple[Decimal, str, int] | None:
+    """`"Refresco pack 9 SPRITE"` with packaging `"latas | 33 cl"`: nine units of 33 cl."""
+    if not isinstance(name, str) or not packaging:
+        return None
+    sized = _PACKAGING_SIZE.search(unicodedata.normalize("NFC", packaging))
+    if sized is None or sized.group("container").strip().lower() in _OUTER_PACKAGING:
+        return None
+    text = unicodedata.normalize("NFC", name).replace("×", "x")
+    if _WEIGHT_ANYWHERE.search(_GRADE.sub(" ", text)) or _LOT_TAIL.search(text):
+        return None
+    packs = list(_NAMED_PACK.finditer(text))
+    if len(packs) != 1:
+        return None
+    noun = packs[0].group("noun")
+    if noun is not None and not _CONTAINER_WORD.match(noun.lower()):
+        return None
+    return _sized_pack(sized.group("qty"), sized.group("unit"), packs[0].group("pack"))
 
 
 def has_sized_pack(chain_code: str, name: str, packaging: str | None) -> bool:
     """Whether the product states a pack of units with their own weight or volume."""
+    if chain_code in NAME_AND_PACKAGING and _pack_of_packaging_size(name, packaging) is not None:
+        return True
     text = _GRADE.sub(" ", size_text(chain_code, name, packaging))
     text = unicodedata.normalize("NFC", text).replace("×", "x")
     return _pack_of_sized_units(text, unit_then_pack=False) is not None

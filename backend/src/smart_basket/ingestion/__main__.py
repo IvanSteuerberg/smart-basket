@@ -25,6 +25,7 @@ from smart_basket.ingestion.resize import (
     resize_count_sizes,
     resize_missing_sizes,
     resize_packs,
+    resize_sold_by_kilo,
     resize_weight_ranges,
 )
 from smart_basket.ingestion.store import IngestSetupError, ingest_catalog, log_ingest_summary
@@ -172,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         print(ranges.message())
         packs = resize_packs(settings.database_url, dry_run=args.resize_dry_run)
         print(packs.message())
+        kilos = resize_sold_by_kilo(settings.database_url, dry_run=args.resize_dry_run)
+        print(kilos.message())
         if not args.resize_dry_run:
             _sync_comparable_sizes(settings.database_url)
         return 0

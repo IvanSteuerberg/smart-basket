@@ -22,6 +22,7 @@ from smart_basket.ingestion.resize import (
     resize_count_sizes,
     resize_missing_sizes,
     resize_packs,
+    resize_sold_by_kilo,
     resize_weight_ranges,
 )
 
@@ -486,3 +487,43 @@ def test_resize_packs_dry_run_writes_nothing(db):
     assert summary.filled == {"lupa": 1}
     assert stored(db, "pepsi")[:3] == (D("0.3300"), "l", 1)
     assert "resize-packs (dry run): 1 read as a pack" in summary.message()
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_kilos_stores_a_product_priced_per_kilo_as_one_kilogram(db):
+    # The weight of one piece, from the chain's own field, divided a price per kilogram.
+    add_product(
+        db,
+        "pimiento",
+        "Pimiento rojo kg",
+        price="2.69",
+        price_per_unit="7.3297",
+        quantity="0.367",
+        unit="kg",
+    )
+    add_product(
+        db,
+        "langostino",
+        "Langostino cocido 40-60 piezas/kg",
+        price="9.95",
+        price_per_unit="0.1658",
+        quantity="60",
+        unit="ud",
+    )
+    # A size of its own in the name, and a product already stored as one kilogram.
+    add_product(db, "naranja", "Naranja malla 3 kg", price="3.69", quantity="3", unit="kg")
+    add_product(db, "puerro", "Puerros kg", price="2.69", quantity="1", unit="kg")
+
+    summary = resize_sold_by_kilo(db.url, dry_run=True)
+    assert summary.filled == {"lupa": 2}
+    assert stored(db, "pimiento")[:3] == (D("0.3670"), "kg", 1)
+    assert "resize-kilos (dry run): 2 stored as one kilogram" in summary.message()
+
+    resize_sold_by_kilo(db.url)
+
+    assert stored(db, "pimiento") == (D("1.0000"), "kg", 1, D("2.69"), D("2.6900"))
+    assert stored(db, "langostino") == (D("1.0000"), "kg", 1, D("9.95"), D("9.9500"))
+    assert stored(db, "naranja")[:3] == (D("3.0000"), "kg", 1)
+    assert stored(db, "puerro")[:3] == (D("1.0000"), "kg", 1)
+    assert resize_sold_by_kilo(db.url).filled == {}

@@ -26,7 +26,7 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
-from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.sizes import read_size
 
 BASE_URL = "https://www.elcorteingles.es"
 STORE_PREFIX = "/supermercado"
@@ -241,7 +241,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         return None
 
     packaging = _card_packaging(chunk)
-    base_quantity, base_unit, pack_count = parse_dia_size(f"{name} {packaging or ''}")
+    base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity = base_unit = None
     ppu: Decimal | None = None

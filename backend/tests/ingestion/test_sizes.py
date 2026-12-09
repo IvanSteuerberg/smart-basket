@@ -15,6 +15,7 @@ from smart_basket.ingestion.sizes import (
     product_measures,
     read_size,
     size_text,
+    sold_by_the_kilo,
 )
 
 
@@ -410,7 +411,32 @@ def test_a_grade_is_not_a_size(name, quantity, unit):
 
 
 def test_a_grade_alone_leaves_no_size():
-    assert parse_size("Langostino cocido 20/30 kg") == (None, None, 1)
+    assert parse_size("Langostino cocido 20/30") == (None, None, 1)
+    # Followed by its selling unit, it is priced per kilogram like `"30/40 kilo"`.
+    assert parse_size("Langostino cocido 20/30 kg") == (D("1.0000"), "kg", 1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Pimiento rojo kg",
+        "Ternera Para Asar Kg",
+        "Miel Granja San Francisco Kg.",
+        "Langostino cocido 40-60 piezas/kg",
+        "Carabinero 6-7 pzas/kg",
+    ],
+)
+def test_a_name_that_ends_in_kg_without_a_number_is_priced_per_kilo(name):
+    assert parse_size(name) == (D("1.0000"), "kg", 1)
+    assert sold_by_the_kilo(name)
+
+
+def test_a_kg_after_a_number_or_a_slash_is_no_selling_unit():
+    assert parse_size("Naranja malla 3 kg") == (D("3.0000"), "kg", 1)
+    assert not sold_by_the_kilo("Naranja malla 3 kg")
+    assert not sold_by_the_kilo("Sobaos 12 Unds Kilo")
+    assert not sold_by_the_kilo("Queso tierno 1/2 kg")
+    assert grade_numbers("Langostino cocido 40-60 piezas/kg") == {40, 60}
 
 
 @pytest.mark.parametrize(
@@ -457,3 +483,35 @@ def test_read_size_and_has_sized_pack_read_the_text_of_the_chain():
     assert has_sized_pack("alcampo", "Pepsi pack de 12 latas de 33 cl.", None)
     assert not has_sized_pack("alimerka", "Yogur natural 125 g. pack 4", None)
     assert not has_sized_pack("lupa", "Arroz redondo 1 kg", None)
+
+
+def test_read_size_takes_the_packaging_size_per_unit_of_a_named_pack():
+    eci = "elcorteingles"
+    sprite = "Refresco de lima limón con gas pack 9 SPRITE"
+    assert read_size(eci, sprite, "latas | 33 cl") == (D("0.33"), "l", 9)
+    assert has_sized_pack(eci, sprite, "latas | 33 cl")
+    actimel = "L. Casei con multifrutas sin gluten pack 6 DANONE ACTIMEL"
+    assert read_size(eci, actimel, "unidades | 100 g") == (D("0.1"), "kg", 6)
+    beer = "Cerveza rubia pack 6 latas MAHOU"
+    assert read_size(eci, beer, "latas | 33 cl") == (D("0.33"), "l", 6)
+    tuna = "Atún claro en aceite pack 3 EL CORTE INGLES"
+    assert read_size(eci, tuna, "lata | 60 g neto escurrido") == (D("0.06"), "kg", 3)
+    # Other chains, and a product without a pack in its name, keep the reading they had.
+    assert read_size("dia", sprite, "latas | 33 cl") == (D("1"), "ud", 9)
+    assert read_size(eci, "Tomate frito EL CORTE INGLES", "envase | 400 g") == (D("0.4"), "kg", 1)
+
+
+def test_read_size_keeps_the_packaging_size_whole_when_it_is_the_box_or_the_name_says_more():
+    eci = "elcorteingles"
+    # The outer box: its size is the one of the whole pack.
+    assert read_size(eci, "Barritas de chocolate pack 3 KINDER BUENO", "estuche | 117 g")[2] == 1
+    assert read_size(eci, "Palitos de pan pack 4 tarrinas LA", "caja | 140 g")[2] == 1
+    # More than a count of units after the pack.
+    assert read_size(eci, "Barritas pack 2 de 2 barritas KINDER", "envase | 129 g")[2] == 1
+    assert read_size(eci, "Foie de Canard pack 2 medallones ZUBIA", "envase | 40 g")[2] == 1
+    assert read_size(eci, "Huevos pack 3 unidades x2 KINDER", "envase | 120 g")[2] == 1
+    assert read_size(eci, "Tortitas de arroz pack 4x2 unidades", "envase | 130,4 g")[2] == 1
+    # The name gives a size of its own, or adds a lot to the pack.
+    assert read_size(eci, "Guinas pack 2 raciones de 100 g", "bandeja | 200 g")[2] != 2
+    assert read_size(eci, "Paté de pato pack 2 +33% gratis MARTIKO", "envases | 100 g")[2] == 1
+    assert not has_sized_pack(eci, "Foie de Canard pack 2 medallones ZUBIA", "envase | 40 g")
