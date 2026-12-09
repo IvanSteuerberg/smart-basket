@@ -21,6 +21,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
+from smart_basket.ingestion.sizes import sold_by_the_kilo
 from smart_basket.optimizer.models import BaseUnit, Line, LinePreferences, Product, Unit
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
@@ -611,19 +612,21 @@ def _default_quantity(
     two in its place, unless they are loose pieces of half the usual quantity or less.
     A pack is what the shopper takes from the shelf: three tins of 80 g are one pack of
     240 g, so the tin alone is not the usual purchase.
-    Products sized only by count say nothing about the weight and are left out.
+    Products sized only by count say nothing about the weight and are left out, and so are the
+    ones sold loose by the kilo (`"Pepino kg"`, `"Plátano de Canarias kilo"`): their kilogram is
+    the unit of the price, not a pack, unless nothing else on sale says what the usual pack is.
     """
     if category.default_quantity is not None:
         return category.default_quantity
     if item.unit is not Unit.UD or category.base_unit not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
-    sizes = sorted(
-        {
-            row["product_id"]: product.net_quantity
-            for row, product in rows
-            if product.base_unit.value == category.base_unit
-        }.values()
-    )
+    weighed = {
+        row["product_id"]: (product.net_quantity, sold_by_the_kilo(row["name"]))
+        for row, product in rows
+        if product.base_unit.value == category.base_unit
+    }
+    packed = [size for size, loose in weighed.values() if not loose]
+    sizes = sorted(packed or [size for size, _ in weighed.values()])
     if not sizes:
         return None
     # The lower median is one of the sizes actually on sale when the count is even.
