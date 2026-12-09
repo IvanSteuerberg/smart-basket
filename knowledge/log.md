@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+* **Update** Data-source viability (E.Leclerc row): the leaflet reader keeps a block only when one euro price, one size in a name that reads as one product and the printed kilo or litre price agree within 2 %; the OCR text has no reading order, so toys, appliances, lots and refund banners are left out. Over the six saved leaflets 189 of 681 blocks are kept; a live crawl on 2026-12-09 left 92 E.Leclerc products on sale (none of them leaflet text), 90 of them waiting for a canonical. R7 of plan I21 measured for the first time: 42 of 42 lines of the author's real lists (kept outside the repository) lead to a canonical sold by 3 or more chains, the narrowest at 5; R6 reports 0 of the 82 new products assigned without review, which is the entry path still to build.
 * **Update** Decision 0030 is now stable, after the author's review; its index line names the refuter step.
 * **Create** Decision 0030 (a canonical listed under sibling leaves as well as its own, draft) and list it in the index — Iteration 21, night of 2026-12-09, local commits on `feat/i21-catalogo-comparable`:
   * Search: a category emptied by a regroup or a merge, or a created leaf that never held a canonical, no longer appears in the category search (`hidden_category_ids`); the lexicon cache is rebuilt when a regroup or a merge changes the catalog.
