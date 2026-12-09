@@ -19,7 +19,11 @@ from rapidfuzz import fuzz
 from sqlalchemy import Row, bindparam, text
 from sqlalchemy.orm import Session
 
-from smart_basket.api.lexicon_cache import preprocessor_for, search_forms_for
+from smart_basket.api.lexicon_cache import (
+    hidden_categories_for,
+    preprocessor_for,
+    search_forms_for,
+)
 from smart_basket.api.products import _unit_price
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
@@ -202,14 +206,18 @@ def _match_tier(query: str, forms: Sequence[str]) -> int:
 @router.get("/search", response_model=SearchResponse)
 def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     """Categories whose forms or name resemble `q`: exact and prefix matches first, then
-    leaves before groups and by name."""
+    leaves before groups and by name. A category a regroup or a merge emptied, or one never
+    filled, is left out: nothing would be found under it (`hidden_category_ids`)."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
     rows = _category_rows(session)
     by_id = {row.id: row for row in rows}
     with_children = {row.parent_id for row in rows}
     folded = search_forms_for(session)
+    hidden = hidden_categories_for(session)
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
+        if row.id in hidden:
+            continue
         forms = folded.get(row.id, (fold(row.name),))
         score = max(fuzz.WRatio(query, form) for form in forms if form)
         if score >= SEARCH_MIN_SCORE:

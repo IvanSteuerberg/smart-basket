@@ -16,12 +16,13 @@ from sqlalchemy.orm import Session
 
 from smart_basket.preprocessor import Preprocessor
 from smart_basket.preprocessor.text import fold
-from smart_basket.vocabulary import build_lexicon
+from smart_basket.vocabulary import build_lexicon, hidden_category_ids
 
 CHECK_INTERVAL_SECONDS = 60.0
 
 #: Content hashes as well as counts: a renamed category, changed forms or `is_vague`, or an
-#: edited brand must refresh the lexicon even when no row was added or removed.
+#: edited brand must refresh the lexicon even when no row was added or removed. A regroup, its
+#: undo or a merge can empty a category (`build_lexicon`), so they refresh it too.
 _FINGERPRINT_SQL = text(
     "select (select count(*) from category) as categories,"
     " (select coalesce(md5(string_agg("
@@ -31,18 +32,21 @@ _FINGERPRINT_SQL = text(
     " (select coalesce(md5(string_agg("
     "    name || '|' || is_private_label::text || '|' || array_to_string(aliases, ';')"
     " || '|' || coalesce(implies_category, '') || '|' || match_name::text, ',' order by id)), '')"
-    " from brand) as brands_hash"
+    " from brand) as brands_hash,"
+    " (select count(*) || ':' || coalesce(max(id), 0) || ':' || count(undone_at)"
+    "  from canonical_regroup) || '/'"
+    " || (select count(*) from canonical_product where merged_into is not null) as regroups"
 )
 
 #: Folded name and forms of every category, computed when the lexicon is rebuilt.
 _CATEGORY_FORMS_SQL = text("select id, name, forms from category")
 
-Fingerprint = tuple[int, str, int, str]
+Fingerprint = tuple[int, str, int, str, str]
 
 
 def _fingerprint(session: Session) -> Fingerprint:
     row = session.execute(_FINGERPRINT_SQL).one()
-    return (row.categories, row.categories_hash, row.brands, row.brands_hash)
+    return (row.categories, row.categories_hash, row.brands, row.brands_hash, row.regroups)
 
 
 def _category_forms(session: Session) -> dict[int, tuple[str, ...]]:
@@ -67,6 +71,7 @@ class LexiconCache:
         self._fingerprint: Fingerprint | None = None
         self._checked = 0.0
         self._forms: dict[int, tuple[str, ...]] | None = None
+        self._hidden: frozenset[int] = frozenset()
         self._forms_fingerprint: Fingerprint | None = None
         self._forms_checked = 0.0
 
@@ -92,9 +97,16 @@ class LexiconCache:
             fingerprint = _fingerprint(session)
             if self._forms is None or fingerprint != self._forms_fingerprint:
                 self._forms = _category_forms(session)
+                self._hidden = hidden_category_ids(session)
                 self._forms_fingerprint = fingerprint
             self._forms_checked = now
             return self._forms
+
+    def hidden_categories(self, session: Session) -> frozenset[int]:
+        """Categories the search leaves out (`hidden_category_ids`), refreshed with the forms."""
+        self.search_forms(session)
+        with self._lock:
+            return self._hidden
 
     def reset(self) -> None:
         """Forget the cached preprocessor; tests call it between databases."""
@@ -103,6 +115,7 @@ class LexiconCache:
             self._fingerprint = None
             self._checked = 0.0
             self._forms = None
+            self._hidden = frozenset()
             self._forms_fingerprint = None
             self._forms_checked = 0.0
 
@@ -118,3 +131,8 @@ def preprocessor_for(session: Session) -> Preprocessor:
 def search_forms_for(session: Session) -> dict[int, tuple[str, ...]]:
     """The process-wide folded category forms, built from `session`'s catalog on first use."""
     return default_cache.search_forms(session)
+
+
+def hidden_categories_for(session: Session) -> frozenset[int]:
+    """The process-wide categories the search leaves out, refreshed with the forms."""
+    return default_cache.hidden_categories(session)

@@ -27,37 +27,46 @@ from smart_basket.seed import DEFAULT_DATA_DIR
 #: General Spanish variants shipped with the seed; they are not personal vocabulary.
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 
+#: Emptied: a regroup moved canonicals out of it, or one of its canonicals was merged into one
+#: outside it, and no product on sale is left under it. A category that never held a canonical
+#: is not emptied, and neither is one whose products are only off sale today.
+_EMPTIED = (
+    "(not c.is_vague "
+    " and (exists (select 1 from canonical_regroup_canonical h "
+    "              where h.old_category_id = c.id) "
+    "      or exists (select 1 from category_closure cc "
+    "                 join canonical_product gone on gone.category_id = cc.descendant_id "
+    "                 join canonical_product target on target.id = gone.merged_into "
+    "                 where cc.ancestor_id = c.id and not exists ("
+    "                   select 1 from category_closure inside "
+    "                   where inside.ancestor_id = c.id "
+    "                     and inside.descendant_id = target.category_id))) "
+    " and not exists (select 1 from category_closure cc "
+    "                 join canonical_product cp on cp.category_id = cc.descendant_id "
+    "                   and cp.merged_into is null "
+    "                 join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "                 where cc.ancestor_id = c.id))"
+)
+
+#: Never filled: a leaf the catalog agent proposed that no canonical ever lived under.
+_NEVER_FILLED = (
+    "(exists (select 1 from catalog_leaf_proposal lp "
+    "         where lp.category_key = c.key and lp.status = 'applied') "
+    " and not exists (select 1 from category_closure cc "
+    "                 join canonical_product cp on cp.category_id = cc.descendant_id "
+    "                 where cc.ancestor_id = c.id))"
+)
+
 _CATEGORIES_SQL = text(
     "select c.key, c.name, c.forms, c.base_unit, c.default_quantity, c.is_vague, "
     "  (select ancestor.key from category_closure cc "
     "   join category ancestor on ancestor.id = cc.ancestor_id "
     "   where cc.descendant_id = c.id order by cc.depth desc limit 1) as root_key, "
-    # Emptied: a regroup moved canonicals out of it, or one of its canonicals was merged into
-    # one outside it, and no product on sale is left under it. A category that never held a
-    # canonical is not emptied, and neither is one whose products are only off sale today.
-    "  (not c.is_vague "
-    "   and (exists (select 1 from canonical_regroup_canonical h "
-    "                where h.old_category_id = c.id) "
-    "        or exists (select 1 from category_closure cc "
-    "                   join canonical_product gone on gone.category_id = cc.descendant_id "
-    "                   join canonical_product target on target.id = gone.merged_into "
-    "                   where cc.ancestor_id = c.id and not exists ("
-    "                     select 1 from category_closure inside "
-    "                     where inside.ancestor_id = c.id "
-    "                       and inside.descendant_id = target.category_id))) "
-    "   and not exists (select 1 from category_closure cc "
-    "                   join canonical_product cp on cp.category_id = cc.descendant_id "
-    "                     and cp.merged_into is null "
-    "                   join chain_product p on p.canonical_id = cp.id and p.is_active "
-    "                   where cc.ancestor_id = c.id)) as emptied, "
-    # Never filled: a leaf the catalog agent proposed that no canonical ever lived under.
-    "  (exists (select 1 from catalog_leaf_proposal lp "
-    "           where lp.category_key = c.key and lp.status = 'applied') "
-    "   and not exists (select 1 from category_closure cc "
-    "                   join canonical_product cp on cp.category_id = cc.descendant_id "
-    "                   where cc.ancestor_id = c.id)) as never_filled "
+    f"  {_EMPTIED} as emptied, {_NEVER_FILLED} as never_filled "
     "from category c where cardinality(c.forms) > 0 order by c.key"
 )
+
+_HIDDEN_SQL = text(f"select c.id from category c where {_EMPTIED} or {_NEVER_FILLED}")
 
 _BRANDS_SQL = text(
     "select id, name, is_private_label, aliases, implies_category, match_name "
@@ -119,6 +128,16 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
         for row in session.execute(_BRANDS_SQL)
     ]
     return InMemoryLexicon(generic, brands, _load_variants())
+
+
+def hidden_category_ids(session: Session) -> frozenset[int]:
+    """Categories with nothing to offer: emptied by a regroup or a merge, or never filled.
+
+    The same rules `build_lexicon` applies to its terms, for every category with forms or not:
+    the category search leaves them out, so «atún en lata» no longer offers a leaf whose tuna
+    a regroup moved to «Atún».
+    """
+    return frozenset(session.execute(_HIDDEN_SQL).scalars())
 
 
 def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:

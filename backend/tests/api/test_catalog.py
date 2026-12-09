@@ -5,7 +5,7 @@ import os
 import pytest
 from sqlalchemy import text
 
-from smart_basket.api.lexicon_cache import LexiconCache
+from smart_basket.api.lexicon_cache import LexiconCache, default_cache
 from tests.api.conftest import FakeClock
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -157,6 +157,47 @@ def test_search_marks_the_leaves_with_shades(client, session):
     flags = {result["key"]: result["exact_only"] for result in results}
     assert flags["pan_molde"] is True
     assert flags["pan"] is False
+
+
+_CANONICAL = text(
+    "insert into canonical_product (category_id, name, variant_key, base_unit) "
+    "select id, :name, '', base_unit from category where key = :key returning id"
+)
+
+
+def _merge_grape_into_apple(session) -> None:
+    """«Uva» held a canonical that a merge took to «Manzana»: nothing is left under «Uva»."""
+    grape = session.execute(_CANONICAL, {"name": "Uva blanca", "key": "uva"}).scalar_one()
+    apple = session.execute(_CANONICAL, {"name": "Fruta", "key": "manzana"}).scalar_one()
+    session.execute(
+        text("update canonical_product set merged_into = :apple where id = :grape"),
+        {"apple": apple, "grape": grape},
+    )
+    session.flush()
+
+
+def test_search_leaves_out_an_emptied_category(client, session):
+    results = client.get("/api/search", params={"q": "uva"}).json()["results"]
+    assert "uva" in [result["key"] for result in results]
+    default_cache.reset()
+    _merge_grape_into_apple(session)
+
+    results = client.get("/api/search", params={"q": "uva"}).json()["results"]
+    assert "uva" not in [result["key"] for result in results]
+    # «Pera» never held a canonical: the catalog may not be ingested yet, so it stays.
+    results = client.get("/api/search", params={"q": "pera"}).json()["results"]
+    assert results[0]["key"] == "pera"
+
+
+def test_a_merge_refreshes_the_hidden_categories(session):
+    clock = FakeClock()
+    cache = LexiconCache(check_interval=60.0, clock=clock)
+    grape = session.execute(text("select id from category where key = 'uva'")).scalar_one()
+    assert grape not in cache.hidden_categories(session)
+
+    _merge_grape_into_apple(session)
+    clock.now += 61.0
+    assert grape in cache.hidden_categories(session)
 
 
 def test_search_needs_two_characters_once_stripped(client):
