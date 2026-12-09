@@ -227,7 +227,7 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     filled, is left out: nothing would be found under it (`hidden_category_ids`). So is one that
     held canonicals and lists nothing on sale today, its own or linked: it comes back with its
     products. A category that never held a canonical stays, so a catalog not yet ingested is
-    still searchable."""
+    still searchable, and so does a vague node («Pollo»): what it offers is its options."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
     rows = _category_rows(session)
     by_id = {row.id: row for row in rows}
@@ -236,7 +236,7 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     hidden = hidden_categories_for(session)
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
-        if row.id in hidden or (row.held and not row.listed):
+        if row.id in hidden or (row.held and not row.listed and not row.is_vague):
             continue
         forms = folded.get(row.id, (fold(row.name),))
         score = max(fuzz.WRatio(query, form) for form in forms if form)

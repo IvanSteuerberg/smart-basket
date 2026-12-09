@@ -216,6 +216,19 @@ def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session
     assert keys()[0] == "pan_molde"
 
 
+def test_search_keeps_a_vague_node_that_lists_nothing_itself(client, session):
+    # «Yogures» held a canonical once; what it offers is its options, not products of its own.
+    session.execute(
+        text(
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "select id, 'Yogur suelto', '', 'ud' from category where key = 'yogures'"
+        )
+    )
+    session.flush()
+    results = client.get("/api/search", params={"q": "yogurt"}).json()["results"]
+    assert "yogures" in [result["key"] for result in results]
+
+
 def test_a_merge_refreshes_the_hidden_categories(session):
     clock = FakeClock()
     cache = LexiconCache(check_interval=60.0, clock=clock)
