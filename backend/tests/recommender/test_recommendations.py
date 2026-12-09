@@ -404,6 +404,29 @@ def test_product_of_another_dimension_is_not_offered(world):
     assert body["total_cost"] == "0.95"
 
 
+def test_a_leaf_compares_by_the_measure_its_products_are_sold_in(world):
+    # The leaf says kilos, but its milk is sold by the litre: the line compares litres and
+    # does not fall back on the one powdered milk.
+    world.connection.execute(text("update category set base_unit = 'kg' where key = 'leche'"))
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Leche semidesnatada Hacendado"
+    assert body["total_cost"] == "0.95"
+
+
+def test_a_line_that_states_a_measure_keeps_it(world):
+    # «Leche en polvo, 900 g» asks for mass: the powder is the one product that can take it.
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche", "leche", "900", "g", accept="any")]),
+    ).json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Leche en polvo desnatada"
+
+
 def test_counted_line_of_a_weighed_leaf_picks_by_price_per_kilo(world):
     body = world.client.post(
         "/api/recommendations",

@@ -193,6 +193,8 @@ def add_option_product(
     base_unit: str,
     price: str,
     image_url: str,
+    chain: str = "mercadona",
+    pack_count: int = 1,
 ) -> None:
     """A priced synthetic product in a seeded leaf, matched to a canonical product."""
     category_id = session.execute(
@@ -208,24 +210,27 @@ def add_option_product(
     product_id = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, base_quantity, base_unit,"
-            " canonical_id, match_method, match_confidence, image_url)"
-            " select c.id, :sku, :name, :quantity, :unit, :canonical, 'rule', 1.0, :image"
-            " from chain c where c.code = 'mercadona' returning id"
+            " pack_count, canonical_id, match_method, match_confidence, image_url)"
+            " select c.id, :sku, :name, :quantity, :unit, :pack, :canonical, 'rule', 1.0, :image"
+            " from chain c where c.code = :chain returning id"
         ),
         {
             "sku": sku,
             "name": f"Producto {sku}",
             "quantity": Decimal(base_quantity),
             "unit": base_unit,
+            "pack": pack_count,
             "canonical": canonical_id,
             "image": image_url,
+            "chain": chain,
         },
     ).scalar_one()
     zone_id = session.execute(
         text(
             "select z.id from zone z join chain c on c.id = z.chain_id"
-            " where c.code = 'mercadona' order by z.id limit 1"
-        )
+            " where c.code = :chain order by z.id limit 1"
+        ),
+        {"chain": chain},
     ).scalar_one()
     session.execute(
         text(
@@ -306,6 +311,50 @@ def test_a_vague_category_offers_its_option_leaves_with_the_cheapest_price(clien
         ("pollo_entero", "Pollo entero y troceado", "3", "kg"),
     ]
     assert item["options"][0]["image_url"] == "https://example.test/pechuga.jpg"
+
+
+def test_an_option_price_keeps_to_the_measure_most_chains_sell(client, session):
+    # Mayonnaise in jars by the kilo at one chain, in bottles by the litre at two: the price
+    # per litre is the one shown, and a two-pack counts both bottles.
+    common = {"image_url": "https://example.test/mayonesa.jpg"}
+    add_option_product(
+        session,
+        "mayonesa",
+        sku="MAYO1",
+        base_quantity="0.45",
+        base_unit="kg",
+        price="0.90",
+        **common,
+    )
+    add_option_product(
+        session,
+        "mayonesa",
+        sku="MAYO2",
+        base_quantity="0.5",
+        base_unit="l",
+        price="3.00",
+        chain="dia",
+        pack_count=2,
+        **common,
+    )
+    add_option_product(
+        session,
+        "mayonesa",
+        sku="MAYO3",
+        base_quantity="0.5",
+        base_unit="l",
+        price="2.00",
+        chain="carrefour",
+        **common,
+    )
+    session.commit()
+
+    with_provider(client, FakeProvider())
+    body = client.post("/api/interpret", json={"text": "salsa"}).json()
+
+    (item,) = body["items"]
+    (mayonesa,) = [o for o in item["options"] if o["category_key"] == "mayonesa"]
+    assert (mayonesa["from_unit_price"], mayonesa["base_unit"]) == ("3", "l")
 
 
 def test_a_vague_node_without_an_option_list_offers_its_priced_children(client, session):

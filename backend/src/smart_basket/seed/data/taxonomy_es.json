@@ -2683,7 +2683,7 @@
       {
        "key": "leche_polvo",
        "name": "Leche en polvo",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -3702,7 +3702,7 @@
       {
        "key": "vainilla_reposteria",
        "name": "Aroma y azúcar vainillado",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "aroma de vainilla",
         "azúcar vainillado"
@@ -3730,7 +3730,7 @@
       {
        "key": "siropes_toppings",
        "name": "Siropes y coberturas",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "topping",
         "sirope de chocolate",
@@ -3819,7 +3819,7 @@
       {
        "key": "alino_aceite_perejil_ajo",
        "name": "Aliño de aceite con perejil y ajo",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "aceite con ajo y perejil",
         "aliño de aceite con perejil y ajo"
@@ -3899,7 +3899,7 @@
       {
        "key": "crema_balsamica",
        "name": "Crema y reduccion balsamica",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "crema balsamica",
         "crema de vinagre balsamico",
@@ -4053,7 +4053,7 @@
       {
        "key": "mayonesa",
        "name": "Mayonesa",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "mayonesa",
         "mahonesa"
@@ -4062,7 +4062,7 @@
       {
        "key": "salsa_cocktail",
        "name": "Salsa cocktail",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "salsa cocktail",
         "salsa cóctel",
@@ -4089,7 +4089,7 @@
       {
        "key": "allioli",
        "name": "Allioli",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "allioli",
         "alioli"
@@ -4127,7 +4127,7 @@
       {
        "key": "salsa_ensalada",
        "name": "Salsas para ensalada",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "aderezo ensalada",
         "salsa césar",
@@ -4157,7 +4157,7 @@
       {
        "key": "bechamel",
        "name": "Bechamel",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "bechamel",
         "salsa bechamel"
@@ -4166,7 +4166,7 @@
       {
        "key": "salsa_oriental",
        "name": "Salsas orientales",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "salsa agridulce",
         "salsa teriyaki"
@@ -4184,7 +4184,7 @@
       {
        "key": "salsa_soja",
        "name": "Salsa de soja",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "salsa de soja"
        ]
@@ -4768,7 +4768,7 @@
       {
        "key": "crema_pure",
        "name": "Cremas y puré",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "crema de verduras",
         "puré de patata",
@@ -5681,7 +5681,7 @@
       {
        "key": "cereales_solubles",
        "name": "Cereales solubles y achicoria",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "achicoria",
         "cereales solubles",
@@ -5885,7 +5885,7 @@
       {
        "key": "te_soluble",
        "name": "Té soluble",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "té en polvo",
         "té instantáneo",
@@ -6873,7 +6873,7 @@
       {
        "key": "helado_tarrina",
        "name": "Helado en tarrina",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "tarrina de helado",
         "helado de tarrina",
@@ -7747,7 +7747,7 @@
       {
        "key": "jabon_pastilla",
        "name": "Jabon de manos en pastilla",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "jabon en pastilla",
         "pastilla de jabon"
@@ -9001,7 +9001,7 @@
       {
        "key": "perfumador_ropa",
        "name": "Perfumador de ropa",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "intensificador de fragancia",
         "perfumador de ropa",
@@ -9078,7 +9078,7 @@
       {
        "key": "sosa_caustica",
        "name": "Sosa cáustica",
-       "base_unit": "l",
+       "base_unit": "kg",
        "forms": [
         "sosa cáustica"
        ]

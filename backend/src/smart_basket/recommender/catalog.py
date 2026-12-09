@@ -358,7 +358,16 @@ def _generic_entry(
     # Words beyond the category (and the variants) narrow the canonicals the same way.
     item_rows = _with_line_words(item_rows, _content_words(item, category, brands))
     canonical_id = -(index + 1)
-    chosen = _candidates(item_rows, item, brands, category.base_unit, canonical_id)
+    chosen = _candidates(item_rows, item, brands, None, canonical_id)
+    measure = _line_measure(item, category.base_unit, chosen)
+    if measure is not None:
+        chosen = [
+            (row, product)
+            for row, product in chosen
+            if _DIMENSIONS.get(product.base_unit.value) in (None, _DIMENSIONS[measure])
+        ]
+    # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
+    usual = category.default_quantity if measure in (None, category.base_unit) else None
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
     line = Line(
         line_id=str(index),
@@ -366,9 +375,9 @@ def _generic_entry(
         quantity=item.quantity,
         unit=item.unit,
         preferences=LinePreferences(private_label_ok=item.private_label_ok),
-        default_quantity=_default_quantity(item, category, chosen),
+        default_quantity=_default_quantity(item, usual, measure, chosen),
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
-        default_is_pack=category.default_quantity is None,
+        default_is_pack=usual is None,
     )
     return CatalogEntry(
         index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
@@ -599,9 +608,42 @@ def _product(
     )
 
 
+def _line_measure(
+    item: Item,
+    category_unit: str | None,
+    rows: Sequence[tuple[Mapping[str, Any], Product]],
+) -> str | None:
+    """The measure a generic line compares its products by: `kg`, `l`, or None for any.
+
+    A line that states a measure (`500 g`, `1 l`) keeps it. Otherwise a leaf sold by weight or
+    volume takes the measure most chains sell its products in (then the one most products use,
+    then its own): sauces, ice creams or soy sauce come in grams at some chains and millilitres
+    at others, and the leaf's unit must not leave a line without the products on sale. A leaf
+    counted in units mixes nothing and keeps every product, as the optimizer picks per store.
+    """
+    if item.unit is not Unit.UD:
+        return "kg" if _DIMENSIONS[item.unit.value] == "mass" else "l"
+    if category_unit not in ("kg", "l"):
+        return None
+    chains: dict[str, set[int]] = {"kg": set(), "l": set()}
+    products: dict[str, set[int]] = {"kg": set(), "l": set()}
+    for row, product in rows:
+        dimension = _DIMENSIONS.get(product.base_unit.value)
+        if dimension is None:
+            continue
+        measure = "kg" if dimension == "mass" else "l"
+        chains[measure].add(row["chain_id"])
+        products[measure].add(row["product_id"])
+    return max(
+        ("kg", "l"),
+        key=lambda m: (len(chains[m]), len(products[m]), m == category_unit),
+    )
+
+
 def _default_quantity(
     item: Item,
-    category: CategoryInfo,
+    usual: Decimal | None,
+    measure: str | None,
     rows: Sequence[tuple[Mapping[str, Any], Product]],
 ) -> Decimal | None:
     """The leaf's usual quantity, or the median pack for a counted line of a weighed leaf.
@@ -616,14 +658,14 @@ def _default_quantity(
     ones sold loose by the kilo (`"Pepino kg"`, `"Plátano de Canarias kilo"`): their kilogram is
     the unit of the price, not a pack, unless nothing else on sale says what the usual pack is.
     """
-    if category.default_quantity is not None:
-        return category.default_quantity
-    if item.unit is not Unit.UD or category.base_unit not in (BaseUnit.KG.value, BaseUnit.L.value):
+    if usual is not None:
+        return usual
+    if item.unit is not Unit.UD or measure not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
     weighed = {
         row["product_id"]: (product.net_quantity, sold_by_the_kilo(row["name"]))
         for row, product in rows
-        if product.base_unit.value == category.base_unit
+        if product.base_unit.value == measure
     }
     packed = [size for size, loose in weighed.values() if not loose]
     sizes = sorted(packed or [size for size, _ in weighed.values()])

@@ -432,7 +432,12 @@ def _child_counts(session: Session, parent_ids: Sequence[int]) -> dict[int, list
 
 
 def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]]:
-    """Cheapest priced product per category (and descendants): unit price, photo and base unit."""
+    """Cheapest priced product per category (and descendants): unit price, photo and base unit.
+
+    Prices per kilo, per litre and per unit do not compare: the cheapest is taken among the
+    products in the unit most chains sell the category in (then the one most products use,
+    then the category's own), and that unit labels the price, as on a canonical's card.
+    """
     if not keys:
         return {}
     rows = session.execute(
@@ -440,8 +445,8 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
             """
             select opt.key as option_key, opt.name as option_name,
                    opt.base_unit as option_base_unit,
-                   cp.id as product_id, cp.name, cp.base_quantity, cp.base_unit,
-                   cp.image_url, pc.price
+                   cp.id as product_id, cp.chain_id, cp.name, cp.base_quantity, cp.base_unit,
+                   cp.pack_count, cp.image_url, pc.price
             from category opt
             join category_closure cl on cl.ancestor_id = opt.id
             join (
@@ -461,26 +466,43 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
-    best: dict[str, dict[str, Any]] = {}
+    priced: dict[str, list[tuple[Row, str]]] = defaultdict(list)
     for row in rows:
-        price = _unit_price(row["price"], row["base_quantity"], row["base_unit"])
-        if price is None:
-            continue
-        candidate = {
-            "price": Decimal(price),
-            "product_id": row["product_id"],
-            "image_url": row["image_url"],
-            "base_unit": row["option_base_unit"] or row["base_unit"],
-            "name": row["option_name"],
-            "from_unit_price": price,
-        }
-        current = best.get(row["option_key"])
-        if current is None or (candidate["price"], candidate["product_id"]) < (
-            current["price"],
-            current["product_id"],
-        ):
-            best[row["option_key"]] = candidate
+        price = _unit_price(row["price"], row["base_quantity"], row["base_unit"], row["pack_count"])
+        if price is not None and row["base_unit"] is not None:
+            priced[row["option_key"]].append((row, price))
+    best: dict[str, dict[str, Any]] = {}
+    for key, options in priced.items():
+        unit = _prevailing_unit(options)
+        for row, price in options:
+            if row["base_unit"] != unit:
+                continue
+            candidate = {
+                "price": Decimal(price),
+                "product_id": row["product_id"],
+                "image_url": row["image_url"],
+                "base_unit": unit,
+                "name": row["option_name"],
+                "from_unit_price": price,
+            }
+            current = best.get(key)
+            if current is None or (candidate["price"], candidate["product_id"]) < (
+                current["price"],
+                current["product_id"],
+            ):
+                best[key] = candidate
     return best
+
+
+def _prevailing_unit(options: Sequence[tuple[Row, str]]) -> str:
+    """The unit most chains sell these products in, then most products, then the category's."""
+    chains: dict[str, set[int]] = defaultdict(set)
+    products: dict[str, set[int]] = defaultdict(set)
+    for row, _ in options:
+        chains[row["base_unit"]].add(row["chain_id"])
+        products[row["base_unit"]].add(row["product_id"])
+    own = options[0][0]["option_base_unit"]
+    return max(chains, key=lambda unit: (len(chains[unit]), len(products[unit]), unit == own, unit))
 
 
 def _category_options(session: Session, keys: set[str]) -> dict[str, list[OptionOut]]:
