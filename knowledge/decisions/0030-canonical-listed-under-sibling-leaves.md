@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision
 title: "0030 A canonical listed under sibling leaves as well as its own"
-description: A canonical keeps one leaf but can also be listed under sibling leaves whose name it fulfils («Queso gouda en lonchas» in «Queso gouda» and in «Queso en lonchas»); a name rule proposes the candidates, two judges and Opus accept them, and a coverage check counts what has no verdict yet.
+description: A canonical keeps one leaf but can also be listed under sibling leaves whose name it fulfils («Queso gouda en lonchas» in «Queso gouda» and in «Queso en lonchas»); a name rule proposes the candidates, two judges screen them, Opus decides, and a coverage check counts what has no verdict yet.
 tags: [decision, catalog, taxonomy, search, recommender]
 status: draft
 generated:
@@ -28,7 +28,7 @@ A rule over the live catalog shows the size: 553 leaves with canonicals name two
 
 1. **A canonical keeps one leaf and can be linked to sibling leaves** (migration `0020`, table `canonical_category_link`). A link with `accepted` true lists the canonical under that leaf too: the product and canonical listings, the leaf counts of the catalog tree, a search that names the leaf and the generic shopping lines of the leaf and of the categories above it. A promotion on a category still reaches only its own subtree.
 2. **A name rule proposes the candidates** (`smart_basket.matching.links`). A leaf whose folded name says two content words or more, and holds canonicals, takes as candidates the canonicals of its sibling leaves whose name says all of them, with plural and gender folded. A leaf that names alternatives («curado y semicurado») proposes nothing.
-3. **Two judges of different models and a stricter Opus check accept a candidate.** The criterion: the canonical is what the leaf names, and someone who writes that name on a list without more detail would be well served by it. Any other outcome turns the candidate down. Turned-down candidates are stored with `accepted` false, so they are not asked again.
+3. **Two judges of different models and a stricter Opus check accept a candidate.** The criterion: the canonical is what the leaf names, and someone who writes that name on a list without more detail would be well served by it. Opus decides every candidate at least one judge accepts: one of every seven candidates the judges split on was plainly right («Salsa mexicana de queso» for «Salsa de queso»), so a split alone does not turn it down. A candidate both judges turn down, or Opus turns down, is turned down. Turned-down candidates are stored with `accepted` false, so they are not asked again.
 4. **A coverage check counts the candidates without a verdict** (`smart-basket-catalog-agent links-check`). It gives the products a leaf may still miss; new products bring new candidates, and the check tells when to judge again.
 5. **A union across sibling leaves keeps the other leaf listing the survivor.** When twin canonicals of two sibling leaves are joined, the survivor stays in the leaf of the canonical with the most products and is linked to the other.
 6. **The catalog snapshot carries the links** (format 3) and `finish` restores them.
