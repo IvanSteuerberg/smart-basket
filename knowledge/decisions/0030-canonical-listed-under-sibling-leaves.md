@@ -3,10 +3,10 @@ type: Architecture Decision
 title: "0030 A canonical listed under sibling leaves as well as its own"
 description: A canonical keeps one leaf but can also be listed under sibling leaves whose name it fulfils («Queso gouda en lonchas» in «Queso gouda» and in «Queso en lonchas»); a name rule proposes the candidates, two judges screen them, Opus decides, and a coverage check counts what has no verdict yet.
 tags: [decision, catalog, taxonomy, search, recommender]
-status: draft
+status: stable
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-09T03:00:00+01:00
+  at: 2026-12-09T12:00:00+01:00
 sources:
   - id: adr0028
     resource: /decisions/0028-comparable-catalog-and-reversible-regroup.md
