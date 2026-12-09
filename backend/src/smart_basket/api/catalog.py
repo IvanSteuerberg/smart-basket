@@ -49,7 +49,8 @@ GEOCODING_ERROR = "No se ha podido buscar la dirección. Prueba a marcar el punt
 _CATEGORIES_SQL = text(
     "select c.id, c.key, c.name, c.parent_id, c.level, c.base_unit, c.forms, c.is_vague,"
     "  c.exact_only,"
-    "  coalesce(p.products, 0) as products, coalesce(l.listed, 0) as listed"
+    "  coalesce(p.products, 0) as products, coalesce(l.listed, 0) as listed,"
+    "  h.category_id is not null as held"
     " from category c"
     " left join ("
     "   select cc.ancestor_id as category_id, count(distinct cp.id) as products"
@@ -82,6 +83,12 @@ _CATEGORIES_SQL = text(
     "   join category_closure cc on cc.descendant_id = placed.category_id"
     "   group by cc.ancestor_id"
     " ) l on l.category_id = c.id"
+    # Held: a canonical lived under it at some time, so the catalog under it has been ingested.
+    " left join ("
+    "   select distinct cc.ancestor_id as category_id"
+    "   from category_closure cc"
+    "   join canonical_product held on held.category_id = cc.descendant_id"
+    " ) h on h.category_id = c.id"
     " order by c.name, c.key"
 )
 
@@ -217,7 +224,10 @@ def _match_tier(query: str, forms: Sequence[str]) -> int:
 def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     """Categories whose forms or name resemble `q`: exact and prefix matches first, then
     leaves before groups and by name. A category a regroup or a merge emptied, or one never
-    filled, is left out: nothing would be found under it (`hidden_category_ids`)."""
+    filled, is left out: nothing would be found under it (`hidden_category_ids`). So is one that
+    held canonicals and lists nothing on sale today, its own or linked: it comes back with its
+    products. A category that never held a canonical stays, so a catalog not yet ingested is
+    still searchable."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
     rows = _category_rows(session)
     by_id = {row.id: row for row in rows}
@@ -226,7 +236,7 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     hidden = hidden_categories_for(session)
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
-        if row.id in hidden:
+        if row.id in hidden or (row.held and not row.listed):
             continue
         forms = folded.get(row.id, (fold(row.name),))
         score = max(fuzz.WRatio(query, form) for form in forms if form)

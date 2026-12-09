@@ -189,6 +189,33 @@ def test_search_leaves_out_an_emptied_category(client, session):
     assert results[0]["key"] == "pera"
 
 
+def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session, add_product):
+    canonical = session.execute(
+        _CANONICAL, {"name": "Pan de molde blanco", "key": "pan_molde"}
+    ).scalar_one()
+    product = add_product("pan_molde", sku="molde-1")
+    session.execute(
+        text("update chain_product set canonical_id = :c, match_method = 'rule' where id = :p"),
+        {"c": canonical, "p": product},
+    )
+    session.flush()
+
+    def keys() -> list[str]:
+        results = client.get("/api/search", params={"q": "pan de molde"}).json()["results"]
+        return [result["key"] for result in results]
+
+    assert keys()[0] == "pan_molde"
+    session.execute(
+        text("update chain_product set is_active = false where id = :p"), {"p": product}
+    )
+    session.flush()
+    assert "pan_molde" not in keys()
+    # Its products come back, and so does the category.
+    session.execute(text("update chain_product set is_active = true where id = :p"), {"p": product})
+    session.flush()
+    assert keys()[0] == "pan_molde"
+
+
 def test_a_merge_refreshes_the_hidden_categories(session):
     clock = FakeClock()
     cache = LexiconCache(check_interval=60.0, clock=clock)
