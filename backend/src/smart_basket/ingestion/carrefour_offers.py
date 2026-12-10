@@ -32,8 +32,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
 
 from smart_basket.ingestion.base import (
-    CrawlError,
     Observation,
+    OfferError,
     OfferObservation,
     ProductObservation,
     RawResponse,
@@ -405,10 +405,10 @@ class CarrefourOffers:
         try:
             status, hub = self._transport.fetch_text(OFFERS_HUB)
         except CarrefourChallenged as exc:
-            yield CrawlError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
+            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
             return
         except Exception as exc:
-            yield CrawlError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
+            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
             return
         sections = parse_offer_sections(hub) if status == 200 else []
         if not sections:
@@ -422,17 +422,17 @@ class CarrefourOffers:
                 try:
                     status, body = self._transport.fetch_text(path)
                 except Exception as exc:
-                    yield CrawlError(url=f"{BASE_URL}{path}", error=str(exc))
+                    yield OfferError(url=f"{BASE_URL}{path}", error=str(exc))
                     break
                 yield RawResponse(f"{BASE_URL}{path}", status, body.encode("utf-8"))
                 if status != 200 or _CHALLENGE_RE.search(body[:2000]):
-                    yield CrawlError(url=f"{BASE_URL}{path}", error=f"HTTP {status}; offers stop")
+                    yield OfferError(url=f"{BASE_URL}{path}", error=f"HTTP {status}; offers stop")
                     index.entries.update(build_offer_index(items).entries)
                     return
                 try:
                     results = json.loads(body).get("results") or {}
                 except json.JSONDecodeError, AttributeError:
-                    yield CrawlError(url=f"{BASE_URL}{path}", error="not a JSON listing")
+                    yield OfferError(url=f"{BASE_URL}{path}", error="not a JSON listing")
                     break
                 page_items = [it for it in results.get("items") or [] if isinstance(it, Mapping)]
                 items.extend(page_items)

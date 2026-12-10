@@ -8,7 +8,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from smart_basket.ingestion.base import CrawlError, ProductObservation, RawResponse
+from smart_basket.ingestion.base import OfferError, ProductObservation, RawResponse, collect
 from smart_basket.ingestion.carrefour import CarrefourAdapter
 from smart_basket.ingestion.carrefour_offers import (
     API_PREFIX,
@@ -331,12 +331,25 @@ def test_a_challenge_leaves_the_catalog_without_offers():
 
     observations = list(adapter.crawl("0000GV"))
 
-    errors = [o for o in observations if isinstance(o, CrawlError)]
+    errors = [o for o in observations if isinstance(o, OfferError)]
     products = [o for o in observations if isinstance(o, ProductObservation)]
     assert len(errors) == 1
     assert "offers skipped" in errors[0].error
     assert len(products) == 2
     assert all(p.offers == () for p in products)
+
+
+def test_offers_that_fail_leave_the_catalog_run_complete():
+    transport = FakeTransport({OFFERS_HUB: (200, HUB), _api(0): (403, "Attention Required!")})
+    adapter = CarrefourAdapter(
+        delay=0.0, client=_radarsuper_client(), offers=CarrefourOffers(transport)
+    )
+
+    result = collect(adapter, "0000GV")
+
+    # The error is kept for the run's record, but the catalog itself was read whole.
+    assert [type(e) for e in result.errors] == [OfferError]
+    assert (result.status, result.complete) == ("succeeded", True)
 
 
 def test_a_refused_listing_page_stops_the_offers_but_keeps_those_read():
@@ -354,7 +367,7 @@ def test_a_refused_listing_page_stops_the_offers_but_keeps_those_read():
 
     observations = list(adapter.crawl("0000GV"))
 
-    errors = [o for o in observations if isinstance(o, CrawlError)]
+    errors = [o for o in observations if isinstance(o, OfferError)]
     products = {o.sku: o for o in observations if isinstance(o, ProductObservation)}
     assert len(errors) == 1
     assert "offers stop" in errors[0].error

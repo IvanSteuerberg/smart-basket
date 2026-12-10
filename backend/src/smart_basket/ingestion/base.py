@@ -100,6 +100,12 @@ class SkippedProduct(CrawlError):
     """A product the parser dropped; a small share of them does not spoil the run."""
 
 
+@dataclass(frozen=True, slots=True)
+class OfferError(CrawlError):
+    """An offer source that failed apart from the catalog: it is recorded, but the catalog is
+    whole, so the run keeps its status and may still close out the products it did not see."""
+
+
 type Observation = CategoryObservation | ProductObservation | RawResponse | CrawlError
 
 
@@ -157,6 +163,8 @@ def collect(
                 case SkippedProduct():
                     errors.append(observation)
                     skipped += 1
+                case OfferError():
+                    errors.append(observation)
                 case CategoryObservation():
                     categories.setdefault(observation.code, observation)
                 case ProductObservation():
