@@ -198,6 +198,11 @@ def test_chains_are_ordered_by_name_and_include_store_only_chains(
     assert dia["store_count"] == 1
     assert dia["product_count"] == 0
     assert dia["last_price_at"] is None
+    # Dia lowers some prices for Club Dia members; Mercadona has no card.
+    assert [(chain["code"], chain["loyalty_program"]) for chain in chains] == [
+        ("dia", "Club Dia"),
+        ("mercadona", None),
+    ]
 
 
 def test_multipack_unit_price_in_products(client, session: Session, catalog: Catalog):

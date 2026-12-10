@@ -9,8 +9,8 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -29,6 +29,7 @@ from smart_basket.ingestion import (
     ingest_catalog,
     store,
 )
+from smart_basket.ingestion.base import OfferObservation
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -911,3 +912,48 @@ def test_a_product_compared_in_another_measure_keeps_it_across_runs(db, tmp_path
     run(db, (*CATEGORIES, plain), T1_7, tmp_path)
 
     assert tuple(_size(db)) == (D("0.4200"), "l", None, None, D("5.1190"))
+
+
+def test_offers_outside_the_price_are_stored_apart_and_replaced_at_each_run(db, tmp_path):
+    card = OfferObservation(
+        kind="loyalty_price",
+        source="web",
+        promo_price=D("1.19"),
+        requires_loyalty=True,
+        label="Club Dia",
+    )
+    pair = OfferObservation(
+        kind="second_unit", source="web", percent=D("50"), valid_until="2026-01-14"
+    )
+    ended = OfferObservation(
+        kind="promo_price", source="web", promo_price=D("0.99"), valid_until="2025-12-31"
+    )
+    seen = replace(product("100", "1.59"), offers=(card, pair, ended))
+
+    assert run(db, (*CATEGORIES, seen), T1, tmp_path).status == "succeeded"
+
+    stored = rows(
+        db,
+        "select p.kind, p.promo_price, p.percent, p.requires_loyalty, p.applied_in_price, "
+        "lower(p.valid) as v_from, upper(p.valid) as v_to, p.raw_text, pz.zone_id "
+        "from promotion p join promotion_target pt on pt.promotion_id = p.id "
+        "join promotion_zone pz on pz.promotion_id = p.id order by p.kind",
+    )
+    # The shelf price stays the one everyone pays; the ended offer is not stored.
+    assert scalar(db, "select price from price_current") == D("1.59")
+    assert [
+        (r.kind, r.promo_price, r.percent, r.requires_loyalty, r.applied_in_price, r.raw_text)
+        for r in stored
+    ] == [
+        ("loyalty_price", D("1.19"), None, True, False, "Club Dia"),
+        ("second_unit", None, D("50.00"), False, False, None),
+    ]
+    assert {(r.v_from, r.v_to, r.zone_id) for r in stored} == {
+        (T1.date(), None, db.zone_id),
+        (T1.date(), date(2026, 1, 15), db.zone_id),
+    }
+
+    # The next run no longer shows the card price: only the multi-buy is left.
+    again = replace(product("100", "1.59"), offers=(pair,))
+    assert run(db, (*CATEGORIES, again), T1_7, tmp_path).status == "succeeded"
+    assert [r.kind for r in rows(db, "select kind from promotion")] == ["second_unit"]

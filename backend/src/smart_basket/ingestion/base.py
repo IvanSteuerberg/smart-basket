@@ -23,6 +23,33 @@ class CategoryObservation:
     parent_code: str | None
 
 
+type OfferKind = Literal["promo_price", "percent_off", "nxm", "second_unit", "loyalty_price"]
+
+
+@dataclass(frozen=True, slots=True)
+class OfferObservation:
+    """An offer the product's shelf price does not include (decision 0007, point 6).
+
+    A price for the chain's card or app (`loyalty_price`, `requires_loyalty`), an offer that
+    starts later (`promo_price` from `valid_from`), or a mechanic that needs several units
+    (`nxm`: buy `buy_n`, pay `pay_m`; `second_unit`: the second at `percent` off). The store
+    keeps them as `promotion` rows of the product, replaced at every run that sees it, and the
+    optimizer applies them on the shopping date. Dates are ISO strings and both ends count;
+    no `valid_from` means from the run, no `valid_until` means while the chain shows it.
+    """
+
+    kind: OfferKind
+    source: Literal["web", "flyer"]
+    promo_price: Decimal | None = None
+    percent: Decimal | None = None
+    buy_n: int | None = None
+    pay_m: int | None = None
+    requires_loyalty: bool = False
+    valid_from: str | None = None
+    valid_until: str | None = None
+    label: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ProductObservation:
     """A product as sold by the chain, with its size and the price seen in one crawl.
@@ -48,6 +75,7 @@ class ProductObservation:
     valid_from: str | None = None
     valid_until: str | None = None
     dietary_tags: tuple[str, ...] = ()
+    offers: tuple[OfferObservation, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

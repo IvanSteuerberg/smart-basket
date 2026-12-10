@@ -4,9 +4,11 @@ import type { AgentRunResponse, BasketLine, BasketStore, Recommendation } from "
 import type { StoredOrigin } from "../storage";
 import {
   BasketStep,
+  cardSavingText,
   cheaperText,
   formatBoughtLine,
   formatStoreHeading,
+  offerText,
   shouldShowBrand,
   type BasketStepProps,
 } from "./BasketStep";
@@ -239,6 +241,30 @@ describe("BasketStep", () => {
     expect(render({ onUseCheaper: () => undefined })).not.toContain('data-testid="cheaper-plan"');
     expect(render({ recommendation: sampleRecommendation({ cheaper }) })).not.toContain(
       'data-testid="cheaper-plan"',
+    );
+  });
+
+  it("hints at a card the shopper has not marked, with a button to mark it", () => {
+    const saving = { chain: "dia", program: "Club Dia", savings: "1.20" };
+    const html = render({
+      recommendation: sampleRecommendation({ card_savings: [saving] }),
+      onUseCard: () => undefined,
+    });
+    expect(html).toContain('data-testid="card-saving"');
+    expect(html).toContain("Con Club Dia ahorrarías 1,20 €.");
+    expect(html).toContain("Tengo Club Dia");
+    expect(cardSavingText(saving)).toBe("Con Club Dia ahorrarías 1,20 €.");
+    expect(render({ onUseCard: () => undefined })).not.toContain('data-testid="card-saving"');
+  });
+
+  it("names the offer a line's cost includes", () => {
+    expect(offerText(line())).toBeNull();
+    expect(offerText(line({ offer_kind: "loyalty_price", offer: "Club Dia" }))).toBe(
+      "Precio Club Dia",
+    );
+    expect(offerText(line({ offer_kind: "promo_price" }))).toBe("Precio de oferta");
+    expect(offerText(line({ offer_kind: "second_unit", offer: "2ª UD AL 50% DTO." }))).toBe(
+      "2ª UD AL 50% DTO.",
     );
   });
 

@@ -313,3 +313,97 @@ def test_a_product_is_a_frozen_observation():
     payload = {"page_product_analytics": {"products": [make_product()]}}
 
     assert isinstance(parse_dia_products(payload, category_code="agua")[0], ProductObservation)
+
+
+def _plp_item(prices: dict[str, object], *promotions: dict[str, object]) -> dict[str, object]:
+    return {
+        "plp_items": [
+            {
+                "object_id": "547",
+                "display_name": "Menestra de la huerta Findus 650 g",
+                "prices": prices,
+                "promotions": list(promotions),
+            }
+        ]
+    }
+
+
+def test_a_club_dia_price_is_kept_apart_from_the_price_everyone_pays():
+    payload = _plp_item(
+        {"price": 4.29, "strikethrough_price": 5.24, "is_club_price": True, "is_promo_price": True},
+        {"description": "SOLO A 4,29 EUR MENESTRA HUERTA FINDUS 650 G", "only_club_dia": True},
+    )
+
+    (product,) = parse_dia_products(payload, category_code="congelados")
+
+    assert (product.price, product.price_per_unit) == (D("5.24"), D("8.0615"))
+    (offer,) = product.offers
+    assert (offer.kind, offer.promo_price, offer.requires_loyalty, offer.label) == (
+        "loyalty_price",
+        D("4.29"),
+        True,
+        "Club Dia",
+    )
+
+
+def test_an_offer_already_in_the_price_adds_nothing():
+    payload = _plp_item(
+        {
+            "price": 6.49,
+            "strikethrough_price": 7.99,
+            "is_club_price": False,
+            "is_promo_price": True,
+        },
+        {"description": "Ahora a 6,49 €"},
+    )
+
+    (product,) = parse_dia_products(payload, category_code="congelados")
+
+    assert (product.price, product.offers) == (D("6.49"), ())
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "percent", "buy_pay"),
+    [
+        ("2ª UD AL 50% DTO. CERVEZA 0,0 CORONA 33 CL", "second_unit", D("50"), (None, None)),
+        ("2ª UD 70% DTO HELLMANS,CALVE,LIGERESA,MAIZENA", "second_unit", D("70"), (None, None)),
+        ("2ª UD AL 50% DE0 SPRAY", "second_unit", D("50"), (None, None)),
+        ("3 X 2 PEPSI ZERO AZÚCAR SABOR LIMA 330 ML", "nxm", None, (3, 2)),
+        ("3X2 DTO. SELECCIÓN KEFIR ACTIVIA", "nxm", None, (3, 2)),
+        # A pair for 3 EUR at 1.99 each: the second unit 49.25 % off.
+        ("2 UD A 3 EURO GALLETAS", "second_unit", D("49.25"), (None, None)),
+    ],
+)
+def test_a_multi_buy_is_read_as_an_offer_that_needs_the_card(text, kind, percent, buy_pay):
+    payload = _plp_item(
+        {
+            "price": 1.99,
+            "strikethrough_price": 1.99,
+            "is_club_price": False,
+            "is_promo_price": False,
+        },
+        {"description": text, "only_club_dia": True},
+    )
+
+    (product,) = parse_dia_products(payload, category_code="bebidas")
+
+    assert product.price == D("1.99")
+    (offer,) = product.offers
+    assert (offer.kind, offer.percent, (offer.buy_n, offer.pay_m)) == (kind, percent, buy_pay)
+    assert offer.requires_loyalty is True
+
+
+def test_a_basket_threshold_is_not_a_product_offer():
+    payload = _plp_item(
+        {
+            "price": 1.99,
+            "strikethrough_price": 1.99,
+            "is_club_price": False,
+            "is_promo_price": False,
+        },
+        {"description": "3 EUR DTO COMPRANDO 12 EUR SELECCIÓN", "only_club_dia": True},
+    )
+
+    (product,) = parse_dia_products(payload, category_code="bebidas")
+
+    assert product.offers == ()

@@ -6,7 +6,7 @@ tags: [architecture, data, persistence, bi]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-01T12:00:00+01:00
+  at: 2026-12-10T19:30:00+01:00
 ---
 Logical model behind [0007](/decisions/0007-data-model.md). Column lists name the key fields, not the final DDL, which lives in the Alembic migrations of `backend/src/smart_basket/db/migrations/` (choices made there are recorded in [0012](/decisions/0012-schema-implementation-details.md)). Conventions: money as `numeric` (never float), timestamps as `timestamptz` in UTC, BI dates in `Europe/Madrid`, internal keys as `bigint` identities and anonymous public identifiers as `uuidv7()`.
 
@@ -69,6 +69,8 @@ Logical model behind [0007](/decisions/0007-data-model.md). Column lists name th
 3. Line cost per mechanic for the quantity, e.g. buy N pay M: `pay = qty - floor(qty / N) * (N - M)`; second unit at X %: pairs at `base * (2 - X/100)` plus a single unit at base.
 4. The lowest line cost wins, tie-break by priority (higher first) and id; promotions already included in the observed price are not applied again.
 
+The shelf price is the price everyone pays. Ingestion stores what it leaves out as promotions of the chain product in the zone, replaced at every run that sees the product and never stored once ended: the price for the chain's card or app (`loyalty_price`, `requires_loyalty`; Club Dia, Lidl Plus), a flyer offer that has not started yet (`promo_price` from its first day) and multi-buys (`second_unit`, `nxm`). The recommender loads the ones valid on the shopping date for the products and zones of the request, applies a card price only for the chains the request lists in `loyalty_chains` (FR-16), names the offer on each line, and for every nearby chain whose card would save at least 0.50 € on the list, says so (`card_savings`).
+
 Implemented in `smart_basket.optimizer.pricing`, together with the pack-covering rule of [0010](/decisions/0010-covering-quantities-with-packs.md); the remaining rules (comparable cost between stores, coupons, volume tiers, mixing formats) are in [0013](/decisions/0013-basket-optimizer-rules.md).
 
 # BI star schema (`bi`)
@@ -108,11 +110,10 @@ Without accounts, personal data lives in the user's browser. It is stored as ver
 | --- | --- |
 | `list` | id (uuid), name, created_at, updated_at, items (text, interpreted item, quantity, unit, preferences) |
 | `accepted_basket` | recommendation_id, accepted_at, total_cost, savings |
-| `loyalty_card` | chain_id |
 | `not_found` | store_id, chain_product_id, reported_at |
-| `preference` | id (uuidv7), scope_kind, scope_key, kind (brand_pin, term_choice, chain_include, chain_exclude, dietary_rule, seasonal_rule), value, origin (explicit, imported), consent_ref, created_at, updated_at, deleted_at ([0019](/decisions/0019-shopper-preferences.md)) |
+| `preference` | id (uuidv7), scope_kind, scope_key, kind (brand_pin, term_choice, chain_include, chain_exclude, dietary_rule, seasonal_rule, any_brand, loyalty_card), value, origin (explicit, imported), consent_ref, created_at, updated_at, deleted_at ([0019](/decisions/0019-shopper-preferences.md)) |
 | `choice_event` | id (uuidv7), term, action (accepted, replaced, removed, pinned), canonical_id, chain_product_id, brand_id, chain_id, at ([0019](/decisions/0019-shopper-preferences.md)) |
 
-Learned defaults are derived from `choice_event` and `preference` and kept only as a cache; they are not stored as entities.
+Learned defaults are derived from `choice_event` and `preference` and kept only as a cache; they are not stored as entities. A loyalty card the shopper holds (FR-12) is a `loyalty_card` preference scoped to the chain code, set in «Mis tarjetas» or from the plan's hint, so it is exported and imported with the other preferences.
 
 A `schema_version` field lets the app migrate stored data when the structure changes.

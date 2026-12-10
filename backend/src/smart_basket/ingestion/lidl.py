@@ -17,8 +17,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pypdf.errors import PyPdfError
 
@@ -26,18 +28,22 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.http import Fetcher, FetchError
 from smart_basket.ingestion.lidl_pdf import LidlPdfItem, read_lidl_pdf
+from smart_basket.loyalty import LOYALTY_PROGRAMS
 
 FOLLETOS_INDEX_URL = (
     "https://www.lidl.es/c/descubre-nuevas-ofertas-cada-semana-folletos-lidl/s10087402"
 )
 FLYER_API_URL = "https://endpoints.leaflets.schwarz/v4/flyer"
 BASE_WEB_URL = "https://www.lidl.es"
+LOYALTY_PROGRAM = LOYALTY_PROGRAMS["lidl"]
+TIMEZONE = "Europe/Madrid"
 
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
@@ -74,23 +80,41 @@ def flyer_pdf_url(payload: Mapping[str, Any]) -> str | None:
     return None
 
 
+def flyer_dates(payload: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The first and last day of the flyer's offers, as ISO dates.
+
+    `offerStartDate` is the first day (`startDate` is when the flyer is published, a week
+    earlier) and `endDate` the last: the 30/11 food flyer has `endDate` 6/12, the date its pages
+    print, while `offerEndDate` says 13/12, a week later."""
+    flyer = payload.get("flyer")
+    if not isinstance(flyer, Mapping):
+        flyer = payload
+    return (
+        _date_text(flyer.get("offerStartDate") or flyer.get("startDate")),
+        _date_text(flyer.get("endDate") or flyer.get("offerEndDate")),
+    )
+
+
 def parse_lidl_flyer(
     payload: Mapping[str, Any],
     *,
     flyer_url: str | None = None,
     pdf_items: Sequence[LidlPdfItem] = (),
+    today: date | None = None,
 ) -> tuple[list[CategoryObservation], list[ProductObservation]]:
     """Parse one flyer into its category pair and its products.
 
     The categories are the folletos root plus one L2 per flyer; the products come from the
     structured `products` mapping first and from the verified PDF blocks (`pdf_items`) second,
-    deduplicated by sku with the structured sightings winning.
+    deduplicated by sku with the structured sightings winning. A PDF block takes the dates its
+    page prints, else the flyer's; given `today`, a block whose offer has ended is left out,
+    and one whose offer has not started yet sells at its regular price with the offer from its
+    first day (left out when no regular price is printed).
     """
     flyer = payload.get("flyer")
     if not isinstance(flyer, Mapping):
         flyer = payload
-    valid_from = _date_text(flyer.get("offerStartDate") or flyer.get("startDate"))
-    valid_until = _date_text(flyer.get("offerEndDate") or flyer.get("endDate"))
+    valid_from, valid_until = flyer_dates(payload)
     flyer_title = str(flyer.get("name") or flyer.get("title") or "Folleto Lidl").strip()
     if not flyer_title:
         flyer_title = "Folleto Lidl"
@@ -117,11 +141,12 @@ def parse_lidl_flyer(
             item,
             category_code=category_code,
             flyer_url=flyer_url,
-            valid_from=valid_from,
-            valid_until=valid_until,
+            valid_from=item.valid_from.isoformat() if item.valid_from else valid_from,
+            valid_until=item.valid_until.isoformat() if item.valid_until else valid_until,
             image_url=image_url,
+            today=today,
         )
-        if observation.sku not in seen_skus:
+        if observation is not None and observation.sku not in seen_skus:
             seen_skus.add(observation.sku)
             products.append(observation)
     return categories, products
@@ -134,9 +159,13 @@ class LidlAdapter:
     zone_kind = "chain"
     retention_policy = "controlled_staples"
 
-    def __init__(self, *, fetcher: Fetcher | None = None, delay: float = 1.5) -> None:
+    def __init__(
+        self, *, fetcher: Fetcher | None = None, delay: float = 1.5, today: date | None = None
+    ) -> None:
         self._fetcher = fetcher or Fetcher(delay=delay)
         self._owns_fetcher = fetcher is None
+        # The day the offers are judged against; the local date at crawl time when not given.
+        self._today = today
 
     def close(self) -> None:
         if self._owns_fetcher:
@@ -183,16 +212,20 @@ class LidlAdapter:
                 continue
             pdf_items: list[LidlPdfItem] = []
             pdf_url = flyer_pdf_url(payload)
+            today = self._today or datetime.now(ZoneInfo(TIMEZONE)).date()
             if pdf_url is None:
                 yield CrawlError(url=api_url, error="no flyer PDF")
             else:
-                outcome = self._read_pdf(pdf_url)
+                first_day = flyer_dates(payload)[0]
+                outcome = self._read_pdf(
+                    pdf_url, around=date.fromisoformat(first_day) if first_day else today
+                )
                 if isinstance(outcome, CrawlError):
                     yield outcome
                 else:
                     pdf_items = outcome
             categories, products = parse_lidl_flyer(
-                payload, flyer_url=flyer_url, pdf_items=pdf_items
+                payload, flyer_url=flyer_url, pdf_items=pdf_items, today=today
             )
             yield from categories
             for product in products:
@@ -200,7 +233,7 @@ class LidlAdapter:
                     seen_skus.add(product.sku)
                     yield product
 
-    def _read_pdf(self, pdf_url: str) -> list[LidlPdfItem] | CrawlError:
+    def _read_pdf(self, pdf_url: str, *, around: date) -> list[LidlPdfItem] | CrawlError:
         try:
             response = self._fetcher.get(pdf_url)
         except FetchError as exc:
@@ -208,7 +241,7 @@ class LidlAdapter:
         if response.status_code != 200:
             return CrawlError(url=pdf_url, error=f"HTTP {response.status_code}")
         try:
-            return read_lidl_pdf(response.content)
+            return read_lidl_pdf(response.content, around=around)
         except (PyPdfError, ValueError) as exc:
             return CrawlError(url=pdf_url, error=f"unreadable PDF: {exc}")
 
@@ -276,16 +309,38 @@ def _pdf_observation(
     valid_from: str | None,
     valid_until: str | None,
     image_url: str | None,
-) -> ProductObservation:
+    today: date | None = None,
+) -> ProductObservation | None:
     """A verified PDF block as an observation: the size joins the name as other chains print it,
     and a loose product is named «… kg» so it is weighed to the amount a list asks for.
 
-    An offer that needs the Lidl Plus app is not the price everyone pays: until the plan knows
-    which cards the shopper holds, the block keeps its regular price and no offer."""
+    The price everyone pays is the shelf price. An offer that needs the Lidl Plus app, or one
+    that starts after `today`, is not: the block sells at its regular price and carries the
+    offer apart, for the plan to apply to shoppers with the app or from its first day. Without
+    a printed regular price such a block cannot be sold yet, and an offer already over is
+    left out."""
     name = f"{item.name} {item.size_text}"
     total = item.base_quantity * item.pack_count
+    first, last = _iso_date(valid_from), _iso_date(valid_until)
+    if today is not None and last is not None and last < today:
+        return None
+    upcoming = today is not None and first is not None and first > today
     price, regular = item.price, item.regular_price
-    if item.loyalty and regular is not None:
+    offers: tuple[OfferObservation, ...] = ()
+    if item.loyalty or upcoming:
+        if regular is None:
+            return None
+        offers = (
+            OfferObservation(
+                kind="loyalty_price" if item.loyalty else "promo_price",
+                source="flyer",
+                promo_price=item.price,
+                requires_loyalty=item.loyalty,
+                valid_from=valid_from,
+                valid_until=valid_until,
+                label=LOYALTY_PROGRAM if item.loyalty else None,
+            ),
+        )
         price, regular = regular, None
     return ProductObservation(
         sku=f"lidl-{_slug(name)}",
@@ -303,7 +358,17 @@ def _pdf_observation(
         is_temporary=_temporary_name(name),
         valid_from=valid_from,
         valid_until=valid_until,
+        offers=offers,
     )
+
+
+def _iso_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
 
 
 def _temporary_name(name: str) -> bool:

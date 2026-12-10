@@ -188,13 +188,14 @@ Auditor a ciegas & Mide errores sobre una muestra (DeepSeek, Sonnet, Haiku). & S
 \leccion{Cada tamaño mal leído acaba en un precio por kilo falso.}{401 packs de Mercadona con el tamaño del pack entero, packs de El Corte Inglés leídos como una lata, pañales guardados como 15\,kg (ADR 0028 y 0029).}
 \leccion{Antes de arreglar un lector, buscar la fuente que ya trae el dato.}{El JSON del folleto de Lidl daba palabras sueltas sin tamaño y a menudo el precio por kilo. El PDF que el mismo JSON enlaza imprime nombre, tamaño y los dos precios por kilo. Leído con pypdf y comprobado con aritmética: 185 productos con tamaño, frente a 3 de 321 (10 de diciembre).}
 \leccion{El precio de una oferta no siempre es el de una unidad para cualquiera.}{En Aldi, «2ª ud al -50\,\%» pone en el precio el de la segunda unidad (12 productos guardados a la mitad). En Dia, el precio de 97 productos es el de la tarjeta Club~Dia. En Lidl, 20 ofertas exigen la app. Hay que leer la etiqueta de la oferta además del número (10 de diciembre).}
+\leccion{Las fechas del folleto entero no son las de cada producto.}{El folleto de Lidl del 30-11 dice en su JSON que las ofertas acaban el 13-12; las páginas imprimen «hasta el 6/12», y las del fin de semana empiezan el 4-12. Cada producto toma ahora las fechas de su página y una oferta que aún no ha empezado no se aplica antes de tiempo (10 de diciembre).}
+\leccion{Tener el modelo de datos listo no es tener el dato.}{El esquema y el optimizador aplicaban tarjetas y multicompras desde noviembre (ADR 0007 y 0013), pero ningún lector las guardaba y el recomendador no las cargaba. Se vio al medir lo que trae cada cadena, no al revisar el diseño (10 de diciembre).}
 \end{enumerate}
 
 \subsection{Lo que sigue abierto}
 \begin{itemize}[itemsep=3pt]
 \item Carrefour y Alcampo dependen de un agregador externo; Lidl y E.Leclerc, de folletos con cobertura parcial.
-\item Las multicompras (2x1, 3x2, segunda unidad) no se aplican: más de 4.800 productos, más unas 3.600 menciones en El Corte Inglés. El esquema ya tiene sitio para ellas.
-\item Los precios con tarjeta o app no siguen una regla común: falta decidir si el usuario dice qué tarjetas tiene.
+\item Las multicompras ya tienen sitio y se aplican en Dia, pero faltan los lectores del resto: Gadis, Alimerka, Froiz, Lupa, Aldi, El Corte Inglés (unas 3.600 menciones) y E.Leclerc, y las fechas de fin que dan Aldi, Froiz y Gadis.
 \end{itemize}
 
 \section{Modelos de IA, proveedores y coste}

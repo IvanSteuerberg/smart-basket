@@ -399,6 +399,15 @@ def _persist(
                 # The product no longer travels with a regular price (or is temporary), so an
                 # older flyer reference must not be used to revert its price later on.
                 _delete_flyer_promotions(session, chain_id=chain_id, product_id=product_id)
+        _replace_offers(
+            session,
+            chain_id=chain_id,
+            zone_id=zone_id,
+            product_id=product_id,
+            product=product,
+            run_id=run_id,
+            observation_time=observation_time,
+        )
 
     for raw in result.raw:
         _store_raw_response(
@@ -814,6 +823,77 @@ def _record_flyer_reference_promotion(
         text("insert into promotion_zone (promotion_id, zone_id) values (:promotion, :zone)"),
         {"promotion": promotion_id, "zone": zone_id},
     )
+
+
+def _replace_offers(
+    session: Session,
+    *,
+    chain_id: int,
+    zone_id: int,
+    product_id: int,
+    product: ProductObservation,
+    run_id: int,
+    observation_time: datetime,
+) -> None:
+    """Store the offers the shelf price does not include, in place of the ones seen before.
+
+    The offers of a product in a zone are whatever the latest run that saw it showed: a card
+    price that is gone, or a 2x1 that ended, disappears with that run. An offer whose end is
+    already past is not stored. The flyer reference promotions (`applied_in_price`) are left
+    to the controlled-staples retention.
+    """
+    session.execute(
+        text(
+            "delete from promotion where id in ("
+            "select p.id from promotion_target pt "
+            "join promotion p on p.id = pt.promotion_id "
+            "join promotion_zone pz on pz.promotion_id = p.id "
+            "where pt.chain_product_id = :product and pz.zone_id = :zone "
+            "and p.chain_id = :chain and not p.applied_in_price)"
+        ),
+        {"chain": chain_id, "product": product_id, "zone": zone_id},
+    )
+    today = observation_time.date()
+    for offer in product.offers:
+        v_from = _flyer_date(offer.valid_from) or today
+        v_until = _flyer_date(offer.valid_until)
+        if v_until is not None and (v_until < v_from or v_until < today):
+            continue
+        promotion_id = session.execute(
+            text(
+                "insert into promotion (chain_id, kind, promo_price, percent, buy_n, pay_m, "
+                "requires_loyalty, applied_in_price, valid, source, source_ref, raw_text, run_id) "
+                "values (:chain, :kind, :promo_price, :percent, :buy_n, :pay_m, :loyalty, false, "
+                "daterange(:v_from, :v_until, '[]'), :source, :source_ref, :label, :run) "
+                "returning id"
+            ),
+            {
+                "chain": chain_id,
+                "kind": offer.kind,
+                "promo_price": offer.promo_price,
+                "percent": offer.percent,
+                "buy_n": offer.buy_n,
+                "pay_m": offer.pay_m,
+                "loyalty": offer.requires_loyalty,
+                "v_from": v_from,
+                "v_until": v_until,
+                "source": offer.source,
+                "source_ref": product.sku,
+                "label": offer.label,
+                "run": run_id,
+            },
+        ).scalar_one()
+        session.execute(
+            text(
+                "insert into promotion_target (promotion_id, chain_product_id) "
+                "values (:promotion, :product)"
+            ),
+            {"promotion": promotion_id, "product": product_id},
+        )
+        session.execute(
+            text("insert into promotion_zone (promotion_id, zone_id) values (:promotion, :zone)"),
+            {"promotion": promotion_id, "zone": zone_id},
+        )
 
 
 def _delete_flyer_promotions(session: Session, *, chain_id: int, product_id: int) -> None:

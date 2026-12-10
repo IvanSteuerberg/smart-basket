@@ -223,6 +223,7 @@ def _query_from_request(request: RecommendationRequest) -> RecommendationQuery:
         return_to_origin=request.return_to_origin,
         degraded=request.degraded,
         chains=tuple(request.chains or ()),
+        loyalty_chains=tuple(request.loyalty_chains or ()),
         payload=payload,
         max_alternatives=MAX_ALTERNATIVES,
     )
@@ -245,6 +246,7 @@ def _query_payload(query: RecommendationQuery) -> dict[str, Any]:
         "return_to_origin": query.return_to_origin,
         "degraded": query.degraded,
         "chains": list(query.chains),
+        "loyalty_chains": list(query.loyalty_chains),
         "payload": request_payload,
     }
 
@@ -294,6 +296,7 @@ def _plan_spec(
         "return_to_origin": query.return_to_origin,
         "degraded": query.degraded,
         "chains": list(query.chains),
+        "loyalty_chains": list(query.loyalty_chains),
     }
 
 
@@ -311,6 +314,7 @@ def _query_from_spec(
         return_to_origin=bool(spec["return_to_origin"]),
         degraded=bool(spec["degraded"]),
         chains=tuple(str(chain) for chain in spec.get("chains") or ()),
+        loyalty_chains=tuple(str(chain) for chain in spec.get("loyalty_chains") or ()),
         payload={},
         max_alternatives=MAX_ALTERNATIVES,
     )
@@ -329,6 +333,7 @@ def _query_from_payload(data: dict[str, Any]) -> RecommendationQuery:
         return_to_origin=bool(data["return_to_origin"]),
         degraded=bool(data["degraded"]),
         chains=tuple(str(chain) for chain in data.get("chains") or ()),
+        loyalty_chains=tuple(str(chain) for chain in data.get("loyalty_chains") or ()),
         payload=dict(data.get("payload") or {}),
         max_alternatives=MAX_ALTERNATIVES,
     )

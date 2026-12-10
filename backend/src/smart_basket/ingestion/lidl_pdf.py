@@ -16,7 +16,8 @@ import io
 import math
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from pypdf import PdfReader
@@ -39,6 +40,14 @@ _STOP_RE = re.compile(
 )
 # The label over a price box whose offer needs the Lidl Plus app (not the long footnote).
 _LOYALTY_RE = re.compile(r"(?:^|:\s*)(?:con |precio |oferta )?lidl plus$", re.IGNORECASE)
+# The dates a page prints: «Desde el lunes 30/11 hasta el 6/12», «Desde el viernes 4/12»,
+# «Del 1/12 al 24/12» (and the Catalan «fins al»).
+_WEEKDAYS = r"(?:lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)"
+_PAGE_DATES_RE = re.compile(
+    rf"^(?:desde el|del)\s+(?:{_WEEKDAYS}\s+)?(\d{{1,2}})/(\d{{1,2}})"
+    rf"(?:\s+(?:hasta el|al|fins al)\s+(?:{_WEEKDAYS}\s+)?(\d{{1,2}})/(\d{{1,2}}))?\s*$",
+    re.IGNORECASE,
+)
 # Block lines above the anchor that the name search may climb over.
 _COLUMN_REACH = 90.0
 _COLUMN_SLACK = 6.0
@@ -61,6 +70,10 @@ class LidlPdfItem:
     size_text: str
     # «Con Lidl Plus» over the price box: the offer price needs the Lidl Plus app.
     loyalty: bool = False
+    # The dates the page prints («Desde el lunes 30/11 hasta el 6/12»); None when the page
+    # prints none, or several (the cover mixes the weeks).
+    valid_from: date | None = None
+    valid_until: date | None = None
 
 
 @dataclass(slots=True)
@@ -81,20 +94,61 @@ class _Line:
     text: str
 
 
-def read_lidl_pdf(content: bytes) -> list[LidlPdfItem]:
-    """Every verified product block of the flyer, first sighting kept (cover pages repeat)."""
+def read_lidl_pdf(content: bytes, *, around: date | None = None) -> list[LidlPdfItem]:
+    """Every verified product block of the flyer, read once (cover pages repeat inner ones).
+
+    Each block takes the dates its page prints, in the year that puts them nearest to `around`
+    (the flyer's start; today when not given). A product seen on the cover, whose dates are
+    mixed, keeps the dates of the inner page that shows it again."""
     reader = PdfReader(io.BytesIO(content))
+    around = around or date.today()
     items: list[LidlPdfItem] = []
-    seen: set[tuple[str, str]] = set()
+    index: dict[tuple[str, str], int] = {}
     for number, page in enumerate(reader.pages, start=1):
         lines = _lines(_spans(page))
+        dates = page_dates(lines, around=around)
         found = products_of_lines(lines, page=number) + products_sold_by_weight(lines, page=number)
         for item in found:
+            if dates is not None:
+                item = replace(item, valid_from=dates[0], valid_until=dates[1])
             key = (item.name.casefold(), item.size_text.casefold())
-            if key not in seen:
-                seen.add(key)
+            if key not in index:
+                index[key] = len(items)
                 items.append(item)
+            elif items[index[key]].valid_from is None and item.valid_from is not None:
+                items[index[key]] = replace(
+                    items[index[key]], valid_from=item.valid_from, valid_until=item.valid_until
+                )
     return items
+
+
+def page_dates(lines: Sequence[_Line], *, around: date) -> tuple[date, date | None] | None:
+    """The offer dates a page prints, or None when it prints none or more than one range."""
+    ranges = set()
+    for line in lines:
+        match = _PAGE_DATES_RE.match(line.text)
+        if match is None:
+            continue
+        start = _nearest_date(int(match.group(1)), int(match.group(2)), around)
+        end = None
+        if match.group(3):
+            end = _nearest_date(int(match.group(3)), int(match.group(4)), start or around)
+            if start is not None and end is not None and end < start:
+                end = end.replace(year=end.year + 1)
+        if start is not None:
+            ranges.add((start, end))
+    return ranges.pop() if len(ranges) == 1 else None
+
+
+def _nearest_date(day: int, month: int, around: date) -> date | None:
+    """The day and month in the year (around's, the one before or after) nearest to `around`."""
+    found = []
+    for year in (around.year - 1, around.year, around.year + 1):
+        try:
+            found.append(date(year, month, day))
+        except ValueError:
+            continue
+    return min(found, key=lambda day_: abs((day_ - around).days)) if found else None
 
 
 def products_of_lines(lines: Sequence[_Line], *, page: int) -> list[LidlPdfItem]:

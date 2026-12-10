@@ -313,6 +313,10 @@ export default function App() {
   const overlayPushedRef = useRef(false);
   const cartOpen = overlay === "cart";
   const [dietaryRules, setDietaryRules] = useState<string[]>([]);
+  // Chain codes whose card the shopper holds («Mis tarjetas»); the ref feeds the request built
+  // right after a change, before React renders it.
+  const [loyaltyCards, setLoyaltyCards] = useState<string[]>([]);
+  const loyaltyCardsRef = useRef<string[]>([]);
   // Shopper preferences (decision 0019): the chains to shop in (null = all) and the global
   // "Me da igual la marca" switch. The profile keeps them in the browser between sessions.
   const [chainFilter, setChainFilter] = useState<string[] | null>(null);
@@ -482,6 +486,11 @@ export default function App() {
       live.some((preference) => preference.kind === "any_brand" && preference.value === true),
     );
     setDietaryRules(deriveDietaryRulesFromProfile(profile));
+    const cards = live
+      .filter((preference) => preference.kind === "loyalty_card")
+      .map((preference) => preference.scope_key);
+    loyaltyCardsRef.current = cards;
+    setLoyaltyCards(cards);
   }
 
   /** Applies a change on top of the loaded profile, saves it and shows its preferences. */
@@ -602,6 +611,24 @@ export default function App() {
         ? removePreference(profile, key, now)
         : setPreference(profile, { ...key, value: rule }, now),
     );
+  }
+
+  function handleToggleLoyaltyCard(code: string): Promise<void> {
+    const now = new Date();
+    const key = { scope_kind: "chain", scope_key: code, kind: "loyalty_card" } as const;
+    const active = loyaltyCardsRef.current.includes(code);
+    return commitProfile((profile) =>
+      active
+        ? removePreference(profile, key, now)
+        : setPreference(profile, { ...key, value: true }, now),
+    );
+  }
+
+  /** «Tengo Club Dia» under a plan: marks the card and asks for the plan again with it. */
+  async function handleUseCard(code: string) {
+    if (busyRef.current || !origin || loyaltyCardsRef.current.includes(code)) return;
+    await handleToggleLoyaltyCard(code);
+    await executeRecommendation(lines, origin, options, degraded);
   }
 
   function openOverlay(kind: Overlay) {
@@ -769,6 +796,7 @@ export default function App() {
       return_to_origin: targetOptions.returnToOrigin,
       degraded: isDegraded,
       chains: chainFilter,
+      ...(loyaltyCardsRef.current.length > 0 ? { loyalty_chains: loyaltyCardsRef.current } : {}),
     };
   }
 
@@ -1219,6 +1247,9 @@ export default function App() {
           onUseCheaper={() => {
             void handleUseCheaper();
           }}
+          onUseCard={(code) => {
+            void handleUseCard(code);
+          }}
           onChangeProduct={handleChangeProduct}
         />
       )}
@@ -1306,6 +1337,11 @@ export default function App() {
         onClose={closeOverlay}
         dietaryRules={dietaryRules}
         onToggleDietaryRule={handleToggleDietaryRule}
+        cardChains={activeChains.filter((chain) => chain.loyalty_program)}
+        loyaltyCards={loyaltyCards}
+        onToggleLoyaltyCard={(code) => {
+          void handleToggleLoyaltyCard(code);
+        }}
         onExportProfile={handleExportProfile}
         onImportProfile={handleImportProfile}
       />

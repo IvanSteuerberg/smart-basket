@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal as D
 
 import httpx
@@ -11,6 +13,7 @@ from smart_basket.ingestion.http import Fetcher
 from smart_basket.ingestion.lidl import (
     FOLLETOS_INDEX_URL,
     LidlAdapter,
+    flyer_dates,
     parse_lidl_flyer,
     parse_lidl_flyer_slugs,
 )
@@ -239,18 +242,84 @@ def test_an_offer_that_needs_lidl_plus_is_flagged_and_sold_at_the_regular_price(
 
     _, products = parse_lidl_flyer(_flyer_payload(), pdf_items=[salchichas])
     (product,) = products
-    # Without knowing whether the shopper has the app, the price everyone pays.
+    # The shelf price is the one everyone pays; the app price travels apart.
     assert (product.price, product.regular_price, product.price_per_unit) == (
         D("3.99"),
         None,
         D("9.9750"),
     )
+    (offer,) = product.offers
+    assert (offer.kind, offer.promo_price, offer.requires_loyalty, offer.label) == (
+        "loyalty_price",
+        D("3.19"),
+        True,
+        "Lidl Plus",
+    )
+    assert (offer.valid_from, offer.valid_until) == ("2026-11-16", "2026-11-22")
 
 
 def test_a_product_on_the_cover_and_inside_is_read_once():
     items = read_lidl_pdf(flyer_pdf(GAMBA, GAMBA))
 
     assert [(item.name, item.page) for item in items] == [("Gamba cocida", 1)]
+
+
+def test_each_block_takes_the_dates_its_page_prints():
+    weekend = [(14, 700, 8, "Desde el viernes 4/12 hasta el 6/12")]
+    week = [(14, 700, 8, "Desde el lunes 30/11")]
+    # The cover mixes both weeks: the product keeps the dates of the inner page.
+    cover = [*GAMBA, (14, 700, 8, "Desde el lunes 30/11 hasta el 6/12"), (250, 700, 8, "Del 1/12")]
+    items = read_lidl_pdf(
+        flyer_pdf(cover, GAMBA + weekend, BURGER + week), around=date(2026, 11, 30)
+    )
+
+    by_name = {item.name: item for item in items}
+    gamba = by_name["Gamba cocida"]
+    assert (gamba.page, gamba.valid_from, gamba.valid_until) == (
+        1,
+        date(2026, 12, 4),
+        date(2026, 12, 6),
+    )
+    burger = by_name["Burger de merluza y camarones"]
+    assert (burger.valid_from, burger.valid_until) == (date(2026, 11, 30), None)
+
+
+def test_a_flyer_ends_on_its_end_date_not_on_its_offer_end_date():
+    payload = {"flyer": {"offerStartDate": "2026-11-30", "endDate": "2026-12-06T23:59:59"}}
+    payload["flyer"]["offerEndDate"] = "2026-12-13"
+
+    assert flyer_dates(payload) == ("2026-11-30", "2026-12-06")
+
+
+def test_an_offer_is_judged_against_the_day_of_the_run():
+    (gamba,) = read_lidl_pdf(flyer_pdf(GAMBA))
+    (pizza,) = read_lidl_pdf(flyer_pdf(BACALAO))
+    weekend = replace(gamba, valid_from=date(2026, 11, 20), valid_until=date(2026, 11, 22))
+    no_regular = replace(pizza, regular_price=None, valid_from=date(2026, 11, 20))
+
+    def run(day: date) -> dict:
+        _, products = parse_lidl_flyer(_flyer_payload(), pdf_items=[weekend, no_regular], today=day)
+        return {product.name: product for product in products}
+
+    # Before the offer: the regular price, the offer kept for its first day.
+    before = run(date(2026, 11, 18))
+    assert list(before) == ["Gamba cocida 250 g"]
+    gamba_before = before["Gamba cocida 250 g"]
+    assert (gamba_before.price, gamba_before.regular_price) == (D("5.49"), None)
+    (offer,) = gamba_before.offers
+    assert (offer.kind, offer.promo_price, offer.requires_loyalty, offer.valid_from) == (
+        "promo_price",
+        D("3.79"),
+        False,
+        "2026-11-20",
+    )
+    # During it: the offer price, with the regular one for the retention.
+    during = run(date(2026, 11, 21))
+    assert during["Gamba cocida 250 g"].price == D("3.79")
+    assert during["Gamba cocida 250 g"].offers == ()
+    assert during["Burger de bacalao 200 g"].price == D("2.09")
+    # After it: nothing from this flyer.
+    assert run(date(2026, 11, 23)) == {}
 
 
 def _flyer_payload() -> dict:
@@ -287,7 +356,7 @@ def test_lidl_adapter_reads_the_products_from_the_flyer_pdf():
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    adapter = LidlAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0))
+    adapter = LidlAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0), today=date(2026, 11, 18))
     result = collect(adapter, "es")
 
     assert result.status == "succeeded"
@@ -326,7 +395,9 @@ def test_lidl_adapter_reports_a_flyer_pdf_it_cannot_read_without_stopping_the_ru
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    adapter = LidlAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0))
+    adapter = LidlAdapter(
+        fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0), today=date(2026, 11, 18)
+    )
     result = collect(adapter, "es")
 
     assert [error.url for error in result.errors] == [PDF_URL]
@@ -343,7 +414,9 @@ def test_lidl_adapter_reports_a_failing_flyer_without_stopping_the_run():
         return httpx.Response(200, json={"flyer": {"name": "Otros", "products": []}})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    adapter = LidlAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0))
+    adapter = LidlAdapter(
+        fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0), today=date(2026, 11, 18)
+    )
     result = collect(adapter, "es")
 
     assert result.status == "partial"

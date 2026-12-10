@@ -1501,6 +1501,7 @@ class _RecommenderEngine:
             payload=dict(self.base_query.payload),
             chains=chains,
             required_chains=tuple(required_chains),
+            loyalty_chains=self.base_query.loyalty_chains,
             max_alternatives=max_alternatives,
         )
         return query, positions

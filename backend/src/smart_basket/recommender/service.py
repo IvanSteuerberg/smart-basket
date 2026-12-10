@@ -18,6 +18,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.config import Settings
+from smart_basket.loyalty import LOYALTY_PROGRAMS
 from smart_basket.optimizer import (
     ENGINE_VERSION,
     LAMBDA_PRESETS,
@@ -44,6 +45,7 @@ from smart_basket.recommender.catalog import (
     load_product_headers,
 )
 from smart_basket.recommender.explanation import cents, decimal_text, explain
+from smart_basket.recommender.offers import NO_OFFERS, Offers, load_offers
 from smart_basket.routing.base import (
     GeoPoint,
     RoutingEngine,
@@ -96,6 +98,10 @@ class LineResponse(BaseModel):
     packs: int
     quantity_bought: str
     cost: str
+    #: The offer the cost includes beyond the shelf price («loyalty_price», «second_unit»…)
+    #: and how it reads («Club Dia», «2ª UD AL 50% DTO.»); None without one.
+    offer_kind: str | None = None
+    offer: str | None = None
 
 
 class StoreResponse(BaseModel):
@@ -149,6 +155,14 @@ class CheaperPlan(BaseModel):
     extra_minutes: str
 
 
+class CardSaving(BaseModel):
+    """What the plan would save with a chain's card or app the shopper has not marked."""
+
+    chain: str
+    program: str
+    savings: str
+
+
 class RecommendationResponse(BaseModel):
     id: str
     data_as_of: str | None
@@ -165,6 +179,8 @@ class RecommendationResponse(BaseModel):
     flex_savings: FlexSavings | None = None
     #: The plan the «ahorro» priority would give, when it saves enough over this one.
     cheaper: CheaperPlan | None = None
+    #: Cards the shopper has not marked that would make this list cheaper, best first.
+    card_savings: list[CardSaving] = []
     route: list[list[float]]
     explanation: str
     degraded: bool
@@ -190,6 +206,8 @@ class RecommendationQuery:
     #: Other valid plans the optimizer may return next to the winner (ADR 0022, `near_tie`).
     #: Zero keeps the result byte-identical to the pre-alternatives pipeline.
     max_alternatives: int = 0
+    #: Chain codes whose card or app the shopper holds: their member prices apply.
+    loyalty_chains: tuple[str, ...] = ()
 
 
 def recommend(
@@ -251,6 +269,14 @@ def recommend_with_basket(
         prefetched_headers=headers,
     )
     lines = tuple(entry.line for entry in entries if entry.line is not None)
+    # The rows hold the equivalents of the exact lines too, so the flex savings share them.
+    offers = load_offers(
+        session,
+        {row["product_id"] for row in prefetched_rows},
+        zone_ids,
+        today,
+        query.loyalty_chains,
+    )
 
     travel = None
     if lines:
@@ -263,7 +289,13 @@ def recommend_with_basket(
         )
         required_chain_ids = _required_chain_ids(session, query.required_chains)
         basket = _optimize(
-            query, entries, candidates, travel, today, required_chain_ids=required_chain_ids
+            query,
+            entries,
+            candidates,
+            travel,
+            today,
+            offers=offers,
+            required_chain_ids=required_chain_ids,
         )
     else:
         basket = _nothing_to_buy(query)
@@ -277,17 +309,25 @@ def recommend_with_basket(
             travel,
             today,
             basket,
+            offers=offers,
             prefetched_rows=prefetched_rows,
             prefetched_headers=headers,
         )
         if travel is not None
         else None
     )
-    reference_cost, savings = _reference_savings(query, entries, candidates, travel, today, basket)
+    reference_cost, savings = _reference_savings(
+        query, entries, candidates, travel, today, basket, offers
+    )
     cheaper = (
-        _cheaper_plan(query, entries, candidates, travel, today, basket)
+        _cheaper_plan(query, entries, candidates, travel, today, basket, offers)
         if travel is not None
         else None
+    )
+    card_savings = (
+        _card_savings(query, entries, candidates, travel, today, basket, offers)
+        if travel is not None
+        else []
     )
     route = _route(routing, query, candidates, basket)
     stores_by_id = {c.store_id: c for c in candidates}
@@ -315,7 +355,17 @@ def recommend_with_basket(
         data_as_of=_iso(data_as_of) if basket.stores else None,
         engine_version=basket.engine_version,
         stores=[
-            _store(sp, stores_by_id, names, texts, canonicals, brands, images, exact_only_lines)
+            _store(
+                sp,
+                stores_by_id,
+                names,
+                texts,
+                canonicals,
+                brands,
+                images,
+                exact_only_lines,
+                offers.labels,
+            )
             for sp in basket.stores
         ],
         total_cost=_money(basket.total_cost) if basket.stores else "0",
@@ -325,6 +375,7 @@ def recommend_with_basket(
         missing=[_missing_line(line, stores_by_id, texts) for line in missing],
         flex_savings=flex_savings,
         cheaper=cheaper,
+        card_savings=card_savings,
         route=[[lat, lon] for lat, lon in route],
         explanation=explain(basket, names_by_id, texts, extra, addresses_by_id),
         degraded=query.degraded,
@@ -355,6 +406,7 @@ def _cheaper_plan(
     travel: TravelTimes,
     today: date,
     basket: BasketResult,
+    offers: Offers = NO_OFFERS,
 ) -> CheaperPlan | None:
     """The plan of the «ahorro» priority, when it is cheaper than the basket and buys as much.
 
@@ -368,7 +420,9 @@ def _cheaper_plan(
     if query.priority_mode is PriorityMode.SAVINGS or query.required_chains or not basket.stores:
         return None
     savings_query = replace(query, priority_mode=PriorityMode.SAVINGS)
-    plan = _optimize(savings_query, entries, candidates, travel, today, max_alternatives=0)
+    plan = _optimize(
+        savings_query, entries, candidates, travel, today, offers=offers, max_alternatives=0
+    )
     if not plan.stores:
         return None
     bought = {line.line_id for store in basket.stores for line in store.lines}
@@ -386,6 +440,42 @@ def _cheaper_plan(
     )
 
 
+def _card_savings(
+    query: RecommendationQuery,
+    entries: tuple[CatalogEntry, ...],
+    candidates: list[CandidateStore],
+    travel: TravelTimes,
+    today: date,
+    basket: BasketResult,
+    offers: Offers,
+) -> list[CardSaving]:
+    """What each card the shopper has not marked would save on this list, best first.
+
+    For every nearby chain with a member price or a multi-buy for members among the list's
+    products, the plan is computed again as if the shopper held that card. It is shown when it
+    buys as much and saves at least `CHEAPER_MIN_SAVINGS`, like the cheaper plan.
+    """
+    if not basket.stores:
+        return []
+    nearby = {c.chain_id for c in candidates}
+    bought = {line.line_id for store in basket.stores for line in store.lines}
+    found: list[tuple[Decimal, CardSaving]] = []
+    for chain_id, code in sorted(offers.card_chains.items()):
+        if chain_id in offers.loyalty_chain_ids or chain_id not in nearby:
+            continue
+        with_card = replace(offers, loyalty_chain_ids=offers.loyalty_chain_ids | {chain_id})
+        plan = _optimize(
+            query, entries, candidates, travel, today, offers=with_card, max_alternatives=0
+        )
+        plan_bought = {line.line_id for store in plan.stores for line in store.lines}
+        saved = cents(basket.total_cost) - cents(plan.total_cost)
+        if bought <= plan_bought and saved >= CHEAPER_MIN_SAVINGS:
+            program = LOYALTY_PROGRAMS.get(code, code)
+            found.append((saved, CardSaving(chain=code, program=program, savings=_money(saved))))
+    found.sort(key=lambda pair: (-pair[0], pair[1].chain))
+    return [saving for _, saving in found]
+
+
 def _reference_savings(
     query: RecommendationQuery,
     entries: tuple[CatalogEntry, ...],
@@ -393,6 +483,7 @@ def _reference_savings(
     travel: TravelTimes | None,
     today: date,
     basket: BasketResult,
+    offers: Offers = NO_OFFERS,
 ) -> tuple[Decimal | None, Decimal | None]:
     """Cost of the cheapest single store covering the basket's exact bought lines and the saving.
 
@@ -414,12 +505,13 @@ def _reference_savings(
     try:
         request = BasketRequest(
             lines=tuple(entry.line for entry in bought_entries if entry.line is not None),
-            stores=_stores(candidates, bought_entries),
+            stores=_stores(candidates, bought_entries, offers),
             travel_times=travel,
             shopping_date=today,
             max_stores=1,
             lambda_per_minute=Decimal(0),
             return_to_origin=query.return_to_origin,
+            loyalty_chain_ids=offers.loyalty_chain_ids,
         )
         reference = optimize(request)
     except ValueError as exc:
@@ -463,6 +555,7 @@ def _flex_savings(
     today: date,
     basket: BasketResult,
     *,
+    offers: Offers = NO_OFFERS,
     prefetched_rows: Sequence[Mapping[str, Any]] | None = None,
     prefetched_headers: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> FlexSavings | None:
@@ -482,7 +575,9 @@ def _flex_savings(
         prefetched_rows=prefetched_rows,
         prefetched_headers=prefetched_headers,
     )
-    flexible = _optimize(query, flexible_entries, candidates, travel, today, max_alternatives=0)
+    flexible = _optimize(
+        query, flexible_entries, candidates, travel, today, offers=offers, max_alternatives=0
+    )
     total = basket.total_cost - flexible.total_cost
     if total <= 0:
         return None
@@ -532,6 +627,7 @@ def _optimize(
     travel: TravelTimes,
     today: date,
     *,
+    offers: Offers = NO_OFFERS,
     max_alternatives: int | None = None,
     required_chain_ids: frozenset[int] = frozenset(),
 ) -> BasketResult:
@@ -544,13 +640,14 @@ def _optimize(
     try:
         request = BasketRequest(
             lines=tuple(entry.line for entry in entries if entry.line is not None),
-            stores=_stores(candidates, entries),
+            stores=_stores(candidates, entries, offers),
             travel_times=travel,
             shopping_date=today,
             max_stores=query.max_stores,
             priority_mode=query.priority_mode,
             return_to_origin=query.return_to_origin,
             required_chain_ids=required_chain_ids,
+            loyalty_chain_ids=offers.loyalty_chain_ids,
         )
         return optimize(request, max_alternatives=alternatives)
     except ValueError as exc:
@@ -580,9 +677,12 @@ def _point(store: CandidateStore) -> GeoPoint:
 
 
 def _stores(
-    candidates: list[CandidateStore], entries: tuple[CatalogEntry, ...]
+    candidates: list[CandidateStore],
+    entries: tuple[CatalogEntry, ...],
+    offers: Offers = NO_OFFERS,
 ) -> tuple[Store, ...]:
-    """One optimizer store per candidate, with the products its zone sells for every line."""
+    """One optimizer store per candidate, with the products its zone sells for every line
+    and the offers on them."""
     by_zone: dict[int, dict[tuple[int, int], Product]] = {}
     for entry in entries:
         for zone_id, products in entry.products_by_zone.items():
@@ -595,6 +695,9 @@ def _stores(
             chain_id=c.chain_id,
             zone_id=c.zone_id,
             products=tuple(by_zone.get(c.zone_id, {}).values()),
+            promotions=offers.for_zone(
+                c.zone_id, (product_id for product_id, _ in by_zone.get(c.zone_id, {}))
+            ),
         )
         for c in candidates
     )
@@ -625,6 +728,7 @@ def _store(
     brands: dict[int, str | None],
     images: dict[int, str | None],
     exact_only_lines: set[str],
+    offer_labels: Mapping[int, str],
 ) -> StoreResponse:
     store = stores.get(purchase.store_id)
     if store is None:
@@ -638,7 +742,7 @@ def _store(
         lon=store.longitude,
         position=purchase.position,
         lines=[
-            _line(line, names, texts, canonicals, brands, images, exact_only_lines)
+            _line(line, names, texts, canonicals, brands, images, exact_only_lines, offer_labels)
             for line in purchase.lines
         ],
         subtotal=_money(purchase.subtotal),
@@ -653,6 +757,7 @@ def _line(
     brands: dict[int, str | None],
     images: dict[int, str | None],
     exact_only_lines: set[str],
+    offer_labels: Mapping[int, str],
 ) -> LineResponse:
     product_names = list(
         dict.fromkeys(names[pack.product_id] for pack in purchase.packs if pack.product_id in names)
@@ -660,6 +765,7 @@ def _line(
     if not purchase.packs:
         raise InconsistentResult(f"line {purchase.line_id} was bought without a product")
     product_id = purchase.packs[0].product_id
+    offered = next((pack for pack in purchase.packs if pack.promotion_id is not None), None)
     return LineResponse(
         line_id=int(purchase.line_id),
         text=texts[purchase.line_id],
@@ -672,6 +778,12 @@ def _line(
         packs=sum(pack.packs for pack in purchase.packs),
         quantity_bought=_quantity(purchase.quantity_bought),
         cost=_money(purchase.cost),
+        offer_kind=offered.promotion_kind.value
+        if offered is not None and offered.promotion_kind is not None
+        else None,
+        offer=offer_labels.get(offered.promotion_id)
+        if offered is not None and offered.promotion_id is not None
+        else None,
     )
 
 

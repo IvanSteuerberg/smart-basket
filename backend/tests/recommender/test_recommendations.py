@@ -485,11 +485,11 @@ def test_a_kilo_bag_outside_the_fresh_departments_stays_a_bag(world):
     )
 
 
-def _carrefour_milk(world, price: str) -> None:
+def _carrefour_milk(world, price: str) -> int:
     category = _chain_category(
         world.connection, world.ids["chain2"], "31", "Leche", world.ids["leche"]
     )
-    _chain_product(
+    return _chain_product(
         world.connection,
         world.ids,
         world.ids["leche"],
@@ -860,3 +860,76 @@ def test_route_goes_origin_store_when_not_returning(world):
         [42.5987, -5.5671],
         [42.6, -5.57],
     ]
+
+
+def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
+    columns = {"promo_price": None, "percent": None, "requires_loyalty": False, **values}
+    promotion_id = world.connection.execute(
+        text(
+            "insert into promotion (chain_id, kind, promo_price, percent, requires_loyalty, "
+            "valid, source, raw_text) select chain_id, :kind, :promo_price, :percent, "
+            ":requires_loyalty, daterange('2026-11-01', null), 'web', :label "
+            "from chain_product where id = :product returning id"
+        ),
+        {"kind": kind, "product": product_id, "label": values.get("label"), **columns},
+    ).scalar_one()
+    world.connection.execute(
+        text("insert into promotion_target (promotion_id, chain_product_id) values (:p, :c)"),
+        {"p": promotion_id, "c": product_id},
+    )
+    world.connection.execute(
+        text("insert into promotion_zone (promotion_id, zone_id) values (:p, :z)"),
+        {"p": promotion_id, "z": zone_id},
+    )
+
+
+def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world):
+    # The Carrefour milk costs 1,20 € to everyone and 0,40 € with the card.
+    milk = _carrefour_milk(world, "1.20")
+    _offer(
+        world,
+        milk,
+        world.ids["z3"],
+        "loyalty_price",
+        promo_price=Decimal("0.40"),
+        requires_loyalty=True,
+        label="Tarjeta Carrefour",
+    )
+    milk_line = [item("leche semidesnatada", "leche", "1", "ud")]
+
+    without = world.client.post(
+        "/api/recommendations", json=payload(milk_line, priority_mode="savings")
+    ).json()
+    assert ([s["chain"] for s in without["stores"]], without["total_cost"]) == (
+        ["Mercadona"],
+        "0.95",
+    )
+    assert without["card_savings"] == [
+        {"chain": "carrefour", "program": "carrefour", "savings": "0.55"}
+    ]
+
+    with_card = world.client.post(
+        "/api/recommendations",
+        json=payload(milk_line, priority_mode="savings", loyalty_chains=["carrefour"]),
+    ).json()
+    assert ([s["chain"] for s in with_card["stores"]], with_card["total_cost"]) == (
+        ["Carrefour"],
+        "0.40",
+    )
+    line = with_card["stores"][0]["lines"][0]
+    assert (line["offer_kind"], line["offer"]) == ("loyalty_price", "Tarjeta Carrefour")
+    assert with_card["card_savings"] == []
+
+
+def test_a_multi_buy_that_needs_no_card_applies_to_everyone(world):
+    milk = product_row(world, "L1")
+    _offer(world, milk["id"], world.ids["z1"], "second_unit", percent=Decimal("50"))
+
+    body = world.client.post(
+        "/api/recommendations", json=payload([item("leche semidesnatada", "leche", "2", "ud")])
+    ).json()
+
+    line = body["stores"][0]["lines"][0]
+    # Two packs at 0,95 €, the second at half price.
+    assert (line["packs"], line["cost"], line["offer_kind"]) == (2, "1.43", "second_unit")
+    assert body["card_savings"] == []
