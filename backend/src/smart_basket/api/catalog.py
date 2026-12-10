@@ -330,6 +330,17 @@ def _category_key(preprocessor: Preprocessor, item: str) -> str | None:
     return items[0].generic_key if items else None
 
 
+def _llm_quantity(item: dict[str, Any], line: PreprocessedItem | None) -> tuple[Any, Any]:
+    """The quantity and unit of a model's item; a line that wrote none keeps 1 ud.
+
+    The model is told to answer 1 ud when the line gives no quantity, but it may still invent
+    one («Pollo» came back as 1 kg), which would buy more than the usual pack.
+    """
+    if line is not None and not line.quantity_stated:
+        return 1, "ud"
+    return item.get("quantity", 1), item.get("unit", "ud")
+
+
 def _source_items(
     result: PreprocessResult, interpretation: Interpretation
 ) -> list[tuple[PreprocessedItem | None, int]]:
@@ -359,18 +370,22 @@ def _interpreted_item(
     exact_only: bool,
     image_url: str | None,
     options: Sequence[OptionOut],
+    line_item: PreprocessedItem | None = None,
 ) -> InterpretedItem:
     text = str(item.get("item", ""))
     term = preprocessor.generic_by_key.get(key) if key is not None else None
+    quantity, unit = (
+        (source.quantity, source.unit) if source is not None else _llm_quantity(item, line_item)
+    )
     return InterpretedItem(
         line=line,
         text=source.raw if source is not None else text,
         item=text,
-        quantity=_quantity_text(source.quantity if source is not None else item.get("quantity", 1)),
-        unit=source.unit if source is not None else item.get("unit", "ud"),
+        quantity=_quantity_text(quantity),
+        unit=unit,
         category_key=key,
         category_name=term.name if term is not None else None,
-        brand=source.brand if source is not None else item.get("brand"),
+        brand=source.brand if source is not None else _llm_brand(preprocessor, item.get("brand")),
         alternatives=list(source.alternatives) if source is not None else [],
         resolved=(source.resolved if source is not None else True) and not vague and not exact_only,
         needs_llm=source.needs_llm if source is not None else False,
@@ -379,6 +394,17 @@ def _interpreted_item(
         image_url=image_url,
         options=list(options),
     )
+
+
+def _llm_brand(preprocessor: Preprocessor, brand: Any) -> str | None:
+    """A brand answered by the model, kept only when the lexicon knows it, in its spelling.
+
+    An unknown brand would leave the line without products: «Petisuis (yogur)» came back as
+    «yogur» of brand «Petisuis».
+    """
+    if not isinstance(brand, str) or not brand.strip():
+        return None
+    return preprocessor.known_brand(brand)
 
 
 def _exact_only_keys(session: Session, keys: set[str]) -> set[str]:
@@ -585,6 +611,7 @@ def interpret(
     # The cheapest priced product of each line's category gives its photo, as for options.
     prices = _option_prices(session, {key for key in keys if key is not None})
     images = {key: price["image_url"] for key, price in prices.items()}
+    by_line = {item.line: item for item in result.items}
     items = [
         _interpreted_item(
             preprocessor,
@@ -596,6 +623,7 @@ def interpret(
             key in exact_only_keys,
             images.get(key),
             options.get(key, ()),
+            by_line.get(line),
         )
         for item, key, (source, line) in zip(interpretation.items, keys, sources, strict=True)
     ]

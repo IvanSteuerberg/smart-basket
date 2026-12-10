@@ -30,6 +30,10 @@ from smart_basket.agent.observations import Observation
 from smart_basket.agent.state import AgentState, LineState
 from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError, LLMQuotaError, is_quota_429
+from smart_basket.llm.claude import DEFAULT_EFFORT as CLAUDE_DEFAULT_EFFORT
+from smart_basket.llm.claude import DEFAULT_MODEL as CLAUDE_DEFAULT_MODEL
+from smart_basket.llm.claude import claude_client
+from smart_basket.llm.claude import complete as claude_complete
 from smart_basket.llm.deepseek import DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
@@ -604,6 +608,47 @@ class DeepSeekChatPolicy:
         return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
 
 
+class AnthropicChatPolicy:
+    """Claude through the Messages API; the server holds the answer to the offered enum."""
+
+    name = "anthropic_chat"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = CLAUDE_DEFAULT_MODEL,
+        timeout: float = 20.0,
+        client: Any = None,
+        *,
+        effort: str = CLAUDE_DEFAULT_EFFORT,
+    ) -> None:
+        self.model = model
+        self.effort = effort
+        self._client = client or claude_client(api_key, timeout)
+
+    def choose(
+        self,
+        state: AgentState,
+        observation: Observation,
+        candidates: Sequence[CandidateAction],
+    ) -> PolicyDecision:
+        schema = _choice_schema(candidates)
+        text = claude_complete(
+            self._client,
+            self.model,
+            SYSTEM_PROMPT_ES,
+            [{"role": "user", "content": render_state_es(state, observation, candidates)}],
+            schema=schema,
+            max_tokens=128,
+            effort=self.effort,
+            component="recommender",
+        )
+        key = _action_key(text, "anthropic chat")
+        if key not in schema["properties"]["action_key"]["enum"]:
+            raise LLMError("anthropic chat returned an action_key that was not offered")
+        return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
+
+
 class OllamaChatPolicy:
     """Local Ollama chat restricted to the candidate enum, with optional few-shot turns."""
 
@@ -709,6 +754,17 @@ def policy_from_settings(
             settings.deepseek_api_key,
             model=model_override or own_model or settings.deepseek_model,
             client=client,
+        )
+    if name == "anthropic_chat":
+        if not settings.anthropic_api_key:
+            return DefaultPolicy()
+        # As with DeepSeek, `AGENT_MODEL` only counts when it names a Claude model.
+        agent_model = (settings.agent_model or "").strip()
+        own_model = agent_model if agent_model.lower().startswith("claude") else None
+        return AnthropicChatPolicy(
+            settings.anthropic_api_key,
+            model=model_override or own_model or settings.anthropic_model,
+            effort=settings.anthropic_effort,
         )
     if name == "ollama_chat":
         return OllamaChatPolicy(

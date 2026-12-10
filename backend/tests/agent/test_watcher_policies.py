@@ -26,6 +26,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.agent.watcher_policies import (
     WATCHER_FEW_SHOT_EXAMPLES,
+    AnthropicWatcherPolicy,
     DeepSeekWatcherPolicy,
     GeminiWatcherPolicy,
     OllamaWatcherPolicy,
@@ -581,3 +582,48 @@ def test_watcher_factory_builds_deepseek_only_with_its_key_and_its_own_model() -
     policy = watcher_policy_from_settings(gemini_model_left)
     assert isinstance(policy, DeepSeekWatcherPolicy)
     assert policy.model == "deepseek-flash"
+
+
+# --- Claude through the Anthropic API ---------------------------------------------------------
+
+
+def test_anthropic_watcher_sends_the_closed_schema_and_reads_the_confidence() -> None:
+    from ..llm.fake_claude import FakeClaude, claude_message
+
+    client = FakeClaude(claude_message(_answer()))
+    policy = AnthropicWatcherPolicy("test-key", client=client)
+    decision = policy.choose(WatcherState(), _observation(), _candidates())
+
+    request = client.requests[0]
+    schema = request["output_config"]["format"]["schema"]
+    assert "vigilante de precios" in request["system"]
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["action_key"]["enum"] == [c.key for c in _candidates()]
+    assert schema["properties"]["confidence"] == {"type": "number"}
+    assert decision.action_key == "registrar_alerta"
+    assert decision.confidence == pytest.approx(0.9)
+    assert decision.model_name == "claude-haiku-5-5"
+
+
+def test_anthropic_watcher_reads_an_out_of_range_confidence_as_zero() -> None:
+    from ..llm.fake_claude import FakeClaude, claude_message
+
+    policy = AnthropicWatcherPolicy(
+        "test-key", client=FakeClaude(claude_message(_answer(confidence=7)))
+    )
+
+    assert policy.choose(WatcherState(), _observation(), _candidates()).confidence == 0.0
+
+
+def test_watcher_factory_builds_anthropic_only_with_its_key_and_its_own_model() -> None:
+    without_key = Settings(watcher_policy="anthropic_chat", anthropic_api_key=None)
+    gemini_model_left = Settings(
+        watcher_policy="anthropic_chat",
+        anthropic_api_key="k",
+        watcher_model="gemini-3.5-flash-lite",
+    )
+
+    assert isinstance(watcher_policy_from_settings(without_key), DefaultWatcherPolicy)
+    policy = watcher_policy_from_settings(gemini_model_left)
+    assert isinstance(policy, AnthropicWatcherPolicy)
+    assert policy.model == "claude-haiku-5-5"

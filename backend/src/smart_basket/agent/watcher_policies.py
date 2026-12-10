@@ -48,6 +48,10 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.config import Settings
 from smart_basket.llm.base import LLMError
+from smart_basket.llm.claude import DEFAULT_EFFORT as CLAUDE_DEFAULT_EFFORT
+from smart_basket.llm.claude import DEFAULT_MODEL as CLAUDE_DEFAULT_MODEL
+from smart_basket.llm.claude import claude_client
+from smart_basket.llm.claude import complete as claude_complete
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
 from smart_basket.llm.gemini import apply_generation_limits
@@ -462,6 +466,49 @@ class DeepSeekWatcherPolicy:
         )
 
 
+class AnthropicWatcherPolicy:
+    """Claude through the Messages API over the offered watcher keys, held by the schema."""
+
+    name = "watcher_anthropic_chat"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = CLAUDE_DEFAULT_MODEL,
+        timeout: float = 20.0,
+        client: Any = None,
+        *,
+        effort: str = CLAUDE_DEFAULT_EFFORT,
+    ) -> None:
+        self.model = model
+        self.effort = effort
+        self._client = client or claude_client(api_key, timeout)
+
+    def choose(
+        self,
+        state: WatcherState,
+        observation: WatcherObservation,
+        candidates: Sequence[WatcherCandidate],
+    ) -> PolicyDecision:
+        text = claude_complete(
+            self._client,
+            self.model,
+            SYSTEM_PROMPT_ES,
+            [{"role": "user", "content": render_watcher_observation_es(observation, candidates)}],
+            schema=_watcher_schema(candidates),
+            max_tokens=512,
+            effort=self.effort,
+            component="watcher",
+        )
+        key, confidence = _watcher_answer(text, candidates, "anthropic watcher")
+        return PolicyDecision(
+            action_key=key,
+            confidence=confidence,
+            raw_response=text,
+            model_name=self.model,
+        )
+
+
 class OllamaWatcherPolicy:
     """Local Ollama chat restricted to the offered watcher keys, optional few-shot turns."""
 
@@ -575,6 +622,17 @@ def watcher_policy_from_settings(
             model=model or settings.deepseek_model,
             timeout=settings.llm_timeout_seconds,
             client=client,
+        )
+    if name == "anthropic_chat":
+        if not settings.anthropic_api_key:
+            return DefaultWatcherPolicy()
+        claude_named = watcher_model is not None and watcher_model.lower().startswith("claude")
+        model = override_model or (watcher_model if claude_named else None)
+        return AnthropicWatcherPolicy(
+            settings.anthropic_api_key,
+            model=model or settings.anthropic_model,
+            timeout=settings.llm_timeout_seconds,
+            effort=settings.anthropic_effort,
         )
     if name == "ollama_chat":
         model = override_model or (None if gemini_named else watcher_model)

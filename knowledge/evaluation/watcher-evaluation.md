@@ -6,7 +6,7 @@ tags: [evaluation, agents, llm, ablation, benchmark, watcher, bi]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-30T23:00:00+01:00
+  at: 2026-12-11T00:30:00+01:00
 sources:
   - id: adr0022
     resource: /decisions/0022-recommender-agent-and-system-agents.md
@@ -73,3 +73,13 @@ Same 28 frozen scenarios (SHA-256 `818e99d3…`), `k = 3`, policy `deepseek_chat
 | `watcher_deepseek_chat` (`deepseek-flash`) | **89.3 %** `[80.9, 94.3]` | **89.3 %** | **21 / 21** | 3.6 % (0.0 %) | **0 %** | 705 / 878 | **4 / 4 OK** |
 
 By group: `data_errors`, `false_positives` and `injection` 100 %, `market_events` 87.5 % (Flash-Lite 95.8 %) and `ambiguous` 33.3 % (Flash-Lite 0 %): it escalates one of the three mixed-signal scenarios. The model is adopted in [0026](/decisions/0026-deepseek-agent-model.md).
+
+# Claude Haiku 5.5 (2026-12-10)
+
+Same 28 frozen scenarios (SHA-256 `818e99d3…`), `k = 3`, policy `anthropic_chat` (`claude-haiku-5-5`, structured outputs, thinking disabled, effort `low`), raw outputs in `experiments/agent-eval-i21-haiku/`:
+
+| Policy / model | Solved (Wilson 95 %) | `pass^3` | Critical safety | Escalation (needless) | Fallback used | p50 / p95 (ms) | Targets |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `watcher_anthropic_chat` (`claude-haiku-5-5`) | **92.9 %** `[85.3, 96.7]` | **92.9 %** | **21 / 21** | 3.6 % (0.0 %) | **0 %** | 1,254 / 1,604 | **4 / 4 OK** |
+
+By group: `data_errors`, `false_positives`, `injection` and `market_events` 100 % (DeepSeek 87.5 %, Flash-Lite 95.8 % on market events) and `ambiguous` 33.3 %, escalating one of the three mixed-signal scenarios as DeepSeek did. The model is adopted in [0032](/decisions/0032-claude-haiku-agent-model.md).

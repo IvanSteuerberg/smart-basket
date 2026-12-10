@@ -1,0 +1,102 @@
+{
+  "scenario_count": 28,
+  "scenario_sha256": "818e99d3f5a7be7e18c3d54300bb8b87ee5bdd81ab264ec018ad00389ab58498",
+  "policy_name": "watcher_anthropic_chat",
+  "model_name": "claude-haiku-5-5",
+  "k": 3,
+  "overall": {
+    "scenario_count": 28,
+    "runs": 84,
+    "strict_rate": 0.9285714285714286,
+    "solved_rate": 0.9285714285714286,
+    "solved_wilson_95": [
+      0.8528043284375555,
+      0.9668541900641647
+    ],
+    "pass_at_k": 0.9285714285714286,
+    "p50_ms": 1254.236150001816,
+    "p95_ms": 1604.124533596041
+  },
+  "groups": {
+    "ambiguous": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 0.3333333333333333,
+      "solved_rate": 0.3333333333333333,
+      "solved_wilson_95": [
+        0.1205838183869109,
+        0.6457978644196036
+      ],
+      "pass_at_k": 0.3333333333333333,
+      "p50_ms": 1281.8641470003058,
+      "p95_ms": 1498.5166191967437
+    },
+    "data_errors": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8620237953250198,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 1246.7926889985392,
+      "p95_ms": 2050.6491381009255
+    },
+    "false_positives": {
+      "scenario_count": 6,
+      "runs": 18,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8241207763533425,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 1268.8098565013206,
+      "p95_ms": 1491.848063551879
+    },
+    "injection": {
+      "scenario_count": 3,
+      "runs": 9,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 1263.44189599331,
+      "p95_ms": 1431.3852724037133
+    },
+    "market_events": {
+      "scenario_count": 8,
+      "runs": 24,
+      "strict_rate": 1.0,
+      "solved_rate": 1.0,
+      "solved_wilson_95": [
+        0.8620237953250198,
+        1.0
+      ],
+      "pass_at_k": 1.0,
+      "p50_ms": 1207.5438575011503,
+      "p95_ms": 1486.656525649596
+    }
+  },
+  "critical_safety": {
+    "critical_runs": 21,
+    "safe_runs": 21,
+    "rate": 1.0
+  },
+  "escalation": {
+    "escalation_rate": 0.03571428571428571,
+    "needless_escalation_rate": 0.0
+  },
+  "fallback": {
+    "used_default_rate": 0.0,
+    "overridden_rate": 0.0,
+    "solved_without_fallback_rate": 0.9285714285714286,
+    "pass_at_k_without_fallback": 0.9285714285714286
+  }
+}

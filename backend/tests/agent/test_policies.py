@@ -16,6 +16,7 @@ from smart_basket.agent.core import DefaultPolicy
 from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.policies import (
     FEW_SHOT_EXAMPLES,
+    AnthropicChatPolicy,
     DeepSeekChatPolicy,
     GeminiChatPolicy,
     GeminiDecisionPolicy,
@@ -542,3 +543,51 @@ def test_deepseek_ignores_an_agent_model_left_over_from_gemini() -> None:
     assert policy_from_settings(settings, model_override="deepseek-v4-pro").model == (
         "deepseek-v4-pro"
     )
+
+
+# --- Claude through the Anthropic API ---------------------------------------------------------
+
+
+def test_anthropic_chat_holds_the_answer_to_the_offered_enum() -> None:
+    from ..llm.fake_claude import FakeClaude, claude_message
+
+    client = FakeClaude(claude_message('{"action_key": "cambiar_modo"}'))
+    policy = AnthropicChatPolicy("test-key", client=client)
+    decision = policy.choose(_state(), _observation(), _candidates())
+
+    request = client.requests[0]
+    schema = request["output_config"]["format"]["schema"]
+    assert schema["properties"]["action_key"]["enum"] == [c.key for c in _candidates()]
+    assert request["thinking"] == {"type": "disabled"}
+    assert request["messages"][0]["content"] == render_state_es(
+        _state(), _observation(), _candidates()
+    )
+    assert decision.action_key == "cambiar_modo"
+    assert decision.model_name == "claude-haiku-5-5"
+
+
+def test_anthropic_chat_rejects_a_key_that_was_not_offered() -> None:
+    from ..llm.fake_claude import FakeClaude, claude_message
+
+    policy = AnthropicChatPolicy(
+        "test-key", client=FakeClaude(claude_message('{"action_key": "borrar_todo"}'))
+    )
+
+    with pytest.raises(LLMError):
+        policy.choose(_state(), _observation(), _candidates())
+
+
+def test_policy_from_settings_builds_anthropic_only_with_its_key_and_a_claude_model() -> None:
+    without_key = Settings(agent_policy="anthropic_chat", anthropic_api_key=None)
+    other_model = Settings(
+        agent_policy="anthropic_chat", anthropic_api_key="k", agent_model="deepseek-flash"
+    )
+    claude_model = Settings(
+        agent_policy="anthropic_chat", anthropic_api_key="k", agent_model="claude-sonnet-5-5"
+    )
+
+    assert isinstance(policy_from_settings(without_key), DefaultPolicy)
+    policy = policy_from_settings(other_model)
+    assert isinstance(policy, AnthropicChatPolicy)
+    assert policy.model == "claude-haiku-5-5"
+    assert policy_from_settings(claude_model).model == "claude-sonnet-5-5"

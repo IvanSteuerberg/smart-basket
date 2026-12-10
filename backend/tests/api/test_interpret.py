@@ -112,8 +112,9 @@ def test_unresolved_lines_go_to_the_llm(client):
         }
     )
     with_provider(client, provider)
-    body = client.post("/api/interpret", json={"text": "leche entera, algo para la cena"}).json()
-    assert provider.calls == ["algo para la cena"]
+    text = "leche entera, medio kilo de algo para la cena"
+    body = client.post("/api/interpret", json={"text": text}).json()
+    assert provider.calls == ["medio kilo de algo para la cena"]
     assert body["llm_used"] is True
     assert body["degraded"] is False
 
@@ -129,6 +130,46 @@ def test_unresolved_lines_go_to_the_llm(client):
     assert tortilla["category_name"] == "Tortilla de patata"
     assert tortilla["resolved"] is True
     assert tortilla["needs_llm"] is False
+
+
+def test_a_brand_the_llm_answers_is_kept_only_when_the_lexicon_knows_it(client):
+    provider = FakeProvider(
+        {
+            "items": [
+                {
+                    "item": "yogur",
+                    "quantity": 1,
+                    "unit": "ud",
+                    "brand": "Petisuis",
+                    "ambiguous": False,
+                },
+                {
+                    "item": "refresco de cola",
+                    "quantity": 1,
+                    "unit": "ud",
+                    "brand": "coca cola",
+                    "ambiguous": False,
+                },
+            ]
+        }
+    )
+    with_provider(client, provider)
+    body = client.post("/api/interpret", json={"text": "algo para la cena"}).json()
+
+    yogur, cola = body["items"]
+    assert yogur["brand"] is None
+    assert cola["brand"] == "Coca-Cola"
+
+
+def test_a_quantity_the_llm_invents_for_a_line_without_one_is_not_kept(client):
+    provider = FakeProvider(
+        {"items": [{"item": "pollo", "quantity": 1, "unit": "kg", "ambiguous": False}]}
+    )
+    with_provider(client, provider)
+    body = client.post("/api/interpret", json={"text": "algo para la cena"}).json()
+
+    (pollo,) = body["items"]
+    assert (pollo["quantity"], pollo["unit"]) == ("1", "ud")
 
 
 def test_llm_items_keep_the_order_of_the_unresolved_lines(client):

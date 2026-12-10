@@ -27,6 +27,9 @@ x-backend: &backend
     OPENCODE_GO_KEY: ${OPENCODE_GO_KEY:-}
     DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
     AGENT_POLICY: ${AGENT_POLICY:-default}
     AGENT_MODEL: ${AGENT_MODEL:-}
     AGENT_LOW_CONFIDENCE_THRESHOLD: ${AGENT_LOW_CONFIDENCE_THRESHOLD:-0.6}
@@ -100,6 +103,11 @@ services:
       target: worker
     shm_size: "1gb"
     command: ["with-xvfb", "smart-basket-worker"]
+    environment:
+      <<: *backend-env
+      # The catalog agent and the attribute classifier of the nightly pipeline have not been
+      # measured with the app's model, so the worker runs them on rules unless this is set.
+      LLM_PROVIDER: ${WORKER_LLM_PROVIDER:-none}
     healthcheck:
       disable: true
     depends_on:

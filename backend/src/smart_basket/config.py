@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Europe/Madrid"
 
-    llm_provider: Literal["ollama", "gemini", "deepseek", "none"] = "ollama"
+    llm_provider: Literal["ollama", "gemini", "deepseek", "anthropic", "none"] = "ollama"
     ollama_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen3.5:0.8b"
     gemini_api_key: str | None = None
@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     gemini_max_output_tokens: int | None = None
     deepseek_api_key: str | None = None
     deepseek_model: str = "deepseek-flash"
+    #: Claude through the Anthropic API: thinking disabled, effort `low` unless set.
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_effort: Literal["low", "medium", "high"] = "low"
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.

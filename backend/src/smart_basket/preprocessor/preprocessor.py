@@ -49,6 +49,8 @@ class PreprocessedItem:
     #: The other alternatives of "pasta/espaguetis" or "pasta o espaguetis" (any will do);
     #: `item` names them all and the match uses the most specific one.
     alternatives: tuple[str, ...] = ()
+    #: Whether the line wrote a quantity; without one, `quantity` is the default 1 ud.
+    quantity_stated: bool = False
 
     @property
     def needs_llm(self) -> bool:
@@ -339,6 +341,7 @@ class Preprocessor:
             corrections=tuple(corrections),
             context=context,
             alternatives=tuple(alternatives),
+            quantity_stated=qty.found,
         )
 
     # Normalization ------------------------------------------------------------
@@ -597,6 +600,15 @@ class Preprocessor:
         return False
 
     # Brands, generic terms, variants ------------------------------------------
+
+    def known_brand(self, text: str) -> str | None:
+        """The lexicon's name of the brand `text` spells, apart or together, or None.
+
+        A model may answer a brand that no chain sells («Petisuis» for a petit suisse); only a
+        brand of the lexicon may narrow a line.
+        """
+        brand = self._brand_by_alias.get(self._compact(words(text)))
+        return brand.name if brand is not None else None
 
     def find_brand(self, tokens: list[Token]) -> tuple[BrandTerm | None, list[Token], list[Token]]:
         """The brand of a line, the line without it and the tokens of the brand.

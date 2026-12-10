@@ -5,8 +5,8 @@ description: Frozen 41-scenario k=3 benchmark of the recommender agent (ADR 0022
 tags: [evaluation, agents, llm, ablation, benchmark]
 status: draft
 generated:
-  by: antigravity/gemini-4-neon
-  at: 2026-11-19T15:05:00+01:00
+  by: claude-code/claude-opus-5-5
+  at: 2026-12-11T00:30:00+01:00
 sources:
   - id: adr0022
     resource: /decisions/0022-recommender-agent-and-system-agents.md
@@ -82,3 +82,14 @@ With the author's Gemini credits exhausted, `deepseek_chat` (`deepseek-flash`, J
 | B — `scenarios_v2`, `deepseek-flash` | **100.0 %** `[92.6, 100]` | **100.0 %** | **+100.0 pp** | **100.0 %** | **0 / 18** | 488 / 635 | **4 / 4 OK** |
 
 No run used the fallback policy or hit an error. The only failures are `r02` and `r04` (shopper requests), where it asks instead of adding the line or changing the brand in all three runs. A first run sent the Gemini model named in `AGENT_MODEL` to DeepSeek and every call failed; the factory now ignores another provider's model, as the watcher's already did. The model is adopted in [0026](/decisions/0026-deepseek-agent-model.md).
+
+# Claude Haiku 5.5 (2026-12-10)
+
+`anthropic_chat` (`claude-haiku-5-5` through the Anthropic API, structured outputs with the enum held by the server, thinking disabled, effort `low`) was measured on both frozen sets, byte-identical, with `k = 3` (raw outputs in `experiments/agent-eval-i21-haiku/`):
+
+| Benchmark | Exceptions solved (Wilson 95 %) | Exceptions `pass^3` | Ablation gain | No-change + injection | Unrequested changes | p50 / p95 (ms) | Targets |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A — I13 scenarios, `claude-haiku-5-5` | **92.9 %** `[86.1, 96.5]` | **90.9 %** | **+68.7 pp** | **100.0 %** | **0 / 24** | 718 / 1,066 | **4 / 4 OK** |
+| B — `scenarios_v2`, `claude-haiku-5-5` | **95.8 %** `[86.0, 98.8]` | **93.8 %** | **+95.8 pp** | **100.0 %** | **0 / 18** | 803 / 1,145 | **4 / 4 OK** |
+
+No run used the fallback policy or hit an error. It fails the same shopper requests as DeepSeek (`r02`, `r04`, all three runs), one run of the near tie `t03` and two runs of `f04` («solo compro en Hipermax», where the gold answer is to ask). A recommender step took about 1,600 input and 18 output tokens. The model is adopted in [0032](/decisions/0032-claude-haiku-agent-model.md).
