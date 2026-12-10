@@ -1,20 +1,26 @@
-"""Lidl adapter: the weekly `lidl.es` flyer JSON, plain HTTP, no browser needed (ADR 0006).
+"""Lidl adapter: the weekly `lidl.es` flyers, plain HTTP, no browser needed (ADR 0006).
 
 Lidl publishes its weekly folletos under `https://www.lidl.es/l/folletos/<slug>`; the folletos
-index page links them and each one is served as one JSON document from the leaflets endpoint.
-The flyer payload mixes structured products with per-page `keyWords` OCR lines, where prices
-appear in cents (`348 259` = regular `3.48 €`, offer `2.59 €`). Only private-label staples
-keep the controlled-staples retention (Option B): everything else is a live-sync flyer item.
-Prices and quantities stay `Decimal` (decision 0016).
+index page links them and each one is served as one JSON document from the leaflets endpoint,
+which points at the flyer PDF. The products come from the structured `products` of the JSON when
+Lidl fills them, and from the text layer of the PDF (`lidl_pdf`), where every product prints its
+size and its unit price: a block is kept only when its pack price and its size give that unit
+price. The JSON's page keywords are no longer read: they carry no sizes, and their amounts are
+often the price per kilo. Only private-label staples keep the controlled-staples retention
+(Option B): everything else is a live-sync flyer item. Prices and quantities stay `Decimal`
+(decision 0016). The PDF (tens of megabytes) is not archived with the run; its address is in the
+archived JSON.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+
+from pypdf.errors import PyPdfError
 
 from smart_basket.ingestion.base import (
     CategoryObservation,
@@ -25,6 +31,7 @@ from smart_basket.ingestion.base import (
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.http import Fetcher, FetchError
+from smart_basket.ingestion.lidl_pdf import LidlPdfItem, read_lidl_pdf
 
 FOLLETOS_INDEX_URL = (
     "https://www.lidl.es/c/descubre-nuevas-ofertas-cada-semana-folletos-lidl/s10087402"
@@ -37,46 +44,6 @@ PER_UNIT_STEP = Decimal("0.0001")
 
 _FLYER_SLUG_RE = re.compile(r"https://www\.lidl\.es/l/folletos/([^/\"'\s?#]+)")
 _FOOD_SLUG_MARKERS = ("alimentacion", "navidad", "super")
-_CENTS_RE = re.compile(r"\d{3,4}")
-_PERCENT_RE = re.compile(r"-\d+%")
-_ORDINAL_RE = re.compile(r"\d+ª")
-
-# Flyer boilerplate that carries no product: meeting one of these tokens discards the name
-# accumulated so far, so page banners never bleed into the next item's name. `deluxe` and
-# `limitado` stay out on purpose: they mark the item itself as a temporary product.
-_NOISE_TOKENS = frozenset(
-    {
-        "lunes",
-        "martes",
-        "miércoles",
-        "jueves",
-        "viernes",
-        "sábado",
-        "domingo",
-        "somos",
-        "súper",
-        "super",
-        "baja",
-        "precios",
-        "bajadas",
-        "precio",
-        "productos",
-        "producto",
-        "lidl",
-        "plus",
-        "consulta",
-        "condiciones",
-        "artículos",
-        "limitados",
-        "categoría",
-        "categoria",
-        "origen",
-        "granel",
-        "€",
-        "2ª",
-        "3ª",
-    }
-)
 
 
 def parse_lidl_flyer_slugs(index_html: str) -> list[str]:
@@ -95,13 +62,28 @@ def parse_lidl_flyer_slugs(index_html: str) -> list[str]:
     return food or slugs
 
 
+def flyer_pdf_url(payload: Mapping[str, Any]) -> str | None:
+    """The address of the flyer PDF named in the flyer JSON, if any."""
+    flyer = payload.get("flyer")
+    if not isinstance(flyer, Mapping):
+        flyer = payload
+    for key in ("pdfUrl", "hiResPdfUrl"):
+        value = flyer.get(key)
+        if isinstance(value, str) and value.startswith("http"):
+            return value
+    return None
+
+
 def parse_lidl_flyer(
-    payload: Mapping[str, Any], *, flyer_url: str | None = None
+    payload: Mapping[str, Any],
+    *,
+    flyer_url: str | None = None,
+    pdf_items: Sequence[LidlPdfItem] = (),
 ) -> tuple[list[CategoryObservation], list[ProductObservation]]:
-    """Parse one flyer JSON document into its category pair and its products.
+    """Parse one flyer into its category pair and its products.
 
     The categories are the folletos root plus one L2 per flyer; the products come from the
-    structured `products` mapping first and from the per-page `keyWords` OCR lines second,
+    structured `products` mapping first and from the verified PDF blocks (`pdf_items`) second,
     deduplicated by sku with the structured sightings winning.
     """
     flyer = payload.get("flyer")
@@ -127,87 +109,22 @@ def parse_lidl_flyer(
         if observation is not None and observation.sku not in seen_skus:
             seen_skus.add(observation.sku)
             products.append(observation)
-    pages = flyer.get("pages")
-    if isinstance(pages, list):
-        for page in pages:
-            if not isinstance(page, Mapping):
-                continue
-            for observation in parse_lidl_page_keywords(
-                page,
-                category_code=category_code,
-                flyer_url=flyer_url,
-                valid_from=valid_from,
-                valid_until=valid_until,
-            ):
-                if observation.sku not in seen_skus:
-                    seen_skus.add(observation.sku)
-                    products.append(observation)
+    pages = flyer.get("pages") if isinstance(flyer.get("pages"), list) else []
+    for item in pdf_items:
+        page = pages[item.page - 1] if 0 < item.page <= len(pages) else None
+        image_url = _http_image(page.get("image")) if isinstance(page, Mapping) else None
+        observation = _pdf_observation(
+            item,
+            category_code=category_code,
+            flyer_url=flyer_url,
+            valid_from=valid_from,
+            valid_until=valid_until,
+            image_url=image_url,
+        )
+        if observation.sku not in seen_skus:
+            seen_skus.add(observation.sku)
+            products.append(observation)
     return categories, products
-
-
-def parse_lidl_page_keywords(
-    page: Mapping[str, Any],
-    *,
-    category_code: str,
-    flyer_url: str | None,
-    valid_from: str | None,
-    valid_until: str | None,
-) -> list[ProductObservation]:
-    """Extract `(name, regular, offer)` items from one page's `keyWords` OCR line.
-
-    Lidl Spain writes flyer prices in cents as 3-4 bare digits right after each product
-    name: `Alesto Nuez Natural 1175 945` is 11.75 € down to 9.45 €, and `Hamburguesa Vacuno
-    299 €` is a single 2.99 € offer. Boilerplate (day names, Lidl Plus banners, origin lists)
-    breaks whatever name was accumulating, and every item on a page that mentions limited
-    editions or Deluxe is flagged temporary.
-    """
-    keywords = str(page.get("keyWords") or "")
-    if not keywords.strip():
-        return []
-    page_low = keywords.casefold()
-    page_temporary = "limitado" in page_low or "deluxe" in page_low
-    image_url = _http_image(page.get("image"))
-
-    products: list[ProductObservation] = []
-    pending: list[str] = []
-    tokens = keywords.split()
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        if _is_noise(token):
-            pending.clear()
-            index += 1
-            continue
-        if _CENTS_RE.fullmatch(token):
-            regular, offer, consumed = _read_cents_prices(tokens, index)
-            index += consumed
-            name = " ".join(pending)
-            pending.clear()
-            if name and offer is not None:
-                products.append(
-                    _lidl_observation(
-                        name,
-                        regular,
-                        offer,
-                        category_code=category_code,
-                        flyer_url=flyer_url,
-                        valid_from=valid_from,
-                        valid_until=valid_until,
-                        image_url=image_url,
-                        page_temporary=page_temporary,
-                    )
-                )
-            continue
-        pending.append(token)
-        index += 1
-    return products
-
-
-def _read_cents_prices(tokens: list[str], index: int) -> tuple[Decimal | None, Decimal, int]:
-    """Read one price group at `index`: two amounts are (regular, offer), one is the offer."""
-    if index + 1 < len(tokens) and _CENTS_RE.fullmatch(tokens[index + 1]):
-        return _cents(tokens[index]), _cents(tokens[index + 1]), 2
-    return None, _cents(tokens[index]), 1
 
 
 class LidlAdapter:
@@ -264,12 +181,36 @@ class LidlAdapter:
             if not isinstance(payload, Mapping):
                 yield CrawlError(url=api_url, error="expected a JSON object")
                 continue
-            categories, products = parse_lidl_flyer(payload, flyer_url=flyer_url)
+            pdf_items: list[LidlPdfItem] = []
+            pdf_url = flyer_pdf_url(payload)
+            if pdf_url is None:
+                yield CrawlError(url=api_url, error="no flyer PDF")
+            else:
+                outcome = self._read_pdf(pdf_url)
+                if isinstance(outcome, CrawlError):
+                    yield outcome
+                else:
+                    pdf_items = outcome
+            categories, products = parse_lidl_flyer(
+                payload, flyer_url=flyer_url, pdf_items=pdf_items
+            )
             yield from categories
             for product in products:
                 if product.sku not in seen_skus:
                     seen_skus.add(product.sku)
                     yield product
+
+    def _read_pdf(self, pdf_url: str) -> list[LidlPdfItem] | CrawlError:
+        try:
+            response = self._fetcher.get(pdf_url)
+        except FetchError as exc:
+            return CrawlError(url=pdf_url, error=exc.error)
+        if response.status_code != 200:
+            return CrawlError(url=pdf_url, error=f"HTTP {response.status_code}")
+        try:
+            return read_lidl_pdf(response.content)
+        except (PyPdfError, ValueError) as exc:
+            return CrawlError(url=pdf_url, error=f"unreadable PDF: {exc}")
 
 
 def _structured_product_rows(value: object) -> list[Mapping[str, Any]]:
@@ -327,57 +268,47 @@ def _parse_lidl_structured_product(
     )
 
 
-def _lidl_observation(
-    name: str,
-    regular: Decimal | None,
-    offer: Decimal,
+def _pdf_observation(
+    item: LidlPdfItem,
     *,
     category_code: str,
     flyer_url: str | None,
     valid_from: str | None,
     valid_until: str | None,
     image_url: str | None,
-    page_temporary: bool,
 ) -> ProductObservation:
-    base_quantity, base_unit, pack_count = parse_dia_size(name)
-    price_per_unit: Decimal | None = None
-    if base_quantity is not None and base_unit is not None and base_quantity * pack_count > 0:
-        price_per_unit = (offer / (base_quantity * pack_count)).quantize(
-            PER_UNIT_STEP, rounding=ROUND_HALF_UP
-        )
+    """A verified PDF block as an observation: the size joins the name as other chains print it,
+    and a loose product is named «… kg» so it is weighed to the amount a list asks for.
+
+    An offer that needs the Lidl Plus app is not the price everyone pays: until the plan knows
+    which cards the shopper holds, the block keeps its regular price and no offer."""
+    name = f"{item.name} {item.size_text}"
+    total = item.base_quantity * item.pack_count
+    price, regular = item.price, item.regular_price
+    if item.loyalty and regular is not None:
+        price, regular = regular, None
     return ProductObservation(
         sku=f"lidl-{_slug(name)}",
         name=name,
         packaging=None,
         url=flyer_url,
         category_code=category_code,
-        base_quantity=base_quantity,
-        base_unit=base_unit,
-        pack_count=pack_count,
-        price=offer,
-        price_per_unit=price_per_unit,
+        base_quantity=item.base_quantity,
+        base_unit="l" if item.base_unit == "l" else "kg",
+        pack_count=item.pack_count,
+        price=price,
+        price_per_unit=(price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP),
         image_url=image_url,
         regular_price=regular,
-        is_temporary=page_temporary or _temporary_name(name),
+        is_temporary=_temporary_name(name),
         valid_from=valid_from,
         valid_until=valid_until,
     )
 
 
-def _is_noise(token: str) -> bool:
-    low = token.casefold().strip("¡!.,:;¿?")
-    if low in _NOISE_TOKENS:
-        return True
-    return bool(_PERCENT_RE.fullmatch(token) or _ORDINAL_RE.fullmatch(token))
-
-
 def _temporary_name(name: str) -> bool:
     low = name.casefold()
     return "limitado" in low or "deluxe" in low
-
-
-def _cents(token: str) -> Decimal:
-    return (Decimal(token) / Decimal(100)).quantize(PRICE_STEP, rounding=ROUND_HALF_UP)
 
 
 def _date_text(value: object) -> str | None:

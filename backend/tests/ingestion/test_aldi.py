@@ -112,6 +112,51 @@ def test_parse_aldi_product_extracts_brand_price_size_and_image():
     assert product.image_url == "https://www.aldi.es/media/full.jpg"
 
 
+def test_parse_aldi_product_sells_a_second_unit_offer_at_the_first_unit_price():
+    # Both `priceValue` and `basePrice` quote the second unit at -50 %.
+    nachos = parse_aldi_product(
+        {
+            "objectID": "900",
+            "name": "Nachos tex-mex",
+            "currentPrice": {
+                "priceValue": 1.49,
+                "strikePrice": {"strikePriceValue": 2.99},
+                "basePrice": [
+                    {
+                        "basePriceValue": 6.62,
+                        "basePriceScale": "kg",
+                        "basePriceAdditionalInformation": (
+                            "1ª unidad a 2,99 € 2ª unidad a 1,49 € PVP/medio 2,24 €"
+                        ),
+                    }
+                ],
+                "priceTagLabels": {"promoText1": "2ª ud al -50%"},
+            },
+        }
+    )
+    assert nachos is not None
+    assert nachos.price == Decimal("2.99")
+    assert nachos.base_quantity == Decimal("0.2251")
+    assert nachos.base_unit == "kg"
+    assert nachos.price_per_unit == Decimal("13.2830")
+
+    # A plain discount keeps the listed price.
+    wine = parse_aldi_product(
+        {
+            "objectID": "901",
+            "name": "Vino blanco",
+            "salesUnit": "0,75 l",
+            "currentPrice": {
+                "priceValue": 4.49,
+                "strikePrice": {"strikePriceValue": 5.99},
+                "priceTagLabels": {"promoText1": "-25%"},
+            },
+        }
+    )
+    assert wine is not None
+    assert wine.price == Decimal("4.49")
+
+
 def test_parse_aldi_product_infers_quantity_from_base_price_and_handles_100g_scale():
     oranges = parse_aldi_product(
         {

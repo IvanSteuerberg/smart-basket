@@ -63,6 +63,8 @@ _LITRE_SCALES = frozenset({"l", "litro"})
 _UNIT_SCALES = frozenset({"ud", "unidad", "lavado"})
 _HUNDRED_GRAM_SCALES = frozenset({"100 g", "100g", "100 gr"})
 _HUNDRED_ML_SCALES = frozenset({"100 ml", "100ml"})
+_SECOND_UNIT_RE = re.compile(r"\b2[ªa]\.? ?(?:ud|unidad)", re.IGNORECASE)
+_FIRST_UNIT_RE = re.compile(r"1[ªa]\.? ?unidad a (\d+,\d{2}) ?€", re.IGNORECASE)
 _BRAND_PREFIX = "Marcas >"
 
 logger = logging.getLogger(__name__)
@@ -154,6 +156,12 @@ def parse_aldi_product(
     price = _decimal(current_price.get("priceValue"), PRICE_STEP)
     if price is None or price <= 0:
         return None
+    # `priceValue` and `basePrice` belong together; with «2ª ud al -50%» both quote the second
+    # unit, so a single pack is sold at the first unit's price.
+    listed = price
+    first_unit = _first_unit_price(current_price)
+    if first_unit is not None and first_unit > price:
+        price = first_unit
 
     brand_raw = str(raw.get("brandName") or "").replace("®", "").replace("™", "").strip()
     if brand_raw and brand_raw.casefold() not in name_raw.casefold():
@@ -167,11 +175,13 @@ def parse_aldi_product(
     ppu, scale_unit = _base_price(current_price.get("basePrice"))
     base_quantity, base_unit, pack_count = parse_dia_size(sales_unit or name_raw)
     if base_quantity is None and ppu is not None and ppu > 0 and scale_unit is not None:
-        inferred_qty = (price / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        inferred_qty = (listed / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
         if inferred_qty > 0:
             base_quantity, base_unit = inferred_qty, scale_unit
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity, base_unit = None, None
+    if price != listed:
+        ppu = None
     if ppu is None and base_quantity is not None and base_unit is not None:
         total = base_quantity * pack_count
         if total > 0:
@@ -435,6 +445,29 @@ def _first_non_brand(values: list[Any]) -> str | None:
         if not text.startswith(_BRAND_PREFIX):
             return text
     return fallback
+
+
+def _first_unit_price(current_price: Mapping[str, Any]) -> Decimal | None:
+    """The price of one pack when the listed price is a second-unit offer, else None.
+
+    Aldi prints `promoText1: "2ª ud al -50%"` and, in the base price notes, «1ª unidad a 2,99 €
+    2ª unidad a 1,49 €»; the struck price is the first unit's too."""
+    labels = current_price.get("priceTagLabels")
+    label = str(labels.get("promoText1") or "") if isinstance(labels, Mapping) else ""
+    notes = " ".join(
+        str(entry.get("basePriceAdditionalInformation") or "")
+        for entry in current_price.get("basePrice") or []
+        if isinstance(entry, Mapping)
+    )
+    if not _SECOND_UNIT_RE.search(f"{label} {notes}"):
+        return None
+    first = _FIRST_UNIT_RE.search(notes)
+    if first is not None:
+        return _decimal(first.group(1).replace(",", "."), PRICE_STEP)
+    strike = current_price.get("strikePrice")
+    if isinstance(strike, Mapping):
+        return _decimal(strike.get("strikePriceValue"), PRICE_STEP)
+    return None
 
 
 def _base_price(base_price: object) -> tuple[Decimal | None, str | None]:

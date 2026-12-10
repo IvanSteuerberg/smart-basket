@@ -1,4 +1,4 @@
-"""Unit tests for the Lidl folletos adapter (synthetic payloads only, NFR-07)."""
+"""Unit tests for the Lidl folletos adapter (synthetic payloads and PDFs only, NFR-07)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from smart_basket.ingestion.lidl import (
     LidlAdapter,
     parse_lidl_flyer,
     parse_lidl_flyer_slugs,
-    parse_lidl_page_keywords,
 )
+from smart_basket.ingestion.lidl_pdf import read_lidl_pdf
 
 INDEX_HTML = """
 <main>
@@ -26,15 +26,112 @@ INDEX_HTML = """
 </main>
 """
 
-# OCR line shaped after Lidl Spain's `folleto-alimentacion` keyWords: prices in cents
-# (`1175 945` = 11.75 € down to 9.45 €), banners between items, a single-price item with `€`.
-PAGE_KEYWORDS = (
-    "Lunes ¡Somos Súper Baja Precios! Bajadas Precio Productos Lidl Plus -19% -20% "
-    "Alesto Nuez Natural 1175 945 Baresa Tomate Frito Cebolla 348 259 Aguacate "
-    "Categoría Origen Brasil Colombia Kenia México Granel Redondo Cerdo Relleno Jamón "
-    "999 799 Hamburguesa Vacuno 299 € 2ª 150 349 175 Bellarom Café Molido 956 756 -50% "
-    "Hamburguesas Langostino Cocido 938 788 -30%"
-)
+PDF_URL = "https://assets.leaflets.example/folleto-alimentacion.pdf"
+
+# Blocks laid out as Lidl Spain prints them: name (10 pt), description and size (8 pt), the unit
+# price regular / offer, and the two pack prices to the right (the offer in large figures).
+GAMBA = [
+    (14, 300, 10, "Gamba cocida"),
+    (14, 290, 8, "25/35 piezas."),
+    (14, 280, 8, "250 g"),
+    (14, 270, 8, "21,96 €/kg / 15,16 €/kg"),
+    (120, 300, 10, "5.49"),
+    (120, 280, 30, "3.79"),
+]
+# The unit price wraps over two lines and the offer is printed as the second amount.
+BURGER = [
+    (250, 300, 10, "Burger de merluza"),
+    (250, 290, 10, "y camarones"),
+    (250, 280, 8, "200 g"),
+    (250, 270, 8, "13,95 €/kg /"),
+    (250, 262, 8, "11,45 €/kg"),
+    (350, 300, 10, "2.79"),
+    (350, 285, 10, "2.29"),
+]
+# Only the regular pack price stands apart: the offer follows from its unit price.
+BACALAO = [
+    (14, 600, 10, "Burger de bacalao"),
+    (14, 590, 8, "200 g"),
+    (14, 580, 8, "12,45 €/kg / 10,45 €/kg"),
+    (120, 600, 10, "2.49"),
+]
+# The printed amounts do not give the printed unit price: the block is dropped.
+MISREAD = [
+    (250, 600, 10, "Oreo"),
+    (250, 590, 8, "220 g"),
+    (250, 580, 8, "16,30 €/kg"),
+    (350, 600, 30, "1.99"),
+]
+# A tasting note wraps into the block where the name should be.
+WINE_NOTE = [
+    (14, 450, 10, "torrefactos. En boca es suave"),
+    (14, 440, 8, "75 cl"),
+    (14, 430, 8, "9,32 €/l"),
+    (120, 440, 30, "6.99"),
+]
+# «Con Lidl Plus» over the price box: the offer needs the app.
+SALCHICHAS = [
+    (14, 450, 10, "Salchichas tipo Viena"),
+    (14, 440, 8, "400 g"),
+    (14, 430, 8, "9,98 €/kg / 7,98 €/kg"),
+    (170, 450, 10, "3.99"),
+    (170, 430, 30, "3.19"),
+    (170, 490, 6, "Con Lidl Plus"),
+]
+# Loose fruit: «A granel», the regular price small beside «Oferta», the offer large with «kg».
+APPLE = [
+    (250, 470, 10, "Manzana golden"),
+    (250, 460, 8, "Categoría: I."),
+    (250, 450, 8, "A granel"),
+    (330, 462, 8, "1.85"),
+    (310, 440, 40, "1.79"),
+    (305, 440, 6, "kg"),
+]
+
+
+def flyer_pdf(*pages: list[tuple[float, float, float, str]]) -> bytes:
+    """A minimal PDF whose pages carry the given (x, y, size, text) lines in Helvetica."""
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"",  # the page tree, filled in below
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    kids = []
+    for lines in pages:
+        stream = b"".join(
+            b"BT /F1 %g Tf %g %g Td (%s) Tj ET\n"
+            % (
+                size,
+                x,
+                y,
+                text.encode("cp1252")
+                .replace(b"\\", b"\\\\")
+                .replace(b"(", b"\\(")
+                .replace(b")", b"\\)"),
+            )
+            for x, y, size, text in lines
+        )
+        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+        content_number = len(objects)
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 468 794] "
+            b"/Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % content_number
+        )
+        kids.append(b"%d 0 R" % len(objects))
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(kids), len(kids))
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
 
 
 def test_parse_lidl_flyer_slugs_prioritizes_food_flyers_and_deduplicates():
@@ -91,129 +188,102 @@ def test_parse_lidl_flyer_reads_structured_products_and_dates():
     assert product.category_code == "folletos/folleto-alimentacion"
 
 
-def test_parse_lidl_page_keywords_extracts_cents_prices_and_skips_noise():
-    page = {"image": "https://img.lidl.example/p1.jpg", "keyWords": PAGE_KEYWORDS}
-    products = parse_lidl_page_keywords(
-        page,
-        category_code="folletos/folleto-alimentacion",
-        flyer_url="https://www.lidl.es/l/folletos/folleto-alimentacion",
-        valid_from="2026-11-16",
-        valid_until="2026-11-22",
+def test_a_pdf_block_is_kept_when_its_prices_give_the_printed_unit_price():
+    items = read_lidl_pdf(flyer_pdf(GAMBA + BURGER))
+
+    by_name = {item.name: item for item in items}
+    gamba = by_name["Gamba cocida"]
+    assert (gamba.base_quantity, gamba.base_unit, gamba.pack_count) == (D("0.250"), "kg", 1)
+    assert (gamba.price, gamba.regular_price, gamba.size_text) == (D("3.79"), D("5.49"), "250 g")
+    burger = by_name["Burger de merluza y camarones"]
+    assert (burger.price, burger.regular_price) == (D("2.29"), D("2.79"))
+
+
+def test_a_pdf_block_without_its_offer_amount_takes_it_from_the_unit_price():
+    (item,) = read_lidl_pdf(flyer_pdf(BACALAO))
+
+    assert (item.name, item.price, item.regular_price) == (
+        "Burger de bacalao",
+        D("2.09"),
+        D("2.49"),
     )
 
-    by_name = {product.name: product for product in products}
-    assert set(by_name) == {
-        "Alesto Nuez Natural",
-        "Baresa Tomate Frito Cebolla",
-        "Redondo Cerdo Relleno Jamón",
-        "Hamburguesa Vacuno",
-        "Bellarom Café Molido",
-        "Hamburguesas Langostino Cocido",
-    }
-    nut = by_name["Alesto Nuez Natural"]
-    assert (nut.regular_price, nut.price) == (D("11.75"), D("9.45"))
-    tomato = by_name["Baresa Tomate Frito Cebolla"]
-    assert (tomato.regular_price, tomato.price) == (D("3.48"), D("2.59"))
-    assert tomato.sku == "lidl-baresa-tomate-frito-cebolla"
-    pork = by_name["Redondo Cerdo Relleno Jamón"]
-    assert (pork.regular_price, pork.price) == (D("9.99"), D("7.99"))
-    # A single cents group right after the name is an offer without a regular price, and the
-    # orphan numbers of the previous item never leak into a name.
-    burger = by_name["Hamburguesa Vacuno"]
-    assert burger.regular_price is None
-    assert burger.price == D("2.99")
-    coffee = by_name["Bellarom Café Molido"]
-    assert (coffee.regular_price, coffee.price) == (D("9.56"), D("7.56"))
-    shrimp = by_name["Hamburguesas Langostino Cocido"]
-    assert (shrimp.regular_price, shrimp.price) == (D("9.38"), D("7.88"))
-    for product in products:
-        assert product.category_code == "folletos/folleto-alimentacion"
-        assert product.image_url == "https://img.lidl.example/p1.jpg"
-        assert product.url == "https://www.lidl.es/l/folletos/folleto-alimentacion"
-        assert product.valid_from == "2026-11-16"
-        assert product.valid_until == "2026-11-22"
-        assert product.is_temporary is False
+
+def test_a_pdf_block_whose_amounts_do_not_give_the_unit_price_is_dropped():
+    assert read_lidl_pdf(flyer_pdf(MISREAD + WINE_NOTE)) == []
 
 
-def test_parse_lidl_page_keywords_flags_limited_editions_as_temporary():
-    page = {
-        "image": "https://img.lidl.example/p2.jpg",
-        "keyWords": "Artículos Limitados Deluxe Tarta Queso 999 799 Pikok Pollo 199 €",
-    }
-    products = parse_lidl_page_keywords(
-        page,
-        category_code="folletos/folleto-alimentacion",
-        flyer_url=None,
-        valid_from=None,
-        valid_until=None,
+def test_loose_fruit_is_read_per_kilo():
+    (item,) = read_lidl_pdf(flyer_pdf(APPLE))
+
+    assert (item.name, item.base_quantity, item.base_unit, item.size_text) == (
+        "Manzana golden",
+        D(1),
+        "kg",
+        "kg",
+    )
+    assert (item.price, item.regular_price) == (D("1.79"), D("1.85"))
+
+
+def test_an_offer_that_needs_lidl_plus_is_flagged_and_sold_at_the_regular_price():
+    items = read_lidl_pdf(flyer_pdf(GAMBA + SALCHICHAS))
+
+    by_name = {item.name: item for item in items}
+    assert by_name["Gamba cocida"].loyalty is False
+    salchichas = by_name["Salchichas tipo Viena"]
+    assert (salchichas.price, salchichas.regular_price, salchichas.loyalty) == (
+        D("3.19"),
+        D("3.99"),
+        True,
     )
 
-    assert [product.is_temporary for product in products] == [True, True]
-    assert [product.name for product in products] == ["Deluxe Tarta Queso", "Pikok Pollo"]
-    deluxe = products[0]
-    assert (deluxe.regular_price, deluxe.price) == (D("9.99"), D("7.99"))
-    chicken = products[1]
-    assert chicken.regular_price is None
-    assert chicken.price == D("1.99")
+    _, products = parse_lidl_flyer(_flyer_payload(), pdf_items=[salchichas])
+    (product,) = products
+    # Without knowing whether the shopper has the app, the price everyone pays.
+    assert (product.price, product.regular_price, product.price_per_unit) == (
+        D("3.99"),
+        None,
+        D("9.9750"),
+    )
 
 
-def test_parse_lidl_flyer_merges_both_sources_deduplicating_by_sku():
-    payload = {
-        "flyer": {
-            "name": "Folleto Alimentación",
-            "products": [
-                {"productId": "70001", "title": "Milbona Café Molido 500 g", "price": 7.56},
-                {"productId": "70001", "title": "Milbona Café Molido 500 g", "price": 7.56},
-            ],
-            "pages": [
-                {"image": "https://img.lidl.example/p1.jpg", "keyWords": PAGE_KEYWORDS},
-                {"image": "https://img.lidl.example/p1.jpg", "keyWords": ""},
-            ],
-        }
-    }
-    categories, products = parse_lidl_flyer(payload, flyer_url="https://www.lidl.es/l/folletos/x")
+def test_a_product_on_the_cover_and_inside_is_read_once():
+    items = read_lidl_pdf(flyer_pdf(GAMBA, GAMBA))
 
-    assert [category.code for category in categories] == [
-        "folletos",
-        "folletos/folleto-alimentacion",
-    ]
-    assert len(products) == 7
-    assert products[0].sku == "lidl-70001"
-    assert {product.name for product in products[1:]} == {
-        "Alesto Nuez Natural",
-        "Baresa Tomate Frito Cebolla",
-        "Redondo Cerdo Relleno Jamón",
-        "Hamburguesa Vacuno",
-        "Bellarom Café Molido",
-        "Hamburguesas Langostino Cocido",
-    }
+    assert [(item.name, item.page) for item in items] == [("Gamba cocida", 1)]
 
 
-def test_lidl_adapter_crawls_the_flyers_of_one_chain_wide_zone():
-    flyer_payload = {
+def _flyer_payload() -> dict:
+    return {
         "flyer": {
             "name": "Folleto Alimentación",
             "offerStartDate": "2026-11-16",
             "offerEndDate": "2026-11-22",
+            "pdfUrl": PDF_URL,
             "products": [],
-            "pages": [{"image": "https://img.lidl.example/p1.jpg", "keyWords": PAGE_KEYWORDS}],
+            "pages": [{"image": "https://img.lidl.example/p1.jpg", "keyWords": "Gamba 2196 1516"}],
         }
     }
+
+
+def test_lidl_adapter_reads_the_products_from_the_flyer_pdf():
+    flyer_api = (
+        "https://endpoints.leaflets.schwarz/v4/flyer"
+        "?flyer_identifier=folleto-alimentacion&region_id=0&region_code=0"
+    )
+    unfetched = (
+        "https://endpoints.leaflets.schwarz/v4/flyer"
+        "?flyer_identifier=folleto-perfumeria&region_id=0&region_code=0"
+    )
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if url == FOLLETOS_INDEX_URL:
             return httpx.Response(200, text=INDEX_HTML)
-        if (
-            url
-            == "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier=folleto-alimentacion&region_id=0&region_code=0"
-        ):
-            return httpx.Response(200, json=flyer_payload)
-        if (
-            url
-            == "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier=folleto-perfumeria&region_id=0&region_code=0"
-        ):
-            return httpx.Response(200, json={"flyer": {"name": "Perfumería", "products": []}})
+        if url == flyer_api:
+            return httpx.Response(200, json=_flyer_payload())
+        if url == PDF_URL:
+            return httpx.Response(200, content=flyer_pdf(GAMBA + APPLE))
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
@@ -221,18 +291,46 @@ def test_lidl_adapter_crawls_the_flyers_of_one_chain_wide_zone():
     result = collect(adapter, "es")
 
     assert result.status == "succeeded"
-    assert result.complete is True
     assert result.errors == ()
     # The non-food flyer is never fetched because a food flyer was available.
-    requested = {raw.url for raw in result.raw}
-    unfetched = "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier=folleto-perfumeria&region_id=0&region_code=0"
-    assert unfetched not in requested
+    assert unfetched not in {raw.url for raw in result.raw}
     assert {category.code for category in result.categories} == {
         "folletos",
         "folletos/folleto-alimentacion",
     }
-    assert len(result.products) == 6
-    assert result.products[0].sku == "lidl-alesto-nuez-natural"
+    by_sku = {product.sku: product for product in result.products}
+    assert set(by_sku) == {"lidl-gamba-cocida-250-g", "lidl-manzana-golden-kg"}
+    gamba = by_sku["lidl-gamba-cocida-250-g"]
+    assert gamba.name == "Gamba cocida 250 g"
+    assert (gamba.price, gamba.regular_price, gamba.price_per_unit) == (
+        D("3.79"),
+        D("5.49"),
+        D("15.1600"),
+    )
+    assert gamba.image_url == "https://img.lidl.example/p1.jpg"
+    assert gamba.url == "https://www.lidl.es/l/folletos/folleto-alimentacion"
+    assert (gamba.valid_from, gamba.valid_until) == ("2026-11-16", "2026-11-22")
+    # A loose product is named «… kg» so the recommender weighs it to the amount a line asks.
+    assert by_sku["lidl-manzana-golden-kg"].name == "Manzana golden kg"
+
+
+def test_lidl_adapter_reports_a_flyer_pdf_it_cannot_read_without_stopping_the_run():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == FOLLETOS_INDEX_URL:
+            return httpx.Response(200, text=INDEX_HTML)
+        if "flyer_identifier=folleto-alimentacion" in url:
+            return httpx.Response(200, json=_flyer_payload())
+        if url == PDF_URL:
+            return httpx.Response(200, content=b"not a pdf")
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = LidlAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0))
+    result = collect(adapter, "es")
+
+    assert [error.url for error in result.errors] == [PDF_URL]
+    assert result.products == ()
 
 
 def test_lidl_adapter_reports_a_failing_flyer_without_stopping_the_run():
