@@ -13,6 +13,7 @@ All prices and quantities stay `Decimal` (decision 0016).
 from __future__ import annotations
 
 import contextlib
+import html as html_lib
 import json
 import re
 import time
@@ -48,6 +49,14 @@ MIN_LEAF_CATEGORY_ID = 27
 MAX_PAGES_PER_CATEGORY = 60
 
 _RSC_ITEM_RE = re.compile(r'\\?"item\\?":(\{[^\}]+?\})')
+# Since December 2026 the category pages render each product as an HTML card instead.
+_CARD_RE = re.compile(r'<article class="rs-tp">(.*?)</article>', re.DOTALL)
+_CARD_LINK_RE = re.compile(r'<a class="rs-tp-enl" href="([^"]+)">(.*?)</a>', re.DOTALL)
+_CARD_SIZE_RE = re.compile(r'</p>\s*<span class="rs-ud">([^<]*)</span>')
+_CARD_PRICE_RE = re.compile(r'<span class="rs-precio">([^<]*)</span>')
+_CARD_IMG_RE = re.compile(r'<img src="([^"]+)"')
+_SIZE_TEXT_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([^\d\s]+)\s*$")
+_PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)")
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -104,6 +113,52 @@ def parse_radarsuper_rsc_items(html: str, chain_slug: str) -> list[dict[str, Any
         seen_keys.add(key)
         items.append(obj)
     return items
+
+
+def parse_radarsuper_card_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
+    """Extract product dicts, shaped as the RSC items, from the product cards of a page.
+
+    A card holds the product link and name, its size («2 L», «500 g»), its price and its photo;
+    the photo keeps its version but not the width the card asks for, as the RSC items did.
+    """
+    prefix = f"/{chain_slug}/p/"
+    items: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for card in _CARD_RE.findall(html):
+        link = _CARD_LINK_RE.search(card)
+        price = _CARD_PRICE_RE.search(card)
+        if link is None or price is None:
+            continue
+        key = html_lib.unescape(link.group(1)).strip()
+        if not key.startswith(prefix) or key in seen_keys:
+            continue
+        amount = _PRICE_TEXT_RE.search(html_lib.unescape(price.group(1)))
+        if amount is None:
+            continue
+        seen_keys.add(key)
+        item: dict[str, Any] = {
+            "key": key,
+            "url": key,
+            "name": html_lib.unescape(_TAG_RE.sub("", link.group(2))),
+            "price": amount.group(1).replace(".", "").replace(",", "."),
+        }
+        size = _CARD_SIZE_RE.search(card)
+        size_text = _SIZE_TEXT_RE.match(html_lib.unescape(size.group(1))) if size else None
+        if size_text is not None:
+            item["size"] = size_text.group(1).replace(",", ".")
+            item["unit"] = size_text.group(2)
+        image = _CARD_IMG_RE.search(card)
+        if image is not None:
+            item["image"] = re.sub(r"&w=\d+$", "", html_lib.unescape(image.group(1)))
+        items.append(item)
+    return items
+
+
+def parse_radarsuper_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
+    """The products of a category page: its RSC items, or its product cards."""
+    return parse_radarsuper_rsc_items(html, chain_slug) or parse_radarsuper_card_items(
+        html, chain_slug
+    )
 
 
 def parse_carrefour_rsc_items(html: str) -> list[dict[str, Any]]:
@@ -311,7 +366,7 @@ class RadarSuperAdapter:
                     cat_name = parse_category_title(html, cat_code)
                     yield CategoryObservation(code=cat_code, name=cat_name, parent_code=None)
                     cat_emitted = True
-                raw_items = parse_radarsuper_rsc_items(html, self.chain_slug)
+                raw_items = parse_radarsuper_items(html, self.chain_slug)
                 if not raw_items:
                     break
                 for raw_item in raw_items:

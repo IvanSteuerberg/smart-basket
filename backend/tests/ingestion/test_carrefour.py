@@ -14,6 +14,7 @@ from smart_basket.ingestion.carrefour import (
     parse_carrefour_product,
     parse_carrefour_rsc_items,
     parse_category_title,
+    parse_radarsuper_items,
 )
 
 INDEX_HTML = """
@@ -100,6 +101,45 @@ def test_parse_rsc_items_and_product_unit_prices():
     assert no_size.base_quantity is None
     assert has_next_page(CAT_PAGE_1_HTML, "/carrefour/c/aceite-vinagre-sal-112", 1) is True
     assert has_next_page(CAT_PAGE_2_HTML, "/carrefour/c/aceite-vinagre-sal-112", 2) is False
+
+
+CARD_PAGE_HTML = (
+    "<html><body><h1>Fruta en Carrefour</h1>"
+    '<article class="rs-tp"><div class="rs-tp-foto"><img src="/img/p/batido-pack-6-carrefour'
+    '?v=5&amp;w=480" alt=""/></div><p class="rs-tp-nombre"><a class="rs-tp-enl" '
+    'href="/carrefour/p/batido-pack-6-carrefour">Batido de fresa pack de 6 briks de 200 ml.</a>'
+    '</p><span class="rs-ud">200 ml</span><div class="rs-tp-pie">'
+    '<div class="rs-precio-bloque tarjeta"><span class="rs-precio">2,75 €</span>'
+    '<span class="rs-ud">2,29 €<!-- -->/<!-- -->L</span></div></div></article>'
+    '<article class="rs-tp"><div class="rs-tp-foto"><img src="/img/p/aguacate-peso-carrefour'
+    '?v=5&amp;w=480" alt=""/></div><p class="rs-tp-nombre"><a class="rs-tp-enl" '
+    'href="/carrefour/p/aguacate-peso-carrefour">Aguacate al peso &amp; maduro</a></p>'
+    '<div class="rs-tp-pie"><div class="rs-precio-bloque tarjeta"><span class="rs-precio">'
+    "3,89 €</span></div></div></article>"
+    '<a href="/carrefour/c/fruta-27/pagina/2">2</a></body></html>'
+)
+
+
+def test_a_page_of_product_cards_reads_as_the_rsc_items_did():
+    items = parse_radarsuper_items(CARD_PAGE_HTML, "carrefour")
+
+    assert items[0] == {
+        "key": "/carrefour/p/batido-pack-6-carrefour",
+        "url": "/carrefour/p/batido-pack-6-carrefour",
+        "name": "Batido de fresa pack de 6 briks de 200 ml.",
+        "price": "2.75",
+        "size": "200",
+        "unit": "ml",
+        "image": "/img/p/batido-pack-6-carrefour?v=5",
+    }
+    pack = parse_carrefour_product(items[0], category_code="fruta-27")
+    assert pack is not None
+    assert (pack.base_quantity, pack.base_unit, pack.pack_count) == (Decimal("0.2"), "l", 6)
+    assert pack.image_url == "https://radarsuper.com/img/p/batido-pack-6-carrefour?v=5"
+    # A card without a size keeps its name and price; the name says the rest.
+    assert items[1]["name"] == "Aguacate al peso & maduro"
+    assert "size" not in items[1]
+    assert has_next_page(CARD_PAGE_HTML, "/carrefour/c/fruta-27", 1) is True
 
 
 def test_carrefour_adapter_crawls_paginated_categories():
