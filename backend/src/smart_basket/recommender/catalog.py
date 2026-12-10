@@ -333,6 +333,11 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
+    if item.brand:
+        # The brand narrows first: the plain canonicals are chosen among its own products, or
+        # a brand sold only in flavours ("bombones lindor") would lose to other brands' plain ones.
+        brand_terms = brands.terms(item.brand)
+        item_rows = [row for row in item_rows if matches_brand(row["name"], brand_terms)]
     requested = _requested_variants(item)
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)

@@ -299,3 +299,8 @@ def test_the_seeded_brands_read_the_chains_spellings_and_no_size_is_a_brand(sess
     assert brands.brand_for("Licor LICOR 43 botella 70 cl") == "Licor 43"
     assert brands.brand_for("Gazpacho fresco tradicional 33 cl") is None
     assert brands.brand_for("Jamón de la casa") is None
+    # Brands the chains also write in small letters («bombones lindor») are brands all the same.
+    assert brands.brand_for("Bombones LINDT LINDOR leche 200 g") == "Lindor"
+    assert brands.brand_for("Chocolatina Kit Kat 3x41,5 g Nestlé") == "Kit Kat"
+    # Ordinary words are read from the list, never taken from a product name.
+    assert brands.brand_for("Ambientador baño frescor de abril") is None

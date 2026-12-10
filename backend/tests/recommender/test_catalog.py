@@ -31,6 +31,7 @@ def entry(
     product: str | None = None,
     accept: str = "equivalent",
     variants: tuple[str, ...] | None = None,
+    brand: str | None = None,
 ):
     with Session(bind=world.connection) as session:
         categories = load_categories(session, {category_key} if category_key else set())
@@ -42,6 +43,7 @@ def entry(
             variants=variants,
             quantity=Decimal(quantity),
             unit=Unit(unit),
+            brand=brand,
         )
         (catalog_entry,) = build_catalog(
             session, [item], categories, {world.ids["z1"], world.ids["z2"]}
@@ -67,6 +69,16 @@ def test_a_generic_line_takes_the_plain_canonicals(world):
     assert names(entry(world, "leche", "leche", "1", "l")) == {
         "Leche entera Pascual",
         "Leche semidesnatada Hacendado",
+    }
+
+
+def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):
+    # Dia's only milk is lactose-free: the plain milks of other brands must not hide it.
+    assert names(entry(world, "leche dia", "leche", "1", "l", brand="Dia")) == {
+        "Leche sin lactosa Dia",
+    }
+    assert names(entry(world, "leche pascual", "leche", "1", "l", brand="Pascual")) == {
+        "Leche entera Pascual",
     }
 
 

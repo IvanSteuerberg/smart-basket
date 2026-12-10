@@ -446,3 +446,15 @@ def test_a_brand_beats_the_container_word_and_an_ordinary_word_brand_is_read_aft
     assert (cola["brand"], cola["category_key"]) == ("Coca-Cola", "refresco_cola")
     assert pasta["brand"] == "Gallo"
     assert pasta["resolved"] is True
+
+
+def test_brands_written_in_small_letters_by_the_chains_are_read_from_the_list(client):
+    with_provider(client, FakeProvider())
+    body = client.post(
+        "/api/interpret", json={"text": "kit kat\nhuesitos\nbombones lindor\naceite abril"}
+    ).json()
+    kitkat, huesitos, lindor, abril = body["items"]
+    assert (kitkat["brand"], kitkat["category_key"]) == ("Kit Kat", "chocolatinas")
+    assert (huesitos["brand"], huesitos["category_key"]) == ("Huesitos", "chocolatinas")
+    assert (lindor["brand"], lindor["category_key"]) == ("Lindor", "bombones")
+    assert (abril["brand"], abril["category_key"]) == ("Abril", "aceite_oliva")
