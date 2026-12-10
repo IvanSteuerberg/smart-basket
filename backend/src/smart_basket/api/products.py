@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
-from smart_basket.brands import Brands, brands_for
+from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.preprocessor.rules_es import CONNECTORS
@@ -593,12 +593,22 @@ def _chains_within_radius(
     return frozenset(rows)
 
 
+def _brand_pattern(term: str) -> str:
+    """Whole-word pattern for a brand: its words written apart, together or hyphenated.
+
+    The same spellings `brands.contains_brand` accepts («El Pozo», «ELPOZO», «EL-POZO»); a
+    one-word brand is never split, so «Lacasa» does not match «la casa».
+    """
+    body = r"[^a-z0-9]*".join(f"({_word_regex_body(part)})" for part in brand_parts(term))
+    return rf"(^|[^a-z0-9])({body})([^a-z0-9]|$)"
+
+
 def _brand_condition(brand: str, brands: Brands, params: dict[str, Any]) -> str:
     """Whole-word match of the brand's folded name or any of its aliases."""
     patterns = []
     for index, term in enumerate(sorted(brands.terms(brand))):
         key = f"brand_{index}"
-        params[key] = _phrase_pattern(term)
+        params[key] = _brand_pattern(term)
         patterns.append(f"{_FOLDED_NAME} ~ :{key}")
     return f"({' or '.join(patterns)})"
 

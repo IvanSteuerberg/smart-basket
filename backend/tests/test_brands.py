@@ -27,3 +27,16 @@ def test_matches_brand_takes_any_term() -> None:
     assert matches_brand("Tónica Premium Indian FEVER-TREE", ["fever tree"])
     assert matches_brand("Bebida de zumo CAPRI-SUN multifrutas", ["capri sun"])
     assert not matches_brand("Zumo de naranja", ["capri sun"])
+
+
+def test_the_catalog_brand_filter_reads_the_same_spellings() -> None:
+    import re
+
+    from smart_basket.api.products import _brand_pattern
+
+    pattern = re.compile(_brand_pattern("el pozo"))
+    for name in ("lomo el pozo", "lomo elpozo bandeja", "lomo el-pozo"):
+        assert pattern.search(name), name
+    assert not pattern.search("lomo elpozuelo")
+    assert not re.search(_brand_pattern("lacasa"), "jamon de la casa")
+    assert re.search(_brand_pattern("lay's"), "patatas lay s gourmet")
