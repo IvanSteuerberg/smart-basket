@@ -4,6 +4,7 @@ import type { AgentRunResponse, BasketLine, BasketStore, Recommendation } from "
 import type { StoredOrigin } from "../storage";
 import {
   BasketStep,
+  cheaperText,
   formatBoughtLine,
   formatStoreHeading,
   shouldShowBrand,
@@ -211,6 +212,33 @@ describe("BasketStep", () => {
     expect(html).toContain('data-testid="single-store-savings"');
     expect(html).toContain(
       "Ahorras 3,50 € frente a los 20,46 € de comprarlo todo en una sola tienda.",
+    );
+  });
+
+  it("offers the cheaper plan with what it saves and the minutes it adds", () => {
+    const cheaper = {
+      store_names: ["Dia", "Mercadona"],
+      total_cost: "12.93",
+      minutes: "21.2",
+      savings: "1.30",
+      extra_minutes: "10.6",
+    };
+    const html = render({
+      recommendation: sampleRecommendation({ cheaper }),
+      onUseCheaper: () => undefined,
+    });
+    expect(html).toContain('data-testid="cheaper-plan"');
+    expect(html).toContain(
+      "En Dia y Mercadona: 12,93 €, 1,30 € menos con 11 min más de trayecto.",
+    );
+    expect(html).toContain("Usar esta opción");
+    expect(cheaperText({ ...cheaper, extra_minutes: "0" })).toBe(
+      "En Dia y Mercadona: 12,93 €, 1,30 € menos.",
+    );
+    // Without a cheaper plan, or without a way to take it, nothing is offered.
+    expect(render({ onUseCheaper: () => undefined })).not.toContain('data-testid="cheaper-plan"');
+    expect(render({ recommendation: sampleRecommendation({ cheaper }) })).not.toContain(
+      'data-testid="cheaper-plan"',
     );
   });
 

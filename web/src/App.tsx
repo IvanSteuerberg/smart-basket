@@ -20,6 +20,7 @@ import {
   type HabitInput,
   type Health,
   type InterpretOption,
+  type PriorityMode,
   type Product,
   type Recommendation,
   type RecommendationRequest,
@@ -356,6 +357,8 @@ export default function App() {
   const [withoutAgent, setWithoutAgent] = useState(false);
   const busyRef = useRef(false);
   const lastRecommendationRequestRef = useRef<RecommendationRequest | null>(null);
+  /** «Ahorro» once the shopper takes the cheaper plan, until a new list or a change of options. */
+  const planPriorityRef = useRef<PriorityMode | null>(null);
   const baseRecommendationRef = useRef<Recommendation | null>(initialPlan?.recommendation ?? null);
   const agentAbortRef = useRef<AbortController | null>(null);
   const agentSeqRef = useRef(0);
@@ -648,6 +651,7 @@ export default function App() {
   }
 
   function handleOptionsChange(patch: Partial<RouteOptions>) {
+    planPriorityRef.current = null;
     setOptions((current) => {
       const updated = { ...current, ...patch };
       saveOptions(updated);
@@ -761,7 +765,7 @@ export default function App() {
       origin: { lat: targetOrigin.lat, lon: targetOrigin.lon },
       mode: targetOptions.mode,
       max_stores: targetOptions.maxStores,
-      priority_mode: targetOptions.priority,
+      priority_mode: planPriorityRef.current ?? targetOptions.priority,
       return_to_origin: targetOptions.returnToOrigin,
       degraded: isDegraded,
       chains: chainFilter,
@@ -896,6 +900,7 @@ export default function App() {
   function handleNewList() {
     cancelAgentRun();
     lastRecommendationRequestRef.current = null;
+    planPriorityRef.current = null;
     baseRecommendationRef.current = null;
     setText("");
     dispatchList({ type: "clear" });
@@ -968,6 +973,17 @@ export default function App() {
       index === lineId ? { ...line, productId, pinBrand: true } : line,
     );
     await recalculateWithLines(nextLines);
+  }
+
+  /**
+   * Takes the cheaper plan the recommendation offers: the same list asked again with the «ahorro»
+   * priority, which gives that plan. Later changes to this list keep it, so they do not undo the
+   * choice; a new list or a change of options goes back to the saved priority.
+   */
+  async function handleUseCheaper() {
+    if (!recommendation?.cheaper || busyRef.current || !origin) return;
+    planPriorityRef.current = "savings";
+    await executeRecommendation(lines, origin, options, degraded);
   }
 
   async function handleApplyAnyBrand() {
@@ -1200,6 +1216,9 @@ export default function App() {
           onBack={() => goTo(LIST_HASH)}
           onNewList={handleNewList}
           onApplyAnyBrand={handleApplyAnyBrand}
+          onUseCheaper={() => {
+            void handleUseCheaper();
+          }}
           onChangeProduct={handleChangeProduct}
         />
       )}

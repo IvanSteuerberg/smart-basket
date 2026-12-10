@@ -135,6 +135,20 @@ class FlexSavings(BaseModel):
     lines: list[LineSaving]
 
 
+class CheaperPlan(BaseModel):
+    """A cheaper plan with more minutes, for the shopper to choose.
+
+    It is the plan of the «ahorro» priority: asking again with that priority gives it.
+    """
+
+    store_names: list[str]
+    total_cost: str
+    minutes: str
+    #: What it saves against the plan shown, and the minutes it adds (never negative).
+    savings: str
+    extra_minutes: str
+
+
 class RecommendationResponse(BaseModel):
     id: str
     data_as_of: str | None
@@ -149,6 +163,8 @@ class RecommendationResponse(BaseModel):
     minutes: str
     missing: list[MissingResponse]
     flex_savings: FlexSavings | None = None
+    #: The plan the «ahorro» priority would give, when it saves enough over this one.
+    cheaper: CheaperPlan | None = None
     route: list[list[float]]
     explanation: str
     degraded: bool
@@ -268,6 +284,11 @@ def recommend_with_basket(
         else None
     )
     reference_cost, savings = _reference_savings(query, entries, candidates, travel, today, basket)
+    cheaper = (
+        _cheaper_plan(query, entries, candidates, travel, today, basket)
+        if travel is not None
+        else None
+    )
     route = _route(routing, query, candidates, basket)
     stores_by_id = {c.store_id: c for c in candidates}
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
@@ -303,6 +324,7 @@ def recommend_with_basket(
         minutes=_quantity(basket.minutes) if basket.stores else "0",
         missing=[_missing_line(line, stores_by_id, texts) for line in missing],
         flex_savings=flex_savings,
+        cheaper=cheaper,
         route=[[lat, lon] for lat, lon in route],
         explanation=explain(basket, names_by_id, texts, extra, addresses_by_id),
         degraded=query.degraded,
@@ -319,6 +341,49 @@ def recommend_with_basket(
             savings=savings,
         )
     return response, basket
+
+
+#: A cheaper plan is offered only when it saves at least this much: below it, the minutes it
+#: adds are not worth a second look.
+CHEAPER_MIN_SAVINGS = Decimal("0.50")
+
+
+def _cheaper_plan(
+    query: RecommendationQuery,
+    entries: tuple[CatalogEntry, ...],
+    candidates: list[CandidateStore],
+    travel: TravelTimes,
+    today: date,
+    basket: BasketResult,
+) -> CheaperPlan | None:
+    """The plan of the «ahorro» priority, when it is cheaper than the basket and buys as much.
+
+    The balanced and fast priorities price each minute (9 and 24 EUR/h): a plan that visits
+    two stores a walk away can lose to one nearby store that costs a euro more. The shopper
+    sees that plan with what it saves and the minutes it adds, and chooses. Nothing is offered
+    under the «ahorro» priority itself, for a plan with chains the shopper picked, or when
+    the cheaper plan leaves out a line the basket buys or saves less than
+    `CHEAPER_MIN_SAVINGS`.
+    """
+    if query.priority_mode is PriorityMode.SAVINGS or query.required_chains or not basket.stores:
+        return None
+    savings_query = replace(query, priority_mode=PriorityMode.SAVINGS)
+    plan = _optimize(savings_query, entries, candidates, travel, today, max_alternatives=0)
+    if not plan.stores:
+        return None
+    bought = {line.line_id for store in basket.stores for line in store.lines}
+    plan_bought = {line.line_id for store in plan.stores for line in store.lines}
+    savings = cents(basket.total_cost) - cents(plan.total_cost)
+    if not bought <= plan_bought or savings < CHEAPER_MIN_SAVINGS:
+        return None
+    by_id = {c.store_id: c for c in candidates}
+    return CheaperPlan(
+        store_names=[by_id[store.store_id].name for store in plan.stores],
+        total_cost=_money(plan.total_cost),
+        minutes=_quantity(plan.minutes),
+        savings=_money(savings),
+        extra_minutes=_quantity(max(Decimal(0), plan.minutes - basket.minutes)),
+    )
 
 
 def _reference_savings(

@@ -17,7 +17,7 @@ from smart_basket.recommender import RecommendationQuery, recommend
 from smart_basket.recommender.catalog import Item
 from smart_basket.routing import GeoPoint, TravelMode
 
-from .conftest import FakeRouting, _chain_product
+from .conftest import FakeRouting, _chain_category, _chain_product
 
 pytestmark = pytest.mark.db
 
@@ -483,6 +483,65 @@ def test_a_kilo_bag_outside_the_fresh_departments_stays_a_bag(world):
     assert all(
         line["product_name"] != "Arroz redondo kilo" or line["cost"] == "0.50" for line in lines
     )
+
+
+def _carrefour_milk(world, price: str) -> None:
+    category = _chain_category(
+        world.connection, world.ids["chain2"], "31", "Leche", world.ids["leche"]
+    )
+    _chain_product(
+        world.connection,
+        world.ids,
+        world.ids["leche"],
+        "C2",
+        "Leche semidesnatada Carrefour",
+        "1",
+        "l",
+        1,
+        price,
+        price,
+        chain=world.ids["chain2"],
+        chain_category=category,
+        # The same canonical as the Mercadona milk.
+        canonical_id=product_row(world, "L1")["canonical_id"],
+        zones=(world.ids["z3"],),
+    )
+
+
+def test_a_cheaper_plan_with_more_minutes_is_offered(world):
+    # The nearby Mercadona sells the milk at 0,95 € (8,5 min there and back); the Carrefour,
+    # 18 min away, at 0,40 €. «Equilibrado» keeps the nearby store and offers the other one.
+    _carrefour_milk(world, "0.40")
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert [store["chain"] for store in body["stores"]] == ["Mercadona"]
+    assert body["cheaper"] == {
+        "store_names": ["Carrefour"],
+        "total_cost": "0.40",
+        "minutes": "18",
+        "savings": "0.55",
+        "extra_minutes": "9.5",
+    }
+
+    # Asking again with «ahorro» gives that plan, with nothing more to offer.
+    taken = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings"),
+    ).json()
+    assert ([s["chain"] for s in taken["stores"]], taken["total_cost"]) == (["Carrefour"], "0.40")
+    assert taken["cheaper"] is None
+
+
+def test_a_cheaper_plan_that_saves_little_is_not_offered(world):
+    _carrefour_milk(world, "0.50")
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert [store["chain"] for store in body["stores"]] == ["Mercadona"]
+    assert body["cheaper"] is None
 
 
 def test_counted_line_of_a_weighed_leaf_picks_by_price_per_kilo(world):

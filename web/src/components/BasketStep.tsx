@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { AgentRunResponse, BasketLine, Recommendation } from "../api";
+import type { AgentRunResponse, BasketLine, CheaperPlan, Recommendation } from "../api";
 import {
   formatAmount,
   formatDateTime,
@@ -90,6 +90,17 @@ export function formatBoughtLine(
   return "1 envase";
 }
 
+/**
+ * «En Dia y Mercadona: 12,93 €, 1,30 € menos con 11 min más de trayecto.» Minutes that round to
+ * zero are left out.
+ */
+export function cheaperText(plan: CheaperPlan): string {
+  const stores = plan.store_names.join(" y ");
+  const extra = formatMinutes(plan.extra_minutes);
+  const minutes = extra === "" || extra === "0" ? "" : ` con ${extra} min más de trayecto`;
+  return `En ${stores}: ${formatEuro(plan.total_cost)}, ${formatEuro(plan.savings)} menos${minutes}.`;
+}
+
 export interface BasketStepProps {
   recommendation: Recommendation;
   origin: StoredOrigin | null;
@@ -110,6 +121,8 @@ export interface BasketStepProps {
   onBack: () => void;
   onNewList: () => void;
   onApplyAnyBrand: () => void;
+  /** Asks again for the cheaper plan the recommendation offers (`cheaper`). */
+  onUseCheaper?: () => void;
   onChangeProduct: (lineId: number, productId: number) => void;
 }
 
@@ -135,6 +148,7 @@ export function BasketStep({
   onBack,
   onNewList,
   onApplyAnyBrand,
+  onUseCheaper,
   onChangeProduct,
 }: BasketStepProps) {
   const [editingLine, setEditingLine] = useState<EditingLine | null>(null);
@@ -232,6 +246,26 @@ export function BasketStep({
             Ahorras {formatEuro(singleStoreSavings)} frente a los {formatEuro(referenceCost)} de
             comprarlo todo en una sola tienda.
           </p>
+        </div>
+      )}
+
+      {/* A cheaper plan with more minutes: the shopper chooses whether the walk is worth it. */}
+      {recommendation.cheaper && onUseCheaper && (
+        <div
+          data-testid="cheaper-plan"
+          className="flex min-w-0 flex-col gap-2 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="min-w-0 text-[0.9375rem] font-semibold">
+            {cheaperText(recommendation.cheaper)}
+          </p>
+          <button
+            type="button"
+            onClick={onUseCheaper}
+            disabled={calculating}
+            className={`${PRIMARY} shrink-0`}
+          >
+            Usar esta opción
+          </button>
         </div>
       )}
 

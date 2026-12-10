@@ -334,6 +334,17 @@ export interface Recommendation {
   reference_cost?: Decimal | null;
   /** Amount saved against that single-store basket (FR-17/FR-29); null when absent. */
   savings?: Decimal | null;
+  /** A cheaper plan with more minutes (the «ahorro» priority), for the shopper to choose. */
+  cheaper?: CheaperPlan | null;
+}
+
+/** Asking again with the «ahorro» priority gives this plan. */
+export interface CheaperPlan {
+  store_names: string[];
+  total_cost: Decimal;
+  minutes: Decimal;
+  savings: Decimal;
+  extra_minutes: Decimal;
 }
 
 export interface FlexSavings {
