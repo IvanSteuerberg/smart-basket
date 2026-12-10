@@ -51,6 +51,9 @@ def ingest_catalogs() -> None:
                 )
             finally:
                 adapter.close()
+    if ingested and not settings.match_after_ingest:
+        log.info("product classification skipped (MATCH_AFTER_INGEST=false)")
+        return
     # The new products need a canonical product before the recommender can price them, and
     # one pass after every chain and zone classifies them all.
     if ingested:

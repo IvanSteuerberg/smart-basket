@@ -81,6 +81,10 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     match_decisions_file: Path | None = None
+    #: Classify the new products after the daily ingestion. Turned off, prices and offers still
+    #: refresh and the new products wait unmatched, which keeps a curated catalog from gaining
+    #: rule-made duplicates until new products have an entry path into it (Iteration 21).
+    match_after_ingest: bool = True
     mercadona_warehouses: str = "3683"
     dia_zones: str = "24001"
     gadis_zones: str = "24001"

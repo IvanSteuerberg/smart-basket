@@ -30,6 +30,7 @@ def _patch_ingestion(
     dia_zones: str = "24001",
     chains: tuple[str, ...] = ("mercadona",),
     failing: tuple[str, ...] = (),
+    match_after_ingest: bool = True,
 ) -> list[str]:
     """Point the job at fake chains and zones and return the zones it tried, in order."""
     settings = Settings(
@@ -37,6 +38,7 @@ def _patch_ingestion(
         mercadona_warehouses=warehouses,
         dia_zones=dia_zones,
         ingest_delay_seconds=0,
+        match_after_ingest=match_after_ingest,
     )
     monkeypatch.setattr(jobs, "get_settings", lambda: settings)
     entries = {
@@ -156,6 +158,18 @@ def test_the_catalog_agent_runs_after_the_classifier(monkeypatch):
     jobs.ingest_catalogs()
 
     assert calls == ["match", "agent"]
+
+
+def test_without_matching_after_ingestion_new_products_wait_unmatched(monkeypatch):
+    calls = _patch_ingestion(monkeypatch, match_after_ingest=False)
+    steps = []
+    monkeypatch.setattr(jobs, "match_products", lambda: steps.append("match"))
+    monkeypatch.setattr(jobs, "_run_catalog_agent_step", lambda settings: steps.append("agent"))
+
+    jobs.ingest_catalogs()
+
+    assert calls == ["W1", "W2"]
+    assert steps == []
 
 
 def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch):
