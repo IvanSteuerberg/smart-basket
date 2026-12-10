@@ -4093,8 +4093,7 @@
   "queso_especialidades": [
    "queso oval",
    "queso extranjero",
-   "queso aromatizado y con hierbas",
-   "queso cremoso"
+   "queso aromatizado y con hierbas"
   ],
   "queso_feta": [
    "queso feta y salmuera",
@@ -4180,7 +4179,8 @@
    "queso de cabra para untar",
    "crema de queso para untar",
    "queso cremoso de vaca",
-   "queso de untar"
+   "queso de untar",
+   "queso cremoso"
   ],
   "queso_vegano": [
    "queso rallado vegano",
