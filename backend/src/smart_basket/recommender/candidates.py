@@ -33,8 +33,11 @@ def candidate_stores(
     settings: Settings,
     chains: frozenset[str] = frozenset(),
 ) -> list[CandidateStore]:
-    """Stores with current prices in their zone within the mode's radius, nearest first.
+    """The nearest store of each chain and price zone within the mode's radius, nearest first.
 
+    A chain charges the same in every store of a zone, so a second store of it adds no price
+    and would only crowd out other chains: in the centre of León the ten nearest stores were
+    all Alimerka, Froiz, Dia and Mercadona, and Alcampo or Carrefour never entered a plan.
     `chains` limits the result to those chain codes; empty means every chain.
     """
     radius = settings.walk_radius_m if mode is TravelMode.WALK else settings.car_radius_m
@@ -44,20 +47,24 @@ def candidate_stores(
         with origin as (
             select st_setsrid(st_makepoint(:lon, :lat), 4326)::geography as point
         )
-        select s.id, s.chain_id, s.name, s.address, c.name as chain, s.zone_id,
-               st_y(s.geom::geometry) as latitude,
-               st_x(s.geom::geometry) as longitude,
-               st_distance(s.geom, origin.point) as distance_m
-        from store s
-        join chain c on c.id = s.chain_id
-        cross join origin
-        where s.is_active
-          {chain_filter}
-          and exists (
-              select 1 from price_current pc where pc.zone_id = s.zone_id
-          )
-          and st_dwithin(s.geom, origin.point, :radius)
-        order by distance_m, s.id
+        select * from (
+            select distinct on (s.chain_id, s.zone_id)
+                   s.id, s.chain_id, s.name, s.address, c.name as chain, s.zone_id,
+                   st_y(s.geom::geometry) as latitude,
+                   st_x(s.geom::geometry) as longitude,
+                   st_distance(s.geom, origin.point) as distance_m
+            from store s
+            join chain c on c.id = s.chain_id
+            cross join origin
+            where s.is_active
+              {chain_filter}
+              and exists (
+                  select 1 from price_current pc where pc.zone_id = s.zone_id
+              )
+              and st_dwithin(s.geom, origin.point, :radius)
+            order by s.chain_id, s.zone_id, distance_m, s.id
+        ) nearest
+        order by distance_m, id
         limit :limit
         """
     )

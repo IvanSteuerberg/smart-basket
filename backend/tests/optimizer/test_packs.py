@@ -154,6 +154,10 @@ def test_a_guessed_usual_pack_buys_one_pack_per_unit_asked():
     option = cover(line(1), [sliced, product(5, 10, "20.00", "2")])
     assert option.rule is CoverRule.FALLBACK
     assert packs(option) == [(1, 1)]
+    # It falls short of the usual 310 g, so it is compared by its price per kilo times 310 g
+    # (11.25 €/kg), not by the 2.25 € paid for 200 g.
+    assert option.cost == D("2.25")
+    assert option.comparable_cost == D("3.4875")
 
 
 def test_loose_pieces_still_add_up_to_a_guessed_usual_pack():

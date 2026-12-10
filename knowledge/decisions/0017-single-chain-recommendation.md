@@ -6,7 +6,7 @@ tags: [decision, recommender, api, privacy]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-14T02:00:00+01:00
+  at: 2026-12-10T23:00:00+01:00
 sources:
   - /decisions/0013-basket-optimizer-rules.md
   - /decisions/0014-rule-based-preprocessor.md
@@ -44,7 +44,7 @@ Canonical products and cross-chain matching ([0007](/decisions/0007-data-model.m
    - **Typical pack:** a line without a quantity in a leaf sold by weight or volume, and with no default quantity, asks for the median pack of its candidates. The optimizer then compares price per kilo within its usual band, instead of taking the cheapest pack («pechuga de pollo» gets fresh breasts at 6,65 €/kg, not a breaded pack at 8,70 €/kg).
    - **Name fallback:** if a leaf has no products, products of its group are matched by name (token-set similarity, whole words for very short texts).
    - **Brands:** a requested brand and the private-label check compare whole folded words of the product name, using brand names and aliases.
-4. **Candidate stores:** the nearest active stores of chains with prices in their zone, at most 10, within 3 km on foot or 20 km by car, ordered by distance. The optimizer receives the Valhalla matrix; the route shape comes from Valhalla's `/route` for the chosen order.
+4. **Candidate stores:** the nearest active store of each chain and price zone, among the stores with prices in their zone, at most 16 (`CANDIDATE_STORES`), within 3 km on foot or 20 km by car, ordered by distance. A chain charges the same in every store of a zone, so a second store of it adds no price; until 2026-12-10 the 10 nearest stores were taken, and in the centre of León those were all Alimerka, Froiz, Dia and Mercadona, so Alcampo, Carrefour, El Corte Inglés and Lidl never entered a plan. The optimizer receives the Valhalla matrix; the route shape comes from Valhalla's `/route` for the chosen order.
 5. **Explanation by template**, in Spanish, with the optimizer's figures:
    - store and total;
    - minutes, round trip or not;

@@ -233,6 +233,20 @@ def _fallback(
 
         best = min(priced, key=nearest)
         n = units[best.product.product_id]
+        total = n * best.size
+        if total < target:
+            # The nearest pack falls short of the usual quantity: it is compared by its price
+            # per base unit times that quantity, as a covered line is (decision 0013, point 1),
+            # or a store with only a small pack would always look cheaper than one reaching it.
+            comparable = Decimal(best.cost(n) * target) / Decimal(total) / 100
+            return _option(
+                store,
+                CoverRule.FALLBACK,
+                base,
+                requested,
+                [(best, n)],
+                comparable.quantize(COMPARABLE_STEP, rounding=ROUND_HALF_UP),
+            )
     else:
         best, n = _cheapest_single(priced, units, target)
     return _option(store, CoverRule.FALLBACK, base, requested, [(best, n)])

@@ -11,13 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.recommendations import get_routing_engine
-from smart_basket.config import get_settings
+from smart_basket.config import Settings, get_settings
 from smart_basket.optimizer import ENGINE_VERSION, PriorityMode, Unit
 from smart_basket.recommender import RecommendationQuery, recommend
+from smart_basket.recommender.candidates import candidate_stores
 from smart_basket.recommender.catalog import Item
 from smart_basket.routing import GeoPoint, TravelMode
 
-from .conftest import FakeRouting, _chain_category, _chain_product
+from .conftest import ORIGIN, FakeRouting, _chain_category, _chain_product, _store
 
 pytestmark = pytest.mark.db
 
@@ -579,6 +580,21 @@ def test_chains_filter_limits_the_candidate_stores(world):
     ).json()
     assert only_mercadona["stores"] == []
     assert only_mercadona["missing"][0]["text"] == "arroz redondo"
+
+
+def test_the_candidates_are_the_nearest_store_of_each_chain_and_zone(world):
+    ids = world.ids
+    # Two more Mercadonas of zone one, nearer than the Carrefour: they would fill a limit of
+    # three nearest stores and leave Carrefour out, although they price nothing new.
+    _store(world.connection, ids["chain"], ids["z1"], "Mercadona dos", (42.5990, -5.5672))
+    _store(world.connection, ids["chain"], ids["z1"], "Mercadona tres", (42.5992, -5.5673))
+    with Session(bind=world.connection) as session:
+        stores = candidate_stores(session, ORIGIN, TravelMode.CAR, Settings(candidate_stores=3))
+    assert [(store.name, store.zone_id) for store in stores] == [
+        ("Mercadona dos", ids["z1"]),
+        ("Mercadona Centro", ids["z2"]),
+        ("Carrefour", ids["z3"]),
+    ]
 
 
 def test_an_unknown_chain_that_leaves_no_stores_returns_422(world):

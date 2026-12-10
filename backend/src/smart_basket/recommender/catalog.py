@@ -364,14 +364,17 @@ def _generic_entry(
             for canonical_id, keys in groups.items()
             if all(_is_plain(key) for key in keys)
         }
-        if not chosen_ids:
+        if not _ordinary_shelf(item_rows, chosen_ids):
             chosen_ids = set(groups)
+        item_rows = _without_other_equivalences(
+            [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+        )
     item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
     # Variants that do not change the canonical still filter products by name.
     name_variants = [key for key in requested if not terms[key].canonical]
     item_rows = _with_variant_names(item_rows, name_variants)
     # Words beyond the category (and the variants) narrow the canonicals the same way.
-    item_rows = _with_line_words(item_rows, _content_words(item, category, brands))
+    item_rows = _with_line_words(item_rows, _content_words(item, category, brands), brands)
     canonical_id = -(index + 1)
     chosen = _candidates(item_rows, item, brands, None, canonical_id)
     measure = _line_measure(item, category.base_unit, chosen)
@@ -538,7 +541,7 @@ def _product_rows(
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
-                           cp.canonical_id, canon.variant_key,
+                           cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            pc.zone_id, pc.price
                     from chain_product cp
@@ -579,7 +582,7 @@ def _product_rows(
                 )
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
-                       m.canonical_id, m.variant_key, m.zone_id, m.price,
+                       m.canonical_id, m.variant_key, m.canonical_name, m.zone_id, m.price,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
@@ -758,11 +761,20 @@ def _with_variant_names(
     return kept
 
 
-def _content_words(item: Item, category: CategoryInfo, brands: Brands) -> tuple[str, ...]:
-    """What the line says beyond its category, its variants and its brand.
+#: A line word after it asks for the product without that thing ("pan de molde sin corteza").
+_WITHOUT = "sin"
+#: The same word after it names the opposite product ("pan de molde con corteza").
+_WITH = "con"
+
+
+def _content_words(
+    item: Item, category: CategoryInfo, brands: Brands
+) -> tuple[tuple[str, ...], ...]:
+    """What the line says beyond its category, its variants and its brand, as word forms.
 
     Short words, numbers, units, connectors and the words already handled by the category
     name, the variant filter or the brand filter cannot narrow the products of the category.
+    A word after «sin» is kept with it ("sin corteza"): alone it would also pick «con corteza».
     """
     excluded = set(words(category.name))
     excluded.update(R.CONNECTORS)
@@ -775,36 +787,147 @@ def _content_words(item: Item, category: CategoryInfo, brands: Brands) -> tuple[
     if item.brand:
         for brand_term in brands.terms(item.brand):
             excluded.update(words(brand_term))
-    content: list[str] = []
-    for word in words(item.text):
+    content: list[tuple[str, ...]] = []
+    line_words = words(item.text)
+    for index, word in enumerate(line_words):
+        if word == _WITHOUT:
+            continue
         if len(word) < 3 or any(char.isdigit() for char in word):
             continue
         if not any(char.isalpha() for char in word):
             continue
         if any(same_word(word, excluded_word) for excluded_word in excluded):
             continue
-        content.append(word)
+        negated = index > 0 and line_words[index - 1] == _WITHOUT
+        content.append((_WITHOUT, word) if negated else (word,))
     return tuple(content)
 
 
 def _with_line_words(
-    rows: Sequence[Mapping[str, Any]], content_words: Sequence[str]
+    rows: Sequence[Mapping[str, Any]],
+    content_words: Sequence[tuple[str, ...]],
+    brands: Brands,
 ) -> list[Mapping[str, Any]]:
     """Keep the products whose name contains a line word, when only some of them do.
 
     A word no product or every product names narrows nothing, so a line never loses its
-    candidates to a word that is not on the shelf ("yogur grande").
+    candidates to a word that is not on the shelf ("yogur grande"). The words of a product's
+    brand are not on the shelf either: «Casa Grande de Xanceda» says nothing about the size.
+    A line asking for a product without something ("sin corteza") that no product states
+    still leaves out the ones that state they have it ("con corteza").
     """
+    if not content_words:
+        return list(rows)
+    described: dict[str, tuple[str, ...]] = {}
+
+    def description(name: str) -> tuple[str, ...]:
+        if name not in described:
+            brand = brands.brand_for(name)
+            brand_words = set(words(brand)) if brand else set()
+            described[name] = tuple(word for word in words(name) if word not in brand_words)
+        return described[name]
+
     kept = list(rows)
-    for word in content_words:
-        matching = [row for row in kept if _contains_form(words(row["name"]), (word,))]
+    for form in content_words:
+        matching = [row for row in kept if _contains_form(description(row["name"]), form)]
+        if not matching and form[0] == _WITHOUT:
+            opposite = (_WITH, *form[1:])
+            matching = [
+                row for row in kept if not _contains_form(description(row["name"]), opposite)
+            ]
         if matching and len(matching) < len(kept):
             kept = matching
     return kept
 
 
+#: Prefix of the token a unit split adds to a card's variant key ("formato:peso",
+#: "formato:volumen", "formato:unidades"): how the product is measured, not a variant of it.
+FORMAT_MARKER = "formato:"
+
+
+def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> bool:
+    """Whether the plain canonicals are the ordinary product of the shelf a bare line sees.
+
+    They are when they hold at least as many products as any single canonical with a variant.
+    In a leaf where nearly everything carries one (petit suisse comes in flavours, apples in
+    varieties), the few plain products are not what a shopper means by the bare name, and
+    taking only them would make the line pay for one odd product, or leave out every chain
+    that does not sell it: the line then takes the whole shelf. Counting products, not
+    canonicals, keeps a leaf's many small variants from outvoting its main product.
+    """
+    if not plain_ids:
+        return False
+    products = {row["product_id"]: row["canonical_id"] for row in rows}
+    per_canonical: dict[int, int] = {}
+    for canonical_id in products.values():
+        per_canonical[canonical_id] = per_canonical.get(canonical_id, 0) + 1
+    plain = sum(n for canonical_id, n in per_canonical.items() if canonical_id in plain_ids)
+    largest_variant = max(
+        (n for canonical_id, n in per_canonical.items() if canonical_id not in plain_ids),
+        default=0,
+    )
+    return plain >= largest_variant
+
+
+def _without_other_equivalences(
+    rows: Sequence[Mapping[str, Any]], groups: Mapping[int, frozenset[str]]
+) -> list[Mapping[str, Any]]:
+    """The rows a bare line takes, without the products of a minority equivalence.
+
+    A variant that changes what the product is (sin lactosa, descafeinado, integral, en
+    tomate), stated in the canonical's key or in its name, keeps its products out of a line
+    that did not ask for it, even under a canonical keyed as plain ("Atún en salsa de tomate").
+    It distinguishes only when it is a minority of the shelf: cocoa powder is mostly sugar-free
+    and tiger-nut milk lactose-free, and there it is what the product is.
+    """
+    marks: dict[int, frozenset[str]] = {}
+    products: dict[int, frozenset[str]] = {}
+    for row in rows:
+        canonical_id = row["canonical_id"]
+        if canonical_id not in marks:
+            marks[canonical_id] = _equivalence_marks(
+                groups.get(canonical_id, frozenset()), row.get("canonical_name")
+            )
+        products.setdefault(row["product_id"], marks[canonical_id])
+    counts: dict[str, int] = {}
+    for keys in products.values():
+        for key in keys:
+            counts[key] = counts.get(key, 0) + 1
+    minority = {key for key, n in counts.items() if 2 * n < len(products)}
+    if not minority:
+        return list(rows)
+    kept = [row for row in rows if not marks[row["canonical_id"]] & minority]
+    return kept or list(rows)
+
+
+def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> frozenset[str]:
+    """The variants changing equivalence that a canonical carries in its key or states in its
+    name (canonical names are curated, unlike chain product names, where "sin gluten" is often
+    only a label)."""
+    terms = _term_by_key()
+    marks = {
+        key
+        for key in keys
+        if (term := terms.get(key)) is not None and term.canonical and not term.plain
+    }
+    if canonical_name:
+        name_words = words(canonical_name)
+        marks.update(
+            term.key
+            for term in _variant_terms()
+            if term.canonical and not term.plain and _contains_any(name_words, term.forms)
+        )
+    return frozenset(marks)
+
+
 def _is_plain(key: str) -> bool:
-    """Whether a canonical variant key is accepted by a line that requests no variant."""
+    """Whether a canonical variant key is accepted by a line that requests no variant.
+
+    The format token of a unit split («formato:volumen») says how the product is measured,
+    not what it is: the line's measure chooses among formats.
+    """
+    if key.startswith(FORMAT_MARKER):
+        return True
     term = _term_by_key().get(key)
     return term is not None and term.plain
 
