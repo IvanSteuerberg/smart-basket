@@ -86,7 +86,7 @@ Docker Compose levanta todo con una orden: base de datos, migraciones, API, work
 Metabase lee el esquema \texttt{bi} con un usuario de solo lectura; los cuadros de mando de precios y del agente se crean por código (\texttt{scripts/metabase\_bi\_dashboards.py} y \texttt{metabase\_agent\_dashboard.py}).
 
 \subsection{Recogida de datos}
-httpx con pausas y reintentos para las cadenas con API o HTML abiertos, y Playwright con Chromium visible bajo Xvfb para las que solo responden a un navegador real (ADR 0006, 0016 y 0024). Sin resolver retos anti-bot ni rotar proxies.
+httpx con pausas y reintentos para las cadenas con API o HTML abiertos, y Playwright con Chromium visible bajo Xvfb para las que solo responden a un navegador real (ADR 0006, 0016 y 0024). Sin resolver retos anti-bot ni rotar proxies. pypdf (desde el 10 de diciembre) lee la capa de texto del folleto de Lidl en PDF, con la posición y la altura de cada trozo de texto.
 
 \section{Fuentes de datos}
 \begin{small}

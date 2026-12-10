@@ -128,7 +128,6 @@ Auditor a ciegas & Mide errores sobre una muestra (DeepSeek, Sonnet, Haiku). & S
 \begin{itemize}[itemsep=3pt]
 \item El camino de entrada de los productos nuevos: sin él el catálogo se vuelve a fragmentar (R6 0 de 82).
 \item Características de las fichas (formato, variedad, dieta\ldots) para que la lista en texto y la navegación dejen de depender de hojas casi iguales («Queso», «Queso en lonchas», «Queso gouda en lonchas»): diseño previsto en la decisión 0031, con boceto navegable antes de tocar la base.
-\item El lector de folletos de Lidl: 318 de 321 productos sin tamaño.
 \item Repetir las auditorías a ciegas de pureza y gemelos sobre el catálogo actual tras la segunda ronda.
 \end{itemize}
 
@@ -187,12 +186,15 @@ Auditor a ciegas & Mide errores sobre una muestra (DeepSeek, Sonnet, Haiku). & S
 \leccion{OpenStreetMap está incompleto.}{Solo 17 de 41 tiendas tenían dirección y ningún Mercadona (ADR 0018).}
 \leccion{Los folletos necesitan reglas propias.}{Hace falta vigencia explícita, y su texto no tiene orden de lectura: solo se queda un bloque si precio, tamaño y precio por kilo impreso cuadran (189 de 681 en E.Leclerc) (ADR 0006, 9 de diciembre).}
 \leccion{Cada tamaño mal leído acaba en un precio por kilo falso.}{401 packs de Mercadona con el tamaño del pack entero, packs de El Corte Inglés leídos como una lata, pañales guardados como 15\,kg (ADR 0028 y 0029).}
+\leccion{Antes de arreglar un lector, buscar la fuente que ya trae el dato.}{El JSON del folleto de Lidl daba palabras sueltas sin tamaño y a menudo el precio por kilo. El PDF que el mismo JSON enlaza imprime nombre, tamaño y los dos precios por kilo. Leído con pypdf y comprobado con aritmética: 185 productos con tamaño, frente a 3 de 321 (10 de diciembre).}
+\leccion{El precio de una oferta no siempre es el de una unidad para cualquiera.}{En Aldi, «2ª ud al -50\,\%» pone en el precio el de la segunda unidad (12 productos guardados a la mitad). En Dia, el precio de 97 productos es el de la tarjeta Club~Dia. En Lidl, 20 ofertas exigen la app. Hay que leer la etiqueta de la oferta además del número (10 de diciembre).}
 \end{enumerate}
 
 \subsection{Lo que sigue abierto}
 \begin{itemize}[itemsep=3pt]
 \item Carrefour y Alcampo dependen de un agregador externo; Lidl y E.Leclerc, de folletos con cobertura parcial.
-\item Medir las ofertas de folleto y de tarjeta que no se recogen.
+\item Las multicompras (2x1, 3x2, segunda unidad) no se aplican: más de 4.800 productos, más unas 3.600 menciones en El Corte Inglés. El esquema ya tiene sitio para ellas.
+\item Los precios con tarjeta o app no siguen una regla común: falta decidir si el usuario dice qué tarjetas tiene.
 \end{itemize}
 
 \section{Modelos de IA, proveedores y coste}
