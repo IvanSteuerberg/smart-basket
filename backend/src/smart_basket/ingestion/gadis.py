@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 from collections.abc import Iterator, Mapping
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -28,6 +29,9 @@ from smart_basket.ingestion.base import (
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.offers import multibuy_offer
+
+# A checkout discount names its icon by the fraction off: «0,25» is the «25 % de descuento» badge.
+_FRACTION_OFF_RE = re.compile(r"^0[,.](\d{2})$")
 
 BASE_WEB_URL = "https://www.gadisline.com"
 STORE_API_URL = "https://store.gadisline.com/api/v3/stores/postal-codes/delivery"
@@ -277,8 +281,9 @@ def gadis_offers(value: object, price: Decimal) -> tuple[OfferObservation, ...]:
     """The multi-buys of a Gadis product, with their last day.
 
     Each offer names its mechanic in its icon («2da unidad al 70%», «2da unidad mitad precio»,
-    «2x1») and carries `end_date`. The others («TBO ROJO», «MAXI AHORRO», «Oportunigadis») are
-    already in the price, and none needs a card.
+    «2x1») and carries `end_date`. An icon named by a fraction («0,25») is a checkout discount
+    («25 % de descuento»): the shelf price keeps the price from before the offer. The others
+    («TBO ROJO», «MAXI AHORRO», «Oportunigadis») are already in the price, and none needs a card.
     """
     if not isinstance(value, list):
         return ()
@@ -289,11 +294,25 @@ def gadis_offers(value: object, price: Decimal) -> tuple[OfferObservation, ...]:
         icon = raw.get("icon")
         name = icon.get("name") if isinstance(icon, Mapping) else None
         end = raw.get("end_date")
+        valid_until = str(end)[:10] if end else None
+        if fraction := _FRACTION_OFF_RE.match(str(name or "").strip()):
+            percent = Decimal(fraction.group(1))
+            if percent > 0:
+                offers.append(
+                    OfferObservation(
+                        kind="percent_off",
+                        source="web",
+                        percent=percent,
+                        valid_until=valid_until,
+                        label=f"{percent}% de descuento",
+                    )
+                )
+            continue
         offer = multibuy_offer(
             str(name or raw.get("title") or ""),
             price,
             source="web",
-            valid_until=str(end)[:10] if end else None,
+            valid_until=valid_until,
         )
         if offer is not None:
             offers.append(offer)

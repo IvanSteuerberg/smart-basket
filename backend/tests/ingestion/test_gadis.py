@@ -102,6 +102,12 @@ def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
                 "price": 3.99,
                 "offers": [offer("2x1")],
             },
+            {
+                "product_code": 4,
+                "commercial_description": [{"language": "ES", "value": "Espuma GIORGI 250 ml"}],
+                "price": 3.45,
+                "offers": [offer("0,25", "2026-12-16")],
+            },
         ]
     }
     products = parse_gadis_products(payload, category_code="lacteos")
@@ -113,7 +119,9 @@ def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
         [("second_unit", Decimal("70"), None, None, "2026-12-02", False)],
         [("second_unit", Decimal("50"), None, None, "2026-12-13", False)],
         [("nxm", None, 2, 1, "2026-12-02", False)],
+        [("percent_off", Decimal("25"), None, None, "2026-12-16", False)],
     ]
+    assert products[3].offers[0].label == "25% de descuento"
 
 
 def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
