@@ -8,6 +8,7 @@ from sqlalchemy import text
 from smart_basket import stores
 from smart_basket.agent.catalog_executors import run_catalog_agent
 from smart_basket.agent.catalog_gate import GatedCatalogPolicy, load_auto_tau
+from smart_basket.agent.catalog_merge import follow_merges
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
@@ -51,6 +52,8 @@ def ingest_catalogs() -> None:
                 )
             finally:
                 adapter.close()
+    if ingested:
+        _follow_merges_step()
     if ingested and not settings.match_after_ingest:
         log.info("product classification skipped (MATCH_AFTER_INGEST=false)")
         return
@@ -64,6 +67,17 @@ def ingest_catalogs() -> None:
         # Rule-based matching comes first; the catalog agent only refines what it left behind
         # and must never make the ingestion job depend on an AI provider (ADR 0022, NFR-09).
         _run_catalog_agent_step(settings)
+
+
+def _follow_merges_step() -> None:
+    """Put the products back on sale on a retired canonical under the card it went to."""
+    try:
+        with session_scope() as session:
+            moved = follow_merges(session)
+        if moved:
+            log.info("%d products back on sale followed the merge of their canonical", moved)
+    except Exception:
+        log.exception("following canonical merges failed; the ingestion keeps its result")
 
 
 def _classify_new_attributes(settings: Settings) -> None:

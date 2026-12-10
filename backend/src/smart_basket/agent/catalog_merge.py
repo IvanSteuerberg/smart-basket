@@ -861,3 +861,32 @@ def _retry_note(error: str) -> str:
         f"{_data(error)}. Vuelve a responder con el JSON pedido: un objeto con `verdicts`, "
         "cada veredicto con `pair` (el índice del par), `same_product` (booleano) y `reason`."
     )
+
+
+def follow_merges(session: Session) -> int:
+    """Move the products on sale on a retired canonical to the live end of its merges.
+
+    A merge or a regroup moves the products on sale; one off sale at that moment stays on the
+    retired canonical and, back on sale after a crawl, would be priced under a card the
+    catalog no longer lists. The rule matching routes it through the merge; with matching off
+    after the ingestion (`MATCH_AFTER_INGEST=false`) this does the same. Returns the products
+    moved.
+    """
+    return len(
+        session.execute(
+            text(
+                "with recursive hops(source, current, depth) as ("
+                "  select id, merged_into, 1 from canonical_product where merged_into is not null"
+                "  union all"
+                "  select h.source, c.merged_into, h.depth + 1 from hops h"
+                "  join canonical_product c on c.id = h.current"
+                "  where c.merged_into is not null and h.depth < 50"
+                "), live as ("
+                "  select h.source, h.current from hops h"
+                "  join canonical_product c on c.id = h.current where c.merged_into is null"
+                ") "
+                "update chain_product p set canonical_id = live.current from live "
+                "where p.canonical_id = live.source and p.is_active returning p.id"
+            )
+        ).all()
+    )

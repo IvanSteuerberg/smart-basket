@@ -47,6 +47,7 @@ def _patch_ingestion(
     if "dia" in chains:
         entries["dia"] = ChainEntry(_Adapter, zones=lambda s: s.dia_zone_codes)
     monkeypatch.setattr(jobs, "ADAPTERS", entries)
+    monkeypatch.setattr(jobs, "_follow_merges_step", lambda: None)
     calls: list[str] = []
 
     def fake_ingest(adapter, zone, *, data_dir):
@@ -152,24 +153,26 @@ def test_a_classifier_error_is_logged_as_a_classification_error(monkeypatch, cap
 def test_the_catalog_agent_runs_after_the_classifier(monkeypatch):
     _patch_ingestion(monkeypatch)
     calls = []
+    monkeypatch.setattr(jobs, "_follow_merges_step", lambda: calls.append("follow"))
     monkeypatch.setattr(jobs, "match_products", lambda: calls.append("match"))
     monkeypatch.setattr(jobs, "_run_catalog_agent_step", lambda settings: calls.append("agent"))
 
     jobs.ingest_catalogs()
 
-    assert calls == ["match", "agent"]
+    assert calls == ["follow", "match", "agent"]
 
 
 def test_without_matching_after_ingestion_new_products_wait_unmatched(monkeypatch):
     calls = _patch_ingestion(monkeypatch, match_after_ingest=False)
     steps = []
+    monkeypatch.setattr(jobs, "_follow_merges_step", lambda: steps.append("follow"))
     monkeypatch.setattr(jobs, "match_products", lambda: steps.append("match"))
     monkeypatch.setattr(jobs, "_run_catalog_agent_step", lambda settings: steps.append("agent"))
 
     jobs.ingest_catalogs()
 
     assert calls == ["W1", "W2"]
-    assert steps == []
+    assert steps == ["follow"]
 
 
 def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch):
