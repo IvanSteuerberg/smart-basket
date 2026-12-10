@@ -323,26 +323,29 @@ def eci_offer(text: str, price: Decimal, *, discounted: bool) -> OfferObservatio
             )
             return offer(kind="second_unit", percent=percent)
         return None
-    group: tuple[int, Decimal | None] | None = None
+    group: tuple[int, Decimal | None, Decimal] | None = None
     if match := _EACH_UNIT_RE.match(text):
         units = int(match.group(1))
         amount = _decimal(match.group(2), PRICE_STEP)
-        group = (units, amount * units if amount is not None else None)
+        # A unit price is rounded to the cent, so a whole number of units can be off by that.
+        group = (units, amount * units if amount is not None else None, Decimal("0.006") * units)
     elif match := _GROUP_PRICE_RE.match(text):
-        group = (int(match.group(1)), _decimal(match.group(2), PRICE_STEP))
+        # A group price is the exact total: «3 por 1,99 €» at 0,99 € is not a 3x2.
+        group = (int(match.group(1)), _decimal(match.group(2), PRICE_STEP), Decimal(0))
     if group is not None:
-        units, total = group
+        units, total, tolerance = group
         if total is None or units < 2 or total >= price * units:
             return None
         pay = round(total / price)
-        # Unit prices are rounded to the cent, so a whole number of units can be off by that.
-        if 1 <= pay < units and abs(total - price * pay) <= Decimal("0.006") * units:
+        if 1 <= pay < units and abs(total - price * pay) <= tolerance:
             return offer(kind="nxm", buy_n=units, pay_m=pay)
         if units == 2:
             percent = ((2 * price - total) / price * 100).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             )
-            return offer(kind="second_unit", percent=percent)
+            # A pair dearer than one unit is the only thing a second-unit discount can say.
+            if 0 < percent < 100:
+                return offer(kind="second_unit", percent=percent)
         return None
     if not discounted and (match := _PERCENT_OFF_RE.match(text)):
         percent = Decimal(match.group(1))

@@ -895,6 +895,10 @@ def _replace_offers(
         v_until = _flyer_date(offer.valid_until)
         if v_until is not None and (v_until < v_from or v_until < today):
             continue
+        # An end over a year out is a typo (Froiz once wrote 2202): the offer stays open until a
+        # run no longer sees it, as an undated one does.
+        if v_until is not None and v_until > v_from + timedelta(days=366):
+            v_until = None
         promotion_id = session.execute(
             text(
                 "insert into promotion (chain_id, kind, promo_price, percent, buy_n, pay_m, "

@@ -280,6 +280,19 @@ def test_eci_offer_leaves_out_what_no_mechanic_states(text, discounted):
     assert eci_offer(text, Decimal("8.75"), discounted=discounted) is None
 
 
+@pytest.mark.parametrize(
+    ("text", "price"),
+    [
+        # A group price is exact: three for 1.99 at 0.99 is a cent off a 3x2, so no 3x2.
+        ("Lleva 3 unidades por 1,99€", "0.99"),
+        # Two for less than one is no second-unit discount: the shelf price is not the pair's.
+        ("Comprando 2, la unidad sale a 8,90 €", "17.90"),
+    ],
+)
+def test_eci_offer_leaves_out_a_group_no_mechanic_prices_exactly(text, price):
+    assert eci_offer(text, Decimal(price), discounted=False) is None
+
+
 def test_parse_eci_products_reads_the_original_price_and_the_offer():
     card = (
         '<div class="food-product-preview-responsive__image_block"></div>'

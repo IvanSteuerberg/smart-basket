@@ -5,6 +5,7 @@ the shopper marks the cards they hold in «Mis tarjetas» and only those prices 
 """
 
 LOYALTY_PROGRAMS: dict[str, str] = {
+    "carrefour": "Club Carrefour",
     "dia": "Club Dia",
     "eleclerc": "Tarjeta E.Leclerc",
     "lidl": "Lidl Plus",

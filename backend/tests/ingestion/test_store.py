@@ -959,6 +959,23 @@ def test_offers_outside_the_price_are_stored_apart_and_replaced_at_each_run(db, 
     assert [r.kind for r in rows(db, "select kind from promotion")] == ["second_unit"]
 
 
+def test_an_offer_end_years_out_is_read_as_no_end(db, tmp_path):
+    typo = OfferObservation(
+        kind="percent_off",
+        source="web",
+        percent=D("5"),
+        valid_from="2025-11-18",
+        valid_until="2202-12-01",
+    )
+    seen = replace(product("100", "3.45"), offers=(typo,))
+
+    assert run(db, (*CATEGORIES, seen), T1, tmp_path).status == "succeeded"
+
+    assert rows(db, "select lower(valid) as v_from, upper(valid) as v_to from promotion") == [
+        (date(2025, 11, 18), None)
+    ]
+
+
 def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
     # Two shelf prices with an offer until 5 January: one with its regular price, one only on
     # sale while the offer lasts.

@@ -29,6 +29,11 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.carrefour_offers import (
+    CarrefourOffers,
+    OfferIndex,
+    PlaywrightCarrefourTransport,
+)
 from smart_basket.ingestion.dia import parse_dia_size
 
 BASE_URL = "https://radarsuper.com"
@@ -322,9 +327,53 @@ class RadarSuperAdapter:
 
 
 class CarrefourAdapter(RadarSuperAdapter):
-    """Plain-HTTP adapter for Carrefour Spain via RadarSuper's public category pages."""
+    """Carrefour Spain via RadarSuper's public category pages, with carrefour.es offers.
+
+    The catalog and shelf prices come from RadarSuper over plain HTTP. Before it, the
+    promotion listings of carrefour.es are read through `CarrefourOffers` (a browser session,
+    see `carrefour_offers`) and their offers are attached to the products of the same name and
+    price. Without a browser, or when Carrefour challenges it, the catalog is crawled alone.
+    """
 
     chain_code = "carrefour"
     chain_slug = "carrefour"
     zone_kind = "salepoint"
     default_zone = "0000GV"
+
+    def __init__(
+        self,
+        *,
+        delay: float = 0.5,
+        max_categories: int | None = None,
+        client: httpx.Client | None = None,
+        offers: CarrefourOffers | None = None,
+    ) -> None:
+        super().__init__(delay=delay, max_categories=max_categories, client=client)
+        if offers is None and client is None:
+            offers = CarrefourOffers(PlaywrightCarrefourTransport(delay_seconds=delay))
+        self._offers = offers
+        self.offer_index: OfferIndex | None = None
+
+    def close(self) -> None:
+        if self._offers is not None:
+            self._offers.close()
+
+    def crawl(
+        self, zone: str | None = None, *, max_categories: int | None = None
+    ) -> Iterator[Observation]:
+        index = OfferIndex()
+        self.offer_index = index
+        if self._offers is not None:
+            # A bounded run stays bounded: one listing page of one section.
+            bounded = max_categories if max_categories is not None else self._max_categories
+            yield from self._offers.collect(
+                index,
+                max_sections=1 if bounded is not None else None,
+                max_pages=1 if bounded is not None else None,
+            )
+            self._offers.close()
+        for observation in super().crawl(zone, max_categories=max_categories):
+            if isinstance(observation, ProductObservation):
+                yield index.attach(observation)
+            else:
+                yield observation
