@@ -109,6 +109,59 @@ def test_parse_froiz_product_with_brand_size_and_offer():
     assert product.price == Decimal("9.95")
 
 
+def test_parse_froiz_product_reads_the_offer_window_and_the_offers_apart():
+    base = {"id": 7, "name": "Kit Kat 3x41,5 g", "base_price": "2.99", "section_id": 1}
+    dates = {"date_from": "2026-11-18", "date_to": "2026-12-01"}
+
+    # A one-unit offer is the price, until its last day, and the base price comes back after.
+    one = parse_froiz_product(
+        dict(
+            base,
+            order_price=2.3,
+            offer={"price": 2.3, "quantity": None, "description": "Oferta", **dates},
+        )
+    )
+    assert one is not None
+    assert (one.price, one.regular_price, one.valid_from, one.valid_until, one.offers) == (
+        Decimal("2.30"),
+        Decimal("2.99"),
+        "2026-11-18",
+        "2026-12-01",
+        (),
+    )
+
+    # A multi-buy and a checkout discount stay apart from the price.
+    multi = parse_froiz_product(
+        dict(
+            base,
+            order_price=2.99,
+            offer={"quantity": 2, "description": "2ª unidad -50%", "price": None, **dates},
+        )
+    )
+    checkout = parse_froiz_product(
+        dict(
+            base,
+            order_price=2.99,
+            offer={
+                "quantity": 1,
+                "price": None,
+                "discount_percentage": 10,
+                "description": "10% descuento al pasar por caja",
+                **dates,
+            },
+        )
+    )
+    assert multi is not None
+    assert checkout is not None
+    assert (multi.price, multi.regular_price, multi.valid_until) == (Decimal("2.99"), None, None)
+    assert [(o.kind, o.percent, o.valid_until) for o in multi.offers] == [
+        ("second_unit", Decimal("50"), "2026-12-01")
+    ]
+    assert [(o.kind, o.percent, o.label) for o in checkout.offers] == [
+        ("percent_off", Decimal("10.00"), "10% descuento al pasar por caja")
+    ]
+
+
 def test_parse_froiz_product_fractional_weight_and_unit_ratio_fallback():
     fractional = {
         "id": 2001,

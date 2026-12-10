@@ -14,7 +14,7 @@ from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.ingestion.__main__ import ADAPTERS
-from smart_basket.ingestion.store import ingest_catalog, log_ingest_summary
+from smart_basket.ingestion.store import expire_offers, ingest_catalog, log_ingest_summary
 from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
@@ -138,6 +138,20 @@ def import_stores() -> None:
         stores.log_store_summary(summary)
     except Exception:
         log.exception("store import failed; other jobs keep running")
+
+
+def end_offers() -> None:
+    """End the dated offers whose last day has passed (decision 0007, point 5).
+
+    Runs just after midnight so a price never keeps an offer past its day, crawl or not. A
+    failure is logged and swallowed so the other jobs keep running (NFR-09).
+    """
+    try:
+        settings = get_settings()
+        summary = expire_offers(settings.database_url, timezone=settings.timezone)
+        log.info("end_offers: %s", summary.message())
+    except Exception:
+        log.exception("end_offers failed; other jobs keep running")
 
 
 def daily_pipeline() -> None:

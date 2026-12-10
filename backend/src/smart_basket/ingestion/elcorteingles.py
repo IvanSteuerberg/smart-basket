@@ -23,6 +23,7 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
@@ -90,6 +91,20 @@ _IMG_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _TAG_RE = re.compile(r"<[^>]+>")
+_ORIGINAL_PRICE_RE = re.compile(
+    r'<div[^>]*class="[^"]*food-prices__price--original\b[^"]*"[^>]*>'
+    rf"\s*([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}",
+    re.IGNORECASE,
+)
+_PROMO_TITLE_RE = re.compile(
+    r'<p[^>]*class="[^"]*food-promotional-actions__content__title[^"]*"[^>]*>(.*?)</p>',
+    re.IGNORECASE | re.DOTALL,
+)
+_AMOUNT = r"(\d+(?:[.,]\d{1,2})?)"
+_NTH_UNIT_RE = re.compile(rf"^Comprando (\d+), la (\d+)\s*ª unidad sale a {_AMOUNT}", re.I)
+_EACH_UNIT_RE = re.compile(rf"^Comprando (\d+), la unidad sale a {_AMOUNT}", re.I)
+_GROUP_PRICE_RE = re.compile(rf"^Lleva (\d+) unidades por {_AMOUNT}", re.I)
+_PERCENT_OFF_RE = re.compile(r"^(\d{1,2})\s*% de descuento$", re.I)
 
 
 class ElCorteInglesTransport(Protocol):
@@ -250,6 +265,16 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         if total > 0:
             ppu = (price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
 
+    original_m = _ORIGINAL_PRICE_RE.search(chunk)
+    original = _decimal(original_m.group(1), PRICE_STEP) if original_m is not None else None
+    regular = original if original is not None and original > price else None
+    titles = [_clean_text(m.group(1)) for m in _PROMO_TITLE_RE.finditer(chunk)]
+    offers = tuple(
+        offer
+        for title in titles
+        if (offer := eci_offer(title, price, discounted=regular is not None)) is not None
+    )
+
     return ProductObservation(
         sku=sku,
         name=name,
@@ -262,7 +287,68 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         price=price,
         price_per_unit=ppu,
         image_url=_card_image(chunk),
+        regular_price=regular,
+        offers=offers,
     )
+
+
+def eci_offer(text: str, price: Decimal, *, discounted: bool) -> OfferObservation | None:
+    """The offer one El Corte Inglés promotional line states on a product sold at `price`.
+
+    «Comprando 2, la 2ª unidad sale a X €» is the second unit at the discount that makes it
+    cost X. «Comprando N, la unidad sale a X €» and «Lleva N unidades por X €» sell N units for
+    a whole number of units (N x M); with two units any pair price is a second-unit discount.
+    «N% de descuento» is taken off at the checkout unless the price is already struck down
+    (`discounted`). Gifts, draws and basket codes are not product prices and are left out, as
+    is a group price that is not a whole number of units (its leftover units would cost the
+    full price, which no mechanic here can say).
+    """
+    label = text[:120]
+
+    def offer(**values: object) -> OfferObservation:
+        return OfferObservation(source="web", label=label, **values)  # type: ignore[arg-type]
+
+    if price <= 0:
+        return None
+    if match := _NTH_UNIT_RE.match(text):
+        units, nth = int(match.group(1)), int(match.group(2))
+        amount = _decimal(match.group(3), PRICE_STEP)
+        if amount is None or units != nth:
+            return None
+        if amount == 0:
+            return offer(kind="nxm", buy_n=units, pay_m=units - 1)
+        if units == 2 and amount < price:
+            percent = ((price - amount) / price * 100).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            return offer(kind="second_unit", percent=percent)
+        return None
+    group: tuple[int, Decimal | None] | None = None
+    if match := _EACH_UNIT_RE.match(text):
+        units = int(match.group(1))
+        amount = _decimal(match.group(2), PRICE_STEP)
+        group = (units, amount * units if amount is not None else None)
+    elif match := _GROUP_PRICE_RE.match(text):
+        group = (int(match.group(1)), _decimal(match.group(2), PRICE_STEP))
+    if group is not None:
+        units, total = group
+        if total is None or units < 2 or total >= price * units:
+            return None
+        pay = round(total / price)
+        # Unit prices are rounded to the cent, so a whole number of units can be off by that.
+        if 1 <= pay < units and abs(total - price * pay) <= Decimal("0.006") * units:
+            return offer(kind="nxm", buy_n=units, pay_m=pay)
+        if units == 2:
+            percent = ((2 * price - total) / price * 100).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            return offer(kind="second_unit", percent=percent)
+        return None
+    if not discounted and (match := _PERCENT_OFF_RE.match(text)):
+        percent = Decimal(match.group(1))
+        if 0 < percent < 100:
+            return offer(kind="percent_off", percent=percent)
+    return None
 
 
 def _extract_sku(chunk: str, url: str) -> str | None:

@@ -22,10 +22,12 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.offers import multibuy_offer
 
 BASE_WEB_URL = "https://www.gadisline.com"
 STORE_API_URL = "https://store.gadisline.com/api/v3/stores/postal-codes/delivery"
@@ -267,7 +269,35 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
         price=price,
         price_per_unit=ppu,
         image_url=image_url,
+        offers=gadis_offers(raw.get("offers"), price),
     )
+
+
+def gadis_offers(value: object, price: Decimal) -> tuple[OfferObservation, ...]:
+    """The multi-buys of a Gadis product, with their last day.
+
+    Each offer names its mechanic in its icon («2da unidad al 70%», «2da unidad mitad precio»,
+    «2x1») and carries `end_date`. The others («TBO ROJO», «MAXI AHORRO», «Oportunigadis») are
+    already in the price, and none needs a card.
+    """
+    if not isinstance(value, list):
+        return ()
+    offers = []
+    for raw in value:
+        if not isinstance(raw, Mapping) or raw.get("is_offer_coupon") or raw.get("is_gift"):
+            continue
+        icon = raw.get("icon")
+        name = icon.get("name") if isinstance(icon, Mapping) else None
+        end = raw.get("end_date")
+        offer = multibuy_offer(
+            str(name or raw.get("title") or ""),
+            price,
+            source="web",
+            valid_until=str(end)[:10] if end else None,
+        )
+        if offer is not None:
+            offers.append(offer)
+    return tuple(offers)
 
 
 def _spanish_text(value: object) -> str | None:

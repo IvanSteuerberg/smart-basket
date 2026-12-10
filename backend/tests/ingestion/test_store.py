@@ -327,7 +327,7 @@ def test_categories_are_upserted_without_overwriting_category_id(db, tmp_path):
         category_id = conn.execute(
             text(
                 "insert into category (key, name, level) values ('aceite', 'Aceite', 3)"
-                " returning id"
+                " on conflict (key) do update set name = excluded.name returning id"
             )
         ).scalar_one()
         conn.execute(
@@ -957,3 +957,53 @@ def test_offers_outside_the_price_are_stored_apart_and_replaced_at_each_run(db, 
     again = replace(product("100", "1.59"), offers=(pair,))
     assert run(db, (*CATEGORIES, again), T1_7, tmp_path).status == "succeeded"
     assert [r.kind for r in rows(db, "select kind from promotion")] == ["second_unit"]
+
+
+def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
+    # Two shelf prices with an offer until 5 January: one with its regular price, one only on
+    # sale while the offer lasts.
+    with_regular = replace(
+        product("100", "2.00", base_quantity="1", base_unit="l"),
+        regular_price=D("3.00"),
+        valid_from="2026-01-01",
+        valid_until="2026-01-05",
+    )
+    only_offer = replace(product("200", "1.50"), is_temporary=True, valid_until="2026-01-05")
+    # A lasting product with an end date but no regular price keeps its price.
+    lasting = replace(product("400", "2.50"), valid_until="2026-01-05")
+    plain = product("300", "0.99")
+    assert run(
+        db, (*CATEGORIES, with_regular, only_offer, plain, lasting), T1, tmp_path
+    ).status == ("succeeded")
+
+    # Still on the last day: nothing changes.
+    assert store.expire_offers(db.url, today=date(2026, 1, 5)).reverted == 0
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+    assert (summary.reverted, summary.withdrawn) == (1, 1)
+    prices = dict(
+        rows(
+            db,
+            "select p.chain_sku, c.price from price_current c "
+            "join chain_product p on p.id = c.chain_product_id",
+        )
+    )
+    assert prices == {"100": D("3.00"), "200": D("1.50"), "300": D("0.99"), "400": D("2.50")}
+    ended = datetime(2026, 1, 5, 23, tzinfo=UTC)  # midnight in Madrid
+    assert rows(
+        db,
+        "select h.price, h.valid_to, c.valid_from, c.price_per_unit from price_history h "
+        "join price_current c on c.chain_product_id = h.chain_product_id",
+    ) == [(D("2.00"), ended, ended, D("3.0000"))]
+    available = dict(
+        rows(
+            db,
+            "select p.chain_sku, z.is_available and p.is_active from chain_product p "
+            "join chain_product_zone z on z.chain_product_id = p.id",
+        )
+    )
+    assert available == {"100": True, "200": False, "300": True, "400": True}
+
+    # A second pass finds nothing left to end.
+    again = store.expire_offers(db.url, today=date(2026, 1, 7))
+    assert (again.reverted, again.withdrawn) == (0, 0)

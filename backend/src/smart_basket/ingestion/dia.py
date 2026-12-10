@@ -9,7 +9,6 @@ are pure and are exercised with synthetic payloads (NFR-07); prices and quantiti
 import contextlib
 import json
 import os
-import re
 import sys
 import time
 from collections.abc import Iterator, Mapping
@@ -25,6 +24,7 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.offers import multibuy_offer
 from smart_basket.ingestion.sizes import parse_size as parse_dia_size
 from smart_basket.loyalty import LOYALTY_PROGRAMS
 
@@ -586,43 +586,9 @@ def dia_price_and_offers(
     return price, tuple(offers)
 
 
-_SECOND_UNIT_RE = re.compile(r"^2\s*ª?\s*UDS?\.?\s+(?:AL\s+)?(\d{1,3})\s*%", re.IGNORECASE)
-_NXM_RE = re.compile(r"^([2-9])\s*X\s*([1-8])\b", re.IGNORECASE)
-_PAIR_FOR_RE = re.compile(r"^2\s*UDS?\.?\s+A\s+(\d+(?:,\d{1,2})?)\s*(?:€|EUROS?\b)", re.IGNORECASE)
-
-
 def dia_multibuy_offer(text: str, price: Decimal, *, loyalty: bool) -> OfferObservation | None:
-    """One Dia multi-buy text as an offer on the product, or None when it reads otherwise.
-
-    «2 UD A 3 EURO» is the second unit at the discount that makes a pair cost 3 EUR."""
-    text = " ".join(text.split())
-    percent: Decimal | None = None
-    if match := _SECOND_UNIT_RE.match(text):
-        percent = Decimal(match.group(1))
-    elif match := _PAIR_FOR_RE.match(text):
-        pair = Decimal(match.group(1).replace(",", "."))
-        percent = ((2 * price - pair) / price * 100).quantize(PRICE_STEP, rounding=ROUND_HALF_UP)
-    elif match := _NXM_RE.match(text):
-        buy, pay = int(match.group(1)), int(match.group(2))
-        if pay >= buy:
-            return None
-        return OfferObservation(
-            kind="nxm",
-            source="web",
-            buy_n=buy,
-            pay_m=pay,
-            requires_loyalty=loyalty,
-            label=text[:120],
-        )
-    if percent is None or not 0 < percent <= 100:
-        return None
-    return OfferObservation(
-        kind="second_unit",
-        source="web",
-        percent=percent,
-        requires_loyalty=loyalty,
-        label=text[:120],
-    )
+    """One Dia multi-buy text as an offer on the product, or None when it reads otherwise."""
+    return multibuy_offer(text, price, source="web", requires_loyalty=loyalty)
 
 
 def _price(raw: Mapping[str, Any]) -> Decimal | None:

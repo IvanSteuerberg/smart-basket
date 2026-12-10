@@ -22,6 +22,7 @@ def build_scheduler() -> BlockingScheduler:
     scheduler.add_job(
         jobs.daily_pipeline, CronTrigger(hour=5, minute=7, timezone=tz), id="daily_pipeline"
     )
+    scheduler.add_job(jobs.end_offers, CronTrigger(hour=0, minute=5, timezone=tz), id="end_offers")
     scheduler.add_job(
         jobs.ensure_price_history_partitions,
         CronTrigger(day=1, hour=3, minute=17, timezone=tz),

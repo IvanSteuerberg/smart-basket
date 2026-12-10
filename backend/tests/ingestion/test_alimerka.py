@@ -58,6 +58,45 @@ def test_parse_alimerka_grid_extracts_price_brand_and_size():
     assert p.url == "https://www.alimerkaonline.es/10032140.html"
 
 
+SALE_AND_MULTIBUY_GRID = """
+<div data-pid="10018604">
+  <div class="badges-container"><p class="badge-sale"></p></div>
+  <div class="pdp-link"><a class="link" href="/10018604.html">ALCOHOL 96&deg; 250 ML.</a></div>
+  <div class="price"><span class="d-flex flex-column">
+    <span class="strike-through list font-size-reduced">
+      <span class="value" content="0.85"><span class="sr-only">Price reduced from</span>
+      0,85 &euro;<span class="sr-only">to</span></span>
+    </span>
+    <span class="sales">
+      <span class="value" content="0.75">0,75 &euro;
+    </span>
+  </span></div>
+</div>
+<div data-pid="10005694">
+  <div class="badges-container"><div class="tile-promotions mb-3">
+    <p class="tile-promo-callout">
+      <span class="font-size-reduced">2&ordf; UD</span><span class="font-size-max">50%</span>
+    </p>
+  </div></div>
+  <div class="pdp-link"><a class="link" href="/10005694.html">GEL DE DUCHA 600 ML.</a></div>
+  <div class="price"><span class="d-flex flex-column">
+    <span class="strike-through list font-size-reduced"><br></span>
+    <span class="sales"><span class="value" content="2.75">2,75 &euro;</span>
+  </span></div>
+</div>
+"""
+
+
+def test_parse_alimerka_grid_sells_at_the_sale_price_and_reads_the_multi_buy():
+    sale, gel = parse_alimerka_grid(SALE_AND_MULTIBUY_GRID, category_code="x")
+
+    assert (sale.price, sale.regular_price, sale.offers) == (Decimal("0.75"), Decimal("0.85"), ())
+    assert (gel.price, gel.regular_price) == (Decimal("2.75"), None)
+    assert [(o.kind, o.percent, o.label) for o in gel.offers] == [
+        ("second_unit", Decimal("50"), "2ª UD 50%")
+    ]
+
+
 def test_alimerka_adapter_crawls_and_deduplicates():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)

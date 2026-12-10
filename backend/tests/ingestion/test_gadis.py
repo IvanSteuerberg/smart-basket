@@ -78,6 +78,44 @@ def test_parse_gadis_products_extracts_spanish_text_decimal_and_image():
     assert p.image_url == "https://storage.gadisline.com/catalog/thumb"
 
 
+def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
+    def offer(icon: str, end: str = "2026-12-02") -> dict:
+        return {"icon": {"name": icon}, "type": "DIPTYCH", "end_date": end, "is_gift": False}
+
+    payload = {
+        "elements": [
+            {
+                "product_code": 1,
+                "commercial_description": [{"language": "ES", "value": "Kefir UNICLA 500 g"}],
+                "price": 2.29,
+                "offers": [offer("2da unidad al 70%"), offer("TBO ROJO (tienes buen ojo)")],
+            },
+            {
+                "product_code": 2,
+                "commercial_description": [{"language": "ES", "value": "Vino PORTIA 75 cl"}],
+                "price": 10.29,
+                "offers": [offer("2da unidad mitad precio", "2026-12-13")],
+            },
+            {
+                "product_code": 3,
+                "commercial_description": [{"language": "ES", "value": "ACTIMEL 6x100 g"}],
+                "price": 3.99,
+                "offers": [offer("2x1")],
+            },
+        ]
+    }
+    products = parse_gadis_products(payload, category_code="lacteos")
+    read = [
+        [(o.kind, o.percent, o.buy_n, o.pay_m, o.valid_until, o.requires_loyalty) for o in p.offers]
+        for p in products
+    ]
+    assert read == [
+        [("second_unit", Decimal("70"), None, None, "2026-12-02", False)],
+        [("second_unit", Decimal("50"), None, None, "2026-12-13", False)],
+        [("nxm", None, 2, 1, "2026-12-02", False)],
+    ]
+
+
 def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)

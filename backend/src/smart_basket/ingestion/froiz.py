@@ -13,6 +13,7 @@ import contextlib
 import json
 import time
 from collections.abc import Iterator, Mapping
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -22,10 +23,12 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.offers import multibuy_offer
 
 BASE_WEB_URL = "https://supermercado.froiz.com"
 IMAGE_CDN_BASE = "https://imagedelivery.net"
@@ -36,6 +39,7 @@ PRODUCTS_API_URL = "https://servicios.froiz.com/api/products"
 PAGE_SIZE = 100
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
+PERCENT_STEP = Decimal("0.01")
 
 #: Froiz `measurement_unit` spellings, normalized to the base units of the seed.
 UNIT_NAMES: dict[str, str] = {
@@ -110,6 +114,7 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
     )
     if price is None or price <= 0:
         return None
+    regular_price, valid_from, valid_until, offers = froiz_offer(offer, price, base_price)
 
     sec_id = raw.get("section_id")
     cat_id = raw.get("category_id")
@@ -165,7 +170,55 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
         price=price,
         price_per_unit=ppu,
         image_url=image_url,
+        regular_price=regular_price,
+        valid_from=valid_from,
+        valid_until=valid_until,
+        offers=offers,
     )
+
+
+def froiz_offer(
+    offer: object, price: Decimal, base_price: Decimal | None
+) -> tuple[Decimal | None, str | None, str | None, tuple[OfferObservation, ...]]:
+    """Read a Froiz product's offer: (regular price, offer start, offer end, other offers).
+
+    A one-unit offer («Oferta», slug `discount`) is already the price: its dates bound it and
+    `base_price` is the price it goes back to. A multi-buy («2ª unidad -50%», «2x1») and a
+    checkout discount («10% descuento al pasar por caja») are offers apart from the price.
+    None needs a card.
+    """
+    if not isinstance(offer, Mapping):
+        return None, None, None, ()
+    start = _iso_day(offer.get("date_from"))
+    end = _iso_day(offer.get("date_to"))
+    description = str(offer.get("description") or "").strip()
+    quantity = _int(offer.get("quantity"))
+    if quantity is not None and quantity >= 2:
+        read = multibuy_offer(description, price, source="web", valid_from=start, valid_until=end)
+        return None, None, None, (read,) if read is not None else ()
+    percent = _decimal(offer.get("discount_percentage"), PERCENT_STEP)
+    if offer.get("price") is None and percent is not None and 0 < percent < 100:
+        checkout = OfferObservation(
+            kind="percent_off",
+            source="web",
+            percent=percent,
+            valid_from=start,
+            valid_until=end,
+            label=description[:120] or None,
+        )
+        return None, None, None, (checkout,)
+    if base_price is not None and base_price > price:
+        return base_price, start, end, ()
+    return None, None, None, ()
+
+
+def _iso_day(value: object) -> str | None:
+    """The `YYYY-MM-DD` day a Froiz date starts with, or None."""
+    text = str(value or "").strip()[:10]
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
 
 
 class FroizAdapter:

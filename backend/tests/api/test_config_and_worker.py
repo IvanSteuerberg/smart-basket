@@ -20,6 +20,7 @@ def test_worker_schedules_the_placeholder_jobs():
     ids = {job.id for job in build_scheduler().get_jobs()}
     assert ids == {
         "daily_pipeline",
+        "end_offers",
         "ensure_price_history_partitions",
         "import_stores",
     }

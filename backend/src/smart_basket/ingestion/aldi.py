@@ -18,8 +18,10 @@ import re
 import time
 import unicodedata
 from collections.abc import Iterator, Mapping
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -27,10 +29,12 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.offers import multibuy_offer
 
 ALGOLIA_APP_ID = "L9KNU74IO7"
 ALGOLIA_API_KEY = "83df5acd172c42ab174afa4583232b5d"
@@ -42,6 +46,11 @@ HITS_PER_PAGE = 100
 
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
+MADRID = ZoneInfo("Europe/Madrid")
+#: Aldi quotes a lasting price as valid until the end of 2030.
+PERMANENT_YEAR = 2030
+#: A price at most this long, with nothing after it, belongs to a special on sale that long.
+SPECIAL_MAX_SECONDS = 31 * 24 * 3600
 
 #: Products without a category in `hierarchicalCategories.lvl1` land in a synthetic "Otros" node.
 FALLBACK_L1_CODE = "lvl0:otros"
@@ -160,8 +169,29 @@ def parse_aldi_product(
     # unit, so a single pack is sold at the first unit's price.
     listed = price
     first_unit = _first_unit_price(current_price)
-    if first_unit is not None and first_unit > price:
+    second_unit = first_unit is not None and first_unit > price
+    if first_unit is not None and second_unit:
         price = first_unit
+    promotion_prices = raw.get("promotionPrices")
+    if not isinstance(promotion_prices, list):
+        promotion_prices = []
+    strike = _strike_price(current_price)
+    on_offer = second_unit or bool(promotion_prices) or (strike is not None and strike > price)
+    valid_from, valid_until = (
+        _offer_window(current_price, promotion_prices) if on_offer else (None, None)
+    )
+    regular_price = strike if strike is not None and strike > price else None
+    offers: tuple[OfferObservation, ...] = ()
+    if second_unit:
+        offers = _second_unit_offer(current_price, price, listed, valid_from, valid_until)
+    # A special sold at its only price, for a month at most and with no price after it, is
+    # on the shelf just while its offer lasts.
+    temporary = (
+        valid_until is not None
+        and regular_price is None
+        and not second_unit
+        and _is_special(current_price, promotion_prices)
+    )
 
     brand_raw = str(raw.get("brandName") or "").replace("®", "").replace("™", "").strip()
     if brand_raw and brand_raw.casefold() not in name_raw.casefold():
@@ -200,7 +230,105 @@ def parse_aldi_product(
         price=price,
         price_per_unit=ppu,
         image_url=_primary_asset(raw.get("assets")),
+        regular_price=regular_price,
+        is_temporary=temporary,
+        valid_from=valid_from,
+        valid_until=valid_until,
+        offers=offers,
     )
+
+
+def _strike_price(current_price: Mapping[str, Any]) -> Decimal | None:
+    strike = current_price.get("strikePrice")
+    if isinstance(strike, Mapping):
+        return _decimal(strike.get("strikePriceValue"), PRICE_STEP)
+    return None
+
+
+def _offer_window(
+    current_price: Mapping[str, Any], promotion_prices: list[Any]
+) -> tuple[str | None, str | None]:
+    """The first and last day of the price on offer, in Madrid; no last day when it lasts.
+
+    `validFrom`/`validUntil` are epoch seconds. A next week at the same price in
+    `promotionPrices` carries the offer on, and a price valid past `PERMANENT_YEAR` is a
+    regular one.
+    """
+    start = _epoch(current_price.get("validFrom"))
+    end = _epoch(current_price.get("validUntil"))
+    first = _local_day(start)
+    if end is None:
+        return first, None
+    value = current_price.get("priceValue")
+    periods = sorted(
+        (
+            (_epoch(entry.get("validFrom")), _epoch(entry.get("validUntil")))
+            for entry in promotion_prices
+            if isinstance(entry, Mapping) and entry.get("priceValue") == value
+        ),
+        key=lambda period: period[0] or 0,
+    )
+    for begins, ends in periods:
+        if begins is not None and ends is not None and begins <= end + 1 < ends + 1:
+            end = max(end, ends)
+    last = datetime.fromtimestamp(end, MADRID).date()
+    if last.year >= PERMANENT_YEAR:
+        return first, None
+    return first, last.isoformat()
+
+
+def _is_special(current_price: Mapping[str, Any], promotion_prices: list[Any]) -> bool:
+    """Whether the price runs a month at most and no later period sells the product on."""
+    start = _epoch(current_price.get("validFrom"))
+    end = _epoch(current_price.get("validUntil"))
+    if start is None or end is None:
+        return False
+    for entry in promotion_prices:
+        if not isinstance(entry, Mapping):
+            continue
+        begins = _epoch(entry.get("validFrom"))
+        ends = _epoch(entry.get("validUntil"))
+        if begins is not None and ends is not None and ends > end:
+            if entry.get("priceValue") != current_price.get("priceValue"):
+                return False
+            end = max(end, ends)
+    return end - start <= SPECIAL_MAX_SECONDS
+
+
+def _second_unit_offer(
+    current_price: Mapping[str, Any],
+    price: Decimal,
+    listed: Decimal,
+    valid_from: str | None,
+    valid_until: str | None,
+) -> tuple[OfferObservation, ...]:
+    """The «2ª ud al -50%» an Aldi price quotes, on the first unit's price."""
+    labels = current_price.get("priceTagLabels")
+    label = str(labels.get("promoText1") or "") if isinstance(labels, Mapping) else ""
+    offer = multibuy_offer(
+        label, price, source="web", valid_from=valid_from, valid_until=valid_until
+    )
+    if offer is None and price > 0:
+        percent = ((price - listed) / price * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        offer = OfferObservation(
+            kind="second_unit",
+            source="web",
+            percent=percent,
+            valid_from=valid_from,
+            valid_until=valid_until,
+            label=label or None,
+        )
+    return (offer,) if offer is not None else ()
+
+
+def _epoch(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return int(value)
+
+
+def _local_day(value: int | None) -> str | None:
+    return datetime.fromtimestamp(value, MADRID).date().isoformat() if value else None
 
 
 class AldiAdapter:

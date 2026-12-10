@@ -157,6 +157,62 @@ def test_parse_aldi_product_sells_a_second_unit_offer_at_the_first_unit_price():
     assert wine.price == Decimal("4.49")
 
 
+def test_parse_aldi_product_reads_the_offer_dates_regular_price_and_specials():
+    # 30 Nov to 6 Dec 2026 in Madrid, carried on to the 13th by a next week at the same price.
+    week = {"validFrom": 1795993200, "validUntil": 1796597999}
+    next_week = {"validFrom": 1796598000, "validUntil": 1797202799}
+    lasting = {"validFrom": 1784671200, "validUntil": 1924988399}
+
+    def hit(sku: str, price: dict, periods: list[dict] | None = None) -> dict:
+        return {
+            "objectID": sku,
+            "name": f"P{sku}",
+            "currentPrice": price,
+            "promotionPrices": periods,
+        }
+
+    nachos = parse_aldi_product(
+        hit(
+            "1",
+            {
+                "priceValue": 1.49,
+                "strikePrice": {"strikePriceValue": 2.99},
+                "priceTagLabels": {"promoText1": "2ª ud al -50%"},
+                "basePrice": [{"basePriceAdditionalInformation": "1ª unidad a 2,99 €"}],
+                **week,
+            },
+            [{"priceValue": 1.49, **week}, {"priceValue": 1.49, **next_week}],
+        )
+    )
+    oil = parse_aldi_product(
+        hit("2", {"priceValue": 4.69, "strikePrice": {"strikePriceValue": 6.29}, **week})
+    )
+    special = parse_aldi_product(
+        hit("3", {"priceValue": 1.79, **week}, [{"priceValue": 1.79, **week}])
+    )
+    changes = parse_aldi_product(
+        hit("4", {"priceValue": 7.89, **week}, [{"priceValue": 6.99, **next_week}])
+    )
+    regular = parse_aldi_product(hit("5", {"priceValue": 0.94, **lasting}))
+    read = {
+        p.sku: (p.price, p.regular_price, p.is_temporary, p.valid_from, p.valid_until)
+        for p in (nachos, oil, special, changes, regular)
+        if p is not None
+    }
+
+    assert read == {
+        "1": (Decimal("2.99"), None, False, "2026-11-30", "2026-12-13"),
+        "2": (Decimal("4.69"), Decimal("6.29"), False, "2026-11-30", "2026-12-06"),
+        "3": (Decimal("1.79"), None, True, "2026-11-30", "2026-12-06"),
+        "4": (Decimal("7.89"), None, False, "2026-11-30", "2026-12-06"),
+        "5": (Decimal("0.94"), None, False, None, None),
+    }
+    assert nachos is not None
+    assert [(o.kind, o.percent, o.valid_until) for o in nachos.offers] == [
+        ("second_unit", Decimal("50"), "2026-12-13")
+    ]
+
+
 def test_parse_aldi_product_infers_quantity_from_base_price_and_handles_100g_scale():
     oranges = parse_aldi_product(
         {

@@ -22,10 +22,12 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.offers import multibuy_offer
 
 BASE_URL = "https://www.lupaonline.com"
 STORE_PREFIX = "/santander"
@@ -53,6 +55,15 @@ _LINK_ALT_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _PRICE_RE = re.compile(r'data-price-amount="(\d+(?:[.,]\d+)?)"', re.IGNORECASE)
+_FINAL_PRICE_RE = re.compile(
+    r'data-price-amount="(\d+(?:[.,]\d+)?)"\s*data-price-type="finalPrice"', re.IGNORECASE
+)
+_OLD_PRICE_RE = re.compile(
+    r'data-price-amount="(\d+(?:[.,]\d+)?)"\s*data-price-type="oldPrice"', re.IGNORECASE
+)
+_PROMO_TEXT_RE = re.compile(r'class="promo_text">(.*?)</div>', re.IGNORECASE | re.DOTALL)
+_CARD_RE = re.compile(r"\bc/\s*tar(?:jeta)?\b", re.IGNORECASE)
+_PERCENT_OFF_RE = re.compile(r"^(\d{1,2}(?:[.,]\d+)?)\s*%\s*dto\b", re.IGNORECASE)
 _SKU_RE = re.compile(r'data-product-sku="([^"]+)"', re.IGNORECASE)
 _ID_RE = re.compile(r'data-product-id="([^"]+)"', re.IGNORECASE)
 _IMG_RE = re.compile(
@@ -180,7 +191,7 @@ def parse_lupa_products(page_html: str, *, category_code: str) -> list[ProductOb
     seen: set[str] = set()
     for chunk in chunks[1:]:
         link = _LINK_RE.search(chunk) or _LINK_ALT_RE.search(chunk)
-        price_m = _PRICE_RE.search(chunk)
+        price_m = _FINAL_PRICE_RE.search(chunk) or _PRICE_RE.search(chunk)
         sku_m = _SKU_RE.search(chunk) or _ID_RE.search(chunk)
         if link is None or price_m is None or sku_m is None:
             continue
@@ -201,6 +212,11 @@ def parse_lupa_products(page_html: str, *, category_code: str) -> list[ProductOb
             if total > 0:
                 ppu = (price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
 
+        old_m = _OLD_PRICE_RE.search(chunk)
+        regular = _decimal(old_m.group(1), PRICE_STEP) if old_m is not None else None
+        promo_m = _PROMO_TEXT_RE.search(chunk)
+        offers = lupa_offers(_clean_text(promo_m.group(1)), price) if promo_m else ()
+
         img_m = _IMG_RE.search(chunk) or _IMG_ALT_RE.search(chunk)
         image_url = img_m.group(1).strip() if img_m else None
         if image_url and not image_url.startswith("http"):
@@ -219,9 +235,36 @@ def parse_lupa_products(page_html: str, *, category_code: str) -> list[ProductOb
                 price=price,
                 price_per_unit=ppu,
                 image_url=image_url,
+                regular_price=regular if regular is not None and regular > price else None,
+                offers=offers,
             )
         )
     return products
+
+
+def lupa_offers(text: str, price: Decimal) -> tuple[OfferObservation, ...]:
+    """The offer a Lupa card prints under its name, apart from the price.
+
+    «2ª und a mitad de precio c/tar», «2ª und al 70.00 % c/tarjeta» and «2 X 1» are
+    multi-buys; «10.00 % dto c/tarjeta» is a discount at the checkout. «c/tar» means with the
+    Club Lupa card. «0.50 eur dto» is left out: the listing does not say whether the price
+    already has it. Lupa gives no end date.
+    """
+    if not text:
+        return ()
+    card = bool(_CARD_RE.search(text))
+    offer = multibuy_offer(text, price, source="web", requires_loyalty=card)
+    if offer is None and (match := _PERCENT_OFF_RE.match(text)):
+        percent = Decimal(match.group(1).replace(",", "."))
+        if 0 < percent < 100:
+            offer = OfferObservation(
+                kind="percent_off",
+                source="web",
+                percent=percent,
+                requires_loyalty=card,
+                label=text[:120],
+            )
+    return (offer,) if offer is not None else ()
 
 
 class LupaAdapter:

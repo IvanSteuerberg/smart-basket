@@ -28,7 +28,12 @@ from smart_basket.ingestion.resize import (
     resize_sold_by_kilo,
     resize_weight_ranges,
 )
-from smart_basket.ingestion.store import IngestSetupError, ingest_catalog, log_ingest_summary
+from smart_basket.ingestion.store import (
+    IngestSetupError,
+    expire_offers,
+    ingest_catalog,
+    log_ingest_summary,
+)
 
 log = logging.getLogger("smart_basket.ingestion")
 
@@ -148,6 +153,11 @@ def main(argv: list[str] | None = None) -> int:
         help="reparse multipacks, sanitize unit prices and fill dietary tags, without crawling",
     )
     mode.add_argument(
+        "--expire-offers",
+        action="store_true",
+        help="end the dated offers whose last day has passed, without crawling",
+    )
+    mode.add_argument(
         "--resize",
         action="store_true",
         help="fill missing product sizes and unit prices, without crawling",
@@ -178,13 +188,17 @@ def main(argv: list[str] | None = None) -> int:
         if not args.resize_dry_run:
             _sync_comparable_sizes(settings.database_url)
         return 0
+    if args.expire_offers:
+        print(expire_offers(settings.database_url, timezone=settings.timezone).message())
+        return 0
     if args.backfill_quality:
         print(backfill_catalog_quality(settings.database_url).message())
         _sync_comparable_sizes(settings.database_url)
         return 0
     if args.chain is None:
         parser.error(
-            "a chain is required unless --backfill-quality, --resize or --resize-dry-run is used"
+            "a chain is required unless --backfill-quality, --expire-offers, --resize or "
+            "--resize-dry-run is used"
         )
     if args.backfill_images:
         summary = backfill_images(args.chain, data_dir=settings.data_dir)

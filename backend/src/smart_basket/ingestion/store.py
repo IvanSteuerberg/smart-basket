@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -50,6 +51,8 @@ ABANDONED_RUN_AFTER = timedelta(hours=6)
 
 # Option B of decision 0006: a flyer staple not seen for this long stops being retained.
 STAPLE_RETENTION_TTL = timedelta(days=21)
+#: Offers end at midnight of the chains' own day.
+TIMEZONE = "Europe/Madrid"
 
 # Private-label staples of the flyer chains (Lidl's own brands and a few shared names): only
 # these are worth retaining once their flyer is gone, because the regular price is what the
@@ -379,26 +382,52 @@ def _persist(
             run_id=run_id,
             observation_time=observation_time,
         )
+        regular = (
+            product.regular_price
+            if product.regular_price is not None and product.regular_price > product.price
+            else None
+        )
         if retention_policy == "controlled_staples":
-            if (
-                product.regular_price is not None
-                and product.regular_price > product.price
+            # A private-label staple keeps its regular price as the reference the retention and
+            # the expiry go back to; any other flyer product only sells while its flyer lasts.
+            staple = (
+                regular is not None
                 and not product.is_temporary
                 and is_retendable_staple_name(product.name)
-            ):
-                _record_flyer_reference_promotion(
+            )
+            if product.is_temporary or product.regular_price is None:
+                # An older reference must not revert a price that no longer travels with one.
+                _delete_flyer_promotions(session, chain_id=chain_id, product_id=product_id)
+            if staple or product.valid_until is not None:
+                _record_price_window(
                     session,
                     chain_id=chain_id,
                     zone_id=zone_id,
                     product_id=product_id,
                     product=product,
+                    reference_price=regular if staple else None,
+                    source="flyer",
                     run_id=run_id,
                     observation_time=observation_time,
                 )
-            elif product.is_temporary or product.regular_price is None:
-                # The product no longer travels with a regular price (or is temporary), so an
-                # older flyer reference must not be used to revert its price later on.
-                _delete_flyer_promotions(session, chain_id=chain_id, product_id=product_id)
+            else:
+                _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
+        elif product.valid_until is not None and (regular is not None or product.is_temporary):
+            # With the regular price the expiry puts it back; a temporary product leaves the
+            # shelf on its last day. A lasting product without one keeps its price.
+            _record_price_window(
+                session,
+                chain_id=chain_id,
+                zone_id=zone_id,
+                product_id=product_id,
+                product=product,
+                reference_price=regular,
+                source="web",
+                run_id=run_id,
+                observation_time=observation_time,
+            )
+        else:
+            _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
         _replace_offers(
             session,
             chain_id=chain_id,
@@ -776,21 +805,27 @@ def _flyer_date(value: str | None) -> date | None:
         return None
 
 
-def _record_flyer_reference_promotion(
+def _record_price_window(
     session: Session,
     *,
     chain_id: int,
     zone_id: int,
     product_id: int,
     product: ProductObservation,
+    reference_price: Decimal | None,
+    source: str,
     run_id: int,
     observation_time: datetime,
 ) -> None:
-    """Store the flyer offer with its regular price, so a later run can revert to it.
+    """Store the dated offer the shelf price carries, in place of the one seen before.
 
-    The promotion is `applied_in_price` (the offer price is the observed price) and carries
-    the pre-offer `reference_price` that the retention reads back when the flyer rotates.
+    The promotion is `applied_in_price` (the offer price is the observed price). Its
+    `reference_price` is the regular price: the staple retention reads it back when the flyer
+    rotates, and `expire_offers` puts it back on the day after the offer's last day; without
+    one, that day the product stops being on sale in the zone. A flyer offer without an end
+    lasts a week.
     """
+    _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
     v_from = _flyer_date(product.valid_from) or observation_time.date()
     v_until = _flyer_date(product.valid_until)
     if v_until is None or v_until < v_from:
@@ -800,14 +835,15 @@ def _record_flyer_reference_promotion(
             "insert into promotion (chain_id, kind, promo_price, reference_price, "
             "applied_in_price, valid, source, source_ref, run_id) "
             "values (:chain, 'promo_price', :promo_price, :reference_price, true, "
-            "daterange(:v_from, :v_until, '[]'), 'flyer', :source_ref, :run) returning id"
+            "daterange(:v_from, :v_until, '[]'), :source, :source_ref, :run) returning id"
         ),
         {
             "chain": chain_id,
             "promo_price": product.price,
-            "reference_price": product.regular_price,
+            "reference_price": reference_price,
             "v_from": v_from,
             "v_until": v_until,
+            "source": source,
             "source_ref": product.sku,
             "run": run_id,
         },
@@ -894,6 +930,121 @@ def _replace_offers(
             text("insert into promotion_zone (promotion_id, zone_id) values (:promotion, :zone)"),
             {"promotion": promotion_id, "zone": zone_id},
         )
+
+
+def _delete_price_windows(session: Session, *, product_id: int, zone_id: int) -> None:
+    """Drop the dated offers recorded for the product's shelf price in the zone."""
+    session.execute(
+        text(
+            "delete from promotion where id in ("
+            "select p.id from promotion_target pt "
+            "join promotion p on p.id = pt.promotion_id "
+            "join promotion_zone pz on pz.promotion_id = p.id "
+            "where pt.chain_product_id = :product and pz.zone_id = :zone "
+            "and p.applied_in_price)"
+        ),
+        {"product": product_id, "zone": zone_id},
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ExpirySummary:
+    """What `expire_offers` changed: prices put back and products taken off sale."""
+
+    reverted: int
+    withdrawn: int
+
+    def message(self) -> str:
+        return (
+            f"offers ended: {self.reverted} prices back to regular, "
+            f"{self.withdrawn} products off sale"
+        )
+
+
+def expire_offers(
+    database_url: str | None = None, *, today: date | None = None, timezone: str = TIMEZONE
+) -> ExpirySummary:
+    """End the dated offers whose last day has passed, without waiting for the next crawl.
+
+    A shelf price that carried a dated offer (`applied_in_price` with a validity) goes back to
+    its regular price from midnight after the offer's last day, closing the offer interval in
+    `price_history`; without a regular price the product leaves the zone, and the chain when
+    no zone sells it. A price that changed since (a later run saw another price) is left as it
+    is, so running it twice changes nothing.
+    """
+    zone = ZoneInfo(timezone)
+    today = today or datetime.now(zone).date()
+    reverted = withdrawn = 0
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select pt.chain_product_id, pz.zone_id, p.reference_price, "
+                "upper(p.valid) as ended, "
+                "pc.price, pc.price_per_unit, pc.last_seen_run "
+                "from promotion p "
+                "join promotion_target pt on pt.promotion_id = p.id "
+                "join promotion_zone pz on pz.promotion_id = p.id "
+                "join price_current pc on pc.chain_product_id = pt.chain_product_id "
+                "and pc.zone_id = pz.zone_id "
+                "join chain_product_zone z on z.chain_product_id = pt.chain_product_id "
+                "and z.zone_id = pz.zone_id "
+                "where p.applied_in_price and upper(p.valid) <= :today "
+                "and pc.price = p.promo_price and z.is_available "
+                "and pc.valid_from < (upper(p.valid)::timestamp at time zone :tz)"
+            ),
+            {"today": today, "tz": timezone},
+        ).all()
+        for product_id, zone_id, reference, ended, price, ppu, run in rows:
+            ended_at = datetime.combine(ended, datetime.min.time(), tzinfo=zone)
+            if reference is None:
+                session.execute(
+                    text(
+                        "update chain_product_zone set is_available = false "
+                        "where chain_product_id = :product and zone_id = :zone"
+                    ),
+                    {"product": product_id, "zone": zone_id},
+                )
+                withdrawn += 1
+                continue
+            # The unit price scales with the price, in whatever unit the product is compared.
+            regular_ppu = (
+                (ppu * reference / price).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                if ppu is not None and price
+                else None
+            )
+            session.execute(
+                text(
+                    "insert into price_history (chain_product_id, zone_id, price, price_per_unit, "
+                    "valid_from, valid_to, run_id) "
+                    "select chain_product_id, zone_id, price, price_per_unit, valid_from, :ended, "
+                    ":run from price_current where chain_product_id = :product and zone_id = :zone"
+                ),
+                {"ended": ended_at, "run": run, "product": product_id, "zone": zone_id},
+            )
+            session.execute(
+                text(
+                    "update price_current set price = :price, price_per_unit = :ppu, "
+                    "valid_from = :ended where chain_product_id = :product and zone_id = :zone"
+                ),
+                {
+                    "price": reference,
+                    "ppu": regular_ppu,
+                    "ended": ended_at,
+                    "product": product_id,
+                    "zone": zone_id,
+                },
+            )
+            reverted += 1
+        if withdrawn:
+            session.execute(
+                text(
+                    "update chain_product p set is_active = false "
+                    "where p.is_active and not exists ("
+                    "select 1 from chain_product_zone z "
+                    "where z.chain_product_id = p.id and z.is_available)"
+                )
+            )
+    return ExpirySummary(reverted=reverted, withdrawn=withdrawn)
 
 
 def _delete_flyer_promotions(session: Session, *, chain_id: int, product_id: int) -> None:

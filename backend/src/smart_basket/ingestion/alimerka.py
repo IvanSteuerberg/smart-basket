@@ -21,10 +21,12 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.offers import multibuy_offer
 
 BASE_URL = "https://www.alimerkaonline.es"
 DW_BASE = f"{BASE_URL}/on/demandware.store/Sites-Alimerka-Site/default"
@@ -40,6 +42,11 @@ _CAT_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 _TILE_SPLIT_RE = re.compile(r'data-pid="([^"]+)"')
+_PROMO_CALLOUT_RE = re.compile(r'class="tile-promo-callout">(.*?)</p>', re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+_STRIKE_RE = re.compile(
+    r'class="strike-through[^"]*">\s*<span class="value" content="(\d+(?:\.\d+)?)"', re.S
+)
 _PDP_LINK_RE = re.compile(
     r'<div class="pdp-link">\s*<a[^>]*href="([^"]+)"[^>]*>([^<]+)</a>',
     re.IGNORECASE | re.DOTALL,
@@ -54,6 +61,11 @@ _IMG_RE = re.compile(
 )
 _PRICE_RE = re.compile(
     r'<span class="value"[^>]*content="(\d+(?:[.,]\d+)?)"',
+    re.IGNORECASE,
+)
+#: The selling price; on a sale the struck regular price comes first in the tile.
+_SALES_PRICE_RE = re.compile(
+    r'class="sales">\s*(?:<span class="value"[^>]*content="(\d+(?:[.,]\d+)?)")',
     re.IGNORECASE,
 )
 _UNIT_PRICE_RE = re.compile(
@@ -99,7 +111,7 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
             continue
         # Only parse the outer tile container that holds `.pdp-link` and `.price`.
         pdp = _PDP_LINK_RE.search(chunk)
-        price_match = _PRICE_RE.search(chunk)
+        price_match = _SALES_PRICE_RE.search(chunk) or _PRICE_RE.search(chunk)
         if pdp is None or price_match is None:
             continue
         url = pdp.group(1).strip()
@@ -134,6 +146,17 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
             if total > 0:
                 ppu = (price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
 
+        # A multi-buy is printed on the tile («2ª UD 50%», «2X1»); the struck price is the
+        # regular one. Alimerka gives no end date.
+        offers: tuple[OfferObservation, ...] = ()
+        callout = _PROMO_CALLOUT_RE.search(chunk)
+        if callout is not None:
+            text = _clean_text(_TAG_RE.sub(" ", callout.group(1)))
+            offer = multibuy_offer(text, price, source="web")
+            offers = (offer,) if offer is not None else ()
+        strike = _STRIKE_RE.search(chunk)
+        regular = _decimal(strike.group(1), PRICE_STEP) if strike is not None else None
+
         img_match = _IMG_RE.search(chunk)
         image_url = img_match.group(1).strip() if img_match else None
         if image_url and not image_url.startswith("http"):
@@ -152,6 +175,8 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
                 price=price,
                 price_per_unit=ppu,
                 image_url=image_url,
+                regular_price=regular if regular is not None and regular > price else None,
+                offers=offers,
             )
         )
     return products

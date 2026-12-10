@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal as D
 
 import httpx
+import pytest
 
 from smart_basket.ingestion.base import collect
 from smart_basket.ingestion.eleclerc import (
     FOLLETOS_LEON_URL,
     ELeclercAdapter,
+    flyer_span,
     parse_eleclerc_flyer_urls,
     parse_eleclerc_ipaper_html,
     parse_eleclerc_page_text,
@@ -272,7 +275,9 @@ def test_eleclerc_adapter_crawls_the_leon_flyers_of_the_chain_wide_zone():
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    adapter = ELeclercAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0))
+    adapter = ELeclercAdapter(
+        fetcher=Fetcher(client, delay=0.0, backoff=0.0), today=date(2026, 11, 15)
+    )
     result = collect(adapter, "es")
 
     assert result.status == "succeeded"
@@ -313,3 +318,52 @@ def test_eleclerc_adapter_reports_a_failing_flyer_without_stopping_the_run():
     assert result.complete is False
     assert [error.url for error in result.errors] == [flyer_url]
     assert result.products == ()
+
+
+def test_parse_eleclerc_page_text_reads_the_second_unit_refund_as_a_card_offer():
+    (product,) = page(
+        "1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades 0 € ACUMULA "
+        ",22 En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*"
+    )
+
+    assert [(o.kind, o.percent, o.requires_loyalty, o.source) for o in product.offers] == [
+        ("second_unit", D("20"), True, "flyer")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("texts", "url", "span"),
+    [
+        (["ESPECIAL CERDO DEL 25 DE NOV AL 8 DE DIC DE 2026"], "", ("2026-11-25", "2026-12-08")),
+        (["H.O. 20 Del 9 al 21 de nov. de 2026"], "", ("2026-11-09", "2026-11-21")),
+        (
+            [
+                "Especial_Juguetes",
+                "válido desde el 12 de noviembre hasta el 24 de diciembre de 2026",
+            ],
+            "",
+            ("2026-11-12", "2026-12-24"),
+        ),
+        (
+            ["Del 28 de dic al 6 de ene"],
+            "https://x/eleclerc-spain/2027/a/",
+            ("2026-12-28", "2027-01-06"),
+        ),
+        (["Adelantate a la Navidad"], "https://x/eleclerc-spain/2026/a/", None),
+    ],
+)
+def test_flyer_span_reads_the_printed_dates(texts, url, span):
+    read = flyer_span(texts, flyer_url=url)
+
+    assert (None if read is None else (read[0].isoformat(), read[1].isoformat())) == span
+
+
+def test_parse_eleclerc_ipaper_html_dates_the_flyer_and_drops_an_ended_one():
+    html = ipaper_html("H.O. 20 Del 9 al 21 de nov. de 2026", PAGE_TEXTS)
+    url = "https://folletos.e-leclerc.es/eleclerc-spain/leon-ho20/"
+
+    _, current = parse_eleclerc_ipaper_html(html, flyer_url=url, today=date(2026, 11, 21))
+    _, ended = parse_eleclerc_ipaper_html(html, flyer_url=url, today=date(2026, 11, 22))
+
+    assert {(p.valid_from, p.valid_until) for p in current} == {("2026-11-09", "2026-11-21")}
+    assert ended == []

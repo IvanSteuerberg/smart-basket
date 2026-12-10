@@ -25,8 +25,11 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -34,11 +37,13 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.http import Fetcher, FetchError
+from smart_basket.loyalty import LOYALTY_PROGRAMS
 
 FOLLETOS_LEON_URL = "https://www.e-leclerc.es/leon/folletos"
 
@@ -102,6 +107,20 @@ _REFUND_RE = re.compile(
     re.IGNORECASE,
 )
 _REFUND_WINDOW = 160
+LOYALTY_PROGRAM = LOYALTY_PROGRAMS["eleclerc"]
+TIMEZONE = "Europe/Madrid"
+_MONTHS = {
+    "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+    "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
+}  # fmt: skip
+# The span a flyer is valid: «del 25 de nov al 8 de dic de 2026», «desde el 12 de noviembre
+# hasta el 24 de diciembre de 2026».
+_FLYER_RANGE_RE = re.compile(
+    r"\b(?:del|desde\s+el)\s+(\d{1,2})(?:\s+de\s+([a-zé]+))?\s+(?:al|hasta\s+el)\s+"
+    r"(\d{1,2})\s+de\s+([a-zé]+)\.?(?:\s+de\s+(\d{4}))?",
+    re.IGNORECASE,
+)
+_URL_YEAR_RE = re.compile(r"/(20\d{2})/")
 # The block of a 1 kg or 1 l pack, as the leaflet lays it out: its euro integer first, then
 # its name, with nothing but section titles in mixed case before.
 _LEADING_PRICE_RE = re.compile(r"(?P<lead>[^€\d]*?)(?<![\d,])\d+\s*€\s")
@@ -122,13 +141,15 @@ def parse_eleclerc_flyer_urls(html_text: str) -> list[str]:
 
 
 def parse_eleclerc_ipaper_html(
-    html_text: str, *, flyer_url: str
+    html_text: str, *, flyer_url: str, today: date | None = None
 ) -> tuple[list[CategoryObservation], list[ProductObservation]]:
     """Parse one ipaper document: the folletos root, one L2 per flyer and its page items.
 
     The ipaper viewer embeds its settings as a JSON object right after
     `window.staticSettings = `; only `name` (the flyer title) and `pageTexts` (the OCR text
-    of each page) matter here. Products are deduplicated by sku across pages.
+    of each page) matter here. Products are deduplicated by sku across pages. The span the
+    title or the pages print bounds every price and offer of the flyer; a flyer that ended
+    before `today` yields no product.
     """
     settings = _static_settings(html_text)
     if settings is None:
@@ -167,7 +188,52 @@ def parse_eleclerc_ipaper_html(
                 if observation.sku not in seen_skus:
                     seen_skus.add(observation.sku)
                     products.append(observation)
-    return categories, products
+    texts = [flyer_name, *(raw for raw in page_texts or [] if isinstance(raw, str))]
+    span = flyer_span(texts, flyer_url=flyer_url)
+    if span is None:
+        return categories, products
+    start, end = span
+    if today is not None and end < today:
+        return categories, []
+    return categories, [_dated(product, start, end) for product in products]
+
+
+def flyer_span(texts: list[str], *, flyer_url: str = "") -> tuple[date, date] | None:
+    """The first and last day a flyer prints in its title or pages, or None.
+
+    A date without its own month or year takes the next one given; the year can also come
+    from the flyer's address (`/2026/`).
+    """
+    url_year = _URL_YEAR_RE.search(flyer_url)
+    for text in texts:
+        for match in _FLYER_RANGE_RE.finditer(text):
+            to_month = _MONTHS.get(match.group(4)[:3].casefold())
+            from_month = _MONTHS.get((match.group(2) or match.group(4))[:3].casefold())
+            year_text = match.group(5) or (url_year.group(1) if url_year else None)
+            if to_month is None or from_month is None or year_text is None:
+                continue
+            year = int(year_text)
+            try:
+                end = date(year, to_month, int(match.group(3)))
+                start = date(year if from_month <= to_month else year - 1, from_month,
+                             int(match.group(1)))  # fmt: skip
+            except ValueError:
+                continue
+            if start <= end:
+                return start, end
+    return None
+
+
+def _dated(product: ProductObservation, start: date, end: date) -> ProductObservation:
+    first, last = start.isoformat(), end.isoformat()
+    return replace(
+        product,
+        valid_from=first,
+        valid_until=last,
+        offers=tuple(
+            replace(offer, valid_from=first, valid_until=last) for offer in product.offers
+        ),
+    )
 
 
 def parse_eleclerc_page_text(
@@ -199,11 +265,14 @@ class ELeclercAdapter:
     zone_kind = "chain"
     retention_policy = "controlled_staples"
 
-    def __init__(self, *, fetcher: Fetcher | None = None, delay: float = 1.5) -> None:
+    def __init__(
+        self, *, fetcher: Fetcher | None = None, delay: float = 1.5, today: date | None = None
+    ) -> None:
         self._fetcher = fetcher or Fetcher(
             httpx.Client(timeout=30.0, follow_redirects=True), delay=delay
         )
         self._owns_fetcher = fetcher is None
+        self._today = today or datetime.now(ZoneInfo(TIMEZONE)).date()
 
     def close(self) -> None:
         if self._owns_fetcher:
@@ -239,7 +308,7 @@ class ELeclercAdapter:
                 yield CrawlError(url=flyer_url, error=f"HTTP {flyer_response.status_code}")
                 continue
             categories, products = parse_eleclerc_ipaper_html(
-                flyer_response.text, flyer_url=flyer_url
+                flyer_response.text, flyer_url=flyer_url, today=self._today
             )
             yield from categories
             for product in products:
@@ -303,11 +372,13 @@ def _parse_unit_price(
             unit_price = price
         if unit_price is None:
             continue
+        refund = _refund_offer(text[terminal.end() : terminal.end() + _REFUND_WINDOW], price)
         out.append(
             _eleclerc_observation(
                 name,
                 price=price,
                 regular_price=None,
+                offers=(refund,) if refund is not None else (),
                 price_per_unit=unit_price,
                 base_quantity=base_quantity,
                 base_unit=base_unit,
@@ -461,6 +532,29 @@ def _confirmed_one_unit_pack(
     return abs(expected - amount) <= PRICE_STEP
 
 
+def _refund_offer(after: str, price: Decimal) -> OfferObservation | None:
+    """The second-unit refund printed right after a price, as an offer with the card.
+
+    `Comprando 2 unidades 2 € ACUMULA ,65 En tu tarjeta E.Leclerc 50 % La 2 nda REEMBOLSADA*`
+    gives back 50 % of the second unit on the E.Leclerc card. It counts only when the amount
+    it accumulates is that percent of the price, which ties it to this product.
+    """
+    refund = _REFUND_RE.match(after)
+    if refund is None:
+        return None
+    amount = Decimal(refund.group(1)) + Decimal(refund.group(2)) / Decimal(100)
+    percent = Decimal(refund.group(3))
+    if not 0 < percent <= 100 or abs(price * percent / Decimal(100) - amount) > PRICE_STEP:
+        return None
+    return OfferObservation(
+        kind="second_unit",
+        source="flyer",
+        percent=percent,
+        requires_loyalty=True,
+        label=f"2ª unidad: {percent} % a tu tarjeta E.Leclerc",
+    )
+
+
 def _confirmed_unit_price(
     text: str,
     price: Decimal,
@@ -515,6 +609,7 @@ def _eleclerc_observation(
     category_code: str,
     flyer_url: str,
     image_url: str | None = None,
+    offers: tuple[OfferObservation, ...] = (),
 ) -> ProductObservation:
     return ProductObservation(
         sku=f"eleclerc-{_slug(name)}",
@@ -532,6 +627,7 @@ def _eleclerc_observation(
         is_temporary=False,
         valid_from=None,
         valid_until=None,
+        offers=offers,
     )
 
 
