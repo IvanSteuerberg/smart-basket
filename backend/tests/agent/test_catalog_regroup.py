@@ -788,3 +788,52 @@ def test_a_group_with_an_unknown_leaf_is_rejected(db: World) -> None:
     assert plan.groups == ()
     assert plan.rejected == ((0, "unknown leaf"),)
     assert canonical_row(db.session, only).category_id == db.categories["hogar"]
+
+
+def test_a_split_keeps_the_card_even_when_the_part_set_apart_is_larger(db: World) -> None:
+    card = add_canonical(db, "Paté de cerdo")
+    stays = add_product(db, "p1", "Paté 1", canonical_id=card)
+    goes = [add_product(db, f"p{n}", f"Paté suave {n}", canonical_id=card) for n in (2, 3, 4)]
+
+    plan = plan_regroup(
+        db.session,
+        [
+            RegroupGroup((stays,), "Paté de cerdo", keep_canonical_id=card),
+            RegroupGroup(tuple(goes), "Paté de cerdo suave"),
+        ],
+    )
+    result = apply_regroup(db.session, plan, source="fixture", run_id=None, dry_run=False)
+
+    assert plan.groups[0].target_canonical_id == card
+    assert plan.groups[1].create is True
+    assert canonical_row(db.session, card).name == "Paté de cerdo"
+    created = result.created[0]
+    assert canonical_row(db.session, created).name == "Paté de cerdo suave"
+    moved = product_rows(db.session, (stays, *goes))
+    assert moved[stays].canonical_id == card
+    assert {moved[product].canonical_id for product in goes} == {created}
+
+
+def test_a_group_whose_kept_canonical_is_gone_is_rejected_not_renamed_elsewhere(db: World) -> None:
+    card = add_canonical(db, "Paté de cerdo")
+    other = add_canonical(db, "Paté de hígado")
+    p1 = add_product(db, "p1", "Paté 1", canonical_id=other)
+
+    plan = plan_regroup(db.session, [RegroupGroup((p1,), "Paté de cerdo", keep_canonical_id=card)])
+
+    assert plan.groups == ()
+    assert plan.rejected == ((0, "kept canonical not available"),)
+    assert canonical_row(db.session, other).name == "Paté de hígado"
+
+
+def test_load_grouping_rejects_a_canonical_kept_twice(tmp_path: Path) -> None:
+    grouping = grouping_file(
+        tmp_path,
+        [
+            {"product_ids": [1], "name": "Uno", "keep_canonical_id": 7},
+            {"product_ids": [2], "name": "Dos", "keep_canonical_id": 7},
+        ],
+    )
+
+    with pytest.raises(ValueError, match="is kept by groups"):
+        load_grouping(grouping)
