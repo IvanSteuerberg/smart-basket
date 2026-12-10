@@ -114,6 +114,32 @@ def test_alimerka_adapter_crawls_and_deduplicates():
     assert [p.sku for p in result.products] == ["10032140"]
 
 
+def test_an_ad_banner_in_a_full_page_does_not_end_the_category():
+    banner = (
+        '<div data-pid="756046"><div class="banner-container"><a href="#">Puleva</a></div></div>'
+    )
+    page_1 = _tile("1", "LECHE 1 L.", "0.99", None) + banner
+    page_2 = _tile("2", "CAFE 250 G.", "2.49", None)
+    pages = {"0": page_1, "2": page_2}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "Stores-FindByZipcode" in url:
+            return httpx.Response(200, json={"action": "Stores-FindByZipcode"})
+        if url == "https://www.alimerkaonline.es/":
+            return httpx.Response(200, text=SAMPLE_HOME.replace("10102", "x"))
+        if "Search-UpdateGrid" in url:
+            return httpx.Response(200, text=pages.get(request.url.params["start"], ""))
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = AlimerkaAdapter(client=client, delay=0, page_size=2)
+    result = collect(adapter, "24001")
+
+    # The first page holds two tiles but one product: the second page is still read.
+    assert [p.sku for p in result.products] == ["1", "2"]
+
+
 def _tile(sku: str, name: str, price: str, unit_price: str | None) -> str:
     printed = f'<span class="unit-price-per-unit">({unit_price})</span>' if unit_price else ""
     return (

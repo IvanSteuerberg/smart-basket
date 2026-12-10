@@ -97,6 +97,11 @@ def parse_alimerka_categories(homepage_html: str) -> list[CategoryObservation]:
     return out
 
 
+def count_alimerka_tiles(grid_html: str) -> int:
+    """How many tiles a grid page holds, products and ad banners alike (each has a `data-pid`)."""
+    return len(set(_TILE_SPLIT_RE.findall(grid_html)))
+
+
 def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductObservation]:
     """Parse one `Search-UpdateGrid` HTML fragment into `ProductObservation` entries."""
     parts = _TILE_SPLIT_RE.split(grid_html)
@@ -324,7 +329,9 @@ class AlimerkaAdapter:
             for product in fresh:
                 seen_skus.add(product.sku)
                 yield product
-            if len(products) < self._page_size:
+            # An ad banner in the grid carries a product id too, so a full page can hold fewer
+            # products than its size: only a page with fewer tiles is the last one.
+            if count_alimerka_tiles(resp.text) < self._page_size:
                 return
             start += self._page_size
 
