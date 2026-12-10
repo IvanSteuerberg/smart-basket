@@ -5,6 +5,9 @@
    "sacacorchos y abridores",
    "sacacorchos"
   ],
+  "abrillantador_lavavajillas": [
+   "abrillantador"
+  ],
   "abrillantador_suelos": [
    "cera para suelos y muebles"
   ],
@@ -99,7 +102,8 @@
    "salmón ahumado en lonchas",
    "surtido de pescado ahumado",
    "salmón ahumado en trozos",
-   "solomillo de salmón ahumado"
+   "solomillo de salmón ahumado",
+   "lomo de salmón ahumado"
   ],
   "ajo": [
    "ajos"
@@ -114,7 +118,8 @@
    "plato preparado de albóndigas"
   ],
   "albondigas_preparadas": [
-   "albóndigas en conserva"
+   "albóndigas en conserva",
+   "albondigas"
   ],
   "alcachofa_conserva": [
    "alcachofas enteras",
@@ -332,6 +337,9 @@
   "babybel": [
    "snack de queso"
   ],
+  "bacalao": [
+   "bacalao desalado"
+  ],
   "bacon": [
    "bacon en tiras"
   ],
@@ -413,6 +421,9 @@
    "postre lácteo de chocolate",
    "batido lácteo"
   ],
+  "batido_sustitutivo": [
+   "batido sustitutivo"
+  ],
   "bayetas": [
    "bayeta multiusos",
    "bayeta y paño de limpieza",
@@ -480,6 +491,9 @@
   ],
   "bebida_lactea": [
    "bebida de café"
+  ],
+  "bebida_lactea_proteinas": [
+   "bebida láctea proteica"
   ],
   "bebida_lactobacilos": [
    "yogur bebible l casei"
@@ -591,7 +605,9 @@
    "bollo relleno",
    "pancakes",
    "mojicones",
-   "fartons"
+   "fartons",
+   "ensaimada",
+   "corbatas"
   ],
   "bolleria_horno": [
    "trenza de nuez pecana",
@@ -692,6 +708,9 @@
    "cacao soluble con fibra cero",
    "cacao soluble con crujientes",
    "cacao negro soluble negro negro"
+  ],
+  "cafe": [
+   "cafe descafeinado"
   ],
   "cafe_concentrado": [
    "café líquido",
@@ -882,8 +901,14 @@
   "cebolla": [
    "cebollas"
   ],
+  "cebolla_caramelizada_en_conserva": [
+   "cebolla caramelizada"
+  ],
   "cebolla_chalota": [
    "chalota"
+  ],
+  "cebolla_roja": [
+   "cebolla morada"
   ],
   "cebollitas_en_vinagre": [
    "cebolla en vinagre"
@@ -991,7 +1016,8 @@
   ],
   "champagne": [
    "champán y espumoso",
-   "veuve émile champagne brut gran"
+   "veuve émile champagne brut gran",
+   "champagne rosado"
   ],
   "champinon": [
    "champiñón portobello"
@@ -1042,7 +1068,6 @@
    "chistorra fresca"
   ],
   "chocolate": [
-   "almendras con chocolate",
    "chocolate con almendras",
    "chocolate con arroz inflado",
    "chocolate negro con frutos secos",
@@ -1090,7 +1115,9 @@
    "bombones y surtidos navideños",
    "barrita de chocolate",
    "barritas de chocolate y galleta",
-   "dulces navideños de chocolate"
+   "dulces navideños de chocolate",
+   "barrita de barquillo",
+   "barritas de barquillo"
   ],
   "chopped": [
    "chopped y mortadela",
@@ -1102,7 +1129,6 @@
    "chorizo pamplona",
    "snack de chorizo",
    "chorizo loncheado",
-   "chorizo iberico",
    "chorizo de sarta",
    "chorizo extra",
    "sticks de chorizo",
@@ -1121,7 +1147,8 @@
    "picadillo de chorizo"
   ],
   "chorizo_iberico": [
-   "chorizo ibérico en taquitos"
+   "chorizo ibérico en taquitos",
+   "chorizo ibérico en lonchas"
   ],
   "chuleta_de_sajonia": [
    "chuleta sajonia",
@@ -1149,6 +1176,9 @@
   "chutney": [
    "surtido de salsas",
    "salsa relish"
+  ],
+  "cigala": [
+   "cigala"
   ],
   "coche_de_juguete": [
    "vehículo de juguete"
@@ -1231,7 +1261,8 @@
    "estimulante sexual y vigor",
    "levadura de cerveza",
    "complemento de aceite de onagra",
-   "suplemento de vigor"
+   "suplemento de vigor",
+   "ashwagandha"
   ],
   "compresa_incontinencia": [
    "compresas para incontinencia",
@@ -1393,7 +1424,8 @@
    "crema y leche corporal",
    "crema corporal hidratante",
    "crema corporal reparadora",
-   "leche hidratante corporal"
+   "leche hidratante corporal",
+   "leche corporal"
   ],
   "crema_de_frutos_secos": [
    "crema untable de frutos secos"
@@ -1413,7 +1445,8 @@
    "crema facial antimanchas",
    "crema de noche",
    "crema de día",
-   "gel crema facial hidratante"
+   "gel crema facial hidratante",
+   "crema hidratante facial"
   ],
   "crema_facial_hombre": [
    "crema facial masculina",
@@ -1536,6 +1569,9 @@
    "bandas depilatorias",
    "cera depilatoria facial"
   ],
+  "desatascador_tuberias": [
+   "desatascador de tuberias"
+  ],
   "descalcificador": [
    "descalcificador para electrodomésticos"
   ],
@@ -1582,6 +1618,9 @@
   "dorada": [
    "congelados general"
   ],
+  "dulce_de_cabello_de_angel": [
+   "cabello de ángel"
+  ],
   "dulce_membrillo": [
    "dulce de membrillo con nueces",
    "carne de membrillo"
@@ -1591,7 +1630,6 @@
    "nevaditos"
   ],
   "dulces_navidad": [
-   "cabello de ángel",
    "marquesas",
    "marquesas de navidad",
    "surtido de turrones",
@@ -1640,7 +1678,8 @@
    "san jacobo de pollo",
    "pollo empanado y precocinado",
    "carne empanada",
-   "pechuga de pollo empanada congelada"
+   "pechuga de pollo empanada congelada",
+   "pechuga de pollo empanada"
   ],
   "encendedor_de_barbacoa": [
    "encendedor de chimeneas y barbacoas",
@@ -1699,7 +1738,8 @@
    "tiras adhesivas y tiritas",
    "apósitos y tiritas",
    "apósito y esparadrapo",
-   "cinta adhesiva sanitaria"
+   "cinta adhesiva sanitaria",
+   "tiritas"
   ],
   "esparragos_conserva": [
    "espárragos blancos en conserva",
@@ -1805,11 +1845,15 @@
    "pasta de arroz"
   ],
   "fideos_de_chocolate_y_decoraciones": [
-   "decoración y siropes de repostería"
+   "decoración y siropes de repostería",
+   "fideos de chocolate"
   ],
   "fideos_orientales_instantaneos": [
    "ramen instantáneo",
    "noodles instantáneos"
+  ],
+  "fideua_preparada": [
+   "fideua preparada"
   ],
   "figuras_de_juguete": [
    "figura de coleccion"
@@ -1871,7 +1915,6 @@
    "vino rosado espumoso",
    "vino lambrusco",
    "vino espumoso y de aguja",
-   "champagne rosado",
    "vino espumoso rosado",
    "vino de algo"
   ],
@@ -1929,7 +1972,8 @@
    "almendras garrapiñadas"
   ],
   "frutos_secos_chocolate": [
-   "bombones y trufas"
+   "bombones y trufas",
+   "almendras con chocolate"
   ],
   "fuet": [
    "longaniza ibérica",
@@ -1939,6 +1983,9 @@
   ],
   "fuet_espetec": [
    "snack con fuet"
+  ],
+  "galets_y_pasta_navidena": [
+   "galets"
   ],
   "galletas_2": [
    "galletas decoradas"
@@ -1963,6 +2010,9 @@
   ],
   "galletas_con_cereales": [
    "galletas de cereales"
+  ],
+  "galletas_cookies": [
+   "galletas con pepitas de chocolate"
   ],
   "galletas_de_barquillo": [
    "barquillo",
@@ -2190,6 +2240,9 @@
   "guacamole": [
    "salsa guacamole"
   ],
+  "guanciale": [
+   "guanciale"
+  ],
   "guantes": [
    "guantes desechables",
    "guantes de limpieza desechables",
@@ -2339,7 +2392,8 @@
    "galletas palmeritas",
    "bollería de manzana",
    "hojaldre de astorga",
-   "palmerita de pistacho"
+   "palmerita de pistacho",
+   "palmera"
   ],
   "horquilla_para_el_pelo": [
    "horquillas y horquillas de moño",
@@ -2452,7 +2506,6 @@
   "jamon_serrano": [
    "virutas y hilos de jamón",
    "jamón serrano lonchas",
-   "virutas de jamón",
    "embutido en tiras",
    "jamón deshuesado serrano gran",
    "jamón curado menos de",
@@ -2475,6 +2528,10 @@
   "juego_de_mesa": [
    "juegos de mesa y destreza",
    "juego de mesa y habilidad"
+  ],
+  "jugo_de_aloe_vera": [
+   "jugo de aloe vera",
+   "zumo de aloe vera"
   ],
   "juguete_de_construccion": [
    "bloques de construccion"
@@ -2505,7 +2562,8 @@
   ],
   "kit_de_comida_mexicana": [
    "kit de tacos mexicanos",
-   "barquitas mexicanas"
+   "barquitas mexicanas",
+   "kit para fajitas"
   ],
   "kit_de_galletas_de_jengibre": [
    "kit de galletas de jengibre"
@@ -2553,6 +2611,9 @@
   "leche_bebe": [
    "bebida de cereales",
    "bebida láctea infantil"
+  ],
+  "leche_polvo": [
+   "leche en polvo"
   ],
   "lecho_para_animales": [
    "arena y lecho para mascotas"
@@ -2671,6 +2732,9 @@
   ],
   "limpiador_fosas_septicas": [
    "tratamiento para fosas sépticas"
+  ],
+  "limpiador_multiusos_en_pasta": [
+   "pasta limpiadora"
   ],
   "limpiador_protesis": [
    "limpiador para protesis dentales",
@@ -3009,6 +3073,12 @@
    "salsa de miel y mostaza",
    "salsa dijonesa"
   ],
+  "mosto_blanco": [
+   "mosto"
+  ],
+  "mousse": [
+   "mousse"
+  ],
   "mousse_chocolate": [
    "chocolate con mousse"
   ],
@@ -3097,7 +3167,8 @@
    "nuggets de pollo congelados",
    "delicias de pollo congeladas",
    "pollo congelado empanado",
-   "fingers de pollo"
+   "fingers de pollo",
+   "nuggets"
   ],
   "nutricion_y_bienestar_general_7": [
    "complemento vientre plano"
@@ -3156,7 +3227,11 @@
    "paleta ibérica pieza",
    "paleta iberica",
    "paleta gran reserva",
-   "paleta duroc"
+   "paleta duroc",
+   "paleta"
+  ],
+  "paleta_de_cerdo_fresca": [
+   "paleta de cerdo"
   ],
   "palillos_de_dientes": [
    "palillos",
@@ -3194,7 +3269,8 @@
    "pan de queso"
   ],
   "pan_chapata": [
-   "pan de cristal"
+   "pan de cristal",
+   "chapata"
   ],
   "pan_crujiente": [
    "tostada crujiente"
@@ -3227,6 +3303,9 @@
   ],
   "pan_molde_cereales": [
    "pan de molde de maíz"
+  ],
+  "pan_naan": [
+   "pan naan"
   ],
   "pan_rallado": [
    "pan rallado y preparado para rebozar",
@@ -3373,7 +3452,8 @@
   ],
   "pasta_oriental": [
    "platos preparados orientales",
-   "fideos asiáticos"
+   "fideos asiáticos",
+   "fideos instantáneos"
   ],
   "pasta_rellena": [
    "tortellini y pasta rellena",
@@ -3448,9 +3528,6 @@
   "pavo_relleno": [
    "embutido de pavo"
   ],
-  "pechuga_villaroy": [
-   "pechuga de pollo empanada"
-  ],
   "peine": [
    "peine de pelo",
    "peine y cepillo",
@@ -3475,11 +3552,13 @@
    "perlas perfumadas para lavadora",
    "perfumador para lavadora",
    "potenciador de perfume para lavadora",
-   "perfumador y perlas para lavadora"
+   "perfumador y perlas para lavadora",
+   "perlas perfumadas"
   ],
   "perfume": [
    "colonia y agua de baño",
-   "colonia y perfume"
+   "colonia y perfume",
+   "agua de perfume"
   ],
   "perro_aseo": [
    "empapadores y alfombrillas para perro",
@@ -3564,8 +3643,6 @@
   ],
   "picos": [
    "picos y rosquilletas",
-   "regaña",
-   "regañá",
    "pan chino"
   ],
   "piedra_pomez": [
@@ -3693,7 +3770,8 @@
   ],
   "plantillas_para_calzado": [
    "plantilla para calzado",
-   "plantillas de calzado"
+   "plantillas de calzado",
+   "plantillas"
   ],
   "plato_carne": [
    "pulled pork preparado",
@@ -3721,7 +3799,6 @@
   ],
   "plato_pasta_arroz": [
    "platos preparados de pasta",
-   "fideua preparada",
    "fideos orientales preparados",
    "pasta preparada",
    "plato preparado de carne con arroz",
@@ -3731,7 +3808,6 @@
    "plato preparado de pasta",
    "pasta deshidratada",
    "plato preparado de arroz con pollo",
-   "fideuá preparada",
    "plato preparado con arroz y pollo",
    "pasta fresca preparada"
   ],
@@ -3814,7 +3890,8 @@
    "producto de fijación capilar"
   ],
   "porridge_y_gachas_de_avena": [
-   "porridge de avena con yogur"
+   "porridge de avena con yogur",
+   "porridge de avena"
   ],
   "postre_bebe": [
    "postre infantil",
@@ -3852,7 +3929,8 @@
    "copa de cacao y nata",
    "fondant",
    "postre de galletas",
-   "tarta de queso en vaso"
+   "tarta de queso en vaso",
+   "copa de chocolate y nata"
   ],
   "pota": [
    "potón",
@@ -3918,8 +3996,7 @@
   ],
   "proteina_en_polvo": [
    "proteína en polvo",
-   "batido de proteinas",
-   "bebida láctea proteica"
+   "batido de proteinas"
   ],
   "proteina_vegetal": [
    "proteína texturizada"
@@ -3937,6 +4014,9 @@
   ],
   "pulpo": [
    "pulpo fresco"
+  ],
+  "pulpo_cocido": [
+   "patas de pulpo"
   ],
   "pure_de_fruta_2": [
    "pure de frutas"
@@ -3962,7 +4042,9 @@
   ],
   "queso_brie_camembert": [
    "queso brie y camembert",
-   "queso brie en lonchas"
+   "queso brie en lonchas",
+   "camembert",
+   "brie"
   ],
   "queso_cheddar": [
    "queso cheddar en lonchas"
@@ -3983,7 +4065,8 @@
    "queso con ajo negro",
    "queso con boletus",
    "queso con mojo",
-   "queso al romero"
+   "queso al romero",
+   "queso de oveja curado"
   ],
   "queso_de_cabra_empanado": [
    "queso rebozado"
@@ -3998,7 +4081,8 @@
    "queso blando y brie"
   ],
   "queso_emmental": [
-   "queso especial"
+   "queso especial",
+   "emmental"
   ],
   "queso_en_dados": [
    "queso en dados con aceite y hierbas"
@@ -4009,7 +4093,8 @@
   "queso_especialidades": [
    "queso oval",
    "queso extranjero",
-   "queso aromatizado y con hierbas"
+   "queso aromatizado y con hierbas",
+   "queso cremoso"
   ],
   "queso_feta": [
    "queso feta y salmuera",
@@ -4027,6 +4112,9 @@
    "queso san simón da costa",
    "queso de tetilla",
    "queso ahumado"
+  ],
+  "queso_gouda": [
+   "gouda"
   ],
   "queso_gruyere": [
    "queso gruyère"
@@ -4105,7 +4193,6 @@
   ],
   "queso_viejo_anejo": [
    "queso curado y viejo",
-   "queso de oveja curado",
    "queso viejo de mezcla",
    "queso mezcla viejo"
   ],
@@ -4152,7 +4239,8 @@
    "aros de cebolla congelados",
    "san jacobo congelado",
    "cordon bleu congelado",
-   "calamar rebozado congelado"
+   "calamar rebozado congelado",
+   "san jacobos"
   ],
   "recambio_ambientador_automatico": [
    "ambientador eléctrico y spray automatico",
@@ -4238,7 +4326,8 @@
    "refresco de té limón"
   ],
   "reganas": [
-   "colines y rosquilletas"
+   "colines y rosquilletas",
+   "regaña"
   ],
   "relleno_para_fajitas_preparado": [
    "fajitas preparadas",
@@ -4331,7 +4420,6 @@
   ],
   "salazones": [
    "cocochas de bacalao",
-   "lomo de salmón ahumado",
    "sardina en salazón"
   ],
   "salchicha_fresca": [
@@ -4405,6 +4493,9 @@
   "salsa_de_curry": [
    "salsa de curry y mango"
   ],
+  "salsa_de_pimienta": [
+   "salsa de pimienta"
+  ],
   "salsa_de_queso": [
    "salsa cheddar y bacon",
    "salsa cheddar"
@@ -4468,6 +4559,9 @@
   ],
   "salsa_roquefort": [
    "salsa roquefort y quesos"
+  ],
+  "salsa_rosa": [
+   "salsa rosa"
   ],
   "salsa_sabor_aguacate": [
    "salsa sabor aguacate"
@@ -4705,7 +4799,10 @@
    "gulas congeladas preparadas",
    "monte lutescens bandeja",
    "preparadas",
-   "sucedáneos"
+   "sucedáneos",
+   "gula",
+   "gulas",
+   "gulas frescas"
   ],
   "sucedaneo_de_angulas_con_setas_al_ajillo": [
    "sucedáneo de angulas con setas al ajillo"
@@ -4714,7 +4811,8 @@
    "suero fisiológico unidosis"
   ],
   "superalimentos_en_polvo": [
-   "suplemento en polvo"
+   "suplemento en polvo",
+   "maca en polvo"
   ],
   "suplemento_de_melatonina": [
    "complemento alimenticio de melatonina"
@@ -4769,7 +4867,8 @@
    "surtido de jamón y lomo ibérico",
    "jamón curado gran reserva maletín",
    "florencio gomez chorizo ibérico bellota",
-   "surtido de embutidos en lonchas"
+   "surtido de embutidos en lonchas",
+   "surtido de embutidos"
   ],
   "tableta_de_chocolate": [
    "chocolate negro con caramelo y sal"
@@ -4856,7 +4955,8 @@
    "tequeños de chocolate"
   ],
   "termometro": [
-   "termómetro digital"
+   "termómetro digital",
+   "termómetro"
   ],
   "tiburon": [
    "tintorera"
@@ -4893,6 +4993,9 @@
   ],
   "tocino_cerdo": [
    "tocino"
+  ],
+  "tocino_de_cielo": [
+   "tocino de cielo"
   ],
   "tofu": [
    "tofú"
@@ -5047,6 +5150,9 @@
   "turron_de_fruta": [
    "turrón de frutas sin"
   ],
+  "turron_de_pistacho": [
+   "turrón de pistacho"
+  ],
   "turron_duro": [
    "torta imperial de almendra",
    "torta imperial de turrón"
@@ -5068,9 +5174,6 @@
    "alicates de manicura",
    "pintauñas",
    "utensilio de manicura"
-  ],
-  "utensilios_de_limpieza": [
-   "desatascador de tuberias"
   ],
   "uva": [
    "uva blanca",
@@ -5103,7 +5206,8 @@
    "accesorios y utensilios de alimentación infantil"
   ],
   "varitas_de_pescado_congeladas": [
-   "varitas de pescado"
+   "varitas de pescado",
+   "varitas de merluza"
   ],
   "vaselina_antirozaduras": [
    "estuche de vaselina corporal",
@@ -5129,11 +5233,15 @@
    "carbón vegetal",
    "gel de encendido"
   ],
+  "velas_decoracion": [
+   "vela de cumpleaños"
+  ],
   "vendas_gasas": [
    "gasas estériles",
    "gasas no tejidas",
    "venda y protección deportiva",
-   "venda cohesiva y sanitaria"
+   "venda cohesiva y sanitaria",
+   "gasas"
   ],
   "verdura_cocido": [
    "surtido de verdura para cocido"
@@ -5207,7 +5315,8 @@
    "vino blanco ribeiro",
    "vino blanco bordeaux",
    "vino blanco sauvignon",
-   "vino blanco sancerre"
+   "vino blanco sancerre",
+   "vino blanco riesling"
   ],
   "vino_cocinar": [
    "vino blanco para cocinar"
@@ -5220,14 +5329,14 @@
    "mistela",
    "vino moscatel",
    "vino blanco dulce",
-   "bebida aromatizada a base de vino",
-   "vino oloroso"
+   "bebida aromatizada a base de vino"
   ],
   "vino_generoso": [
    "vino manzanilla",
    "vino generoso",
    "vino generoso y licoroso",
-   "vino blanco generoso"
+   "vino blanco generoso",
+   "vino oloroso"
   ],
   "vino_rosado": [
    "vino rosado y clarete"
@@ -5257,7 +5366,8 @@
    "vino tinto robledal"
   ],
   "virutas_de_jamon_y_paleta": [
-   "virutas de jamón y paleta"
+   "virutas de jamón y paleta",
+   "virutas de jamón"
   ],
   "vitaminas": [
    "vitamina b sin gluten",
@@ -5308,9 +5418,6 @@
    "queso fresco pasteurizado infantil",
    "bolsita de fruta y leche infantil",
    "petit"
-  ],
-  "yogur_liquido": [
-   "batido sustitutivo"
   ],
   "yogur_sabores": [
    "yogur sabor vainilla sin gluten"

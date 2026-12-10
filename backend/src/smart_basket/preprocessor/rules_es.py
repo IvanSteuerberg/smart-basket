@@ -248,7 +248,6 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("spaghetti",): ("espaguetis",),
     ("spaghettis",): ("espaguetis",),
     ("espagueti",): ("espaguetis",),
-    ("ketchup",): ("tomate", "ketchup"),
     ("patatas", "chips"): ("patatas", "fritas"),
     ("papel", "de", "wc"): ("papel", "higienico"),
     ("papel", "wc"): ("papel", "higienico"),

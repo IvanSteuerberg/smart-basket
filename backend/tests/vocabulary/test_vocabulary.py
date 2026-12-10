@@ -180,15 +180,27 @@ def test_a_leaf_the_agent_never_filled_gives_no_term(session):
     try:
         leaf = _agent_leaf(session, "peras_de_agua", "Peras de agua", "peras de agua")
         assert "peras_de_agua" not in {t.key for t in build_lexicon(session).generic_terms()}
-        # With a canonical it is a leaf like any other, on sale or not.
-        session.execute(
+        # A canonical with nothing on sale leaves it unfilled: a line would find nothing there.
+        canonical = session.execute(
             text(
                 "insert into canonical_product (category_id, name, variant_key, base_unit) "
-                "values (:leaf, 'Pera de agua', '', 'kg')"
+                "values (:leaf, 'Pera de agua', '', 'kg') returning id"
             ),
             {"leaf": leaf},
+        ).scalar_one()
+        assert "peras_de_agua" not in {t.key for t in build_lexicon(session).generic_terms()}
+        assert leaf in hidden_category_ids(session)
+        # A product on sale makes it a leaf like any other.
+        session.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, canonical_id, match_method) "
+                "select id, 'p-agua', 'Pera de agua', :canonical, 'rule' "
+                "from chain order by id limit 1"
+            ),
+            {"canonical": canonical},
         )
         assert "peras_de_agua" in {t.key for t in build_lexicon(session).generic_terms()}
+        assert leaf not in hidden_category_ids(session)
     finally:
         session.rollback()
 

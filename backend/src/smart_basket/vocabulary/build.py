@@ -58,13 +58,19 @@ _EMPTIED = (
     f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
 )
 
-#: Never filled: a leaf the catalog agent proposed that no canonical ever lived under and that
-#: offers no linked canonical either.
+#: Never filled: a leaf the catalog agent proposed with no product on sale under it, its own or
+#: linked. Most of the agent's leaves (I20) lost their canonicals to regroups and merges and
+#: kept a long name («valja jamón gran reserva»), so their words sent a line where nothing is
+#: found; without them the line lands on the leaf that sells it («Jamón serrano»). A vague node
+#: offers its refinements and stays.
 _NEVER_FILLED = (
-    "(exists (select 1 from catalog_leaf_proposal lp "
+    "(not c.is_vague "
+    " and exists (select 1 from catalog_leaf_proposal lp "
     "         where lp.category_key = c.key and lp.status = 'applied') "
     " and not exists (select 1 from category_closure cc "
     "                 join canonical_product cp on cp.category_id = cc.descendant_id "
+    "                   and cp.merged_into is null "
+    "                 join chain_product p on p.canonical_id = cp.id and p.is_active "
     f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
 )
 
@@ -101,10 +107,11 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
     A category a regroup or a merge emptied gives no term: what it held lives elsewhere and
     nothing is on sale under it, so its words would send the line where nothing is found for
     certain. Without the term the line matches a shorter known word or stays unresolved for
-    the interpreter. A category that never held a canonical keeps its term, so a catalog not
-    yet ingested still has its whole lexicon, and so does one whose products are only off
-    sale today. A leaf the catalog agent proposed and never filled gives no term either: it
-    is not part of the seed, and its words are the plural or the long name of a filled one.
+    the interpreter. A seeded category that never held a canonical keeps its term, so a
+    catalog not yet ingested still has its whole lexicon, and so does one whose products are
+    only off sale today. A leaf the catalog agent proposed gives no term while nothing is on
+    sale under it: it is not part of the seed, and its words are the plural or the long name
+    of a leaf that sells the product.
     """
     rows = [
         row for row in session.execute(_CATEGORIES_SQL) if not row.emptied and not row.never_filled

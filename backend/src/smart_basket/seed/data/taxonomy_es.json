@@ -287,8 +287,7 @@
        "base_unit": "kg",
        "forms": [
         "cebolla",
-        "cebolleta",
-        "cebolla morada"
+        "cebolleta"
        ]
       },
       {
@@ -1334,10 +1333,7 @@
        "name": "Empanados y elaborados de carne",
        "base_unit": "kg",
        "forms": [
-        "san jacobo",
-        "nuggets",
         "flamenquín",
-        "albóndigas",
         "empanados"
        ]
       },
@@ -1356,8 +1352,7 @@
        "name": "Empanados de cerdo",
        "base_unit": "kg",
        "forms": [
-        "lomo empanado",
-        "san jacobos"
+        "lomo empanado"
        ]
       },
       {
@@ -1598,7 +1593,6 @@
        "base_unit": "kg",
        "forms": [
         "pulpo",
-        "patas de pulpo",
         "pulpo cocido"
        ]
       },
@@ -1636,8 +1630,7 @@
        "base_unit": "kg",
        "forms": [
         "gambas",
-        "carabineros",
-        "cigala"
+        "carabineros"
        ]
       },
       {
@@ -1708,8 +1701,7 @@
        "base_unit": "kg",
        "forms": [
         "surimi",
-        "palitos de cangrejo",
-        "gulas"
+        "palitos de cangrejo"
        ]
       }
      ]
@@ -1789,7 +1781,6 @@
        "base_unit": "kg",
        "forms": [
         "pescado rebozado",
-        "varitas de merluza",
         "palitos de pescado",
         "calamares a la romana"
        ]
@@ -2111,7 +2102,6 @@
        "name": "Panceta curada",
        "base_unit": "kg",
        "forms": [
-        "guanciale",
         "panceta curada",
         "panceta salada"
        ]
@@ -2318,8 +2308,7 @@
        "forms": [
         "jamón serrano",
         "jamón",
-        "jamón curado",
-        "paleta"
+        "jamón curado"
        ]
       },
       {
@@ -2593,11 +2582,7 @@
        "name": "Quesos especiales",
        "base_unit": "kg",
        "forms": [
-        "brie",
-        "camembert",
-        "parmesano",
-        "gouda",
-        "emmental"
+        "parmesano"
        ]
       },
       {
@@ -3069,7 +3054,6 @@
        "base_unit": "kg",
        "forms": [
         "arroz con leche",
-        "mousse",
         "profiteroles"
        ]
       },
@@ -3099,8 +3083,7 @@
        "base_unit": "kg",
        "forms": [
         "crema catalana",
-        "panna cotta",
-        "tocino de cielo"
+        "panna cotta"
        ]
       },
       {
@@ -3141,8 +3124,7 @@
        "forms": [
         "barra de pan",
         "barra",
-        "pan de barra",
-        "chapata"
+        "pan de barra"
        ]
       },
       {
@@ -3210,7 +3192,6 @@
        "base_unit": "kg",
        "forms": [
         "pan sin gluten",
-        "pan naan",
         "pan de centeno",
         "hogaza"
        ]
@@ -3377,8 +3358,6 @@
        "name": "Bollería de horno",
        "base_unit": "ud",
        "forms": [
-        "palmera",
-        "ensaimada",
         "bollería de horno"
        ]
       },
@@ -3580,8 +3559,7 @@
        "base_unit": "kg",
        "forms": [
         "turrón blando",
-        "turrón de jijona",
-        "turrón de pistacho"
+        "turrón de jijona"
        ]
       },
       {
@@ -3676,8 +3654,7 @@
        "base_unit": "kg",
        "forms": [
         "levadura",
-        "preparado para bizcocho",
-        "fideos de chocolate"
+        "preparado para bizcocho"
        ]
       },
       {
@@ -4065,8 +4042,7 @@
        "base_unit": "l",
        "forms": [
         "salsa cocktail",
-        "salsa cóctel",
-        "salsa rosa"
+        "salsa cóctel"
        ]
       },
       {
@@ -4110,7 +4086,6 @@
        "base_unit": "kg",
        "forms": [
         "salsa barbacoa",
-        "salsa de pimienta",
         "salsa para carne"
        ]
       },
@@ -4477,8 +4452,7 @@
        "name": "Caballa, sardinas y melva",
        "base_unit": "kg",
        "forms": [
-        "caballa",
-        "sardinas"
+        "caballa"
        ]
       },
       {
@@ -5355,7 +5329,6 @@
        "name": "Cebolla caramelizada",
        "base_unit": "kg",
        "forms": [
-        "cebolla caramelizada",
         "mermelada de cebolla"
        ]
       },
@@ -6196,7 +6169,6 @@
        "forms": [
         "vino dulce",
         "moscatel",
-        "mosto",
         "vino de misa"
        ]
       },
@@ -7334,7 +7306,6 @@
        "name": "Leche infantil",
        "base_unit": "kg",
        "forms": [
-        "leche en polvo",
         "leche para bebé"
        ]
       },
@@ -8787,10 +8758,7 @@
        "forms": [
         "alcohol de curar",
         "apositos",
-        "gasas",
-        "termómetro",
-        "tiras adhesivas",
-        "tiritas"
+        "tiras adhesivas"
        ]
       },
       {
@@ -9300,9 +9268,7 @@
        "base_unit": "ud",
        "forms": [
         "pastillas de lavavajillas",
-        "detergente lavavajillas",
-        "abrillantador",
-        "sal de lavavajillas"
+        "detergente lavavajillas"
        ]
       },
       {
@@ -9686,8 +9652,7 @@
        "name": "Ambientador de perlas",
        "base_unit": "ud",
        "forms": [
-        "ambientador perlas",
-        "perlas perfumadas"
+        "ambientador perlas"
        ]
       },
       {
