@@ -17,7 +17,7 @@ from smart_basket.recommender import RecommendationQuery, recommend
 from smart_basket.recommender.catalog import Item
 from smart_basket.routing import GeoPoint, TravelMode
 
-from .conftest import FakeRouting
+from .conftest import FakeRouting, _chain_product
 
 pytestmark = pytest.mark.db
 
@@ -425,6 +425,64 @@ def test_a_line_that_states_a_measure_keeps_it(world):
     ).json()
     assert body["missing"] == []
     assert body["stores"][0]["lines"][0]["product_name"] == "Leche en polvo desnatada"
+
+
+def test_a_counter_product_priced_per_kilo_is_weighed_to_order(world):
+    # Minced pork at the counter, 6 €/kg: the line asks for the usual 500 g pack and pays
+    # 3 €, not the 6 € of a whole kilogram.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :carne"),
+        {"carne": world.ids["carne"]},
+    ).scalar_one()
+    _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "CA4",
+        "Carne picada de cerdo el kilo",
+        "1",
+        "kg",
+        1,
+        "6.00",
+        "6.10",
+        canonical_category=world.ids["carne"],
+    )
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("carne picada", "carne", "1", "ud")]),
+    ).json()
+    line = body["stores"][0]["lines"][0]
+    assert line["product_name"] == "Carne picada de cerdo el kilo"
+    assert (line["quantity_bought"], line["cost"]) == ("0.5", "3.00")
+
+
+def test_a_kilo_bag_outside_the_fresh_departments_stays_a_bag(world):
+    # Rice is not weighed at a counter: «Arroz redondo kilo» is a bag of one kilogram.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :arroz"),
+        {"arroz": world.ids["arroz"]},
+    ).scalar_one()
+    _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "AR9",
+        "Arroz redondo kilo",
+        "1",
+        "kg",
+        1,
+        "0.50",
+        "0.50",
+        canonical_category=world.ids["arroz"],
+    )
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("arroz redondo", "arroz", "0.5", "kg")]),
+    ).json()
+    lines = [line for store in body["stores"] for line in store["lines"]]
+    assert all(
+        line["product_name"] != "Arroz redondo kilo" or line["cost"] == "0.50" for line in lines
+    )
 
 
 def test_counted_line_of_a_weighed_leaf_picks_by_price_per_kilo(world):

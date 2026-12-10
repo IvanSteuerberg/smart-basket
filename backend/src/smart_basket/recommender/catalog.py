@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from decimal import Decimal
+from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -22,7 +22,14 @@ from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
 from smart_basket.ingestion.sizes import sold_by_the_kilo
-from smart_basket.optimizer.models import BaseUnit, Line, LinePreferences, Product, Unit
+from smart_basket.optimizer.models import (
+    UNIT_TO_BASE,
+    BaseUnit,
+    Line,
+    LinePreferences,
+    Product,
+    Unit,
+)
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
 from smart_basket.seed import DEFAULT_DATA_DIR
@@ -34,6 +41,9 @@ Accept = Literal["exact", "equivalent", "any"]
 #: Measured dimension of each base unit. A product measured by mass cannot satisfy a line
 #: measured by volume or the other way round; counted lines accept weighed products (bread by kg).
 _DIMENSIONS = {"kg": "mass", "g": "mass", "l": "volume", "ml": "volume"}
+#: Departments sold at a counter or loose, where a product priced per kilo is weighed to order.
+#: Elsewhere a name ending in «kilo» is a one-kilogram bag (legumes, pet food).
+_FRESH_ROOTS = ("carne", "charcuteria_quesos", "fruta_verdura", "pescado_marisco")
 #: General Spanish variants shipped with the seed; their forms tell "integral" from "tiburón".
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 
@@ -368,6 +378,8 @@ def _generic_entry(
         ]
     # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
     usual = category.default_quantity if measure in (None, category.base_unit) else None
+    default_quantity = _default_quantity(item, usual, measure, chosen)
+    chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
     line = Line(
         line_id=str(index),
@@ -375,7 +387,7 @@ def _generic_entry(
         quantity=item.quantity,
         unit=item.unit,
         preferences=LinePreferences(private_label_ok=item.private_label_ok),
-        default_quantity=_default_quantity(item, usual, measure, chosen),
+        default_quantity=default_quantity,
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
         default_is_pack=usual is None,
     )
@@ -564,7 +576,10 @@ def _product_rows(
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.zone_id, m.price,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
-                       coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids
+                       coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
+                       coalesce(anc.ancestor_ids && array(
+                           select id from category where key = any(:fresh_roots)
+                       ), false) as fresh
                 from matched m
                 left join ancestors anc on anc.descendant_id = m.category_id
                 left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
@@ -576,6 +591,7 @@ def _product_rows(
                 "category_ids": sorted(category_ids),
                 "canonical_ids": sorted(canonical_ids),
                 "product_ids": sorted(product_ids),
+                "fresh_roots": list(_FRESH_ROOTS),
             },
         ).mappings()
     )
@@ -638,6 +654,43 @@ def _line_measure(
         ("kg", "l"),
         key=lambda m: (len(chains[m]), len(products[m]), m == category_unit),
     )
+
+
+def _requested(item: Item, measure: str | None, default: Decimal | None) -> Decimal | None:
+    """The quantity of the line in its measure: the one asked, or units of the usual one."""
+    if measure not in (BaseUnit.KG.value, BaseUnit.L.value):
+        return None
+    if item.unit is Unit.UD:
+        return item.quantity * default if default is not None else None
+    base, factor = UNIT_TO_BASE[item.unit]
+    return item.quantity * factor if base.value == measure else None
+
+
+def _weighed_to_order(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], requested: Decimal | None
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """Products sold loose by the kilo, as the amount the line asks for.
+
+    A counter or loose product of the fresh departments priced per kilogram (`"Pechuga de
+    pollo el kilo"`, `"Pepino kg"`) is not a one-kilogram pack: the shopper asks for the weight
+    the line needs and pays it at the price per kilo. It enters the line as a pack of exactly
+    that weight, so 630 g of breast at 7,25 €/kg costs 4,57 €, not the 7,25 € of a whole kilo.
+    """
+    if requested is None or requested <= 0:
+        return list(rows)
+    weight = requested.quantize(Decimal("0.001"))
+    out = []
+    for row, product in rows:
+        if (
+            row.get("fresh")
+            and product.base_unit is BaseUnit.KG
+            and product.net_quantity == 1
+            and sold_by_the_kilo(row["name"])
+        ):
+            price = (product.price * weight).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            product = replace(product, price=price, base_quantity=weight, pack_count=1)
+        out.append((row, product))
+    return out
 
 
 def _default_quantity(
