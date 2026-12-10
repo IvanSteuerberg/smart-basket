@@ -136,6 +136,11 @@ class Preprocessor:
             ((self._compact(words(a)), b) for b in lexicon.brands() for a in b.aliases),
             key=lambda ab: -len(ab[0]),
         )
+        # The first brand of that order for each spelling: thousands of brands are looked up
+        # once per window of the line instead of one by one.
+        self._brand_by_alias: dict[str, BrandTerm] = {}
+        for alias, brand in self.brands:
+            self._brand_by_alias.setdefault(alias, brand)
         #: Lexicon forms with a number in their name ("omega 3", "7 cereales"): there the
         #: number is part of the product, not a quantity.
         all_forms = (
@@ -555,9 +560,9 @@ class Preprocessor:
         for size in (3, 2, 1):
             for i in range(len(tokens) - size + 1):
                 compact = self._compact([t.key for t in tokens[i : i + size]])
-                for alias, brand in self.brands:
-                    if alias == compact:
-                        return brand, tokens[:i] + tokens[i + size :], tokens[i : i + size]
+                brand = self._brand_by_alias.get(compact)
+                if brand is not None:
+                    return brand, tokens[:i] + tokens[i + size :], tokens[i : i + size]
         return None, tokens, []
 
     def generic_hits(self, tokens: Sequence[Token]) -> tuple[GenericHit, ...]:

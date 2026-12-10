@@ -2,8 +2,9 @@
 
 The recommender and the product catalog deduce a product's brand the same way: a brand name
 (when `match_name` allows it) or one of its aliases appears as whole folded words of the product
-name. The table is small, so the catalog keeps the loaded brands for the whole process and
-rebuilds them when a cheap fingerprint changes, as the lexicon cache does.
+name. The catalog keeps the loaded brands for the whole process and rebuilds them when a cheap
+fingerprint changes, as the lexicon cache does; a name is checked only against the brands that
+start with one of its words.
 """
 
 from __future__ import annotations
@@ -82,6 +83,11 @@ class Brands:
                 self._terms.append((words(row["name"]), row["name"], row["id"]))
             for value in aliases:
                 self._terms.append((words(value), row["name"], row["id"]))
+        #: The terms by their first word, so a name is checked against a handful of brands.
+        self._terms_by_first: dict[str, list[tuple[tuple[str, ...], str, int]]] = {}
+        for term in self._terms:
+            if term[0]:
+                self._terms_by_first.setdefault(term[0][0], []).append(term)
 
     def terms(self, brand: str) -> set[str]:
         """The folded brand name and the aliases of the matching brand."""
@@ -99,12 +105,13 @@ class Brands:
         """
         product_words = words(product_name)
         best: tuple[tuple[int, int, int], str] | None = None
-        for term, name, brand_id in self._terms:
-            if not contains_words(product_words, term):
-                continue
-            rank = (len(term), sum(len(word) for word in term), -brand_id)
-            if best is None or rank > best[0]:
-                best = (rank, name)
+        for first in set(product_words):
+            for term, name, brand_id in self._terms_by_first.get(first, ()):
+                if not contains_words(product_words, term):
+                    continue
+                rank = (len(term), sum(len(word) for word in term), -brand_id)
+                if best is None or rank > best[0]:
+                    best = (rank, name)
         return best[1] if best is not None else None
 
     def is_private_label(self, chain_id: int, product_name: str) -> bool:
