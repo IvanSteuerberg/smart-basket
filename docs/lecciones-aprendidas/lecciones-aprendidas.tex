@@ -225,6 +225,8 @@ Auditor a ciegas & Mide errores sobre una muestra (DeepSeek, Sonnet, Haiku). & S
 \leccion{Un límite agotado no debe dejar el trabajo parado.}{El límite semanal se agotó de madrugada y la sesión estuvo unas 3 horas parada porque nada la despertó; ahora se programa la reanudación a la hora de renovación.}
 \leccion{La privacidad se decide por escrito.}{DeepSeek procesa fuera del Espacio Económico Europeo; solo se envía el texto de la lista y del catálogo, nunca ubicación ni identificadores (ADR 0026).}
 \leccion{Ningún proveedor con cobro automático sin tope.}{Se descartó la API de Meta por eso; el crédito de API del plan Max se agota sin cobrar nada más (10 de diciembre).}
+\leccion{Mirar qué recursos hay antes de decir que no están.}{La clave de Anthropic llevaba días en la bóveda; dije que no estaba sin mirar, y la app siguió pagando DeepSeek cuando Haiku pasaba las mismas metas por menos (ADR 0032).}
+\leccion{Pasar los benchmarks no basta: hay que repetir las listas reales con el modelo.}{Haiku cumplió todas las metas, pero en las listas del autor inventó una marca («Petisuis») y una cantidad («Pollo», 1~kg) que dejaban una línea vacía o duplicaban la compra. El código rechaza ahora esas respuestas venga de donde venga, porque Haiku no admite fijar la temperatura y la misma línea cambia de una llamada a otra (ADR 0032).}
 \end{enumerate}
 Las lecciones de coste de los lotes del catálogo están en el capítulo 1.
 

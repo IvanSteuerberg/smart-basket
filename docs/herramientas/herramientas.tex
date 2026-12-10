@@ -57,7 +57,8 @@ También se usaron como fuentes de la memoria de prompts, en septiembre, Gemini 
 \textbf{Herramienta} & \textbf{Para qué} & \textbf{Decisión} \\
 \midrule
 Gemini 3.5 Flash-Lite & Modelo del agente recomendador, del vigilante de precios y del verificador del agente de catálogo hasta diciembre; sigue disponible como alternativa. & ADR 0023, 0024, 0025 \\
-DeepSeek V4.1 Flash (API de DeepSeek) & Modelo de los agentes desde el 5 de diciembre, tras medirlo sobre los mismos escenarios congelados. & ADR 0026 \\
+DeepSeek V4.1 Flash (API de DeepSeek) & Modelo de los agentes del 5 al 10 de diciembre, tras medirlo sobre los mismos escenarios congelados; sigue disponible como alternativa. & ADR 0026 \\
+Claude Haiku 5.5 (API de Anthropic, SDK oficial \texttt{anthropic}) & Modelo de los agentes y del intérprete de listas desde el 10 de diciembre: pasa las mismas metas, el servidor impone el formato de la respuesta y se paga con el crédito mensual de API de la suscripción Max. & ADR 0032 \\
 Embeddings: gemini-embedding-001, después text-embedding-3-small (por OpenCode Go) & Búsqueda por significado de la ficha de cada producto (768 dimensiones). & ADR 0024, 0027 \\
 Ollama (Qwen3.5 0.8B, Gemma 4 E4B) & Modo local y de respaldo. & ADR 0005, 0023 \\
 Código propio sin marco de agentes & Preprocesador por reglas, optimizador de la cesta y arnés del agente con acciones cerradas. & ADR 0013, 0014, 0022 \\
@@ -130,6 +131,7 @@ Solo se anota lo que consta en una fuente, diciendo qué parte cubre.
 \item \textbf{DeepSeek (API):} unos 1,03\,\$ en la iteración 20. Un lote de curación del catálogo agotó el saldo el 6 de diciembre; desde entonces la API es solo para la aplicación.
 \item \textbf{Embeddings por OpenCode Go:} unos 0,24\,\$ por volver a calcular todo el catálogo.
 \item \textbf{Suscripciones:} OpenCode Go (unos 10\,€ al mes) y Claude Max, que cubren los agentes de desarrollo y los lotes de jueces.
+\item \textbf{Claude Haiku 5.5 (API):} las tres baterías congeladas y las pruebas del 10 de diciembre gastaron unos 0,44 millones de tokens de entrada, unos 0,05\,\$ del crédito mensual de la suscripción Max (100\,\$ al mes, que caducan cada ciclo).
 \item \textbf{Modelos gratuitos:} Muse Ember 1.1 y SubQ Savant 1.4 en la segunda ronda del catálogo, sin gastar cuota.
 \end{itemize}
 
@@ -138,7 +140,7 @@ Solo se anota lo que consta en una fuente, diciendo qué parte cubre.
 \subsection*{Todas, de un vistazo}
 \begin{description}[leftmargin=0pt, itemsep=3pt]
 \item[IA para construir:] Claude Code (Opus 5.5, Fable 5.2, Sonnet, Haiku), DeepSeek V4.1 Flash, GLM 5.3, Gemini (3.8 Flash, 4 Hydrogen, 4 Neon, Decision 1), Muse Ember, SubQ Savant, Ollama.
-\item[IA en la aplicación:] DeepSeek V4.1 Flash, Gemini 3.5 Flash-Lite, embeddings de OpenAI y Gemini, Ollama.
+\item[IA en la aplicación:] Claude Haiku 5.5, DeepSeek V4.1 Flash, Gemini 3.5 Flash-Lite, embeddings de OpenAI y Gemini, Ollama.
 \item[Aplicación:] Python, FastAPI, SQLAlchemy, PostgreSQL con PostGIS y pgvector, Valhalla, OpenStreetMap, React, Vite, TypeScript, Tailwind, Leaflet, Docker Compose, Caddy, Metabase, Playwright.
 \item[Gestión:] Git y GitHub Actions, OSF, LaTeX, Open Knowledge Format.
 \end{description}
