@@ -2,9 +2,9 @@
 
 The recommender and the product catalog deduce a product's brand the same way: a brand name
 (when `match_name` allows it) or one of its aliases appears as whole folded words of the product
-name. The catalog keeps the loaded brands for the whole process and rebuilds them when a cheap
-fingerprint changes, as the lexicon cache does; a name is checked only against the brands that
-start with one of its words.
+name, written apart, together or with hyphens («El Pozo», «ELPOZO», «EL-POZO»). The catalog keeps
+the loaded brands for the whole process and rebuilds them when a cheap fingerprint changes, as the
+lexicon cache does; a name is checked by looking up the spellings its words start.
 """
 
 from __future__ import annotations
@@ -47,10 +47,36 @@ def contains_words(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
     )
 
 
+def brand_parts(text_: str) -> tuple[str, ...]:
+    """The folded words of a name with hyphenated words split («FEVER-TREE» → fever, tree)."""
+    return tuple(part for word in words(text_) for part in word.split("-") if part)
+
+
+def contains_brand(product: tuple[str, ...], term: tuple[str, ...]) -> bool:
+    """True when the brand term's parts appear in the product, written apart or together.
+
+    The chains write one brand as «El Pozo», «ELPOZO» or «EL-POZO», so a run of at most as many
+    product parts as the term has must spell the term without spaces, as the shopping list side
+    compares brands. A product never splits a one-word brand: «de la casa» is not «Lacasa».
+    """
+    if not term or not product:
+        return False
+    joined = "".join(term)
+    for start in range(len(product)):
+        spelled = ""
+        for part in product[start : start + len(term)]:
+            spelled += part
+            if spelled == joined:
+                return True
+            if not joined.startswith(spelled):
+                break
+    return False
+
+
 def matches_brand(name: str, terms: Iterable[str]) -> bool:
     """True when a brand name or alias appears as whole words of the product name."""
-    product_words = words(name)
-    return any(contains_words(product_words, words(term)) for term in terms)
+    product = brand_parts(name)
+    return any(contains_brand(product, brand_parts(term)) for term in terms)
 
 
 class Brands:
@@ -80,14 +106,19 @@ class Brands:
                     words(row["name"])
                 )
             if row["match_name"]:
-                self._terms.append((words(row["name"]), row["name"], row["id"]))
+                self._terms.append((brand_parts(row["name"]), row["name"], row["id"]))
             for value in aliases:
-                self._terms.append((words(value), row["name"], row["id"]))
-        #: The terms by their first word, so a name is checked against a handful of brands.
-        self._terms_by_first: dict[str, list[tuple[tuple[str, ...], str, int]]] = {}
+                self._terms.append((brand_parts(value), row["name"], row["id"]))
+        #: The terms by their spelling without spaces, so a name is checked by lookups only.
+        self._terms_by_joined: dict[str, list[tuple[tuple[str, ...], str, int]]] = {}
         for term in self._terms:
             if term[0]:
-                self._terms_by_first.setdefault(term[0][0], []).append(term)
+                self._terms_by_joined.setdefault("".join(term[0]), []).append(term)
+        self._longest = max((len(term[0]) for term in self._terms), default=0)
+        #: Every beginning of a spelling, to stop reading a name as soon as no brand can follow.
+        self._beginnings = {
+            joined[:end] for joined in self._terms_by_joined for end in range(1, len(joined) + 1)
+        }
 
     def terms(self, brand: str) -> set[str]:
         """The folded brand name and the aliases of the matching brand."""
@@ -102,16 +133,22 @@ class Brands:
         """The most specific brand named by the product, or None when it names no brand.
 
         "Carrefour Bio" wins over "Carrefour" when both match; ties keep the lowest brand id.
+        A brand matches as `contains_brand` says: its parts written apart or together.
         """
-        product_words = words(product_name)
+        product = brand_parts(product_name)
         best: tuple[tuple[int, int, int], str] | None = None
-        for first in set(product_words):
-            for term, name, brand_id in self._terms_by_first.get(first, ()):
-                if not contains_words(product_words, term):
-                    continue
-                rank = (len(term), sum(len(word) for word in term), -brand_id)
-                if best is None or rank > best[0]:
-                    best = (rank, name)
+        for start in range(len(product)):
+            spelled = ""
+            for used, part in enumerate(product[start : start + self._longest], start=1):
+                spelled += part
+                if spelled not in self._beginnings:
+                    break
+                for term, name, brand_id in self._terms_by_joined.get(spelled, ()):
+                    if len(term) < used:
+                        continue
+                    rank = (len(term), sum(len(word) for word in term), -brand_id)
+                    if best is None or rank > best[0]:
+                        best = (rank, name)
         return best[1] if best is not None else None
 
     def is_private_label(self, chain_id: int, product_name: str) -> bool:

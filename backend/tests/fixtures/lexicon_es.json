@@ -228,6 +228,7 @@
   {"name": "Dodot", "aliases": ["dodot"], "brand_id": 44, "implies": "panales"},
   {"name": "Scottex", "aliases": ["scottex"], "brand_id": 45, "implies": "papel_higienico"},
   {"name": "Campofrío", "aliases": ["campofrio"], "brand_id": 46, "implies": "embutido"},
-  {"name": "El Pozo", "aliases": ["elpozo", "el pozo"], "brand_id": 47}
+  {"name": "El Pozo", "aliases": ["elpozo", "el pozo"], "brand_id": 47},
+  {"name": "Lacasa", "aliases": ["lacasa"], "brand_id": 48}
  ]
 }

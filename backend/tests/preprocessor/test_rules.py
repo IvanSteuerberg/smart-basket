@@ -254,6 +254,11 @@ def test_eponymous_brands(one):
     assert one("nocilla").generic_key == "crema_cacao"
 
 
+def test_words_split_around_an_article_are_not_a_one_word_brand(one):
+    assert one("jamón de la casa").brand is None
+    assert one("turrón lacasa").brand == "Lacasa"
+
+
 def test_private_label_brand(one):
     item = one("leche hacendado")
     assert item.brand == "Hacendado"

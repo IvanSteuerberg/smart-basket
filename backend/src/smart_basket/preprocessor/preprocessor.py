@@ -141,6 +141,13 @@ class Preprocessor:
         self._brand_by_alias: dict[str, BrandTerm] = {}
         for alias, brand in self.brands:
             self._brand_by_alias.setdefault(alias, brand)
+        #: The most words a brand spelling is written with, hyphens split («coca-cola» is two).
+        self._brand_parts: dict[str, int] = {}
+        for b in lexicon.brands():
+            for a in b.aliases:
+                parts = sum(len([p for p in w.split("-") if p]) for w in words(a))
+                key = self._compact(words(a))
+                self._brand_parts[key] = max(self._brand_parts.get(key, 0), parts)
         #: Lexicon forms with a number in their name ("omega 3", "7 cereales"): there the
         #: number is part of the product, not a quantity.
         all_forms = (
@@ -556,13 +563,24 @@ class Preprocessor:
     # Brands, generic terms, variants ------------------------------------------
 
     def find_brand(self, tokens: list[Token]) -> tuple[BrandTerm | None, list[Token], list[Token]]:
-        """The brand of a line, the line without it and the tokens of the brand."""
+        """The brand of a line, the line without it and the tokens of the brand.
+
+        A brand may be written together or apart («cola cao»), but words split around an
+        article or a preposition are not a brand written apart: «de la casa» is not Lacasa.
+        """
         for size in (3, 2, 1):
             for i in range(len(tokens) - size + 1):
-                compact = self._compact([t.key for t in tokens[i : i + size]])
+                window = tokens[i : i + size]
+                compact = self._compact([t.key for t in window])
                 brand = self._brand_by_alias.get(compact)
-                if brand is not None:
-                    return brand, tokens[:i] + tokens[i + size :], tokens[i : i + size]
+                if brand is None:
+                    continue
+                parts = sum(len([p for p in t.key.split("-") if p]) for t in window)
+                if parts > self._brand_parts.get(compact, parts) and any(
+                    t.key in R.CONNECTORS for t in window
+                ):
+                    continue
+                return brand, tokens[:i] + tokens[i + size :], window
         return None, tokens, []
 
     def generic_hits(self, tokens: Sequence[Token]) -> tuple[GenericHit, ...]:

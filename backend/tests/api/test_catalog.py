@@ -288,3 +288,14 @@ def test_lexicon_is_rebuilt_when_a_category_is_renamed_or_its_forms_change(sessi
     clock.now += 61.0
     assert cache.preprocessor(session) is not second
     assert cache.search_forms(session)[category_id] == ("pan de molde integral", "pan sandwich")
+
+
+def test_the_seeded_brands_read_the_chains_spellings_and_no_size_is_a_brand(session):
+    from smart_basket.brands import Brands
+
+    brands = Brands(session)
+    assert brands.brand_for("Escalopín de lomo adobado ELPOZO bandeja 400 g") == "El Pozo"
+    assert brands.brand_for("Tónica Premium Indian FEVER-TREE") == "Fever Tree"
+    assert brands.brand_for("Licor LICOR 43 botella 70 cl") == "Licor 43"
+    assert brands.brand_for("Gazpacho fresco tradicional 33 cl") is None
+    assert brands.brand_for("Jamón de la casa") is None
