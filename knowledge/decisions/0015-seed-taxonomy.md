@@ -6,7 +6,7 @@ tags: [decision, data, taxonomy, seed]
 status: stable
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-09T21:00:00+01:00
+  at: 2026-12-10T21:00:00+01:00
 ---
 # Context
 
@@ -26,6 +26,8 @@ Decision [0007](/decisions/0007-data-model.md) needs a seed taxonomy of leaf cat
 * The first real Mercadona crawl (2026-11-09) placed all 4,307 products in a category; products of mixed sections sit in their group until matching.
 * The author reviewed the draft on 2026-11-09 (turkey, fresh sausages, coffee, biscuits, supplements and hand cream split). Changing a leaf is a JSON edit and a reload: renamed or removed keys stay as stale categories without forms.
 * With the real vocabulary, the rules resolve 64 of 78 lines of the example lists (82 %, F1 unchanged at 0.967) and more lines of the author's real lists, but brand detection needs a brand seed: the `brand` table is empty.
+* **Words follow the products (2026-12-10).** A leaf the catalog agents proposed that sells nothing gives no term, so its words fall to the leaf that sells the product; seeded leaves keep theirs. A form shared by two leaves goes to the one with more active products. 81 forms written on a leaf without their product moved to the leaf whose product names start with them («camembert», «sal para lavavajillas», «brochetas»), and the measure of forms that land on a leaf without their product went from 190 to 118 of 7,939. The seed puts a proposed leaf's own name back when its forms are left empty, so a misleading leaf name is renamed instead («Brocheta» → «Brocheta de marisco»).
+* **Brands from the chains' own names (2026-12-10).** Alcampo opens its product names with the brand in capitals, El Corte Inglés closes them with it and Gadis writes it in capitals inside. A run of capitals is a brand when it also appears in another chain's names, the chains do not write it in small letters as a description («toque», «nacional»), its words are not all list words and, without spaces, it does not spell list words («Lapasion» and «fruta de la pasión»). 2,817 such brands joined the 140 of the seed, but a run of capitals also took the sizes printed in capitals («33 cl», «Gallo 250», «12 Voll Damm»): 7,450 products showed a size as their brand and the line «6 latas de cerveza 33 cl» read «33 cl» as one. A brand with a number now comes from a reviewed list (Licor 43, Vat 69, 100 Pipers, Kh-7); any other loses its number and unit, and what is left is dropped when it is generic or already a brand. 2,433 mined brands remain: active products with a known brand went from 23 % to 69 %, a list line keeps its brand («tomate frito Solís») and the real lists cost the same. Product names and the shopping list compare brands the same way, written apart, together or with hyphens («El Pozo», «ELPOZO», «FEVER-TREE»), so «tónica fever tree» keeps the products that print «FEVER-TREE»; a product never splits a one-word brand, and a list never reads words split around an article as one («jamón de la casa» is not Lacasa). Brands are looked up by their spelling without spaces, so plans are as fast as before.
 
 # Revisit when
 
