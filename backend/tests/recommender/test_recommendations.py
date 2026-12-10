@@ -905,7 +905,7 @@ def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world)
         "0.95",
     )
     assert without["card_savings"] == [
-        {"chain": "carrefour", "program": "carrefour", "savings": "0.55"}
+        {"chain": "carrefour", "program": "Club Carrefour", "savings": "0.55"}
     ]
 
     with_card = world.client.post(
