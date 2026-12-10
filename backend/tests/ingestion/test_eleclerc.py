@@ -349,6 +349,12 @@ def test_parse_eleclerc_page_text_reads_the_second_unit_refund_as_a_card_offer()
             "https://x/eleclerc-spain/2027/a/",
             ("2026-12-28", "2027-01-06"),
         ),
+        (
+            ["PUBLICIDAD DEL 1 DE DICIEMBRE DE 2026 AL 6 DE ENERO 2027 PARA CONECTAR"],
+            "",
+            ("2026-12-01", "2027-01-06"),
+        ),
+        (["PUBLICIDAD DEL 09 AL 31 DE DICIEMBRE DE 2026"], "", ("2026-12-09", "2026-12-31")),
         (["Adelantate a la Navidad"], "https://x/eleclerc-spain/2026/a/", None),
     ],
 )

@@ -114,10 +114,10 @@ _MONTHS = {
     "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
 }  # fmt: skip
 # The span a flyer is valid: «del 25 de nov al 8 de dic de 2026», «desde el 12 de noviembre
-# hasta el 24 de diciembre de 2026».
+# hasta el 24 de diciembre de 2026», «del 1 de diciembre de 2026 al 6 de enero 2027».
 _FLYER_RANGE_RE = re.compile(
-    r"\b(?:del|desde\s+el)\s+(\d{1,2})(?:\s+de\s+([a-zé]+))?\s+(?:al|hasta\s+el)\s+"
-    r"(\d{1,2})\s+de\s+([a-zé]+)\.?(?:\s+de\s+(\d{4}))?",
+    r"\b(?:del|desde\s+el)\s+(\d{1,2})(?:\s+de\s+([a-zé]+)\.?(?:\s+(?:de\s+)?(\d{4}))?)?"
+    r"\s+(?:al|hasta\s+el)\s+(\d{1,2})\s+de\s+([a-zé]+)\.?(?:\s+(?:de\s+)?(\d{4}))?",
     re.IGNORECASE,
 )
 _URL_YEAR_RE = re.compile(r"/(20\d{2})/")
@@ -207,16 +207,20 @@ def flyer_span(texts: list[str], *, flyer_url: str = "") -> tuple[date, date] | 
     url_year = _URL_YEAR_RE.search(flyer_url)
     for text in texts:
         for match in _FLYER_RANGE_RE.finditer(text):
-            to_month = _MONTHS.get(match.group(4)[:3].casefold())
-            from_month = _MONTHS.get((match.group(2) or match.group(4))[:3].casefold())
-            year_text = match.group(5) or (url_year.group(1) if url_year else None)
+            from_day, from_name, from_year, to_day, to_name, to_year = match.groups()
+            to_month = _MONTHS.get(to_name[:3].casefold())
+            from_month = _MONTHS.get((from_name or to_name)[:3].casefold())
+            year_text = to_year or (url_year.group(1) if url_year else None)
             if to_month is None or from_month is None or year_text is None:
                 continue
             year = int(year_text)
+            if from_year:
+                start_year = int(from_year)
+            else:
+                start_year = year if from_month <= to_month else year - 1
             try:
-                end = date(year, to_month, int(match.group(3)))
-                start = date(year if from_month <= to_month else year - 1, from_month,
-                             int(match.group(1)))  # fmt: skip
+                end = date(year, to_month, int(to_day))
+                start = date(start_year, from_month, int(from_day))
             except ValueError:
                 continue
             if start <= end:
