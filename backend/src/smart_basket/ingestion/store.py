@@ -46,6 +46,15 @@ log = logging.getLogger("smart_basket.ingestion")
 # price intervals: the missing products were most likely a broken crawl, not a withdrawal.
 MIN_SEEN_SHARE = 0.5
 
+# A category that loses most of its products in one run points at a broken listing too (an ad
+# banner once ended an Alimerka category after its first page), not at a withdrawal: its unseen
+# products stay on sale for up to a week, until a run sees the category whole again. The run
+# keeps its status: the rest of the catalog was read whole, and a season that really ends (the
+# Christmas aisle in January) must not stop the run from serving as the next one's baseline.
+MIN_CATEGORY_SEEN_SHARE = 0.5
+MIN_CATEGORY_SIZE = 10
+CATEGORY_HOLD = timedelta(days=7)
+
 # A `running` row this old belongs to a process that died and will never close it.
 ABANDONED_RUN_AFTER = timedelta(hours=6)
 
@@ -464,9 +473,19 @@ def _persist(
                 observation_time=observation_time,
             )
         elif result.complete and len(result.products) >= available * MIN_SEEN_SHARE:
-            _mark_unavailable(
+            held = _mark_unavailable(
                 session, chain_id=chain_id, zone_id=zone_id, observation_time=observation_time
             )
+            for name, seen, total in held:
+                errors.append(
+                    {
+                        "url": zone_code,
+                        "error": (
+                            f"category {name}: only {seen} of {total} available products seen; "
+                            "its unseen products stay available for up to a week"
+                        ),
+                    }
+                )
         elif available:
             errors.append(
                 {
@@ -770,19 +789,52 @@ def _store_raw_response(
 
 def _mark_unavailable(
     session: Session, *, chain_id: int, zone_id: int, observation_time: datetime
-) -> None:
+) -> list[tuple[str, int, int]]:
     """After a trusted complete run: mark unseen products unavailable and deactivate them.
 
     Seen products were just stamped with `observation_time`, so anything older was not seen.
+    A category of at least `MIN_CATEGORY_SIZE` products that saw less than
+    `MIN_CATEGORY_SEEN_SHARE` of them keeps its unseen products available while they were seen
+    within `CATEGORY_HOLD`; those categories are returned as (name, seen, available).
     """
+    held = session.execute(
+        text(
+            "select p.chain_category_id as category, max(cc.name) as name, "
+            "count(*) as available, "
+            "count(*) filter (where z.last_seen >= :observed) as seen "
+            "from chain_product_zone z join chain_product p on p.id = z.chain_product_id "
+            "left join chain_category cc on cc.id = p.chain_category_id "
+            "where p.chain_id = :chain and z.zone_id = :zone and z.is_available "
+            "and p.chain_category_id is not null "
+            "group by p.chain_category_id "
+            "having count(*) >= :min_size "
+            "and count(*) filter (where z.last_seen >= :observed) < count(*) * :share "
+            "order by p.chain_category_id"
+        ),
+        {
+            "chain": chain_id,
+            "zone": zone_id,
+            "observed": observation_time,
+            "min_size": MIN_CATEGORY_SIZE,
+            "share": MIN_CATEGORY_SEEN_SHARE,
+        },
+    ).all()
     session.execute(
         text(
             "update chain_product_zone z set is_available = false "
             "from chain_product p "
             "where p.id = z.chain_product_id and p.chain_id = :chain "
-            "and z.zone_id = :zone and z.is_available and z.last_seen < :observed"
+            "and z.zone_id = :zone and z.is_available and z.last_seen < :observed "
+            "and not coalesce(p.chain_category_id = any(cast(:held as bigint[])) "
+            "and z.last_seen >= :hold_from, false)"
         ),
-        {"chain": chain_id, "zone": zone_id, "observed": observation_time},
+        {
+            "chain": chain_id,
+            "zone": zone_id,
+            "observed": observation_time,
+            "held": [row.category for row in held],
+            "hold_from": observation_time - CATEGORY_HOLD,
+        },
     )
     session.execute(
         text(
@@ -793,6 +845,7 @@ def _mark_unavailable(
         ),
         {"chain": chain_id},
     )
+    return [(row.name or str(row.category), row.seen, row.available) for row in held]
 
 
 def _flyer_date(value: str | None) -> date | None:

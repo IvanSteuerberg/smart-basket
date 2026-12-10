@@ -256,6 +256,23 @@ def test_complete_run_marks_unseen_products_unavailable(db, tmp_path):
     assert active == {"100": True, "200": False}
 
 
+def test_a_category_that_loses_most_products_at_once_keeps_them_for_a_week(db, tmp_path):
+    whole = [product(f"1{i:02d}", "1.00", category="112") for i in range(20)]
+    oil = [product(f"2{i:02d}", "2.00") for i in range(12)]
+    run(db, (*CATEGORIES, *whole, *oil), T1, tmp_path)
+
+    # The oil listing broke after three products; the rest of the catalog was read whole.
+    second = run(db, (*CATEGORIES, *whole, *oil[:3]), T2, tmp_path)
+
+    assert second.status == "succeeded"
+    assert any("category Aceite de oliva: only 3 of 12" in e["error"] for e in second.errors)
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 32
+
+    # A week later the category is still short: the products unseen since then go off sale.
+    run(db, (*CATEGORIES, *whole, *oil[:3]), T1_25, tmp_path)
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 23
+
+
 def test_product_available_in_another_zone_stays_active(db, tmp_path):
     with db.engine.begin() as conn:
         second_zone = conn.execute(
