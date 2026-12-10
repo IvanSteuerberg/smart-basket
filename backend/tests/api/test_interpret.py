@@ -433,3 +433,16 @@ def test_options_of_a_vague_term_are_marked_when_they_have_shades(client, sessio
     flags = {option["category_key"]: option["exact_only"] for option in item["options"]}
     assert flags["pollo_pechuga"] is True
     assert not any(flag for key, flag in flags.items() if key != "pollo_pechuga")
+
+
+def test_a_brand_beats_the_container_word_and_an_ordinary_word_brand_is_read_after_the_product(
+    client,
+):
+    with_provider(client, FakeProvider())
+    body = client.post(
+        "/api/interpret", json={"text": "6 latas de coca-cola\nespaguetis gallo"}
+    ).json()
+    cola, pasta = body["items"]
+    assert (cola["brand"], cola["category_key"]) == ("Coca-Cola", "refresco_cola")
+    assert pasta["brand"] == "Gallo"
+    assert pasta["resolved"] is True

@@ -98,6 +98,10 @@ class GenericHit:
     length: int
 
 
+#: Words a number after them names a size or a stage of the product, not how many to buy.
+_SIZE_MARKERS = frozenset({"talla", "tallas", "numero", "n", "no", "fase", "etapa"})
+
+
 @dataclass(slots=True)
 class _Quantity:
     value: Decimal = Decimal(1)
@@ -141,6 +145,13 @@ class Preprocessor:
         self._brand_by_alias: dict[str, BrandTerm] = {}
         for alias, brand in self.brands:
             self._brand_by_alias.setdefault(alias, brand)
+        #: Brands whose bare name is an ordinary word ("Gallo", "Dia"): taken only from the words
+        #: left once the product is found ("espaguetis gallo"), never as the product itself.
+        self._bare_brands: dict[str, BrandTerm] = {}
+        for b in lexicon.brands():
+            name = self._compact(words(b.name))
+            if len(name) > 2 and name not in {self._compact(words(a)) for a in b.aliases}:
+                self._bare_brands.setdefault(name, b)
         #: The most words a brand spelling is written with, hyphens split («coca-cola» is two).
         self._brand_parts: dict[str, int] = {}
         for b in lexicon.brands():
@@ -261,6 +272,9 @@ class Preprocessor:
             pick = next((k for k, m in enumerate(matches) if m[0]), 0)
         seq = groups[pick]
         generic, span, rest_after = matches[pick]
+        if generic is None and brand is not None and brand.implies in self.generic_by_key:
+            # "6 latas de coca-cola": the brand names the product, not the container word.
+            generic = self.generic_by_key[brand.implies]
         if generic is None and qty.container:
             # "2 bolsas de basura": the container word belongs to the product.
             generic2, span2, rest2 = self._match_generic(qty.container + seq)
@@ -268,9 +282,7 @@ class Preprocessor:
             if generic2 is not None:
                 generic, span, rest_after = generic2, span2, rest2
                 qty.container = []
-        if generic is None and brand is not None and brand.implies in self.generic_by_key:
-            generic = self.generic_by_key[brand.implies]
-        elif generic is None and brand is not None and len(groups) == 1:
+        if generic is None and brand is not None and len(groups) == 1:
             # The brand swallowed the whole line ("gallo", "pastas gallo") and says nothing
             # about the product: try the generic match again with the brand tokens back in.
             generic2, span2, rest2 = self._match_generic(tokens_after_qty)
@@ -282,6 +294,8 @@ class Preprocessor:
                 brand = None
 
         attributes, rest_after = self.find_variants(rest_after)
+        if brand is None and generic is not None:
+            brand, rest_after = self._bare_brand(rest_after, seq)
         unknown, context = self._leftovers(rest_after)
         # The other alternatives are shown, not resolved: their unknown words do not block.
         texts: list[str] = []
@@ -559,6 +573,9 @@ class Preprocessor:
         after = tokens[i + 1] if i + 1 < len(tokens) else None
         if after is not None and after.key == "%":
             return False
+        if i > 0 and tokens[i - 1].key in _SIZE_MARKERS:
+            # "pañales talla 4", "leche de continuación fase 2": a size, not a count.
+            return False
         if self._in_name(tokens, i):
             return False
         if i == 0:
@@ -601,6 +618,27 @@ class Preprocessor:
                     continue
                 return brand, tokens[:i] + tokens[i + size :], window
         return None, tokens, []
+
+    def _bare_brand(
+        self, tokens: list[Token], line: Sequence[Token]
+    ) -> tuple[BrandTerm | None, list[Token]]:
+        """A brand whose bare name is an ordinary word, among the words left after the product.
+
+        After a connector the word describes the product instead: "pan del dia" is not Dia.
+        """
+        position = {id(t): k for k, t in enumerate(line)}
+        for size in (3, 2, 1):
+            for i in range(len(tokens) - size + 1):
+                window = tokens[i : i + size]
+                if any(t.kind != "word" for t in window):
+                    continue
+                at = position.get(id(window[0]))
+                if at is None or (at > 0 and line[at - 1].key in R.CONNECTORS):
+                    continue
+                brand = self._bare_brands.get(self._compact([t.key for t in window]))
+                if brand is not None:
+                    return brand, tokens[:i] + tokens[i + size :]
+        return None, tokens
 
     def generic_hits(self, tokens: Sequence[Token]) -> tuple[GenericHit, ...]:
         """Every generic term named in the tokens, with the span of the form that matched."""

@@ -149,6 +149,8 @@ def test_general_synonyms(one, text, generic):
         ("1kg de arroz", "1", "kg"),
         ("arroz 1 kilo", "1", "kg"),
         ("500 g de queso", "500", "g"),
+        ("cien gramos de jamón serrano", "100", "g"),
+        ("doscientos gramos de queso", "200", "g"),
         ("750 ml de vino", "750", "ml"),
         ("33 cl de cerveza", "330", "ml"),
         ("medio kilo de carne picada", "0.5", "kg"),
@@ -217,6 +219,7 @@ def test_number_words_inside_a_phrase_are_not_quantities(one):
         ("yogur x4", "yogur", "4", "ud"),
         ("2 l de leche", "leche", "2", "l"),
         ("huevos 12", "huevos", "12", "ud"),
+        ("pañales talla 4", "pañales", "1", "ud"),
     ],
 )
 def test_numbers_that_belong_to_the_name_are_not_quantities(one, text, expected, qty, unit):
