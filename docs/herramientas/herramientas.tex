@@ -1,0 +1,157 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{N}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Herramientas utilizadas \\ \large Recomendador de la compra (Smart Basket)}
+\author{Iván Rodríguez Steuerberg}
+\date{Documento vivo, iniciado el 10 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Cómo leer este documento}
+Inventario de todas las herramientas usadas en el proyecto y para qué sirvió cada una, como pide el apartado «Herramientas utilizadas» de la memoria. Se separan las que sirvieron para \textit{construir} el proyecto (sobre todo asistentes y modelos de IA) de las que forman parte de la \textit{aplicación}. Las versiones son las fijadas en los manifiestos del repositorio (\texttt{backend/pyproject.toml}, \texttt{web/package.json}, \texttt{compose.yaml}, \texttt{infra/db/Dockerfile}); el porqué de cada elección está en las decisiones de \texttt{knowledge/decisions/} (ADR). El último apartado resume todo para la diapositiva de la presentación.
+
+\tableofcontents
+
+\section{Asistentes y modelos de IA para construir el proyecto}
+El proyecto se ha construido con agentes de IA en papeles separados: uno diseña y decide, otro implementa, otro revisa, otro prueba sin arreglar, y para el catálogo varios juzgan y se refutan entre sí. El detalle de cada consulta de fondo está en la \textit{Memoria de prompts}, y lo que se aprendió de cada papel, en \textit{Lecciones aprendidas}.
+
+\begin{small}
+\begin{tabularx}{\textwidth}{@{}N{3.6cm}LN{2.6cm}@{}}
+\toprule
+\textbf{Herramienta} & \textbf{Para qué} & \textbf{Cuándo} \\
+\midrule
+Claude Code con Claude Opus 5.5 & Agente principal de cada sesión: diseño, decisiones, base de conocimiento, código, orquestación de los demás modelos y prueba final en navegador «encontrar, nunca arreglar». Primera fuente de la memoria de prompts. & Todo el proyecto \\
+Claude Code con Claude Fable 5.2 & Agente de sesión en parte de la iteración 21 (decisiones 0028 y 0029). & Diciembre \\
+Claude Sonnet (subagentes) & Revisor de entregas, juez y refutador en la curación del catálogo, auditor a ciegas. & I12--I21 \\
+Claude Haiku (subagentes) & Tercer modelo que mide sin haber arreglado (muestras de 300 productos) y juez de relevo. & I12, diciembre \\
+DeepSeek V4.1 Flash por OpenCode Go & Implementador principal de las entregas, juez por lotes del catálogo y segunda fuente de la memoria de prompts (con búsqueda web). & I12--I21 \\
+GLM 5.3 por OpenCode Go & Revisor de las entregas de la I17 y de una ronda de pruebas en vivo. & Noviembre \\
+Gemini 3.8 Flash, 4 Hydrogen y 4 Neon (CLI \texttt{agy}) & Implementador en las iteraciones 11 a 13, segunda fuente de la memoria de prompts (Gemini 4 Neon para decisiones de fondo desde el 2 de diciembre) y juez de relevo. & Octubre--diciembre \\
+Gemini Decision 1 & Triaje visual de capturas en las pruebas; evaluado como política del agente y descartado por seguridad. & Noviembre \\
+Muse Ember 1.1 y SubQ Savant 1.4 (gratis por OpenCode Go) & Primer juez y refutador de la segunda ronda del catálogo (pureza, gemelos y hojas duplicadas), calibrados antes sobre casos resueltos. & 10 de diciembre \\
+Ollama con Qwen3.5, Gemma 4 y Granite 4.2 & Banco de pruebas de IA local en la gráfica integrada Intel Arc 140V; ninguno cumplió la latencia en producción. & Noviembre \\
+Habilidad «entregas» de Claude Code & Reparte cada iteración en entregas pequeñas (grafo de dependencias): DeepSeek implementa, GLM revisa, Opus prueba en navegador. Lanzador \texttt{claude-run.ps1}. & I12--I20 \\
+Navegador integrado de Claude y Playwright & Pruebas de usabilidad de la web en escritorio y móvil, tema claro y oscuro. & Noviembre--diciembre \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+También se usaron como fuentes de la memoria de prompts, en septiembre, Gemini Pro y DeepSeek con razonamiento profundo.
+
+\section{Modelos de IA dentro de la aplicación}
+\begin{small}
+\begin{tabularx}{\textwidth}{@{}N{3.6cm}LN{2.6cm}@{}}
+\toprule
+\textbf{Herramienta} & \textbf{Para qué} & \textbf{Decisión} \\
+\midrule
+Gemini 3.5 Flash-Lite & Modelo del agente recomendador, del vigilante de precios y del verificador del agente de catálogo hasta diciembre; sigue disponible como alternativa. & ADR 0023, 0024, 0025 \\
+DeepSeek V4.1 Flash (API de DeepSeek) & Modelo de los agentes desde el 5 de diciembre, tras medirlo sobre los mismos escenarios congelados. & ADR 0026 \\
+Embeddings: gemini-embedding-001, después text-embedding-3-small (por OpenCode Go) & Búsqueda por significado de la ficha de cada producto (768 dimensiones). & ADR 0024, 0027 \\
+Ollama (Qwen3.5 0.8B, Gemma 4 E4B) & Modo local y de respaldo. & ADR 0005, 0023 \\
+Código propio sin marco de agentes & Preprocesador por reglas, optimizador de la cesta y arnés del agente con acciones cerradas. & ADR 0013, 0014, 0022 \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\section{La aplicación}
+
+\subsection{Backend}
+Python 3.15 con uv para entorno y empaquetado; FastAPI y Uvicorn para la API; SQLAlchemy, Alembic (migraciones escritas en SQL) y psycopg para la base de datos; Pydantic para la validación; APScheduler para los trabajos programados del worker (hora de Madrid); httpx para las peticiones a las cadenas; NumPy y RapidFuzz para los cálculos y la comparación de nombres. Pruebas con pytest y estilo con ruff (ADR 0008 y 0011).
+
+\subsection{Base de datos}
+Una sola instancia de PostgreSQL 18 con PostGIS (tiendas y distancias) y pgvector (embeddings, índice HNSW): un modelo transaccional y un esquema en estrella \texttt{bi} para el análisis, con el histórico de precios particionado por años (ADR 0003, 0007 y 0012). Es la decisión OLTP frente a OLAP central en la asignatura.
+
+\subsection{Rutas y mapas}
+Valhalla con el extracto de Castilla y León de Geofabrik calcula la matriz de tiempos a pie y en coche que usa el optimizador (ADR 0009). Las tiendas salen de OpenStreetMap por Overpass, y las direcciones se geocodifican con Nominatim a través del backend, para que la ubicación del usuario no llegue a terceros (ADR 0018).
+
+\subsection{Frontend}
+React 19 con Vite y TypeScript, Tailwind CSS para el estilo, Leaflet para los mapas y vite-plugin-pwa para que la web se instale como aplicación. Pruebas con Vitest y de extremo a extremo con Playwright (ADR 0021).
+
+\subsection{Infraestructura}
+Docker Compose levanta todo con una orden: base de datos, migraciones, API, worker, motor de rutas, web y Metabase. Caddy sirve la web y redirige la API. GitHub Actions ejecuta en cada cambio el estilo, las pruebas con migraciones, la compilación de la web y la validación de Compose.
+
+\subsection{Business Intelligence}
+Metabase lee el esquema \texttt{bi} con un usuario de solo lectura; los cuadros de mando de precios y del agente se crean por código (\texttt{scripts/metabase\_bi\_dashboards.py} y \texttt{metabase\_agent\_dashboard.py}).
+
+\subsection{Recogida de datos}
+httpx con pausas y reintentos para las cadenas con API o HTML abiertos, y Playwright con Chromium visible bajo Xvfb para las que solo responden a un navegador real (ADR 0006, 0016 y 0024). Sin resolver retos anti-bot ni rotar proxies.
+
+\section{Fuentes de datos}
+\begin{small}
+\begin{tabularx}{\textwidth}{@{}N{3.4cm}LN{2.2cm}@{}}
+\toprule
+\textbf{Cadena} & \textbf{Cómo se lee} & \textbf{Productos} \\
+\midrule
+El Corte Inglés / Supercor & Navegador real (Playwright) & 20.304 \\
+Alcampo & Agregador RadarSuper & 18.962 \\
+Gadis & API REST & 10.732 \\
+Carrefour & Agregador RadarSuper (la web bloquea con Cloudflare) & 10.222 \\
+Lupa & Navegador real con peticiones desde la propia página & 8.479 \\
+Alimerka & HTML de la tienda en línea & 7.308 \\
+Froiz & API JSON & 7.106 \\
+Dia & Navegador real & 5.438 \\
+Mercadona & API JSON pública & 4.307 \\
+Aldi & Índice público de búsqueda y API de ofertas & 2.698 \\
+Lidl & Folleto digital & 463 \\
+E.Leclerc & Folleto digital (capa de texto) & 178 \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+Cifras de la recogida completa de noviembre en León (código postal 24001; \texttt{knowledge/data/source-viability.md}). Eroski quedó fuera: no tiene tienda en León y pide registro. Además: OpenStreetMap y Overpass para las tiendas, y el extracto de Castilla y León de Geofabrik para las rutas.
+
+\section{Documentación, gestión y publicación}
+\begin{itemize}[itemsep=3pt]
+\item \textbf{Git y GitHub:} una rama por iteración, revisiones y CI.
+\item \textbf{OSF:} proyecto privado compartido con el profesor; los documentos se compilan y suben por API con \texttt{scripts/osf\_publish.py}, y el índice de la wiki se genera con \texttt{scripts/osf\_index.py}.
+\item \textbf{LaTeX con latexmk:} documento de concepto, memoria de prompts, registro de actividad, lecciones aprendidas y este documento.
+\item \textbf{Open Knowledge Format 0.3:} la base de conocimiento de \texttt{knowledge/} (visión, requisitos, arquitectura, decisiones, evaluaciones y registro de cambios).
+\item \textbf{AGENTS.md y CLAUDE.md:} instrucciones comunes para cualquier agente que trabaje en el repositorio, en cualquier ordenador.
+\item \textbf{Instantánea del catálogo:} \texttt{scripts/catalog\_snapshot.py} exporta la curación del catálogo, que vive en la base de datos y no en el repositorio.
+\item \textbf{Bóveda de secretos de PowerShell (SecretManagement):} las claves de API, fuera del repositorio.
+\end{itemize}
+
+\section{Coste conocido}
+Solo se anota lo que consta en una fuente, diciendo qué parte cubre.
+\begin{itemize}[itemsep=3pt]
+\item \textbf{Gemini (API de Google):} 29,07\,€ brutos en 28 días de noviembre (3,56\,€ netos tras un crédito), casi todo de la clasificación inicial del catálogo del 20 de noviembre (34,3 millones de tokens en un día).
+\item \textbf{DeepSeek (API):} unos 1,03\,\$ en la iteración 20. Un lote de curación del catálogo agotó el saldo el 6 de diciembre; desde entonces la API es solo para la aplicación.
+\item \textbf{Embeddings por OpenCode Go:} unos 0,24\,\$ por volver a calcular todo el catálogo.
+\item \textbf{Suscripciones:} OpenCode Go (unos 10\,€ al mes) y Claude Max, que cubren los agentes de desarrollo y los lotes de jueces.
+\item \textbf{Modelos gratuitos:} Muse Ember 1.1 y SubQ Savant 1.4 en la segunda ronda del catálogo, sin gastar cuota.
+\end{itemize}
+
+\section{Para la diapositiva}
+
+\subsection*{Todas, de un vistazo}
+\begin{description}[leftmargin=0pt, itemsep=3pt]
+\item[IA para construir:] Claude Code (Opus 5.5, Fable 5.2, Sonnet, Haiku), DeepSeek V4.1 Flash, GLM 5.3, Gemini (3.8 Flash, 4 Hydrogen, 4 Neon, Decision 1), Muse Ember, SubQ Savant, Ollama.
+\item[IA en la aplicación:] DeepSeek V4.1 Flash, Gemini 3.5 Flash-Lite, embeddings de OpenAI y Gemini, Ollama.
+\item[Aplicación:] Python, FastAPI, SQLAlchemy, PostgreSQL con PostGIS y pgvector, Valhalla, OpenStreetMap, React, Vite, TypeScript, Tailwind, Leaflet, Docker Compose, Caddy, Metabase, Playwright.
+\item[Gestión:] Git y GitHub Actions, OSF, LaTeX, Open Knowledge Format.
+\end{description}
+
+\subsection*{Las más importantes}
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Claude Code con Opus 5.5:} diseñó, decidió y orquestó el proyecto; firma la mayor parte de la base de conocimiento.
+\item \textbf{DeepSeek V4.1 Flash:} la única herramienta con los dos papeles, implementar y juzgar el catálogo por OpenCode Go y ser el modelo de los agentes de la aplicación.
+\item \textbf{PostgreSQL con PostGIS y pgvector:} una sola base para transacciones, datos espaciales, vectores y el esquema en estrella de BI.
+\item \textbf{Playwright con Chromium y Xvfb:} hizo legibles las cadenas que solo responden a un navegador real; 12 de 12 cadenas en marcha.
+\item \textbf{Valhalla con OpenStreetMap:} los tiempos de viaje que el optimizador cambia por euros.
+\item \textbf{Metabase:} los cuadros de mando de Business Intelligence sobre el esquema en estrella.
+\item \textbf{Docker Compose:} toda la aplicación con una orden, igual en cualquier ordenador.
+\end{enumerate}
+
+\end{document}

@@ -192,7 +192,8 @@
    "ambientador absorbeolores",
    "ambientador concentrado",
    "ambientador wc",
-   "ambientador de flor perfumada"
+   "ambientador de flor perfumada",
+   "ambientador para mascotas"
   ],
   "ambientador_armarios": [
    "ambientador de armario",
@@ -359,7 +360,8 @@
    "barrita de barquillo con chocolate",
    "galletas de barquillo y rellenas",
    "barquillo de chocolate",
-   "barquillo dulce"
+   "barquillo dulce",
+   "barquillos"
   ],
   "barra_pan": [
    "pan candeal",
@@ -475,6 +477,9 @@
    "bebida funcional digestiva",
    "bebida refrescante con vitaminas",
    "bebida con vitaminas y minerales"
+  ],
+  "bebida_lactea": [
+   "bebida de café"
   ],
   "bebida_lactobacilos": [
    "yogur bebible l casei"
@@ -759,7 +764,8 @@
    "limpia calzado",
    "limpiador y crema para calzado",
    "limpiacalzado",
-   "limpiador de calzado"
+   "limpiador de calzado",
+   "cuidado del calzado"
   ],
   "cambiadores_bebe": [
    "protector de cama infantil"
@@ -1010,7 +1016,8 @@
    "charcutería"
   ],
   "chicharro": [
-   "chicharro fresco"
+   "chicharro fresco",
+   "jurel fresco"
   ],
   "chicles": [
    "chicles y golosinas",
@@ -1143,6 +1150,9 @@
    "surtido de salsas",
    "salsa relish"
   ],
+  "coche_de_juguete": [
+   "vehículo de juguete"
+  ],
   "coctel_de_ron": [
    "bebida espirituosa preparada",
    "combinado de ron"
@@ -1158,7 +1168,8 @@
    "combinado"
   ],
   "coctel_sin_alcohol_2": [
-   "refresco con gas sabor cítrico"
+   "refresco con gas sabor cítrico",
+   "combinado sin alcohol"
   ],
   "coctelera_para_batidos": [
    "coctelera o mezclador"
@@ -1797,7 +1808,8 @@
    "decoración y siropes de repostería"
   ],
   "fideos_orientales_instantaneos": [
-   "ramen instantáneo"
+   "ramen instantáneo",
+   "noodles instantáneos"
   ],
   "figuras_de_juguete": [
    "figura de coleccion"
@@ -1902,7 +1914,8 @@
   ],
   "frutos_rojos": [
    "frutas del bosque",
-   "surtido de frutos rojos"
+   "surtido de frutos rojos",
+   "fruta roja"
   ],
   "frutos_secos": [
    "piñones",
@@ -2787,7 +2800,8 @@
    "dulces navideños tradicionales",
    "dulces navideños surtidos",
    "turrón variados",
-   "roscos de vino y anisados"
+   "roscos de vino y anisados",
+   "dulces navideños"
   ],
   "mantequilla": [
    "mantequilla en porciones"
@@ -3119,6 +3133,9 @@
    "aves de caza",
    "perdiz fresca"
   ],
+  "pach_eacute_o_crema_para_untar": [
+   "paté y crema de untar cárnica"
+  ],
   "paella_preparada": [
    "arroces y paellas preparados"
   ],
@@ -3165,6 +3182,9 @@
   ],
   "pan_bagel": [
    "bagels"
+  ],
+  "pan_bao_congelado": [
+   "bao congelado"
   ],
   "pan_bocadillo": [
    "panecillos y bocadillos",
@@ -3265,7 +3285,8 @@
   ],
   "pannini_congelado": [
    "pannini congelado",
-   "panini congelado"
+   "panini congelado",
+   "panini"
   ],
   "pannini_de_jamon_y_queso_congelado": [
    "pannini de jamón y queso congelado"
@@ -3497,7 +3518,8 @@
    "abadejo",
    "bacaladilla",
    "halibut fresco",
-   "rosada fresca"
+   "rosada fresca",
+   "perca fresca"
   ],
   "pescado_congelado_natural": [
    "atún y bonito congelados",
@@ -3633,7 +3655,8 @@
    "pisto de verduras"
   ],
   "pizza_calzone": [
-   "mini calzone sin gluten"
+   "mini calzone sin gluten",
+   "calzone"
   ],
   "pizza_congelada": [
    "rollitos de pizza congelados",
@@ -3989,7 +4012,8 @@
    "queso aromatizado y con hierbas"
   ],
   "queso_feta": [
-   "queso feta y salmuera"
+   "queso feta y salmuera",
+   "queso griego"
   ],
   "queso_fresco": [
    "queso fresco de burgos",
@@ -4067,7 +4091,8 @@
    "queso brie untable",
    "queso de cabra para untar",
    "crema de queso para untar",
-   "queso cremoso de vaca"
+   "queso cremoso de vaca",
+   "queso de untar"
   ],
   "queso_vegano": [
    "queso rallado vegano",
@@ -4448,7 +4473,8 @@
    "salsa sabor aguacate"
   ],
   "salsa_tikka_masala": [
-   "salsas del mundo"
+   "salsas del mundo",
+   "salsa tikka"
   ],
   "salsas_y_condimentos_asiaticos": [
    "jengibre encurtido"
@@ -4981,6 +5007,9 @@
   ],
   "tratamiento_facial": [
    "tratamiento facial en cápsulas"
+  ],
+  "tratamiento_para_ropa": [
+   "tratamiento textil"
   ],
   "tratamiento_sin_aclarado": [
    "aceite capilar",
