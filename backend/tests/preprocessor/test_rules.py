@@ -173,6 +173,10 @@ def test_general_synonyms(one, text, generic):
         ("agua mineral 6x1,5 l", "9", "l"),
         ("agua mineral 6 x 1,5 l", "9", "l"),
         ("cerveza 6 x 33 cl", "1980", "ml"),
+        ("6 latas de cerveza 33 cl", "1980", "ml"),
+        ("pack de 6 cervezas 33cl", "1980", "ml"),
+        ("2 botes de garbanzos 400 g", "800", "g"),
+        ("agua 6 botellas 1,5 l", "9", "l"),
         ("pan", "1", "ud"),
     ],
 )

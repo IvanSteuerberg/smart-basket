@@ -466,8 +466,27 @@ class Preprocessor:
                     qty.container.append(rest[0])
                 rest = rest[1:]
             qty.found = True
+            if qty.unit == "ud":
+                qty, rest = self._size_of_each(qty, rest)
             return qty, rest
         return _Quantity(), tokens
+
+    def _size_of_each(self, count: _Quantity, tokens: list[Token]) -> tuple[_Quantity, list[Token]]:
+        """A count followed by the size of each: "6 latas de cerveza 33 cl" is 6 × 33 cl.
+
+        The line then asks for the whole amount, as "cerveza 6 x 33 cl" does; the container
+        word stays with the count.
+        """
+        for i in range(len(tokens)):
+            found = self._quantity_at(tokens, i)
+            if found is None:
+                continue
+            size, end = found
+            if size.unit == "ud" or size.container or size.value <= 0:
+                continue
+            total = _Quantity(count.value * size.value, size.unit, True, count.container)
+            return total, tokens[:i] + tokens[end:]
+        return count, tokens
 
     def _quantity_at(self, tokens: list[Token], i: int) -> tuple[_Quantity, int] | None:
         key = tokens[i].key
