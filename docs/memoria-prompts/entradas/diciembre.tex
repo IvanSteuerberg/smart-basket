@@ -1,0 +1,54 @@
+\section{Registro Mensual: Diciembre 2026}
+
+\subsection{Señal de Tiempo 11: Identidad de la Ficha por Características}
+\textbf{Fecha:} 12 de diciembre de 2026 \\
+\textbf{Asistente Virtual Utilizado:} Claude Opus~5.5 (Claude Code) / Gemini~4 Neon (app web de Gemini) \\
+\textbf{Objetivo:} Contrastar con la práctica de la industria el cambio de criterio del catálogo comparable: que una ficha deje de ser el juicio de un modelo sobre «el mismo artículo» y pase a ser su hoja más los valores de las características que separan, tras medir que el agente de entrada (decisión 0034) dejaba un 3,5~\% de fichas duplicadas y un 8,7~\% de uniones erróneas, 18 de 23 por falta de un criterio escrito.
+
+\textit{Nota: Claude Opus respondió con el contexto del proyecto y búsqueda web. Gemini~4 Neon recibió el mismo prompt sin contexto, en la app web (razonamiento alto), porque la cuota de \texttt{agy} estaba agotada; su propia respuesta avisa de que esa sesión no tuvo búsqueda web, así que sus cifras y fuentes salen de su conocimiento previo. Las respuestas originales, con el prompt completo, están en \url{docs/memoria-prompts/fuentes/2026-12-12-st11-opus.md} y \url{docs/memoria-prompts/fuentes/2026-12-12-st11-gemini.md}.}
+
+\begin{tcolorbox}[colback=promptcolor, title=Prompt Introducido, colframe=blue!50!black, breakable]
+	Hoy es 12 de diciembre de 2026. No ejecutes comandos ni edites archivos. Busca en la web información actualizada a diciembre de 2026 y cita tus fuentes con URLs.
+
+	Contexto: recomendador de cestas para León que compara 12 cadenas (91.645 productos activos). Cada producto se agrupa en una «ficha» (producto canónico), «lo que escribirías en la lista sin pensar en la marca»: el sabor y la variedad separan; la marca y la línea de marca son un filtro; el tamaño, las unidades y los packs nunca separan, porque se compara por precio por kilo, litro o unidad. Taxonomía de 13 familias, 58 subfamilias y unas 3.300 hojas; 28.706 fichas.
+
+	Problema medido: un agente con LLM coloca cada producto nuevo en la ficha del mismo artículo o crea una nueva. Con 2.203 productos, una auditoría a ciegas de tres modelos confirmó un 3,5~\% de fichas nuevas duplicadas y un 8,7~\% de uniones equivocadas; de los 23 errores, 18 eran de criterio (calibre de sardinillas y mejillones, tono de un pintalabios, fragancia de una colonia, estuches de regalo, especialidades de marca). Los modelos aciertan casi siempre por separado, pero discrepan en uno de cada diez casos, y el catálogo es incoherente donde no hay regla escrita.
+
+	Diseño propuesto: (1) cada subfamilia tiene una lista corta de características con valores cerrados y «no aplica», cada una con un papel: separa fichas, filtro o se compara por precio; (2) los valores se extraen primero por reglas y luego con dos modelos por separado, se guarda lo que coincide y un tercero desempata; (3) una ficha es su hoja más los valores de lo que separa, de modo que duplicados y mezclas son hechos de los datos que se corrigen con reagrupaciones reversibles; (4) el agente de entrada busca la ficha por esos valores en lugar de juzgar; (5) una línea sin variante acepta los valores corrientes; (6) más adelante, la navegación como vistas sobre las características. Reglas del autor: el calibre es un filtro; el tono y la fragancia separan; los estuches y lotes de productos distintos separan; los packs de unidades iguales no.
+
+	Preguntas: (1) cómo definen la identidad los estándares (GS1 GPC, GS1 Web Vocabulary, schema.org, Open Food Facts, comparadores) y si encaja «ficha = hoja + valores que separan»; (2) partir de GPC o generar las listas desde los productos, cuántas características y cómo tratar «no aplica» frente a «desconocido»; (3) precisión de la extracción con LLM en 2026 y si el acuerdo de dos modelos con desempate es buena práctica; (4) si las reglas del autor coinciden con la industria y qué casos no cubren; (5) cómo migrar sin romper lo que funciona y auditarlo barato; (6) alternativas (Ditto, embeddings con agrupamiento, LLM como juez de pares); (7) si el coste es viable con modelos gratuitos y Claude Haiku~5.5 por la noche.
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=responsecolor, title=Insights de Claude Opus, colframe=gray!60!black, breakable]
+	\begin{itemize}
+		\item \textbf{El diseño coincide con los estándares:} un \textit{brick} de GS1 GPC con atributos de valores cerrados, o un \texttt{ProductGroup} de schema.org cuyo \texttt{variesBy} son justo los ejes que no separan (tamaño, unidades). GPC sirve de disciplina (atributos objetivos, excluyentes), no de base: sus atributos son de comercio, no de lista de la compra.
+		\item \textbf{«Desconocido» no es «corriente»:} es un estado temporal que bloquea cualquier fusión automática hasta resolverse; «no aplica» es un valor del esquema.
+		\item \textbf{El acuerdo de dos modelos es una señal, no una prueba:} la extracción con LLM llega a un F1 en torno a 0,91 (ExtractGPT), pero los errores de los modelos van correlacionados (nueve jueces equivalen a unos dos votos efectivos, NeurIPS 2026). Hay que medir con la $\kappa$ de Cohen sobre una muestra auditada si Ember y Savant fallan en los mismos casos.
+		\item \textbf{Casos que las reglas no cubren:} fragancia en limpieza, packs surtidos de sabores, pack con regalo y el tono «natural» de un tinte.
+		\item \textbf{Alternativas:} Ditto es entre 41 y 534 veces más rápido, pero necesita pares etiquetados y no explica sus uniones; los \textit{embeddings} sirven para buscar candidatos, no para decidir.
+	\end{itemize}
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=responsecolor, title=Insights de Gemini 4 Neon, colframe=gray!60!black, breakable]
+	\begin{itemize}
+		\item \textbf{«Ficha = hoja + valores que separan» es el patrón correcto} (una firma canónica de atributos en MDM y PIM), con dos correcciones: las hojas que ya llevan atributos en el nombre («Queso», «Queso en lonchas», «Queso gouda en lonchas») crean duplicados por diseño entre hojas hermanas, y hace falta una válvula para las especialidades compuestas (un valor «otra variedad» supervisado).
+		\item \textbf{Tres estados, no dos:} «no aplica» lo fija el esquema de la hoja; para los reclamos regulados (sin gluten, sin lactosa, integral) la ausencia es el valor corriente; para los atributos que parten el producto (tono, fragancia, cobertura del atún, tipo de leche) la ausencia es «desconocido», y un desconocido nunca comparte ficha.
+		\item \textbf{Extracción:} reglas solo de alta precisión; valores cerrados; una cita literal del nombre como evidencia de cada valor; dos modelos de familias distintas y desempate solo de la característica en conflicto, con ambas evidencias; un indicador de «subfamilia equivocada» para no forzar valores.
+		\item \textbf{Reglas del autor:} coinciden con la industria salvo el calibre de los huevos (S, M, L, XL), que se compran por unidad y debería separar. Propone un valor «surtido» para los packs de varios sabores, separar la presentación funcional (cápsulas, líquido, polvo) y las calidades reguladas (cría de los huevos, jamón ibérico), y cuidar el peso escurrido.
+		\item \textbf{Auditoría barata:} el mismo EAN en dos cadenas debe dar la misma firma; una ficha con dispersión de precio por kilo P90/P10 por encima de 3,5 casi siempre es una mezcla; muestra estratificada con un 30~\% aleatorio para cazar errores correlacionados.
+		\item \textbf{Coste:} céntimos para el lote con modelos de pago y entre 1,5 y 2~€ al mes por la noche con la API por lotes de Anthropic y caché del esquema.
+	\end{itemize}
+\end{tcolorbox}
+
+\textbf{Revisión de afirmaciones:} Gemini no buscó en la web pese a pedírselo, y lo dice. Sus rangos de F1 (90--96~\% en atributos explícitos) y la cifra de 400--900 \textit{bricks} atómicos no llevan fuente; el enlace al Real Decreto 3423/2000 es una búsqueda de Google, no el BOE; su precio de Haiku es la banda «histórica» de modelos anteriores, sin comprobar para Haiku~5.5. Las cifras de precisión que se toman son las de ExtractGPT, con fuente.
+
+\textbf{Decisión de Ingeniería / Aplicación al Proyecto:} \\
+Se mantiene el diseño de la decisión 0031, que pasa a estable con estos ajustes:
+\begin{itemize}
+	\item \textbf{Un valor desconocido nunca une ni crea una ficha compartida:} la ficha incompleta no se fusiona ni se parte hasta resolverlo.
+	\item \textbf{Cada valor extraído por un modelo lleva su evidencia,} una cita del nombre; si la cita no aparece en el nombre, el valor cuenta como desconocido. La ausencia de un reclamo (sin gluten, sin lactosa) es el valor corriente; la de una característica que parte el producto (tono, fragancia) es desconocido.
+	\item \textbf{La auditoría añade dos pruebas sin coste:} la firma igual en productos con el mismo EAN y la dispersión de precio por kilo dentro de cada ficha. Los duplicados entre hojas hermanas se señalan aparte.
+	\item \textbf{El calibre de los huevos y los casos sin regla} (fragancia en limpieza, surtidos, pack con regalo) se tratan como que separan hasta que el autor decida, porque así nunca se fusiona por error.
+\end{itemize}
+
+\vspace{0.5cm}

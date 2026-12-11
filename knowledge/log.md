@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-12
+
+* **Update** [0031](/decisions/0031-canonical-characteristics.md) to stable — Iteration 21, night of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
+  * Señal de Tiempo 11 contrasted it (Claude Opus with the project's context; Gemini 4 Neon from its web app, without it and, by its own account, without web search). Adopted: three states besides a value (no aplica, ordinary, unknown), evidence from the name for every value a model gives, unknown values never merge or split, and two free audit checks (same EAN, same values; price spread within a canonical).
+  * Open for the author: the calibre of eggs, which Gemini would separate, and the cases no rule covers; all are treated as separating meanwhile.
+  * C0 merged: migration 0025 (`characteristic`, `characteristic_value`, `product_characteristic`), the schema file `seed/data/characteristics_es.json` with its parser, validator and seeding (`smart_basket.matching.characteristics`). Applied to the live database.
+
 ## 2026-12-11
 
 * **Add** [0031](/decisions/0031-canonical-characteristics.md) (canonicals defined by the characteristics of their family), as a draft — Iteration 21, evening of 2026-12-11.

@@ -1,12 +1,12 @@
 ---
 type: Architecture Decision
 title: "0031 Canonicals defined by the characteristics of their family"
-description: A canonical becomes its leaf plus the values of the characteristics that separate articles in its family (flavour, variety, filling, diet, shade…), extracted for every product by rules and two models that must agree; duplicates and mixed canonicals are then facts of the data, the entry agent places by lookup, and a line without a variant takes the family's ordinary values. Planned and approved by the author on 2026-12-11; the Señal de Tiempo is still to do.
+description: A canonical becomes its leaf plus the values of the characteristics that separate articles in its family (flavour, variety, filling, diet, shade…), extracted for every product by rules and two models that must agree; duplicates and mixed canonicals are then facts of the data, the entry agent places by lookup, and a line without a variant takes the family's ordinary values. Planned and approved by the author on 2026-12-11 and contrasted in Señal de Tiempo 11 (2026-12-12), which added three-state values with evidence and two free audit checks.
 tags: [decision, catalog, matching, agents, taxonomy]
-status: draft
+status: stable
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-11T19:30:00+01:00
+  at: 2026-12-12T00:50:00+01:00
 sources:
   - id: adr0028
     resource: /decisions/0028-comparable-catalog-and-reversible-regroup.md
@@ -20,6 +20,15 @@ sources:
   - id: activity-log
     resource: ../../docs/registro-actividad/registro-actividad.tex
     title: Registro de actividad, 11 de diciembre de 2026
+  - id: st11
+    resource: ../../docs/memoria-prompts/entradas/diciembre.tex
+    title: Señal de Tiempo 11, identidad de la ficha por características
+  - id: st11-opus
+    resource: ../../docs/memoria-prompts/fuentes/2026-12-12-st11-opus.md
+    title: Señal 11, respuesta de Claude Opus con contexto del proyecto
+  - id: st11-gemini
+    resource: ../../docs/memoria-prompts/fuentes/2026-12-12-st11-gemini.md
+    title: Señal 11, respuesta de Gemini 4 Neon (app web, sin búsqueda web)
 ---
 # Context
 
@@ -34,7 +43,7 @@ That is not enough to reach zero duplicates and zero wrong merges:
 
 # Decision
 
-Planned with the author on 2026-12-11 and approved by them, with the five rules below. The Señal de Tiempo (the agent in the session and Gemini 4 Neon through `agy`) comes first in the work, before anything is built.
+Planned with the author on 2026-12-11 and approved by them, with the five rules below, and contrasted in Señal de Tiempo 11 (Claude Opus with the project's context, Gemini 4 Neon from its web app without it). Both sources found the design standard: a GS1 GPC brick with closed-value attributes, or a schema.org `ProductGroup` whose `variesBy` are the axes that do not separate.
 
 * **Characteristics per family.** Each of the 58 second-level families gets a short list of characteristics with closed values and «no aplica». Each characteristic has one role:
   * **separates** canonicals: flavour, variety, filling, diet (gluten-free, lactose-free, 0 %), species, preparation (raw, cooked, smoked), cut, function, audience (children, pets), shade, fragrance, sales format (single item against a gift box or a bundle of different products);
@@ -46,8 +55,11 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
   3. A fragrance separates, like a shade. «Colonia» with no fragrance takes any.
   4. Gift boxes and bundles of different products separate and get their own canonical, as the catalog already does.
   5. Packs of equal units (3 croissants, 6 beers) do not separate; they are compared per unit, the rule in force.
-* **Values for every product.** Rules first (numbers, calibres, «sin gluten», known flavours), then two free models extract the rest independently; what they agree on is kept, a disagreement goes to a third (DeepSeek through Go key 2). Each value is stored with its source and model (a new migration), so it can be checked and redone.
-* **A canonical is its leaf plus its separating values.** Two canonicals of one leaf with the same values are a duplicate by definition, and a canonical whose products differ in a separating value is mixed by definition. Both are fixed by reversible regroups (`regroup`, `undo-merge`), never by hand.
+* **Values for every product.** Rules first (numbers, calibres, «sin gluten», known flavours), then two free models extract the rest independently; what they agree on is kept, a disagreement goes to a third (DeepSeek through Go key 2). Each value is stored with its source and model (a new migration), so it can be checked and redone. From the Señal:
+  * a value has three states besides its key: «no aplica» (the schema says so), the ordinary value and «desconocido». The absence of a claim (sin gluten, sin lactosa, integral) is the ordinary value; the absence of a characteristic that partitions the product (shade, fragrance, the tuna's covering) is unknown;
+  * a model gives the words of the name that state each value; a value whose evidence is not in the name counts as unknown;
+  * an unknown value never merges or splits a canonical: it stays incomplete until resolved.
+* **A canonical is its leaf plus its separating values.** Two canonicals of one leaf with the same values are a duplicate by definition, and a canonical whose products differ in a separating value is mixed by definition. Both are fixed by reversible regroups (`regroup`, `undo-merge`), never by hand. Two free checks back the audit: products with the same EAN in two chains must have the same values, and a canonical whose price per unit spreads more than 3.5 times between its 10th and 90th percentile is looked at as possibly mixed. Leaves whose names already carry a value («Queso en lonchas» beside «Queso») can hold duplicates across siblings; they are reported apart, not merged automatically.
 * **The entry agent places by lookup.** The model chooses the leaf and extracts the item's values; the canonical is the one with those values, or a new one made with them, which cannot duplicate. This extends [0034](/decisions/0034-catalog-entry-agent.md): its record, undo, retries and guards stay. With no judgement of «same article» left, Haiku alone can run it every night through the API (about 0.001 $ per product), without Opus.
 * **A line without a variant takes the family's ordinary values** (natural, with gluten, whole…) instead of word lists, which also covers the canonicals made by regroups.
 * **Providers.** The batch work (schemas, extraction, audits) runs on free models through Go (Muse Ember to propose, SubQ Savant to refute), with DeepSeek through Go key 2 in reserve and Claude through the author's subscription only where none of them serves; the API credit stays for production.
@@ -77,6 +89,10 @@ Later, possibly in the next iteration: navigation by sections as views over char
 * Placing, merging and splitting become comparisons of stored values; an error has a cause that can be found (a wrong value, a missing characteristic) and fixed in the data.
 * The schema is the catalog's written criterion; a new chain or a new region adds products, not rules.
 * Extraction costs one pass over the catalog on free models, and one small call per new product afterwards.
+
+# Open for the author
+
+* Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
 
 # Revisit when
 
