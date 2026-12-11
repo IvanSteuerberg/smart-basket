@@ -37,6 +37,7 @@ from smart_basket.agent.catalog_absorb import (
     judge_absorb,
     verify_absorb,
 )
+from smart_basket.agent.catalog_entry import CHUNK, ENTRY_TIMEOUT_SECONDS, run_entry, undo_entry
 from smart_basket.agent.catalog_executors import (
     calibrate_thresholds,
     export_audit_sample,
@@ -83,7 +84,9 @@ from smart_basket.agent.catalog_split import (
 from smart_basket.agent.catalog_split_llm import run_segment_splits
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
+from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMProvider, provider_from_settings
+from smart_basket.llm.claude import claude_client
 from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
@@ -340,6 +343,33 @@ def build_parser() -> argparse.ArgumentParser:
     regroup_parser.add_argument(
         "--report", type=Path, default=None, help="write the regroup report"
     )
+
+    entry_parser = commands.add_parser(
+        "entry", help="place the products without a canonical in the catalog (decision 0034)"
+    )
+    entry_parser.add_argument("--chain", default=None, help="only products of this chain")
+    entry_parser.add_argument("--limit", type=int, default=None, help="at most this many")
+    entry_parser.add_argument("--workers", type=int, default=None, help="parallel decisions")
+    entry_parser.add_argument(
+        "--dry-run", action="store_true", help="decide and roll every write back"
+    )
+    entry_parser.add_argument("--report", type=Path, default=None, help="write the decisions")
+    entry_parser.add_argument("--model", default=None, help="the first model (default: settings)")
+    entry_parser.add_argument(
+        "--escalation-model", default=None, help="the stronger model (default: settings)"
+    )
+    entry_parser.add_argument(
+        "--answers",
+        type=Path,
+        default=None,
+        help="answer from this folder's answers.jsonl, not the API, and write the questions "
+        "it lacks to its pending.jsonl (batch work on the subscription)",
+    )
+
+    undo_entry_parser = commands.add_parser(
+        "undo-entry", help="reverse one catalog entry run (decision 0034)"
+    )
+    undo_entry_parser.add_argument("--run-id", required=True, help="UUID of the run to undo")
 
     undo_regroup_parser = commands.add_parser(
         "undo-regroup", help="reverse one applied regroup (I21)"
@@ -618,6 +648,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _regroup(args)
     elif args.command == "undo-regroup":
         return _undo_regroup(args)
+    elif args.command == "entry":
+        return _entry(args)
+    elif args.command == "undo-entry":
+        with session_scope() as session:
+            print(json.dumps(undo_entry(session, UUID(args.run_id))))
+        return 0
     elif args.command in ("links-check", "link", "unlink"):
         return _links(args)
     elif args.command == "classify-attributes":
@@ -1213,6 +1249,53 @@ def _refresh_regroup_centroids(session: Session, plan, created: Sequence[int]) -
     ).scalar_one_or_none()
     if model is not None:
         refresh_centroids(session, ids, model=model)
+
+
+def _entry(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    book: AnswerBook | None = None
+    if args.answers is not None:
+        book = AnswerBook(args.answers)
+        client: Any = book
+    elif not settings.anthropic_api_key:
+        print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
+        return 2
+    else:
+        install_db_usage_sink()
+        client = claude_client(settings.anthropic_api_key, ENTRY_TIMEOUT_SECONDS)
+    summary = run_entry(
+        session_scope,
+        client,
+        model=args.model or settings.catalog_entry_model,
+        escalation_model=args.escalation_model or settings.catalog_entry_escalation_model,
+        effort=settings.catalog_entry_effort,
+        workers=args.workers or settings.catalog_entry_workers,
+        chain=args.chain,
+        limit=args.limit,
+        dry_run=args.dry_run,
+        chunk=1_000_000 if book is not None else CHUNK,
+    )
+    if book is not None:
+        print(f"{book.write_missing()} questions without an answer in {args.answers}")
+    if args.report is not None:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(
+            json.dumps(
+                {
+                    "run_id": str(summary.run_id),
+                    "dry_run": args.dry_run,
+                    "message": summary.message(),
+                    "errors": summary.errors,
+                    "lines": summary.lines,
+                },
+                ensure_ascii=False,
+                indent=1,
+                default=str,
+            ),
+            encoding="utf-8",
+        )
+    print(summary.message())
+    return 0
 
 
 def _undo_regroup(args: argparse.Namespace) -> int:

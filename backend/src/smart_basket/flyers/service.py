@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import re
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
@@ -25,6 +26,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from smart_basket.agent.catalog_entry import ENTRY_VERSION, EntryAgent, EntryItem, load_index
 from smart_basket.config import Settings
 from smart_basket.db import session_scope
 from smart_basket.flyers.matcher import (
@@ -65,6 +67,7 @@ from smart_basket.ingestion.http import Fetcher
 from smart_basket.ingestion.quality import extract_dietary_tags
 from smart_basket.ingestion.sizes import product_measures
 from smart_basket.ingestion.store import FLYER_SKU
+from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import claude_client
 from smart_basket.llm.usage import install_db_usage_sink
@@ -103,6 +106,8 @@ class FlyerSummary:
     promotions: int = 0
     #: Products added to the chain from offers only other chains' products carry.
     flyer_products: int = 0
+    #: Offers no chain sells online that the catalog entry agent placed (decision 0034).
+    offers_entered: int = 0
     removed: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -110,7 +115,8 @@ class FlyerSummary:
         return (
             f"{self.flyers} flyers ({self.applying} for these stores), pages read "
             f"{self.pages_read} (kept {self.pages_kept}), offers matched {self.offers_matched}, "
-            f"unmatched {self.offers_unmatched}, skipped {self.offers_skipped} (kept "
+            f"unmatched {self.offers_unmatched}, entered {self.offers_entered}, skipped "
+            f"{self.offers_skipped} (kept "
             f"{self.offers_kept}), promotions {self.promotions}, flyer products "
             f"{self.flyer_products}, old flyers removed "
             f"{self.removed}, errors {len(self.errors)}"
@@ -404,6 +410,7 @@ class FlyerRefresher:
         self._matcher = f"{settings.flyer_model}+m{MATCHER_VERSION}"
         self._scoper = f"{settings.flyer_scope_model}+s{SCOPE_VERSION}"
         self._twins: dict[int, list[Twin]] = {}
+        self._entry: EntryAgent | None = None
         self.summary = FlyerSummary()
 
     def _twins_for(self, scope: ChainScope) -> list[Twin]:
@@ -492,7 +499,122 @@ class FlyerRefresher:
         self.summary.applying += 1
         self._read_pages(pool, scope, ref, flyer, pictures)
         self._match_offers(pool, scope, flyer, products)
+        self._enter_offers(scope, flyer)
         self._promote(scope, flyer, products)
+
+    def _entry_agent(self) -> EntryAgent:
+        if self._entry is None:
+            with self._sessions() as session:
+                index = load_index(session)
+            answers = self._settings.catalog_entry_answers
+            self._entry = EntryAgent(
+                AnswerBook(answers) if answers is not None else self._client,
+                index,
+                model=self._settings.catalog_entry_model,
+                escalation_model=self._settings.catalog_entry_escalation_model,
+                effort=self._settings.catalog_entry_effort,
+                workers=self._settings.catalog_entry_workers,
+            )
+        return self._entry
+
+    def _enter_offers(self, scope: ChainScope, flyer: StoredFlyer) -> None:
+        """Offers whose item no chain sells online, placed in the catalog by the entry agent
+        (decision 0034): in the canonical of the same item, or in a new one. Each offer is
+        tried once per agent version; the product is then made like a twin's."""
+        if not self._settings.catalog_entry_enabled:
+            return
+        marker = f"entry v{ENTRY_VERSION}:"
+        with self._sessions() as session:
+            readings = {
+                int(row.page): row.reading
+                for row in session.execute(
+                    text("select page, reading from flyer_page where flyer_id = :id"),
+                    {"id": flyer.id},
+                )
+            }
+            rows = session.execute(
+                text(
+                    "select page, position, offer, note from flyer_offer where flyer_id = :id "
+                    "and status = 'unmatched' order by page, position"
+                ),
+                {"id": flyer.id},
+            ).all()
+        items: list[EntryItem] = []
+        for row in rows:
+            if marker in (row.note or ""):
+                continue
+            if page_validity(readings.get(int(row.page)) or {}, flyer)[1] < self._today:
+                continue
+            offer = FlyerOffer.from_reading(row.offer)
+            for index, option in enumerate(offer.options):
+                price = offer.single_price(option)
+                measure = offer_measure(offer, option)
+                if price is None or measure is None:
+                    continue
+                items.append(
+                    EntryItem(
+                        chain=scope.code,
+                        name=flyer_product_name(offer, index),
+                        quantity=measure.quantity,
+                        unit=measure.unit,
+                        pack_count=measure.pack_count,
+                        price=price,
+                        flyer_ref=f"{flyer.id}:{row.page}:{row.position}:{index}",
+                    )
+                )
+        if not items:
+            return
+        agent = self._entry_agent()
+        placements = agent.decide_all(items)
+        if isinstance(agent.client, AnswerBook):
+            agent.client.write_missing(keep=True)
+        # An offer one of whose options failed is tried again whole next time.
+        failed = {
+            tuple(int(part) for part in item.flyer_ref.split(":")[1:3])
+            for item, placement in zip(items, placements, strict=True)
+            if placement is None
+        }
+        picked: dict[tuple[int, int], list[dict[str, Any]]] = defaultdict(list)
+        notes: dict[tuple[int, int], list[str]] = defaultdict(list)
+        with self._sessions() as session:
+            for placement in placements:
+                if placement is None:
+                    continue  # a model error: tried again next time
+                _flyer, page, position, index = (
+                    int(part) for part in placement.item.flyer_ref.split(":")
+                )
+                if (page, position) in failed:
+                    continue
+                canonical_id = agent.place(session, placement)
+                key = (page, position)
+                if canonical_id:
+                    picked[key].append(
+                        {"canonical_id": canonical_id, "option": index, "twin_id": 0, "name": ""}
+                    )
+                outcome = placement.answer.summary() if placement.answer else "unplaced"
+                notes[key].append(f"o{index} {outcome}: {placement.note}")
+            for key, lines in notes.items():
+                choices = picked.get(key, [])
+                session.execute(
+                    text(
+                        "update flyer_offer set status = :status, "
+                        "choices = cast(:choices as jsonb), "
+                        "note = coalesce(note, '') || :note "
+                        "where flyer_id = :id and page = :page and position = :position"
+                    ),
+                    {
+                        "status": "matched" if choices else "unmatched",
+                        "choices": json.dumps(choices),
+                        "note": f" || {marker} " + " | ".join(lines),
+                        "id": flyer.id,
+                        "page": key[0],
+                        "position": key[1],
+                    },
+                )
+                if choices:
+                    self.summary.offers_entered += 1
+        self.summary.errors.extend(f"{scope.code} entry: {error}" for error in agent.summary.errors)
+        agent.summary.errors.clear()
 
     def _picture(self, scope: ChainScope, ref: FlyerRef, number: int) -> tuple[str, bytes] | None:
         page = self._source.page(scope.code, ref.slug, number, self._today)

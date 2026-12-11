@@ -17,6 +17,7 @@ import pytest
 from alembic import command
 from sqlalchemy import Engine, create_engine, text
 
+from smart_basket.agent.catalog_entry import undo_entry
 from smart_basket.config import Settings
 from smart_basket.db import session_scope
 from smart_basket.db.migrate import alembic_config
@@ -145,8 +146,11 @@ class FakeClaude:
         centers: list[str] | None = None,
         accumulates: bool = False,
         pages: dict[str, dict[int, dict[str, Any]]] | None = None,
+        entry_leaf: int = 0,
     ) -> None:
         self.grocery = grocery
+        self.entry_leaf = entry_leaf
+        self.entry_calls = 0
         self.centers = centers or []
         self.accumulates = accumulates
         self.pages = pages or PAGES
@@ -156,10 +160,21 @@ class FakeClaude:
 
     def _create(self, **request: Any) -> SimpleNamespace:
         system = request["system"]
-        if system.startswith("Una cadena"):
+        if system.startswith("Eres el catalogador"):
+            self.entry_calls += 1
+            answer: dict[str, Any] = {
+                "decision": "nueva",
+                "ficha": 0,
+                "hoja": self.entry_leaf,
+                "nombre": "Detergente líquido",
+                "motivo": "ninguna ficha",
+            }
+        elif system.startswith("Revisas"):
+            answer = {"mismo": "si", "motivo": "el mismo"}
+        elif system.startswith("Una cadena"):
             self.twin_calls += 1
             prompt = request["messages"][0]["content"]
-            answer: dict[str, Any] = {
+            answer = {
                 "matches": [
                     {"canonical": int(line.split()[1]), "option": 0}
                     for line in prompt.splitlines()
@@ -648,6 +663,72 @@ def test_an_offer_only_other_chains_sell_adds_the_product_to_the_flyers_stores(
 
     assert (again.flyer_products, client.twin_calls) == (1, 1)
     assert [p.id for p in flyer_products(engine)] == [made.id]
+
+
+def test_an_offer_no_chain_sells_gets_a_canonical_from_the_entry_agent(
+    engine: Engine, shop: dict[str, int]
+) -> None:
+    with engine.begin() as conn:
+        leaf = int(
+            conn.execute(
+                text(
+                    "insert into category (key, name, level, base_unit) "
+                    "values ('detergente_prueba', 'Detergente', 1, 'ud') "
+                    "on conflict (key) do update set name = excluded.name returning id"
+                )
+            ).scalar_one()
+        )
+        # The canonical an earlier test run created (the chains are truncated, not it).
+        conn.execute(text("delete from canonical_product where category_id = :c"), {"c": leaf})
+    client = FakeClaude(pages=TWIN_PAGES, entry_leaf=leaf)
+
+    summary = refresher(FakeSource([REF]), client, catalog_entry_enabled=True).run(["alcampo"])
+
+    assert summary.errors == []
+    assert (summary.offers_entered, summary.flyer_products) == (1, 1)
+    # The first model and the stronger one both found no canonical of the item.
+    assert client.entry_calls == 2
+    (made,) = flyer_products(engine)
+    assert made.match_method == "flyer"
+    with engine.connect() as conn:
+        canonical = conn.execute(
+            text("select name, category_id from canonical_product where id = :id"),
+            {"id": made.canonical_id},
+        ).one()
+        entry = conn.execute(
+            text("select flyer_ref, created from catalog_entry where canonical_id = :id"),
+            {"id": made.canonical_id},
+        ).one()
+    assert (canonical.name, canonical.category_id) == ("Detergente líquido", leaf)
+    assert entry.created
+    assert entry.flyer_ref.endswith(":1:0:0")
+
+    again = refresher(FakeSource([REF]), client, catalog_entry_enabled=True).run(["alcampo"])
+
+    assert again.errors == []
+    assert client.entry_calls == 2
+    assert [p.id for p in flyer_products(engine)] == [made.id]
+
+    # Undoing the entry run unmatches the offer, and the next refresh retires its product.
+    with engine.connect() as conn:
+        run_id = conn.execute(
+            text("select run_id from catalog_entry where flyer_ref is not null")
+        ).scalar_one()
+    with session_scope(URL) as session:
+        undo_entry(session, run_id)
+    refresher(FakeSource([REF]), client, catalog_entry_enabled=True).run(["alcampo"])
+
+    assert flyer_products(engine) == []
+    with engine.connect() as conn:
+        retired = conn.execute(
+            text(
+                "select p.is_active, bool_or(z.is_available) as available from chain_product p "
+                "join chain_product_zone z on z.chain_product_id = p.id where p.id = :id "
+                "group by p.id"
+            ),
+            {"id": made.id},
+        ).one()
+    assert (retired.is_active, retired.available) == (False, False)
 
 
 def test_an_item_printed_on_two_pages_is_one_product_on_sale_over_both(

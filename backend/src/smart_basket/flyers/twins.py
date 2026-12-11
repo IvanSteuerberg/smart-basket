@@ -296,6 +296,16 @@ def _words(text: str) -> list[str]:
     ]
 
 
+def name_words(text: str) -> list[str]:
+    """The words of a name that say what it is, as the twin search compares them."""
+    return _words(text)
+
+
+def name_score(query: Sequence[str], name: Sequence[str]) -> float:
+    """How much of `query` a name holds, half a point more when both start alike."""
+    return _name_score(query, name)
+
+
 def _name_score(query: Sequence[str], name: Sequence[str]) -> float:
     """How much of the offer's name a canonical's name holds, and half a point more when both
     name the same thing first («Naranja …» and «Naranja de mesa», not «Zumo de naranja»)."""

@@ -23,6 +23,9 @@ sources:
   - id: adr0032
     resource: /decisions/0032-claude-haiku-agent-model.md
     title: 0032 Claude Haiku 5.5 as the agents' model
+  - id: adr0034
+    resource: /decisions/0034-catalog-entry-agent.md
+    title: 0034 New products enter the curated catalog through an agent
   - id: viability
     resource: /data/source-viability.md
     title: Data-source viability study
@@ -55,7 +58,7 @@ A flyer is not valid in every store of its chain. Alcampo prints, on the last pa
 # Consequences
 
 * Carrefour and Alcampo plans can include flyer offers, valid only in the stores the flyer names and only within each page's dates.
-* An offer whose item RadarSuper does not mirror reaches the plan through its twins in other chains. One that no other chain sells either (a regional brand) stays unmatched until the catalog has an entry path for new products (the feature design of decision 0031, not yet written).
+* An offer whose item RadarSuper does not mirror reaches the plan through its twins in other chains. One that no other chain sells either (a regional brand) goes to the catalog entry agent of [0034](/decisions/0034-catalog-entry-agent.md), which places it in a canonical or creates one.
 * Online-only promotions of `carrefour.es` (3x2, second unit, ChequeAhorro) stay out of reach while Cloudflare blocks the worker; the flyers carry most of them (the 3x2 flyer of 24-11 listed 830 products).
 * The app depends on RadarSuper for both chains. If it stops publishing a flyer, the chain's offers stop; the catalog run and the recommender carry on without them.
 * Matching errs on the side of no match: a doubtful product, an unnamed special variety or a product of a size the flyer does not print leaves the offer out of the chain's own products; the twin search then decides whether the item reaches the plan as a product of the flyer.

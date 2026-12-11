@@ -29,8 +29,9 @@ from smart_basket.matching.rules import Candidate, Section, decide
 from smart_basket.preprocessor import Preprocessor
 from smart_basket.vocabulary import build_lexicon, variant_terms
 
-#: Methods a run never overwrites: a human decision and the stronger EAN or embedding matches.
-PROTECTED_METHODS = ("review", "ean", "embedding", "flyer")
+#: Methods a run never overwrites: a human decision, the stronger EAN or embedding matches, a
+#: flyer's product and the entry agent's placement (decision 0034).
+PROTECTED_METHODS = ("review", "ean", "embedding", "flyer", "entry")
 
 
 @dataclass(frozen=True, slots=True)

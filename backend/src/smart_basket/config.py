@@ -52,6 +52,17 @@ class Settings(BaseSettings):
     #: el precio en tienda», but only some of them print it (Pasamanos does not).
     flyer_card_balance_chains: str = "alcampo"
     flyer_workers: int = 4
+    #: The way new products enter the curated catalog (decision 0034): a crawl's products and
+    #: the flyer items no chain sells online, placed by a model with code guards; what the
+    #: guards stop goes to the stronger model.
+    catalog_entry_enabled: bool = False
+    catalog_entry_model: str = "claude-haiku-5-5"
+    catalog_entry_escalation_model: str = "claude-opus-5-5"
+    catalog_entry_effort: Literal["low", "medium", "high"] = "high"
+    catalog_entry_workers: int = 8
+    #: A folder of saved answers (`answers.jsonl`) the entry agent answers from instead of the API,
+    #: writing the questions it lacks to its `pending.jsonl`: batch work on the subscription.
+    catalog_entry_answers: Path | None = None
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.
@@ -127,7 +138,7 @@ class Settings(BaseSettings):
         """An empty environment variable (compose always sets it) means "not configured"."""
         return None if isinstance(v, str) and not v.strip() else v
 
-    @field_validator("match_decisions_file", mode="before")
+    @field_validator("match_decisions_file", "catalog_entry_answers", mode="before")
     @classmethod
     def _empty_as_none(cls, v: Any) -> Any:
         if v is None or (isinstance(v, str) and not v.strip()):
