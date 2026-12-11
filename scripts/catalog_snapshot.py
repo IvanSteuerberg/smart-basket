@@ -100,7 +100,8 @@ def export(session: Session) -> dict[str, Any]:
             "  p.match_method, p.match_confidence "
             "from chain_product p join chain ch on ch.id = p.chain_id "
             "join canonical_product c on c.id = p.canonical_id "
-            "where c.merged_into is null"
+            # A flyer's products are made again from the flyer every night (decision 0033).
+            "where c.merged_into is null and p.match_method is distinct from 'flyer'"
         )
     ):
         products[row.canonical_id].append(
