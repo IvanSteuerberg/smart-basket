@@ -11,13 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.recommendations import get_routing_engine
-from smart_basket.config import get_settings
+from smart_basket.config import Settings, get_settings
 from smart_basket.optimizer import ENGINE_VERSION, PriorityMode, Unit
 from smart_basket.recommender import RecommendationQuery, recommend
+from smart_basket.recommender.candidates import candidate_stores
 from smart_basket.recommender.catalog import Item
 from smart_basket.routing import GeoPoint, TravelMode
 
-from .conftest import FakeRouting
+from .conftest import ORIGIN, FakeRouting, _chain_category, _chain_product, _store
 
 pytestmark = pytest.mark.db
 
@@ -404,6 +405,146 @@ def test_product_of_another_dimension_is_not_offered(world):
     assert body["total_cost"] == "0.95"
 
 
+def test_a_leaf_compares_by_the_measure_its_products_are_sold_in(world):
+    # The leaf says kilos, but its milk is sold by the litre: the line compares litres and
+    # does not fall back on the one powdered milk.
+    world.connection.execute(text("update category set base_unit = 'kg' where key = 'leche'"))
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Leche semidesnatada Hacendado"
+    assert body["total_cost"] == "0.95"
+
+
+def test_a_line_that_states_a_measure_keeps_it(world):
+    # «Leche en polvo, 900 g» asks for mass: the powder is the one product that can take it.
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche", "leche", "900", "g", accept="any")]),
+    ).json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Leche en polvo desnatada"
+
+
+def test_a_counter_product_priced_per_kilo_is_weighed_to_order(world):
+    # Minced pork at the counter, 6 €/kg: the line asks for the usual 500 g pack and pays
+    # 3 €, not the 6 € of a whole kilogram.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :carne"),
+        {"carne": world.ids["carne"]},
+    ).scalar_one()
+    _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "CA4",
+        "Carne picada de cerdo el kilo",
+        "1",
+        "kg",
+        1,
+        "6.00",
+        "6.10",
+        canonical_category=world.ids["carne"],
+    )
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("carne picada", "carne", "1", "ud")]),
+    ).json()
+    line = body["stores"][0]["lines"][0]
+    assert line["product_name"] == "Carne picada de cerdo el kilo"
+    assert (line["quantity_bought"], line["cost"]) == ("0.5", "3.00")
+
+
+def test_a_kilo_bag_outside_the_fresh_departments_stays_a_bag(world):
+    # Rice is not weighed at a counter: «Arroz redondo kilo» is a bag of one kilogram.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :arroz"),
+        {"arroz": world.ids["arroz"]},
+    ).scalar_one()
+    _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "AR9",
+        "Arroz redondo kilo",
+        "1",
+        "kg",
+        1,
+        "0.50",
+        "0.50",
+        canonical_category=world.ids["arroz"],
+    )
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("arroz redondo", "arroz", "0.5", "kg")]),
+    ).json()
+    lines = [line for store in body["stores"] for line in store["lines"]]
+    assert all(
+        line["product_name"] != "Arroz redondo kilo" or line["cost"] == "0.50" for line in lines
+    )
+
+
+def _carrefour_milk(world, price: str) -> int:
+    category = _chain_category(
+        world.connection, world.ids["chain2"], "31", "Leche", world.ids["leche"]
+    )
+    return _chain_product(
+        world.connection,
+        world.ids,
+        world.ids["leche"],
+        "C2",
+        "Leche semidesnatada Carrefour",
+        "1",
+        "l",
+        1,
+        price,
+        price,
+        chain=world.ids["chain2"],
+        chain_category=category,
+        # The same canonical as the Mercadona milk.
+        canonical_id=product_row(world, "L1")["canonical_id"],
+        zones=(world.ids["z3"],),
+    )
+
+
+def test_a_cheaper_plan_with_more_minutes_is_offered(world):
+    # The nearby Mercadona sells the milk at 0,95 € (8,5 min there and back); the Carrefour,
+    # 18 min away, at 0,40 €. «Equilibrado» keeps the nearby store and offers the other one.
+    _carrefour_milk(world, "0.40")
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert [store["chain"] for store in body["stores"]] == ["Mercadona"]
+    assert body["cheaper"] == {
+        "store_names": ["Carrefour"],
+        "total_cost": "0.40",
+        "minutes": "18",
+        "savings": "0.55",
+        "extra_minutes": "9.5",
+    }
+
+    # Asking again with «ahorro» gives that plan, with nothing more to offer.
+    taken = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings"),
+    ).json()
+    assert ([s["chain"] for s in taken["stores"]], taken["total_cost"]) == (["Carrefour"], "0.40")
+    assert taken["cheaper"] is None
+
+
+def test_a_cheaper_plan_that_saves_little_is_not_offered(world):
+    _carrefour_milk(world, "0.50")
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload([item("leche semidesnatada", "leche", "1", "ud")]),
+    ).json()
+    assert [store["chain"] for store in body["stores"]] == ["Mercadona"]
+    assert body["cheaper"] is None
+
+
 def test_counted_line_of_a_weighed_leaf_picks_by_price_per_kilo(world):
     body = world.client.post(
         "/api/recommendations",
@@ -439,6 +580,21 @@ def test_chains_filter_limits_the_candidate_stores(world):
     ).json()
     assert only_mercadona["stores"] == []
     assert only_mercadona["missing"][0]["text"] == "arroz redondo"
+
+
+def test_the_candidates_are_the_nearest_store_of_each_chain_and_zone(world):
+    ids = world.ids
+    # Two more Mercadonas of zone one, nearer than the Carrefour: they would fill a limit of
+    # three nearest stores and leave Carrefour out, although they price nothing new.
+    _store(world.connection, ids["chain"], ids["z1"], "Mercadona dos", (42.5990, -5.5672))
+    _store(world.connection, ids["chain"], ids["z1"], "Mercadona tres", (42.5992, -5.5673))
+    with Session(bind=world.connection) as session:
+        stores = candidate_stores(session, ORIGIN, TravelMode.CAR, Settings(candidate_stores=3))
+    assert [(store.name, store.zone_id) for store in stores] == [
+        ("Mercadona dos", ids["z1"]),
+        ("Mercadona Centro", ids["z2"]),
+        ("Carrefour", ids["z3"]),
+    ]
 
 
 def test_an_unknown_chain_that_leaves_no_stores_returns_422(world):
@@ -720,3 +876,76 @@ def test_route_goes_origin_store_when_not_returning(world):
         [42.5987, -5.5671],
         [42.6, -5.57],
     ]
+
+
+def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
+    columns = {"promo_price": None, "percent": None, "requires_loyalty": False, **values}
+    promotion_id = world.connection.execute(
+        text(
+            "insert into promotion (chain_id, kind, promo_price, percent, requires_loyalty, "
+            "valid, source, raw_text) select chain_id, :kind, :promo_price, :percent, "
+            ":requires_loyalty, daterange('2026-11-01', null), 'web', :label "
+            "from chain_product where id = :product returning id"
+        ),
+        {"kind": kind, "product": product_id, "label": values.get("label"), **columns},
+    ).scalar_one()
+    world.connection.execute(
+        text("insert into promotion_target (promotion_id, chain_product_id) values (:p, :c)"),
+        {"p": promotion_id, "c": product_id},
+    )
+    world.connection.execute(
+        text("insert into promotion_zone (promotion_id, zone_id) values (:p, :z)"),
+        {"p": promotion_id, "z": zone_id},
+    )
+
+
+def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world):
+    # The Carrefour milk costs 1,20 € to everyone and 0,40 € with the card.
+    milk = _carrefour_milk(world, "1.20")
+    _offer(
+        world,
+        milk,
+        world.ids["z3"],
+        "loyalty_price",
+        promo_price=Decimal("0.40"),
+        requires_loyalty=True,
+        label="Tarjeta Carrefour",
+    )
+    milk_line = [item("leche semidesnatada", "leche", "1", "ud")]
+
+    without = world.client.post(
+        "/api/recommendations", json=payload(milk_line, priority_mode="savings")
+    ).json()
+    assert ([s["chain"] for s in without["stores"]], without["total_cost"]) == (
+        ["Mercadona"],
+        "0.95",
+    )
+    assert without["card_savings"] == [
+        {"chain": "carrefour", "program": "Club Carrefour", "savings": "0.55"}
+    ]
+
+    with_card = world.client.post(
+        "/api/recommendations",
+        json=payload(milk_line, priority_mode="savings", loyalty_chains=["carrefour"]),
+    ).json()
+    assert ([s["chain"] for s in with_card["stores"]], with_card["total_cost"]) == (
+        ["Carrefour"],
+        "0.40",
+    )
+    line = with_card["stores"][0]["lines"][0]
+    assert (line["offer_kind"], line["offer"]) == ("loyalty_price", "Tarjeta Carrefour")
+    assert with_card["card_savings"] == []
+
+
+def test_a_multi_buy_that_needs_no_card_applies_to_everyone(world):
+    milk = product_row(world, "L1")
+    _offer(world, milk["id"], world.ids["z1"], "second_unit", percent=Decimal("50"))
+
+    body = world.client.post(
+        "/api/recommendations", json=payload([item("leche semidesnatada", "leche", "2", "ud")])
+    ).json()
+
+    line = body["stores"][0]["lines"][0]
+    # Two packs at 0,95 €, the second at half price.
+    assert (line["packs"], line["cost"], line["offer_kind"]) == (2, "1.43", "second_unit")
+    assert body["card_savings"] == []

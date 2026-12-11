@@ -14,6 +14,8 @@ from smart_basket.ingestion.carrefour import (
     parse_carrefour_product,
     parse_carrefour_rsc_items,
     parse_category_title,
+    parse_radarsuper_items,
+    parse_radarsuper_product,
 )
 
 INDEX_HTML = """
@@ -100,6 +102,102 @@ def test_parse_rsc_items_and_product_unit_prices():
     assert no_size.base_quantity is None
     assert has_next_page(CAT_PAGE_1_HTML, "/carrefour/c/aceite-vinagre-sal-112", 1) is True
     assert has_next_page(CAT_PAGE_2_HTML, "/carrefour/c/aceite-vinagre-sal-112", 2) is False
+
+
+CARD_PAGE_HTML = (
+    "<html><body><h1>Fruta en Carrefour</h1>"
+    '<article class="rs-tp"><div class="rs-tp-foto"><img src="/img/p/batido-pack-6-carrefour'
+    '?v=5&amp;w=480" alt=""/></div><p class="rs-tp-nombre"><a class="rs-tp-enl" '
+    'href="/carrefour/p/batido-pack-6-carrefour">Batido de fresa pack de 6 briks de 200 ml.</a>'
+    '</p><span class="rs-ud">200 ml</span><div class="rs-tp-pie">'
+    '<div class="rs-precio-bloque tarjeta"><span class="rs-precio">2,75 €</span>'
+    '<span class="rs-ud">2,29 €<!-- -->/<!-- -->L</span></div></div></article>'
+    '<article class="rs-tp"><div class="rs-tp-foto"><img src="/img/p/aguacate-peso-carrefour'
+    '?v=5&amp;w=480" alt=""/></div><p class="rs-tp-nombre"><a class="rs-tp-enl" '
+    'href="/carrefour/p/aguacate-peso-carrefour">Aguacate al peso &amp; maduro</a></p>'
+    '<div class="rs-tp-pie"><div class="rs-precio-bloque tarjeta"><span class="rs-precio">'
+    "3,89 €</span></div></div></article>"
+    '<a href="/carrefour/c/fruta-27/pagina/2">2</a></body></html>'
+)
+
+
+def test_a_page_of_product_cards_reads_as_the_rsc_items_did():
+    items = parse_radarsuper_items(CARD_PAGE_HTML, "carrefour")
+
+    assert items[0] == {
+        "key": "/carrefour/p/batido-pack-6-carrefour",
+        "url": "/carrefour/p/batido-pack-6-carrefour",
+        "name": "Batido de fresa pack de 6 briks de 200 ml.",
+        "price": "2.75",
+        "size": "200",
+        "unit": "ml",
+        "image": "/img/p/batido-pack-6-carrefour?v=5",
+        "unit_price": "2.29",
+        "unit_price_unit": "l",
+    }
+    pack = parse_carrefour_product(items[0], category_code="fruta-27")
+    assert pack is not None
+    assert (pack.base_quantity, pack.base_unit, pack.pack_count) == (Decimal("0.2"), "l", 6)
+    assert pack.image_url == "https://radarsuper.com/img/p/batido-pack-6-carrefour?v=5"
+    # A card without a size keeps its name and price; the name says the rest.
+    assert items[1]["name"] == "Aguacate al peso & maduro"
+    assert "size" not in items[1]
+    assert has_next_page(CARD_PAGE_HTML, "/carrefour/c/fruta-27", 1) is True
+
+
+def test_a_card_without_size_takes_its_weight_from_the_price_per_kilo():
+    card = (
+        '<article class="rs-tp"><span class="rs-sello barato">Oferta</span><p class="rs-tp-nombre">'
+        '<a class="rs-tp-enl" href="/alcampo/p/chuleta-pavo-ajillo-peso-alcampo">AUCHAN Chuleta '
+        'de pavo al ajillo al peso Producto Alcampo.</a></p><div class="rs-tp-pie">'
+        '<div class="rs-precio-bloque tarjeta"><span class="rs-precio">4,48 €</span>'
+        '<span class="rs-ud">8,95 €<!-- -->/<!-- -->kg</span></div></div></article>'
+    )
+    loose = (
+        card.replace("chuleta-pavo-ajillo-peso", "naranja-peso")
+        .replace(
+            "AUCHAN Chuleta de pavo al ajillo al peso Producto Alcampo.", "Naranja de mesa al peso."
+        )
+        .replace("4,48 €</span>", "1,69 €</span>")
+        .replace("8,95 €", "1,69 €")
+    )
+    sized = card.replace("al peso Producto", "500 g Producto").replace(
+        "4,48 €</span>", "4,47 €</span>"
+    )
+    tray, oranges, named = (
+        parse_radarsuper_product(
+            parse_radarsuper_items(html, "alcampo")[0],
+            category_code="aves-38",
+            chain_slug="alcampo",
+        )
+        for html in (card, loose, sized)
+    )
+
+    # «Al peso» is a tray of about half a kilo, not a kilo at 4.48 €.
+    assert (tray.base_quantity, tray.base_unit, tray.pack_count) == (Decimal("0.5006"), "kg", 1)
+    assert tray.price_per_unit == Decimal("8.9493")
+    assert (oranges.base_quantity, oranges.base_unit) == (Decimal("1.0000"), "kg")
+    # A size in the name that agrees with the price per kilo stays as it is.
+    assert (named.base_quantity, named.base_unit) == (Decimal("0.5"), "kg")
+
+
+def test_a_card_with_only_the_last_known_price_is_not_current():
+    stale = CARD_PAGE_HTML.replace(
+        "3,89 €</span></div></div></article>",
+        '3,89 €</span></div></div><span class="rs-tp-fecha">Último precio conocido, a '
+        "<!-- -->1 dic 2026</span></article>",
+    )
+    items = parse_radarsuper_items(stale, "carrefour")
+
+    assert "stale" not in items[0]
+    assert items[1]["stale"] is True
+    current = parse_carrefour_product(items[0], category_code="fruta-27")
+    old = parse_carrefour_product(items[1], category_code="fruta-27")
+    assert current is not None
+    assert current.price_is_current
+    assert old is not None
+    assert not old.price_is_current
+    assert old.price == Decimal("3.89")
 
 
 def test_carrefour_adapter_crawls_paginated_categories():

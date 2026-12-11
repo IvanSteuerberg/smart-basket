@@ -9,7 +9,8 @@ export type PreferenceKind =
   | "chain_exclude"
   | "dietary_rule"
   | "seasonal_rule"
-  | "any_brand";
+  | "any_brand"
+  | "loyalty_card";
 
 export interface Preference {
   id: string;
@@ -59,6 +60,7 @@ const PREFERENCE_KINDS: PreferenceKind[] = [
   "dietary_rule",
   "seasonal_rule",
   "any_brand",
+  "loyalty_card",
 ];
 const EVENT_ACTIONS: ChoiceEvent["action"][] = ["accepted", "replaced", "removed", "pinned"];
 

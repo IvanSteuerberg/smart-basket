@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from decimal import Decimal
+from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -21,7 +21,15 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
-from smart_basket.optimizer.models import BaseUnit, Line, LinePreferences, Product, Unit
+from smart_basket.ingestion.sizes import sold_by_the_kilo
+from smart_basket.optimizer.models import (
+    UNIT_TO_BASE,
+    BaseUnit,
+    Line,
+    LinePreferences,
+    Product,
+    Unit,
+)
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.text import same_word, words
 from smart_basket.seed import DEFAULT_DATA_DIR
@@ -33,6 +41,9 @@ Accept = Literal["exact", "equivalent", "any"]
 #: Measured dimension of each base unit. A product measured by mass cannot satisfy a line
 #: measured by volume or the other way round; counted lines accept weighed products (bread by kg).
 _DIMENSIONS = {"kg": "mass", "g": "mass", "l": "volume", "ml": "volume"}
+#: Departments sold at a counter or loose, where a product priced per kilo is weighed to order.
+#: Elsewhere a name ending in «kilo» is a one-kilogram bag (legumes, pet food).
+_FRESH_ROOTS = ("carne", "charcuteria_quesos", "fruta_verdura", "pescado_marisco")
 #: General Spanish variants shipped with the seed; their forms tell "integral" from "tiburón".
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 
@@ -159,7 +170,10 @@ class _RowIndex:
             if canonical is None:
                 continue
             by_canonical.setdefault(canonical, []).append(row)
-            for ancestor in row["ancestor_ids"] or []:
+            # A canonical listed under a sibling leaf too (decision 0030) is a candidate of the
+            # generic lines of that leaf and of the categories above it, once per category.
+            linked = row.get("link_ancestor_ids") or []
+            for ancestor in dict.fromkeys([*(row["ancestor_ids"] or []), *linked]):
                 by_ancestor.setdefault(ancestor, []).append(row)
         self.by_ancestor = {key: tuple(value) for key, value in by_ancestor.items()}
         self.by_canonical = {key: tuple(value) for key, value in by_canonical.items()}
@@ -319,6 +333,11 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
+    if item.brand:
+        # The brand narrows first: the plain canonicals are chosen among its own products, or
+        # a brand sold only in flavours ("bombones lindor") would lose to other brands' plain ones.
+        brand_terms = brands.terms(item.brand)
+        item_rows = [row for row in item_rows if matches_brand(row["name"], brand_terms)]
     requested = _requested_variants(item)
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)
@@ -345,16 +364,30 @@ def _generic_entry(
             for canonical_id, keys in groups.items()
             if all(_is_plain(key) for key in keys)
         }
-        if not chosen_ids:
+        if not _ordinary_shelf(item_rows, chosen_ids):
             chosen_ids = set(groups)
+        item_rows = _without_other_equivalences(
+            [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+        )
     item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
     # Variants that do not change the canonical still filter products by name.
     name_variants = [key for key in requested if not terms[key].canonical]
     item_rows = _with_variant_names(item_rows, name_variants)
     # Words beyond the category (and the variants) narrow the canonicals the same way.
-    item_rows = _with_line_words(item_rows, _content_words(item, category, brands))
+    item_rows = _with_line_words(item_rows, _content_words(item, category, brands), brands)
     canonical_id = -(index + 1)
-    chosen = _candidates(item_rows, item, brands, category.base_unit, canonical_id)
+    chosen = _candidates(item_rows, item, brands, None, canonical_id)
+    measure = _line_measure(item, category.base_unit, chosen)
+    if measure is not None:
+        chosen = [
+            (row, product)
+            for row, product in chosen
+            if _DIMENSIONS.get(product.base_unit.value) in (None, _DIMENSIONS[measure])
+        ]
+    # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
+    usual = category.default_quantity if measure in (None, category.base_unit) else None
+    default_quantity = _default_quantity(item, usual, measure, chosen)
+    chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
     line = Line(
         line_id=str(index),
@@ -362,7 +395,9 @@ def _generic_entry(
         quantity=item.quantity,
         unit=item.unit,
         preferences=LinePreferences(private_label_ok=item.private_label_ok),
-        default_quantity=_default_quantity(item, category, chosen),
+        default_quantity=default_quantity,
+        # Without a usual quantity of the leaf, the one above is the median pack on sale.
+        default_is_pack=usual is None,
     )
     return CatalogEntry(
         index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
@@ -487,8 +522,11 @@ def _product_rows(
 ) -> list[Mapping[str, Any]]:
     """Active products with a current price in each zone, with their canonical category.
 
-    Only the products under `category_ids` (descendants through the closure), of the
-    `canonical_ids` or with one of the `product_ids`.
+    Only the products under `category_ids` (descendants through the closure, or a leaf their
+    canonical is linked to), of the `canonical_ids` or with one of the `product_ids`.
+    `ancestor_ids` are the categories above the product's own; `link_ancestor_ids` those above
+    the leaves its canonical is linked to (decision 0030), which only widen the generic lines:
+    a promotion on a category still reaches the products of its own subtree alone.
     """
     if not zone_ids or not (category_ids or canonical_ids or product_ids):
         return []
@@ -503,12 +541,13 @@ def _product_rows(
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
-                           cp.canonical_id, canon.variant_key,
+                           cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            coalesce(canon.category_id, cc.category_id) as category_id,
-                           pc.zone_id, pc.price
+                           pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from chain_product cp
                     left join canonical_product canon on canon.id = cp.canonical_id
                     left join chain_category cc on cc.id = cp.chain_category_id
+                    left join flyer_product fp on fp.chain_product_id = cp.id
                     join chain_product_zone cpz
                       on cpz.chain_product_id = cp.id and cpz.is_available
                     join price_current pc
@@ -518,6 +557,11 @@ def _product_rows(
                       and (
                           coalesce(canon.category_id, cc.category_id)
                               in (select descendant_id from wanted)
+                          or cp.canonical_id in (
+                              select link.canonical_id from canonical_category_link link
+                              where link.accepted
+                                and link.category_id in (select descendant_id from wanted)
+                          )
                           or cp.canonical_id = any(cast(:canonical_ids as bigint[]))
                           or cp.id = any(cast(:product_ids as bigint[]))
                       )
@@ -527,13 +571,28 @@ def _product_rows(
                     from category_closure
                     where descendant_id in (select category_id from matched)
                     group by descendant_id
+                ),
+                link_ancestors as (
+                    select link.canonical_id,
+                           array_agg(distinct closure.ancestor_id) as ancestor_ids
+                    from canonical_category_link link
+                    join category_closure closure on closure.descendant_id = link.category_id
+                    where link.accepted
+                      and link.canonical_id in (select canonical_id from matched)
+                    group by link.canonical_id
                 )
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
-                       m.canonical_id, m.variant_key, m.zone_id, m.price,
-                       coalesce(anc.ancestor_ids, '{}') as ancestor_ids
+                       m.canonical_id, m.variant_key, m.canonical_name, m.zone_id, m.price,
+                       m.only_store_ids,
+                       coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
+                       coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
+                       coalesce(anc.ancestor_ids && array(
+                           select id from category where key = any(:fresh_roots)
+                       ), false) as fresh
                 from matched m
                 left join ancestors anc on anc.descendant_id = m.category_id
+                left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
                 order by m.product_id, m.zone_id
                 """
             ).bindparams(bindparam("zones", expanding=True)),
@@ -542,6 +601,7 @@ def _product_rows(
                 "category_ids": sorted(category_ids),
                 "canonical_ids": sorted(canonical_ids),
                 "product_ids": sorted(product_ids),
+                "fresh_roots": list(_FRESH_ROOTS),
             },
         ).mappings()
     )
@@ -571,33 +631,112 @@ def _product(
         pack_count=row["pack_count"],
         is_private_label=brands.is_private_label(row["chain_id"], row["name"]),
         category_ids=frozenset(ancestors),
+        store_ids=(
+            frozenset(int(store) for store in row["only_store_ids"])
+            if row.get("only_store_ids") is not None
+            else None
+        ),
     )
+
+
+def _line_measure(
+    item: Item,
+    category_unit: str | None,
+    rows: Sequence[tuple[Mapping[str, Any], Product]],
+) -> str | None:
+    """The measure a generic line compares its products by: `kg`, `l`, or None for any.
+
+    A line that states a measure (`500 g`, `1 l`) keeps it. Otherwise a leaf sold by weight or
+    volume takes the measure most chains sell its products in (then the one most products use,
+    then its own): sauces, ice creams or soy sauce come in grams at some chains and millilitres
+    at others, and the leaf's unit must not leave a line without the products on sale. A leaf
+    counted in units mixes nothing and keeps every product, as the optimizer picks per store.
+    """
+    if item.unit is not Unit.UD:
+        return "kg" if _DIMENSIONS[item.unit.value] == "mass" else "l"
+    if category_unit not in ("kg", "l"):
+        return None
+    chains: dict[str, set[int]] = {"kg": set(), "l": set()}
+    products: dict[str, set[int]] = {"kg": set(), "l": set()}
+    for row, product in rows:
+        dimension = _DIMENSIONS.get(product.base_unit.value)
+        if dimension is None:
+            continue
+        measure = "kg" if dimension == "mass" else "l"
+        chains[measure].add(row["chain_id"])
+        products[measure].add(row["product_id"])
+    return max(
+        ("kg", "l"),
+        key=lambda m: (len(chains[m]), len(products[m]), m == category_unit),
+    )
+
+
+def _requested(item: Item, measure: str | None, default: Decimal | None) -> Decimal | None:
+    """The quantity of the line in its measure: the one asked, or units of the usual one."""
+    if measure not in (BaseUnit.KG.value, BaseUnit.L.value):
+        return None
+    if item.unit is Unit.UD:
+        return item.quantity * default if default is not None else None
+    base, factor = UNIT_TO_BASE[item.unit]
+    return item.quantity * factor if base.value == measure else None
+
+
+def _weighed_to_order(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], requested: Decimal | None
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """Products sold loose by the kilo, as the amount the line asks for.
+
+    A counter or loose product of the fresh departments priced per kilogram (`"Pechuga de
+    pollo el kilo"`, `"Pepino kg"`) is not a one-kilogram pack: the shopper asks for the weight
+    the line needs and pays it at the price per kilo. It enters the line as a pack of exactly
+    that weight, so 630 g of breast at 7,25 €/kg costs 4,57 €, not the 7,25 € of a whole kilo.
+    """
+    if requested is None or requested <= 0:
+        return list(rows)
+    weight = requested.quantize(Decimal("0.001"))
+    out = []
+    for row, product in rows:
+        if (
+            row.get("fresh")
+            and product.base_unit is BaseUnit.KG
+            and product.net_quantity == 1
+            and sold_by_the_kilo(row["name"])
+        ):
+            price = (product.price * weight).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            product = replace(product, price=price, base_quantity=weight, pack_count=1)
+        out.append((row, product))
+    return out
 
 
 def _default_quantity(
     item: Item,
-    category: CategoryInfo,
+    usual: Decimal | None,
+    measure: str | None,
     rows: Sequence[tuple[Mapping[str, Any], Product]],
 ) -> Decimal | None:
     """The leaf's usual quantity, or the median pack for a counted line of a weighed leaf.
 
     A line without a quantity ("atún") counts units of a product sold by kg or l: the packs on
-    sale give the usual purchase, and the optimizer takes the lowest price per kilo within the
-    normal band around it (decision 0010). A pack is what the shopper takes from the shelf:
-    three tins of 80 g are one pack of 240 g, so the tin alone is not the usual purchase.
-    Products sized only by count say nothing about the weight and are left out.
+    sale give the usual purchase, and the optimizer takes the pack with the lowest price per
+    kilo within the normal band around it (decision 0010), one pack per unit asked and never
+    two in its place, unless they are loose pieces of half the usual quantity or less.
+    A pack is what the shopper takes from the shelf: three tins of 80 g are one pack of
+    240 g, so the tin alone is not the usual purchase.
+    Products sized only by count say nothing about the weight and are left out, and so are the
+    ones sold loose by the kilo (`"Pepino kg"`, `"Plátano de Canarias kilo"`): their kilogram is
+    the unit of the price, not a pack, unless nothing else on sale says what the usual pack is.
     """
-    if category.default_quantity is not None:
-        return category.default_quantity
-    if item.unit is not Unit.UD or category.base_unit not in (BaseUnit.KG.value, BaseUnit.L.value):
+    if usual is not None:
+        return usual
+    if item.unit is not Unit.UD or measure not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
-    sizes = sorted(
-        {
-            row["product_id"]: product.net_quantity
-            for row, product in rows
-            if product.base_unit.value == category.base_unit
-        }.values()
-    )
+    weighed = {
+        row["product_id"]: (product.net_quantity, sold_by_the_kilo(row["name"]))
+        for row, product in rows
+        if product.base_unit.value == measure
+    }
+    packed = [size for size, loose in weighed.values() if not loose]
+    sizes = sorted(packed or [size for size, _ in weighed.values()])
     if not sizes:
         return None
     # The lower median is one of the sizes actually on sale when the count is even.
@@ -629,11 +768,20 @@ def _with_variant_names(
     return kept
 
 
-def _content_words(item: Item, category: CategoryInfo, brands: Brands) -> tuple[str, ...]:
-    """What the line says beyond its category, its variants and its brand.
+#: A line word after it asks for the product without that thing ("pan de molde sin corteza").
+_WITHOUT = "sin"
+#: The same word after it names the opposite product ("pan de molde con corteza").
+_WITH = "con"
+
+
+def _content_words(
+    item: Item, category: CategoryInfo, brands: Brands
+) -> tuple[tuple[str, ...], ...]:
+    """What the line says beyond its category, its variants and its brand, as word forms.
 
     Short words, numbers, units, connectors and the words already handled by the category
     name, the variant filter or the brand filter cannot narrow the products of the category.
+    A word after «sin» is kept with it ("sin corteza"): alone it would also pick «con corteza».
     """
     excluded = set(words(category.name))
     excluded.update(R.CONNECTORS)
@@ -646,36 +794,147 @@ def _content_words(item: Item, category: CategoryInfo, brands: Brands) -> tuple[
     if item.brand:
         for brand_term in brands.terms(item.brand):
             excluded.update(words(brand_term))
-    content: list[str] = []
-    for word in words(item.text):
+    content: list[tuple[str, ...]] = []
+    line_words = words(item.text)
+    for index, word in enumerate(line_words):
+        if word == _WITHOUT:
+            continue
         if len(word) < 3 or any(char.isdigit() for char in word):
             continue
         if not any(char.isalpha() for char in word):
             continue
         if any(same_word(word, excluded_word) for excluded_word in excluded):
             continue
-        content.append(word)
+        negated = index > 0 and line_words[index - 1] == _WITHOUT
+        content.append((_WITHOUT, word) if negated else (word,))
     return tuple(content)
 
 
 def _with_line_words(
-    rows: Sequence[Mapping[str, Any]], content_words: Sequence[str]
+    rows: Sequence[Mapping[str, Any]],
+    content_words: Sequence[tuple[str, ...]],
+    brands: Brands,
 ) -> list[Mapping[str, Any]]:
     """Keep the products whose name contains a line word, when only some of them do.
 
     A word no product or every product names narrows nothing, so a line never loses its
-    candidates to a word that is not on the shelf ("yogur grande").
+    candidates to a word that is not on the shelf ("yogur grande"). The words of a product's
+    brand are not on the shelf either: «Casa Grande de Xanceda» says nothing about the size.
+    A line asking for a product without something ("sin corteza") that no product states
+    still leaves out the ones that state they have it ("con corteza").
     """
+    if not content_words:
+        return list(rows)
+    described: dict[str, tuple[str, ...]] = {}
+
+    def description(name: str) -> tuple[str, ...]:
+        if name not in described:
+            brand = brands.brand_for(name)
+            brand_words = set(words(brand)) if brand else set()
+            described[name] = tuple(word for word in words(name) if word not in brand_words)
+        return described[name]
+
     kept = list(rows)
-    for word in content_words:
-        matching = [row for row in kept if _contains_form(words(row["name"]), (word,))]
+    for form in content_words:
+        matching = [row for row in kept if _contains_form(description(row["name"]), form)]
+        if not matching and form[0] == _WITHOUT:
+            opposite = (_WITH, *form[1:])
+            matching = [
+                row for row in kept if not _contains_form(description(row["name"]), opposite)
+            ]
         if matching and len(matching) < len(kept):
             kept = matching
     return kept
 
 
+#: Prefix of the token a unit split adds to a card's variant key ("formato:peso",
+#: "formato:volumen", "formato:unidades"): how the product is measured, not a variant of it.
+FORMAT_MARKER = "formato:"
+
+
+def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> bool:
+    """Whether the plain canonicals are the ordinary product of the shelf a bare line sees.
+
+    They are when they hold at least as many products as any single canonical with a variant.
+    In a leaf where nearly everything carries one (petit suisse comes in flavours, apples in
+    varieties), the few plain products are not what a shopper means by the bare name, and
+    taking only them would make the line pay for one odd product, or leave out every chain
+    that does not sell it: the line then takes the whole shelf. Counting products, not
+    canonicals, keeps a leaf's many small variants from outvoting its main product.
+    """
+    if not plain_ids:
+        return False
+    products = {row["product_id"]: row["canonical_id"] for row in rows}
+    per_canonical: dict[int, int] = {}
+    for canonical_id in products.values():
+        per_canonical[canonical_id] = per_canonical.get(canonical_id, 0) + 1
+    plain = sum(n for canonical_id, n in per_canonical.items() if canonical_id in plain_ids)
+    largest_variant = max(
+        (n for canonical_id, n in per_canonical.items() if canonical_id not in plain_ids),
+        default=0,
+    )
+    return plain >= largest_variant
+
+
+def _without_other_equivalences(
+    rows: Sequence[Mapping[str, Any]], groups: Mapping[int, frozenset[str]]
+) -> list[Mapping[str, Any]]:
+    """The rows a bare line takes, without the products of a minority equivalence.
+
+    A variant that changes what the product is (sin lactosa, descafeinado, integral, en
+    tomate), stated in the canonical's key or in its name, keeps its products out of a line
+    that did not ask for it, even under a canonical keyed as plain ("Atún en salsa de tomate").
+    It distinguishes only when it is a minority of the shelf: cocoa powder is mostly sugar-free
+    and tiger-nut milk lactose-free, and there it is what the product is.
+    """
+    marks: dict[int, frozenset[str]] = {}
+    products: dict[int, frozenset[str]] = {}
+    for row in rows:
+        canonical_id = row["canonical_id"]
+        if canonical_id not in marks:
+            marks[canonical_id] = _equivalence_marks(
+                groups.get(canonical_id, frozenset()), row.get("canonical_name")
+            )
+        products.setdefault(row["product_id"], marks[canonical_id])
+    counts: dict[str, int] = {}
+    for keys in products.values():
+        for key in keys:
+            counts[key] = counts.get(key, 0) + 1
+    minority = {key for key, n in counts.items() if 2 * n < len(products)}
+    if not minority:
+        return list(rows)
+    kept = [row for row in rows if not marks[row["canonical_id"]] & minority]
+    return kept or list(rows)
+
+
+def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> frozenset[str]:
+    """The variants changing equivalence that a canonical carries in its key or states in its
+    name (canonical names are curated, unlike chain product names, where "sin gluten" is often
+    only a label)."""
+    terms = _term_by_key()
+    marks = {
+        key
+        for key in keys
+        if (term := terms.get(key)) is not None and term.canonical and not term.plain
+    }
+    if canonical_name:
+        name_words = words(canonical_name)
+        marks.update(
+            term.key
+            for term in _variant_terms()
+            if term.canonical and not term.plain and _contains_any(name_words, term.forms)
+        )
+    return frozenset(marks)
+
+
 def _is_plain(key: str) -> bool:
-    """Whether a canonical variant key is accepted by a line that requests no variant."""
+    """Whether a canonical variant key is accepted by a line that requests no variant.
+
+    The format token of a unit split («formato:volumen») says how the product is measured,
+    not what it is: the line's measure chooses among formats.
+    """
+    if key.startswith(FORMAT_MARKER):
+        return True
     term = _term_by_key().get(key)
     return term is not None and term.plain
 

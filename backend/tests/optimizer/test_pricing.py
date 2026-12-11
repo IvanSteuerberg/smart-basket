@@ -44,6 +44,19 @@ def test_second_unit_half_price_with_odd_quantities(units, expected):
     assert cost([promo(1, PromotionKind.SECOND_UNIT, 1, percent=D(50))], units).cost == D(expected)
 
 
+@pytest.mark.parametrize(
+    ("units", "expected"),
+    [(2, None), (3, "2.85"), (5, "4.85"), (6, "5.70"), (7, "6.70")],
+)
+def test_third_unit_at_a_discount_groups_by_three(units, expected):
+    line = cost([promo(1, PromotionKind.SECOND_UNIT, 1, percent=D(15), buy_n=3)], units)
+    if expected is None:
+        assert line.promotion is None
+        assert line.cost == D("2.00")
+    else:
+        assert line.cost == D(expected)
+
+
 def test_second_unit_free_is_two_for_one():
     assert cost([promo(1, PromotionKind.SECOND_UNIT, 1, percent=D(100))], 3).cost == D("2.00")
 

@@ -27,6 +27,7 @@ from smart_basket.agent.catalog_merge import (
     MergeVerdict,
     apply_merge,
     drops_model_classified_tokens,
+    follow_merges,
     judge_candidates,
     judged_candidates,
     plan_key_merges,
@@ -819,3 +820,21 @@ def test_judge_rejects_a_batch_whose_call_fails(db: World) -> None:
 
     assert [verdict.same_product for verdict in verdicts] == [False]
     assert verdicts[0].reason.startswith("model error")
+
+
+def test_products_back_on_sale_on_a_retired_canonical_follow_its_merges(db):
+    live = add_canonical(db, "Lejía")
+    middle = add_canonical(db, "Lejía normal", merged_into=live)
+    first = add_canonical(db, "Lejía clásica", merged_into=middle)
+    back = add_product(db, "b1", "Lejía clásica 2 l", canonical_id=first)
+    gone = add_product(db, "b2", "Lejía clásica 4 l", canonical_id=first)
+    db.session.execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": gone}
+    )
+
+    assert follow_merges(db.session) == 1
+
+    rows = product_rows(db.session, [back, gone])
+    assert rows[back].canonical_id == live
+    assert rows[gone].canonical_id == first
+    assert follow_merges(db.session) == 0

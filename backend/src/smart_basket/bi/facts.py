@@ -143,7 +143,7 @@ _DEPTH = """
 case p.kind
     when 'percent_off' then p.percent
     when 'coupon' then p.percent
-    when 'second_unit' then p.percent / 2
+    when 'second_unit' then p.percent / coalesce(p.buy_n, 2)
     when 'nxm' then (p.buy_n - p.pay_m)::numeric / p.buy_n * 100
     when 'promo_price' then
         case when p.reference_price > 0

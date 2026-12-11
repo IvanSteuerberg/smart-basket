@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.products import _CHAIN_ZONE
 from smart_basket.db.engine import get_session
+from smart_basket.loyalty import LOYALTY_PROGRAMS
 
 router = APIRouter(tags=["catalog"])
 
@@ -58,6 +59,8 @@ class ChainSummary(BaseModel):
     store_count: int
     product_count: int
     last_price_at: datetime | None
+    #: The chain's card or app whose member prices the plan applies once marked; None without.
+    loyalty_program: str | None = None
 
 
 class ChainsResponse(BaseModel):
@@ -76,6 +79,7 @@ def chains(session: SessionDep) -> ChainsResponse:
                 store_count=row["store_count"],
                 product_count=row["product_count"],
                 last_price_at=row["last_price_at"],
+                loyalty_program=LOYALTY_PROGRAMS.get(row["code"]),
             )
             for row in rows
         ]

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CARDS_NOTICE,
   IMPORT_ERROR,
   IMPORT_OK,
   isOutsideRect,
@@ -52,6 +53,47 @@ describe("PreferencesDialog", () => {
     expect(PREFERENCES_DIETARY_NOTICE).toBe(
       "Comprueba siempre la etiqueta del fabricante. El filtro se basa en el nombre publicado por el supermercado.",
     );
+  });
+
+  it("lists the cards of the chains that have one, ticked as the profile says", () => {
+    const html = renderToStaticMarkup(
+      <PreferencesDialog
+        open={false}
+        onClose={() => undefined}
+        dietaryRules={[]}
+        onToggleDietaryRule={() => undefined}
+        cardChains={[
+          {
+            code: "dia",
+            name: "Dia",
+            store_count: 3,
+            product_count: 100,
+            last_price_at: null,
+            loyalty_program: "Club Dia",
+          },
+          {
+            code: "lidl",
+            name: "Lidl",
+            store_count: 2,
+            product_count: 50,
+            last_price_at: null,
+            loyalty_program: "Lidl Plus",
+          },
+        ]}
+        loyaltyCards={["lidl"]}
+        onToggleLoyaltyCard={() => undefined}
+        onExportProfile={() => undefined}
+        onImportProfile={() => undefined}
+      />,
+    );
+    expect(html).toContain("Mis tarjetas");
+    expect(html).toContain("Club Dia (Dia)");
+    expect(html).toContain(CARDS_NOTICE);
+    const boxes = html.match(/<input type="checkbox"[^>]*>/g) ?? [];
+    // Two dietary rules, then Club Dia unticked and Lidl Plus ticked.
+    expect(boxes.slice(2).map((box) => box.includes("checked"))).toEqual([false, true]);
+    // Without chains that have a card, there is no section.
+    expect(render()).not.toContain("Mis tarjetas");
   });
 
   it("has export and import buttons for the browser data", () => {

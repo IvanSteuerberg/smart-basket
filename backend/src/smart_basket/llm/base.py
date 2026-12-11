@@ -52,6 +52,7 @@ class LLMProvider(Protocol):
 
 def provider_from_settings(settings: Settings) -> LLMProvider | None:
     """The configured provider, or None in rules-only mode (`LLM_PROVIDER=none`, FR-41)."""
+    from smart_basket.llm.claude import AnthropicProvider
     from smart_basket.llm.deepseek import DeepSeekProvider
     from smart_basket.llm.gemini import GeminiProvider
     from smart_basket.llm.ollama import OllamaProvider
@@ -75,5 +76,14 @@ def provider_from_settings(settings: Settings) -> LLMProvider | None:
             raise LLMError("LLM_PROVIDER=deepseek needs DEEPSEEK_API_KEY")
         return DeepSeekProvider(
             settings.deepseek_api_key, settings.deepseek_model, timeout=settings.llm_timeout_seconds
+        )
+    if settings.llm_provider == "anthropic":
+        if not settings.anthropic_api_key:
+            raise LLMError("LLM_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
+        return AnthropicProvider(
+            settings.anthropic_api_key,
+            settings.anthropic_model,
+            timeout=settings.llm_timeout_seconds,
+            effort=settings.anthropic_effort,
         )
     return None

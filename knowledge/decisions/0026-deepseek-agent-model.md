@@ -3,7 +3,8 @@ type: Architecture Decision
 title: "0026 DeepSeek V4.1 Flash as the agents' model"
 description: The recommender agent, the price watcher and the LLM provider switch from Gemini 3.5 Flash-Lite to DeepSeek V4.1 Flash (`deepseek-flash`) through DeepSeek's own API, after it met every pre-registered target on the same frozen scenarios; Gemini stays as an alternative behind the same settings.
 tags: [decision, agents, llm, cost, watcher]
-status: draft
+status: deprecated
+superseded_by: /decisions/0032-claude-haiku-agent-model.md
 generated:
   by: claude-code/claude-opus-5-5
   at: 2026-12-05T20:45:00+01:00
@@ -30,6 +31,8 @@ sources:
     resource: https://opencode.ai/docs/go/
     title: OpenCode Go documentation
 ---
+> The configured model moves to Claude Haiku 5.5 in [0032](/decisions/0032-claude-haiku-agent-model.md) (2026-12-10); DeepSeek stays available behind the same settings.
+
 # Context
 
 [0023](/decisions/0023-recommender-agent-model.md) and [0025](/decisions/0025-price-watcher-agent.md) selected `gemini-3.5-flash-lite` for the recommender agent and the price watcher. The author's Gemini credits ran out on 2026-12-05 after internal testing (about $30 gross in November, mostly the one-off classification of the full catalog), and without a model both agents fall back to their rule policies every day. The author already uses DeepSeek V4.1 Flash through OpenCode Go to implement the project, but Go is meant for coding-agent traffic and its text models are not for an application backend, so the app cannot call it there. DeepSeek's own API serves the same model (`deepseek-flash`, DeepSeek-V4.1-Flash-1017) pay-as-you-go: $0.15 / $0.60 per million input / output tokens off-peak and twice that at peak (December 2026), against $0.30 / $2.50 for Flash-Lite.

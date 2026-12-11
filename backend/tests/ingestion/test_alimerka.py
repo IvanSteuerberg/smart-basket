@@ -58,6 +58,45 @@ def test_parse_alimerka_grid_extracts_price_brand_and_size():
     assert p.url == "https://www.alimerkaonline.es/10032140.html"
 
 
+SALE_AND_MULTIBUY_GRID = """
+<div data-pid="10018604">
+  <div class="badges-container"><p class="badge-sale"></p></div>
+  <div class="pdp-link"><a class="link" href="/10018604.html">ALCOHOL 96&deg; 250 ML.</a></div>
+  <div class="price"><span class="d-flex flex-column">
+    <span class="strike-through list font-size-reduced">
+      <span class="value" content="0.85"><span class="sr-only">Price reduced from</span>
+      0,85 &euro;<span class="sr-only">to</span></span>
+    </span>
+    <span class="sales">
+      <span class="value" content="0.75">0,75 &euro;
+    </span>
+  </span></div>
+</div>
+<div data-pid="10005694">
+  <div class="badges-container"><div class="tile-promotions mb-3">
+    <p class="tile-promo-callout">
+      <span class="font-size-reduced">2&ordf; UD</span><span class="font-size-max">50%</span>
+    </p>
+  </div></div>
+  <div class="pdp-link"><a class="link" href="/10005694.html">GEL DE DUCHA 600 ML.</a></div>
+  <div class="price"><span class="d-flex flex-column">
+    <span class="strike-through list font-size-reduced"><br></span>
+    <span class="sales"><span class="value" content="2.75">2,75 &euro;</span>
+  </span></div>
+</div>
+"""
+
+
+def test_parse_alimerka_grid_sells_at_the_sale_price_and_reads_the_multi_buy():
+    sale, gel = parse_alimerka_grid(SALE_AND_MULTIBUY_GRID, category_code="x")
+
+    assert (sale.price, sale.regular_price, sale.offers) == (Decimal("0.75"), Decimal("0.85"), ())
+    assert (gel.price, gel.regular_price) == (Decimal("2.75"), None)
+    assert [(o.kind, o.percent, o.label) for o in gel.offers] == [
+        ("second_unit", Decimal("50"), "2ª UD 50%")
+    ]
+
+
 def test_alimerka_adapter_crawls_and_deduplicates():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -73,6 +112,32 @@ def test_alimerka_adapter_crawls_and_deduplicates():
     result = collect(adapter, "24001")
     assert result.status == "succeeded"
     assert [p.sku for p in result.products] == ["10032140"]
+
+
+def test_an_ad_banner_in_a_full_page_does_not_end_the_category():
+    banner = (
+        '<div data-pid="756046"><div class="banner-container"><a href="#">Puleva</a></div></div>'
+    )
+    page_1 = _tile("1", "LECHE 1 L.", "0.99", None) + banner
+    page_2 = _tile("2", "CAFE 250 G.", "2.49", None)
+    pages = {"0": page_1, "2": page_2}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "Stores-FindByZipcode" in url:
+            return httpx.Response(200, json={"action": "Stores-FindByZipcode"})
+        if url == "https://www.alimerkaonline.es/":
+            return httpx.Response(200, text=SAMPLE_HOME.replace("10102", "x"))
+        if "Search-UpdateGrid" in url:
+            return httpx.Response(200, text=pages.get(request.url.params["start"], ""))
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = AlimerkaAdapter(client=client, delay=0, page_size=2)
+    result = collect(adapter, "24001")
+
+    # The first page holds two tiles but one product: the second page is still read.
+    assert [p.sku for p in result.products] == ["1", "2"]
 
 
 def _tile(sku: str, name: str, price: str, unit_price: str | None) -> str:

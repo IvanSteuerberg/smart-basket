@@ -77,6 +77,8 @@ class RecommendationRequest(BaseModel):
     return_to_origin: bool = True
     degraded: bool = False
     chains: list[str] | None = None
+    #: Chain codes whose card or app the shopper holds («Mis tarjetas»).
+    loyalty_chains: list[str] | None = None
 
 
 def get_routing_engine() -> Iterator[RoutingEngine]:
@@ -122,6 +124,7 @@ def create_recommendation(
         return_to_origin=request.return_to_origin,
         degraded=request.degraded,
         chains=tuple(request.chains or ()),
+        loyalty_chains=tuple(request.loyalty_chains or ()),
         payload=request.model_dump(mode="json"),
     )
     try:

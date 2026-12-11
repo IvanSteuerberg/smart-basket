@@ -126,6 +126,17 @@ NUMBER_WORDS: dict[str, Decimal] = {
     "quince": Decimal(15),
     "veinte": Decimal(20),
     "treinta": Decimal(30),
+    "cuarenta": Decimal(40),
+    "cincuenta": Decimal(50),
+    "cien": Decimal(100),
+    "doscientos": Decimal(200),
+    "doscientas": Decimal(200),
+    "trescientos": Decimal(300),
+    "trescientas": Decimal(300),
+    "cuatrocientos": Decimal(400),
+    "cuatrocientas": Decimal(400),
+    "quinientos": Decimal(500),
+    "quinientas": Decimal(500),
 }
 
 #: Fractions used before a unit: "medio kilo", "un cuarto de kilo", "tres cuartos de litro".
@@ -248,7 +259,6 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("spaghetti",): ("espaguetis",),
     ("spaghettis",): ("espaguetis",),
     ("espagueti",): ("espaguetis",),
-    ("ketchup",): ("tomate", "ketchup"),
     ("patatas", "chips"): ("patatas", "fritas"),
     ("papel", "de", "wc"): ("papel", "higienico"),
     ("papel", "wc"): ("papel", "higienico"),

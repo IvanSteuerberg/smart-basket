@@ -271,6 +271,8 @@ export interface RecommendationRequest {
   degraded: boolean;
   /** Chain codes to shop in ("Comprar solo en..."); absent or empty means every chain. */
   chains?: string[] | null;
+  /** Chain codes whose card or app the shopper holds («Mis tarjetas»): their prices apply. */
+  loyalty_chains?: string[] | null;
 }
 
 export interface BasketLine {
@@ -287,6 +289,10 @@ export interface BasketLine {
   packs: number;
   quantity_bought: Decimal;
   cost: Decimal;
+  /** The offer the cost includes beyond the shelf price («loyalty_price», «second_unit»…). */
+  offer_kind?: string | null;
+  /** How that offer reads: the card («Club Dia») or the multi-buy («2ª UD AL 50% DTO.»). */
+  offer?: string | null;
 }
 
 export interface BasketStore {
@@ -334,6 +340,26 @@ export interface Recommendation {
   reference_cost?: Decimal | null;
   /** Amount saved against that single-store basket (FR-17/FR-29); null when absent. */
   savings?: Decimal | null;
+  /** A cheaper plan with more minutes (the «ahorro» priority), for the shopper to choose. */
+  cheaper?: CheaperPlan | null;
+  /** Cards the shopper has not marked that would make this list cheaper, best first. */
+  card_savings?: CardSaving[];
+}
+
+/** What the plan would save with a chain's card or app. */
+export interface CardSaving {
+  chain: string;
+  program: string;
+  savings: Decimal;
+}
+
+/** Asking again with the «ahorro» priority gives this plan. */
+export interface CheaperPlan {
+  store_names: string[];
+  total_cost: Decimal;
+  minutes: Decimal;
+  savings: Decimal;
+  extra_minutes: Decimal;
 }
 
 export interface FlexSavings {
@@ -437,6 +463,8 @@ export interface ActiveChain {
   store_count: number;
   product_count: number;
   last_price_at: string | null;
+  /** The chain's card or app whose member prices apply once marked; null without one. */
+  loyalty_program?: string | null;
 }
 
 export interface ChainsResponse {

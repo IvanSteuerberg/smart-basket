@@ -19,7 +19,11 @@ from rapidfuzz import fuzz
 from sqlalchemy import Row, bindparam, text
 from sqlalchemy.orm import Session
 
-from smart_basket.api.lexicon_cache import preprocessor_for, search_forms_for
+from smart_basket.api.lexicon_cache import (
+    hidden_categories_for,
+    preprocessor_for,
+    search_forms_for,
+)
 from smart_basket.api.products import _unit_price
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
@@ -45,7 +49,8 @@ GEOCODING_ERROR = "No se ha podido buscar la dirección. Prueba a marcar el punt
 _CATEGORIES_SQL = text(
     "select c.id, c.key, c.name, c.parent_id, c.level, c.base_unit, c.forms, c.is_vague,"
     "  c.exact_only,"
-    "  coalesce(p.products, 0) as products, coalesce(l.listed, 0) as listed"
+    "  coalesce(p.products, 0) as products, coalesce(l.listed, 0) as listed,"
+    "  h.category_id is not null as held"
     " from category c"
     " left join ("
     "   select cc.ancestor_id as category_id, count(distinct cp.id) as products"
@@ -57,17 +62,33 @@ _CATEGORIES_SQL = text(
     "   group by cc.ancestor_id"
     " ) p on p.category_id = c.id"
     # What the catalog lists under a category: a product lives in the leaf of its canonical,
-    # else in the one its chain category maps to (the effective category of `products.py`).
+    # else in the one its chain category maps to (the effective category of `products.py`), and
+    # is also listed under the leaves its canonical is linked to (decision 0030); a product
+    # counts once under a category it reaches both ways.
     " left join ("
-    "   select cc.ancestor_id as category_id, count(*) as listed"
-    "   from chain_product cp"
-    "   left join canonical_product canon on canon.id = cp.canonical_id"
-    "   left join chain_category ccat on ccat.id = cp.chain_category_id"
-    "   join category_closure cc"
-    "     on cc.descendant_id = coalesce(canon.category_id, ccat.category_id)"
-    "   where cp.is_active"
+    "   select cc.ancestor_id as category_id, count(distinct placed.id) as listed"
+    "   from ("
+    "     select cp.id, coalesce(canon.category_id, ccat.category_id) as category_id"
+    "     from chain_product cp"
+    "     left join canonical_product canon on canon.id = cp.canonical_id"
+    "     left join chain_category ccat on ccat.id = cp.chain_category_id"
+    "     where cp.is_active"
+    "     union all"
+    "     select cp.id, link.category_id"
+    "     from chain_product cp"
+    "     join canonical_category_link link"
+    "       on link.canonical_id = cp.canonical_id and link.accepted"
+    "     where cp.is_active"
+    "   ) placed"
+    "   join category_closure cc on cc.descendant_id = placed.category_id"
     "   group by cc.ancestor_id"
     " ) l on l.category_id = c.id"
+    # Held: a canonical lived under it at some time, so the catalog under it has been ingested.
+    " left join ("
+    "   select distinct cc.ancestor_id as category_id"
+    "   from category_closure cc"
+    "   join canonical_product held on held.category_id = cc.descendant_id"
+    " ) h on h.category_id = c.id"
     " order by c.name, c.key"
 )
 
@@ -202,14 +223,21 @@ def _match_tier(query: str, forms: Sequence[str]) -> int:
 @router.get("/search", response_model=SearchResponse)
 def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     """Categories whose forms or name resemble `q`: exact and prefix matches first, then
-    leaves before groups and by name."""
+    leaves before groups and by name. A category a regroup or a merge emptied, or one never
+    filled, is left out: nothing would be found under it (`hidden_category_ids`). So is one that
+    held canonicals and lists nothing on sale today, its own or linked: it comes back with its
+    products. A category that never held a canonical stays, so a catalog not yet ingested is
+    still searchable, and so does a vague node («Pollo»): what it offers is its options."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
     rows = _category_rows(session)
     by_id = {row.id: row for row in rows}
     with_children = {row.parent_id for row in rows}
     folded = search_forms_for(session)
+    hidden = hidden_categories_for(session)
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
+        if row.id in hidden or (row.held and not row.listed and not row.is_vague):
+            continue
         forms = folded.get(row.id, (fold(row.name),))
         score = max(fuzz.WRatio(query, form) for form in forms if form)
         if score >= SEARCH_MIN_SCORE:
@@ -302,6 +330,17 @@ def _category_key(preprocessor: Preprocessor, item: str) -> str | None:
     return items[0].generic_key if items else None
 
 
+def _llm_quantity(item: dict[str, Any], line: PreprocessedItem | None) -> tuple[Any, Any]:
+    """The quantity and unit of a model's item; a line that wrote none keeps 1 ud.
+
+    The model is told to answer 1 ud when the line gives no quantity, but it may still invent
+    one («Pollo» came back as 1 kg), which would buy more than the usual pack.
+    """
+    if line is not None and not line.quantity_stated:
+        return 1, "ud"
+    return item.get("quantity", 1), item.get("unit", "ud")
+
+
 def _source_items(
     result: PreprocessResult, interpretation: Interpretation
 ) -> list[tuple[PreprocessedItem | None, int]]:
@@ -331,18 +370,22 @@ def _interpreted_item(
     exact_only: bool,
     image_url: str | None,
     options: Sequence[OptionOut],
+    line_item: PreprocessedItem | None = None,
 ) -> InterpretedItem:
     text = str(item.get("item", ""))
     term = preprocessor.generic_by_key.get(key) if key is not None else None
+    quantity, unit = (
+        (source.quantity, source.unit) if source is not None else _llm_quantity(item, line_item)
+    )
     return InterpretedItem(
         line=line,
         text=source.raw if source is not None else text,
         item=text,
-        quantity=_quantity_text(source.quantity if source is not None else item.get("quantity", 1)),
-        unit=source.unit if source is not None else item.get("unit", "ud"),
+        quantity=_quantity_text(quantity),
+        unit=unit,
         category_key=key,
         category_name=term.name if term is not None else None,
-        brand=source.brand if source is not None else item.get("brand"),
+        brand=source.brand if source is not None else _llm_brand(preprocessor, item.get("brand")),
         alternatives=list(source.alternatives) if source is not None else [],
         resolved=(source.resolved if source is not None else True) and not vague and not exact_only,
         needs_llm=source.needs_llm if source is not None else False,
@@ -351,6 +394,17 @@ def _interpreted_item(
         image_url=image_url,
         options=list(options),
     )
+
+
+def _llm_brand(preprocessor: Preprocessor, brand: Any) -> str | None:
+    """A brand answered by the model, kept only when the lexicon knows it, in its spelling.
+
+    An unknown brand would leave the line without products: «Petisuis (yogur)» came back as
+    «yogur» of brand «Petisuis».
+    """
+    if not isinstance(brand, str) or not brand.strip():
+        return None
+    return preprocessor.known_brand(brand)
 
 
 def _exact_only_keys(session: Session, keys: set[str]) -> set[str]:
@@ -404,7 +458,12 @@ def _child_counts(session: Session, parent_ids: Sequence[int]) -> dict[int, list
 
 
 def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]]:
-    """Cheapest priced product per category (and descendants): unit price, photo and base unit."""
+    """Cheapest priced product per category (and descendants): unit price, photo and base unit.
+
+    Prices per kilo, per litre and per unit do not compare: the cheapest is taken among the
+    products in the unit most chains sell the category in (then the one most products use,
+    then the category's own), and that unit labels the price, as on a canonical's card.
+    """
     if not keys:
         return {}
     rows = session.execute(
@@ -412,8 +471,8 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
             """
             select opt.key as option_key, opt.name as option_name,
                    opt.base_unit as option_base_unit,
-                   cp.id as product_id, cp.name, cp.base_quantity, cp.base_unit,
-                   cp.image_url, pc.price
+                   cp.id as product_id, cp.chain_id, cp.name, cp.base_quantity, cp.base_unit,
+                   cp.pack_count, cp.image_url, pc.price
             from category opt
             join category_closure cl on cl.ancestor_id = opt.id
             join (
@@ -433,26 +492,43 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
-    best: dict[str, dict[str, Any]] = {}
+    priced: dict[str, list[tuple[Row, str]]] = defaultdict(list)
     for row in rows:
-        price = _unit_price(row["price"], row["base_quantity"], row["base_unit"])
-        if price is None:
-            continue
-        candidate = {
-            "price": Decimal(price),
-            "product_id": row["product_id"],
-            "image_url": row["image_url"],
-            "base_unit": row["option_base_unit"] or row["base_unit"],
-            "name": row["option_name"],
-            "from_unit_price": price,
-        }
-        current = best.get(row["option_key"])
-        if current is None or (candidate["price"], candidate["product_id"]) < (
-            current["price"],
-            current["product_id"],
-        ):
-            best[row["option_key"]] = candidate
+        price = _unit_price(row["price"], row["base_quantity"], row["base_unit"], row["pack_count"])
+        if price is not None and row["base_unit"] is not None:
+            priced[row["option_key"]].append((row, price))
+    best: dict[str, dict[str, Any]] = {}
+    for key, options in priced.items():
+        unit = _prevailing_unit(options)
+        for row, price in options:
+            if row["base_unit"] != unit:
+                continue
+            candidate = {
+                "price": Decimal(price),
+                "product_id": row["product_id"],
+                "image_url": row["image_url"],
+                "base_unit": unit,
+                "name": row["option_name"],
+                "from_unit_price": price,
+            }
+            current = best.get(key)
+            if current is None or (candidate["price"], candidate["product_id"]) < (
+                current["price"],
+                current["product_id"],
+            ):
+                best[key] = candidate
     return best
+
+
+def _prevailing_unit(options: Sequence[tuple[Row, str]]) -> str:
+    """The unit most chains sell these products in, then most products, then the category's."""
+    chains: dict[str, set[int]] = defaultdict(set)
+    products: dict[str, set[int]] = defaultdict(set)
+    for row, _ in options:
+        chains[row["base_unit"]].add(row["chain_id"])
+        products[row["base_unit"]].add(row["product_id"])
+    own = options[0][0]["option_base_unit"]
+    return max(chains, key=lambda unit: (len(chains[unit]), len(products[unit]), unit == own, unit))
 
 
 def _category_options(session: Session, keys: set[str]) -> dict[str, list[OptionOut]]:
@@ -535,6 +611,7 @@ def interpret(
     # The cheapest priced product of each line's category gives its photo, as for options.
     prices = _option_prices(session, {key for key in keys if key is not None})
     images = {key: price["image_url"] for key, price in prices.items()}
+    by_line = {item.line: item for item in result.items}
     items = [
         _interpreted_item(
             preprocessor,
@@ -546,6 +623,7 @@ def interpret(
             key in exact_only_keys,
             images.get(key),
             options.get(key, ()),
+            by_line.get(line),
         )
         for item, key, (source, line) in zip(interpretation.items, keys, sources, strict=True)
     ]

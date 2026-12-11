@@ -13,6 +13,7 @@ All prices and quantities stay `Decimal` (decision 0016).
 from __future__ import annotations
 
 import contextlib
+import html as html_lib
 import json
 import re
 import time
@@ -29,6 +30,11 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.carrefour_offers import (
+    CarrefourOffers,
+    OfferIndex,
+    PlaywrightCarrefourTransport,
+)
 from smart_basket.ingestion.dia import parse_dia_size
 
 BASE_URL = "https://radarsuper.com"
@@ -43,6 +49,23 @@ MIN_LEAF_CATEGORY_ID = 27
 MAX_PAGES_PER_CATEGORY = 60
 
 _RSC_ITEM_RE = re.compile(r'\\?"item\\?":(\{[^\}]+?\})')
+# Since December 2026 the category pages render each product as an HTML card instead.
+_CARD_RE = re.compile(r'<article class="rs-tp">(.*?)</article>', re.DOTALL)
+_CARD_LINK_RE = re.compile(r'<a class="rs-tp-enl" href="([^"]+)">(.*?)</a>', re.DOTALL)
+_CARD_SIZE_RE = re.compile(r'</p>\s*<span class="rs-ud">([^<]*)</span>')
+_CARD_PRICE_RE = re.compile(r'<span class="rs-precio">([^<]*)</span>')
+# The price per kilo or litre the chain prints next to the price («8,95 €/kg»).
+_CARD_UNIT_PRICE_RE = re.compile(
+    r'<span class="rs-precio">[^<]*</span>\s*<span class="rs-ud">((?:[^<]|<!-- -->)*)</span>'
+)
+_UNIT_PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)\s*€\s*/\s*(kg|l)\b", re.IGNORECASE)
+_CARD_IMG_RE = re.compile(r'<img src="([^"]+)"')
+# A card whose price RadarSuper no longer sees says so under it; the price is not current.
+_CARD_STALE_RE = re.compile(
+    r'<span class="rs-tp-fecha">[^<]*(?:<!-- -->)?\s*[ÚúUu]ltimo precio conocido', re.IGNORECASE
+)
+_SIZE_TEXT_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([^\d\s]+)\s*$")
+_PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)")
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -99,6 +122,65 @@ def parse_radarsuper_rsc_items(html: str, chain_slug: str) -> list[dict[str, Any
         seen_keys.add(key)
         items.append(obj)
     return items
+
+
+def parse_radarsuper_card_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
+    """Extract product dicts, shaped as the RSC items, from the product cards of a page.
+
+    A card holds the product link and name, its size («2 L», «500 g»), its price and its photo;
+    the photo keeps its version but not the width the card asks for, as the RSC items did.
+    """
+    prefix = f"/{chain_slug}/p/"
+    items: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for card in _CARD_RE.findall(html):
+        link = _CARD_LINK_RE.search(card)
+        price = _CARD_PRICE_RE.search(card)
+        if link is None or price is None:
+            continue
+        key = html_lib.unescape(link.group(1)).strip()
+        if not key.startswith(prefix) or key in seen_keys:
+            continue
+        amount = _PRICE_TEXT_RE.search(html_lib.unescape(price.group(1)))
+        if amount is None:
+            continue
+        seen_keys.add(key)
+        item: dict[str, Any] = {
+            "key": key,
+            "url": key,
+            "name": html_lib.unescape(_TAG_RE.sub("", link.group(2))),
+            "price": amount.group(1).replace(".", "").replace(",", "."),
+        }
+        size = _CARD_SIZE_RE.search(card)
+        size_text = _SIZE_TEXT_RE.match(html_lib.unescape(size.group(1))) if size else None
+        if size_text is not None:
+            item["size"] = size_text.group(1).replace(",", ".")
+            item["unit"] = size_text.group(2)
+        image = _CARD_IMG_RE.search(card)
+        if image is not None:
+            item["image"] = re.sub(r"&w=\d+$", "", html_lib.unescape(image.group(1)))
+        unit_price = _CARD_UNIT_PRICE_RE.search(card)
+        per = (
+            _UNIT_PRICE_TEXT_RE.search(
+                html_lib.unescape(unit_price.group(1).replace("<!-- -->", ""))
+            )
+            if unit_price
+            else None
+        )
+        if per is not None:
+            item["unit_price"] = per.group(1).replace(".", "").replace(",", ".")
+            item["unit_price_unit"] = per.group(2).lower()
+        if _CARD_STALE_RE.search(card):
+            item["stale"] = True
+        items.append(item)
+    return items
+
+
+def parse_radarsuper_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
+    """The products of a category page: its RSC items, or its product cards."""
+    return parse_radarsuper_rsc_items(html, chain_slug) or parse_radarsuper_card_items(
+        html, chain_slug
+    )
 
 
 def parse_carrefour_rsc_items(html: str) -> list[dict[str, Any]]:
@@ -184,6 +266,14 @@ def parse_radarsuper_product(
         return None
 
     base_unit, unit_qty, pack_count = _normalize_size(raw.get("size"), raw.get("unit"), name)
+    weighed = _weighed_size(raw, price)
+    if weighed is not None and raw.get("size") is None:
+        # No size on the card, so the name's guess («al peso» as 1 kg) gives way to the weight
+        # the printed price per kilo or litre implies, unless they agree.
+        unit, quantity = weighed
+        stated = unit_qty * pack_count if unit_qty is not None else None
+        if base_unit != unit or stated is None or abs(stated - quantity) > quantity * WEIGHED_SLACK:
+            base_unit, unit_qty, pack_count = unit, quantity, 1
     unit_price: Decimal | None = None
     if unit_qty is not None and unit_qty * pack_count > 0:
         unit_price = (price / (unit_qty * pack_count)).quantize(
@@ -207,7 +297,27 @@ def parse_radarsuper_product(
         price=price,
         price_per_unit=unit_price,
         image_url=image_url,
+        price_is_current=not raw.get("stale"),
     )
+
+
+#: How far a size may be from the weight the printed price per kilo implies and still agree.
+WEIGHED_SLACK = Decimal("0.05")
+
+
+def _weighed_size(raw: Mapping[str, Any], price: Decimal) -> tuple[str, Decimal] | None:
+    """`(unit, quantity)` that the card's price per kilo or litre implies for `price`."""
+    per, unit = raw.get("unit_price"), raw.get("unit_price_unit")
+    if per is None or unit not in ("kg", "l"):
+        return None
+    try:
+        per_unit = Decimal(str(per))
+    except InvalidOperation:
+        return None
+    if per_unit <= 0:
+        return None
+    quantity = (price / per_unit).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
+    return (str(unit), quantity) if quantity > 0 else None
 
 
 def parse_carrefour_product(
@@ -306,7 +416,7 @@ class RadarSuperAdapter:
                     cat_name = parse_category_title(html, cat_code)
                     yield CategoryObservation(code=cat_code, name=cat_name, parent_code=None)
                     cat_emitted = True
-                raw_items = parse_radarsuper_rsc_items(html, self.chain_slug)
+                raw_items = parse_radarsuper_items(html, self.chain_slug)
                 if not raw_items:
                     break
                 for raw_item in raw_items:
@@ -322,9 +432,53 @@ class RadarSuperAdapter:
 
 
 class CarrefourAdapter(RadarSuperAdapter):
-    """Plain-HTTP adapter for Carrefour Spain via RadarSuper's public category pages."""
+    """Carrefour Spain via RadarSuper's public category pages, with carrefour.es offers.
+
+    The catalog and shelf prices come from RadarSuper over plain HTTP. Before it, the
+    promotion listings of carrefour.es are read through `CarrefourOffers` (a browser session,
+    see `carrefour_offers`) and their offers are attached to the products of the same name and
+    price. Without a browser, or when Carrefour challenges it, the catalog is crawled alone.
+    """
 
     chain_code = "carrefour"
     chain_slug = "carrefour"
     zone_kind = "salepoint"
     default_zone = "0000GV"
+
+    def __init__(
+        self,
+        *,
+        delay: float = 0.5,
+        max_categories: int | None = None,
+        client: httpx.Client | None = None,
+        offers: CarrefourOffers | None = None,
+    ) -> None:
+        super().__init__(delay=delay, max_categories=max_categories, client=client)
+        if offers is None and client is None:
+            offers = CarrefourOffers(PlaywrightCarrefourTransport(delay_seconds=delay))
+        self._offers = offers
+        self.offer_index: OfferIndex | None = None
+
+    def close(self) -> None:
+        if self._offers is not None:
+            self._offers.close()
+
+    def crawl(
+        self, zone: str | None = None, *, max_categories: int | None = None
+    ) -> Iterator[Observation]:
+        index = OfferIndex()
+        self.offer_index = index
+        if self._offers is not None:
+            # A bounded run stays bounded: one listing page of one section.
+            bounded = max_categories if max_categories is not None else self._max_categories
+            yield from self._offers.collect(
+                index,
+                max_sections=1 if bounded is not None else None,
+                max_pages=1 if bounded is not None else None,
+            )
+            self._offers.close()
+        for observation in super().crawl(zone, max_categories=max_categories):
+            if isinstance(observation, ProductObservation):
+                yield index.attach(observation)
+            else:
+                yield observation

@@ -20,10 +20,13 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferObservation,
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.offers import multibuy_offer
 from smart_basket.ingestion.sizes import parse_size as parse_dia_size
+from smart_basket.loyalty import LOYALTY_PROGRAMS
 
 BASE_URL = "https://www.dia.es"
 API_ROOT = "/api/v1/plp-insight/initial_analytics"
@@ -32,6 +35,7 @@ PLP_API_ROOT = "/api/v1/plp-back/reduced"
 BOOTSTRAP_URL = f"{API_ROOT}/quesos/curado/c/L2007?navigation=L2007&page=1"
 IMAGE_URL = "https://www.dia.es/product_images/{sku}/{sku}_ISO_0_ES.jpg?imwidth=384"
 
+LOYALTY_PROGRAM = LOYALTY_PROGRAMS["dia"]
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
 
@@ -523,6 +527,7 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
     sku = str(sku)
     name = str(name)
     base_quantity, base_unit, pack_count = parse_dia_size(name)
+    price, offers = dia_price_and_offers(raw, price)
     return ProductObservation(
         sku=sku,
         name=name,
@@ -535,7 +540,55 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
         price=price,
         price_per_unit=_price_per_unit(price, base_quantity, base_unit, pack_count),
         image_url=IMAGE_URL.format(sku=sku),
+        offers=offers,
     )
+
+
+def dia_price_and_offers(
+    raw: Mapping[str, Any], price: Decimal
+) -> tuple[Decimal, tuple[OfferObservation, ...]]:
+    """The price everyone pays and the offers it leaves out (decision 0007, point 6).
+
+    With `is_club_price` the listed price is the Club Dia one and `strikethrough_price` the
+    price without the card. With `is_promo_price` the promotion is already in the price.
+    Without either flag a promotion is not in the price and needs several units: «2ª UD AL 50%
+    DTO.», «3X2», «2 UD A 3 EURO»; `only_club_dia` says whether it needs the card. Any other
+    text («3 EUR DTO COMPRANDO 12 EUR», a basket threshold) is left out rather than guessed.
+    """
+    prices = raw.get("prices")
+    if not isinstance(prices, Mapping):
+        return price, ()
+    if prices.get("is_club_price") is True:
+        everyone = _decimal(prices.get("strikethrough_price"), PRICE_STEP)
+        if everyone is not None and everyone > price:
+            offer = OfferObservation(
+                kind="loyalty_price",
+                source="web",
+                promo_price=price,
+                requires_loyalty=True,
+                label=LOYALTY_PROGRAM,
+            )
+            return everyone, (offer,)
+        return price, ()
+    if prices.get("is_promo_price") is True:
+        return price, ()
+    offers = []
+    for promotion in raw.get("promotions") or []:
+        if not isinstance(promotion, Mapping):
+            continue
+        offer = dia_multibuy_offer(
+            str(promotion.get("description") or ""),
+            price,
+            loyalty=promotion.get("only_club_dia") is True,
+        )
+        if offer is not None:
+            offers.append(offer)
+    return price, tuple(offers)
+
+
+def dia_multibuy_offer(text: str, price: Decimal, *, loyalty: bool) -> OfferObservation | None:
+    """One Dia multi-buy text as an offer on the product, or None when it reads otherwise."""
+    return multibuy_offer(text, price, source="web", requires_loyalty=loyalty)
 
 
 def _price(raw: Mapping[str, Any]) -> Decimal | None:

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from smart_basket.ingestion.base import collect
 from smart_basket.ingestion.lupa import (
     LupaAdapter,
+    lupa_offers,
     parse_lupa_categories,
     parse_lupa_products,
 )
@@ -64,6 +67,60 @@ def test_parse_lupa_products_extracts_sku_price_and_size():
     assert p.base_quantity == Decimal("1.0000")
     assert p.base_unit == "l"
     assert p.image_url == "https://www.lupaonline.com/media/101220.jpg"
+
+
+SALE_PLP = """
+<ul>
+  <li class="item product product-item">
+    <a class="product-item-link" href="/santander/cafe-131096">Cafe Nescafe 200 Grs</a>
+    <div class="promo_text">  </div>
+    <span data-price-amount="7.99"
+        data-price-type="finalPrice"><span class="price">7,99</span></span>
+    <span data-price-amount="8.73"
+        data-price-type="oldPrice"><span class="price">8,73</span></span>
+    <form data-product-sku="131096"></form>
+  </li>
+  <li class="item product product-item">
+    <a class="product-item-link" href="/santander/champu-1">Champu Johnson's Baby 500 Ml.</a>
+    <div class="promo_text"> 2&ordf; und a mitad de precio c/tar </div>
+    <span data-price-amount="3.99" data-price-type="finalPrice">3,99</span>
+    <form data-product-sku="1"></form>
+  </li>
+</ul>
+"""
+
+
+def test_parse_lupa_products_reads_the_old_price_and_the_card_offers():
+    coffee, shampoo = parse_lupa_products(SALE_PLP, category_code="x")
+
+    assert (coffee.price, coffee.regular_price, coffee.offers) == (
+        Decimal("7.99"),
+        Decimal("8.73"),
+        (),
+    )
+    assert [(o.kind, o.percent, o.requires_loyalty) for o in shampoo.offers] == [
+        ("second_unit", Decimal("50"), True)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "read"),
+    [
+        ("2ª und al 70.00 % c/tarjeta", ("second_unit", Decimal("70.00"), None, True)),
+        ("2 X 1", ("nxm", None, 2, False)),
+        ("10.00 % dto c/tarjeta", ("percent_off", Decimal("10.00"), None, True)),
+        ("2ª und a mitad de precio", ("second_unit", Decimal("50"), None, False)),
+    ],
+)
+def test_lupa_offer_texts(text, read):
+    (offer,) = lupa_offers(text, Decimal("3.75"))
+
+    assert (offer.kind, offer.percent, offer.buy_n, offer.requires_loyalty) == read
+
+
+@pytest.mark.parametrize("text", ["0.50 eur dto", "Oferta del día", "GAMBON GIGANTE+MAYONES"])
+def test_lupa_texts_without_a_known_offer_are_left_out(text):
+    assert lupa_offers(text, Decimal("3.75")) == ()
 
 
 def test_lupa_adapter_stops_when_page_repeats():

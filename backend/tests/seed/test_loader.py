@@ -272,3 +272,56 @@ def test_brand_removed_from_the_file_stays_and_is_reported_stale(session, seed_d
     assert report.stale_brands == ["Otra Marca"]
     names = set(session.execute(text("select name from brand")).scalars())
     assert "Otra Marca" in names
+
+
+def test_form_aliases_are_added_after_the_seeded_forms_on_every_load(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    (data_dir / "form_aliases_es.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "aliases": {
+                    "yogur_griego": ["Yogur griego", "yogur estilo griego"],
+                    "agua": ["agua mineral"],
+                    "hoja_que_no_existe": ["nada"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    load(session, data_dir)
+    load(session, data_dir)
+    forms = dict(session.execute(text("select key, forms from category")).all())
+    assert forms["yogur_griego"] == ["yogur griego", "griego", "yogur estilo griego"]
+    assert forms["agua"] == ["agua", "agua mineral"]
+    assert forms["yogur_natural"] == ["yogur natural"]
+    assert "hoja_que_no_existe" not in forms
+
+
+def test_form_alias_keeps_a_category_outside_the_seed_in_the_lexicon(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    load(session, data_dir)
+    # A leaf a regroup created: not in the taxonomy file and without a leaf proposal.
+    session.execute(
+        text(
+            "insert into category (key, name, level, parent_id, base_unit, forms) "
+            "select 'agua_de_mar', 'Agua de mar', 3, id, 'l', '{agua de mar}' "
+            "from category where key = 'bebidas'"
+        )
+    )
+    session.commit()
+    report = load(session, data_dir)
+    assert report.stale_categories == ["agua_de_mar"]
+    forms = session.execute(
+        text("select forms from category where key = 'agua_de_mar'")
+    ).scalar_one()
+    assert forms == []
+
+    (data_dir / "form_aliases_es.json").write_text(
+        json.dumps({"version": 1, "aliases": {"agua_de_mar": ["agua de mar"]}}), encoding="utf-8"
+    )
+    load(session, data_dir)
+    forms = session.execute(
+        text("select forms from category where key = 'agua_de_mar'")
+    ).scalar_one()
+    assert forms == ["agua de mar"]

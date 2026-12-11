@@ -9,8 +9,8 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -29,6 +29,7 @@ from smart_basket.ingestion import (
     ingest_catalog,
     store,
 )
+from smart_basket.ingestion.base import OfferObservation
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -255,6 +256,23 @@ def test_complete_run_marks_unseen_products_unavailable(db, tmp_path):
     assert active == {"100": True, "200": False}
 
 
+def test_a_category_that_loses_most_products_at_once_keeps_them_for_a_week(db, tmp_path):
+    whole = [product(f"1{i:02d}", "1.00", category="112") for i in range(20)]
+    oil = [product(f"2{i:02d}", "2.00") for i in range(12)]
+    run(db, (*CATEGORIES, *whole, *oil), T1, tmp_path)
+
+    # The oil listing broke after three products; the rest of the catalog was read whole.
+    second = run(db, (*CATEGORIES, *whole, *oil[:3]), T2, tmp_path)
+
+    assert second.status == "succeeded"
+    assert any("category Aceite de oliva: only 3 of 12" in e["error"] for e in second.errors)
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 32
+
+    # A week later the category is still short: the products unseen since then go off sale.
+    run(db, (*CATEGORIES, *whole, *oil[:3]), T1_25, tmp_path)
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 23
+
+
 def test_product_available_in_another_zone_stays_active(db, tmp_path):
     with db.engine.begin() as conn:
         second_zone = conn.execute(
@@ -326,7 +344,7 @@ def test_categories_are_upserted_without_overwriting_category_id(db, tmp_path):
         category_id = conn.execute(
             text(
                 "insert into category (key, name, level) values ('aceite', 'Aceite', 3)"
-                " returning id"
+                " on conflict (key) do update set name = excluded.name returning id"
             )
         ).scalar_one()
         conn.execute(
@@ -546,6 +564,68 @@ def test_product_reappearing_after_unavailable_becomes_available(db, tmp_path):
         )
         == 0
     )
+
+
+def test_a_product_with_only_its_last_known_price_goes_off_sale_and_keeps_its_price(db, tmp_path):
+    run(db, (*CATEGORIES, product("100", "1.00"), product("200", "2.00")), T1, tmp_path)
+    stale = replace(product("200", "1.43"), price_is_current=False)
+    second = run(db, (*CATEGORIES, product("100", "1.00"), stale), T2, tmp_path)
+
+    def state(sku: str):
+        with db.engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "select z.is_available, c.price, z.last_seen from chain_product_zone z "
+                    "join chain_product p on p.id = z.chain_product_id "
+                    "join price_current c on c.chain_product_id = p.id "
+                    "and c.zone_id = z.zone_id where p.chain_sku = :sku"
+                ),
+                {"sku": sku},
+            ).one()
+
+    assert second.status == "succeeded"
+    available, price, seen = state("200")
+    assert (available, price, seen) == (False, D("2.00"), T2)
+    assert state("100")[0] is True
+    # Once the source sees its price again it is back on sale at that price.
+    run(db, (*CATEGORIES, product("100", "1.00"), product("200", "1.90")), T3, tmp_path)
+    assert state("200")[:2] == (True, D("1.90"))
+
+
+def test_a_product_off_sale_takes_the_price_per_unit_of_its_size_read_again(db, tmp_path):
+    first = product("300", "3.98", base_quantity="1", base_unit="kg")
+    run(db, (*CATEGORIES, first), T1, tmp_path)
+    tray = replace(
+        product("300", "3.98", price_per_unit="7.95", base_quantity="0.5006", base_unit="kg"),
+        price_is_current=False,
+    )
+    run(db, (*CATEGORIES, tray), T2, tmp_path)
+
+    with db.engine.connect() as conn:
+        price, unit_price, quantity = conn.execute(
+            text(
+                "select c.price, c.price_per_unit, p.base_quantity from price_current c "
+                "join chain_product p on p.id = c.chain_product_id where p.chain_sku = '300'"
+            )
+        ).one()
+    assert (price, unit_price, quantity) == (D("3.98"), D("7.95"), D("0.5006"))
+
+
+def test_a_pack_with_free_units_is_stored_whole(db, tmp_path):
+    tablets = replace(
+        product("310", "10.75", price_per_unit="0.3583", base_quantity="30", base_unit="ud"),
+        name="Pastillas lavavajillas LAVAPLUS 30 uds + 30 uds gratis",
+    )
+    run(db, (*CATEGORIES, tablets), T1, tmp_path)
+
+    with db.engine.connect() as conn:
+        quantity, unit_price = conn.execute(
+            text(
+                "select p.base_quantity, c.price_per_unit from price_current c "
+                "join chain_product p on p.id = c.chain_product_id where p.chain_sku = '310'"
+            )
+        ).one()
+    assert (quantity, unit_price) == (D("60"), D("0.1792"))
 
 
 def test_run_whose_tree_request_fails_ends_failed_and_keeps_its_row(db, tmp_path):
@@ -911,3 +991,115 @@ def test_a_product_compared_in_another_measure_keeps_it_across_runs(db, tmp_path
     run(db, (*CATEGORIES, plain), T1_7, tmp_path)
 
     assert tuple(_size(db)) == (D("0.4200"), "l", None, None, D("5.1190"))
+
+
+def test_offers_outside_the_price_are_stored_apart_and_replaced_at_each_run(db, tmp_path):
+    card = OfferObservation(
+        kind="loyalty_price",
+        source="web",
+        promo_price=D("1.19"),
+        requires_loyalty=True,
+        label="Club Dia",
+    )
+    pair = OfferObservation(
+        kind="second_unit", source="web", percent=D("50"), valid_until="2026-01-14"
+    )
+    ended = OfferObservation(
+        kind="promo_price", source="web", promo_price=D("0.99"), valid_until="2025-12-31"
+    )
+    seen = replace(product("100", "1.59"), offers=(card, pair, ended))
+
+    assert run(db, (*CATEGORIES, seen), T1, tmp_path).status == "succeeded"
+
+    stored = rows(
+        db,
+        "select p.kind, p.promo_price, p.percent, p.requires_loyalty, p.applied_in_price, "
+        "lower(p.valid) as v_from, upper(p.valid) as v_to, p.raw_text, pz.zone_id "
+        "from promotion p join promotion_target pt on pt.promotion_id = p.id "
+        "join promotion_zone pz on pz.promotion_id = p.id order by p.kind",
+    )
+    # The shelf price stays the one everyone pays; the ended offer is not stored.
+    assert scalar(db, "select price from price_current") == D("1.59")
+    assert [
+        (r.kind, r.promo_price, r.percent, r.requires_loyalty, r.applied_in_price, r.raw_text)
+        for r in stored
+    ] == [
+        ("loyalty_price", D("1.19"), None, True, False, "Club Dia"),
+        ("second_unit", None, D("50.00"), False, False, None),
+    ]
+    assert {(r.v_from, r.v_to, r.zone_id) for r in stored} == {
+        (T1.date(), None, db.zone_id),
+        (T1.date(), date(2026, 1, 15), db.zone_id),
+    }
+
+    # The next run no longer shows the card price: only the multi-buy is left.
+    again = replace(product("100", "1.59"), offers=(pair,))
+    assert run(db, (*CATEGORIES, again), T1_7, tmp_path).status == "succeeded"
+    assert [r.kind for r in rows(db, "select kind from promotion")] == ["second_unit"]
+
+
+def test_an_offer_end_years_out_is_read_as_no_end(db, tmp_path):
+    typo = OfferObservation(
+        kind="percent_off",
+        source="web",
+        percent=D("5"),
+        valid_from="2025-11-18",
+        valid_until="2202-12-01",
+    )
+    seen = replace(product("100", "3.45"), offers=(typo,))
+
+    assert run(db, (*CATEGORIES, seen), T1, tmp_path).status == "succeeded"
+
+    assert rows(db, "select lower(valid) as v_from, upper(valid) as v_to from promotion") == [
+        (date(2025, 11, 18), None)
+    ]
+
+
+def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
+    # Two shelf prices with an offer until 5 January: one with its regular price, one only on
+    # sale while the offer lasts.
+    with_regular = replace(
+        product("100", "2.00", base_quantity="1", base_unit="l"),
+        regular_price=D("3.00"),
+        valid_from="2026-01-01",
+        valid_until="2026-01-05",
+    )
+    only_offer = replace(product("200", "1.50"), is_temporary=True, valid_until="2026-01-05")
+    # A lasting product with an end date but no regular price keeps its price.
+    lasting = replace(product("400", "2.50"), valid_until="2026-01-05")
+    plain = product("300", "0.99")
+    assert run(
+        db, (*CATEGORIES, with_regular, only_offer, plain, lasting), T1, tmp_path
+    ).status == ("succeeded")
+
+    # Still on the last day: nothing changes.
+    assert store.expire_offers(db.url, today=date(2026, 1, 5)).reverted == 0
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+    assert (summary.reverted, summary.withdrawn) == (1, 1)
+    prices = dict(
+        rows(
+            db,
+            "select p.chain_sku, c.price from price_current c "
+            "join chain_product p on p.id = c.chain_product_id",
+        )
+    )
+    assert prices == {"100": D("3.00"), "200": D("1.50"), "300": D("0.99"), "400": D("2.50")}
+    ended = datetime(2026, 1, 5, 23, tzinfo=UTC)  # midnight in Madrid
+    assert rows(
+        db,
+        "select h.price, h.valid_to, c.valid_from, c.price_per_unit from price_history h "
+        "join price_current c on c.chain_product_id = h.chain_product_id",
+    ) == [(D("2.00"), ended, ended, D("3.0000"))]
+    available = dict(
+        rows(
+            db,
+            "select p.chain_sku, z.is_available and p.is_active from chain_product p "
+            "join chain_product_zone z on z.chain_product_id = p.id",
+        )
+    )
+    assert available == {"100": True, "200": False, "300": True, "400": True}
+
+    # A second pass finds nothing left to end.
+    again = store.expire_offers(db.url, today=date(2026, 1, 7))
+    assert (again.reverted, again.withdrawn) == (0, 0)

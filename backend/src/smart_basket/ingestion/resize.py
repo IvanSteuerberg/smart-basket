@@ -29,6 +29,7 @@ from smart_basket.ingestion.sizes import (
     parse_size,
     read_size,
     size_text,
+    sold_by_the_kilo,
 )
 
 #: Chains whose adapters read the size from structured fields, not from the product name.
@@ -41,6 +42,7 @@ __all__ = [
     "resize_count_sizes",
     "resize_missing_sizes",
     "resize_packs",
+    "resize_sold_by_kilo",
     "resize_weight_ranges",
 ]
 
@@ -60,12 +62,16 @@ class ResizeSummary:
     ranges: bool = False
     #: True for `resize_packs`: `filled` counts single units read again as the pack they are.
     packs: bool = False
+    #: True for `resize_sold_by_kilo`: `filled` counts products stored again as one kilogram.
+    kilos: bool = False
 
     def message(self) -> str:
         """The summary the CLI prints, one line per chain plus a few sample sizes."""
         chains = sorted(set(self.filled) | set(self.rejected) | set(self.still_missing))
         if self.packs:
             name = "resize-packs"
+        elif self.kilos:
+            name = "resize-kilos"
         else:
             name = "resize-ranges" if self.ranges else "resize-counts" if self.counts else "resize"
         if not chains:
@@ -73,6 +79,8 @@ class ResizeSummary:
         prefix = f"{name} (dry run)" if self.dry_run else name
         if self.packs:
             done, left = "read as a pack", "left as they were"
+        elif self.kilos:
+            done, left = "stored as one kilogram", "left as they were"
         elif self.ranges:
             done, left = "read again", "left without size"
         elif self.counts:
@@ -338,6 +346,58 @@ def resize_packs(database_url: str | None = None, *, dry_run: bool = False) -> R
             if dry_run:
                 continue
             _write_size(session, first.product_id, quantity, unit, pack_count, updates)
+    return summary
+
+
+def resize_sold_by_kilo(database_url: str | None = None, *, dry_run: bool = False) -> ResizeSummary:
+    """Store as one kilogram the products whose name says they are priced per kilogram.
+
+    `"Pimiento rojo kg"` was stored with the weight of one piece (0.367 kg, from Froiz's own
+    field) and `"Langostino cocido 40-60 piezas/kg"` as 60 units, though their price is the one
+    of a kilogram: the unit price came out several times too high. Only a name that ends in its
+    selling unit and gives no other number is read again (`sold_by_the_kilo`), and only when
+    that unit is `kg`, which the parser did not read before: a name that ends in `kilo` or `al
+    peso` and was stored with another weight took it from the chain on purpose (Alcampo sells
+    `"Mandarina al peso."` by 0.75 kg). The outlier guard decides per zone as in
+    `resize_missing_sizes`. Running it twice changes nothing.
+    """
+    summary = ResizeSummary(dry_run=dry_run, kilos=True)
+    one_kilo = (Decimal(1).quantize(Decimal("0.0001")), "kg", 1)
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select p.id as product_id, p.name, p.packaging, ch.code as chain_code, "
+                "  p.base_quantity, p.base_unit, p.pack_count, "
+                "  c.zone_id, c.price, c.price_per_unit "
+                "from chain_product p "
+                "join chain ch on ch.id = p.chain_id "
+                "left join price_current c on c.chain_product_id = p.id "
+                "where p.is_active and p.base_quantity is not null "
+                "  and p.stated_quantity is null and ch.code <> all(:excluded) "
+                r"  and p.name ~* '\mkg\.? *$' "
+                "order by p.id, c.zone_id"
+            ),
+            {"excluded": list(NAME_SIZE_EXCLUDED)},
+        ).all()
+        grouped: dict[int, list[Any]] = {}
+        for row in rows:
+            if (row.base_quantity, row.base_unit, row.pack_count) == one_kilo:
+                continue
+            if sold_by_the_kilo(row.name) and parse_size(_size_text(row)) == one_kilo:
+                grouped.setdefault(row.product_id, []).append(row)
+
+        for price_rows in grouped.values():
+            first = price_rows[0]
+            chain = first.chain_code
+            rejected, updates, size = _zone_updates(first.name, *one_kilo, price_rows)
+            if rejected or size != one_kilo:
+                _bump(summary.rejected, chain)
+                continue
+            _bump(summary.filled, chain)
+            _add_example(summary, chain, first.name, *one_kilo)
+            if dry_run:
+                continue
+            _write_size(session, first.product_id, *one_kilo, updates)
     return summary
 
 

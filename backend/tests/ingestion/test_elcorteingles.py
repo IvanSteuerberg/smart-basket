@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from smart_basket.ingestion.base import CrawlError, collect
 from smart_basket.ingestion.elcorteingles import (
     BASE_URL,
     ElCorteInglesAdapter,
+    eci_offer,
     parse_eci_categories,
     parse_eci_products,
     parse_eci_total_pages,
@@ -233,3 +236,75 @@ def test_elcorteingles_adapter_respects_max_categories_and_handles_http_errors()
     assert [p.sku for p in result.products] == ["B8001"]
     crawl_error = next(e for e in result.errors if isinstance(e, CrawlError))
     assert crawl_error.url == "/supermercado/frescos/"
+
+
+@pytest.mark.parametrize(
+    ("text", "price", "read"),
+    [
+        (
+            "Comprando 2, la 2ª unidad sale a 6,14 €",
+            "12.29",
+            ("second_unit", Decimal("50.04"), None),
+        ),
+        ("Comprando 3, la unidad sale a 3,47 €", "5.20", ("nxm", None, (3, 2))),
+        ("Comprando 4, la unidad sale a 2,38 €", "3.17", ("nxm", None, (4, 3))),
+        ("Comprando 6, la unidad sale a 0,84 €", "1.01", ("nxm", None, (6, 5))),
+        ("Comprando 2, la unidad sale a 8,45 €", "16.90", ("nxm", None, (2, 1))),
+        ("Comprando 2, la unidad sale a 2,50 €", "3.00", ("second_unit", Decimal("33.33"), None)),
+        ("Lleva 3 unidades por 24,95", "24.95", ("nxm", None, (3, 1))),
+        ("10% de descuento", "3.55", ("percent_off", Decimal("10"), None)),
+    ],
+)
+def test_eci_offer_reads_the_promotional_line(text, price, read):
+    offer = eci_offer(text, Decimal(price), discounted=False)
+
+    assert offer is not None
+    kind, percent, buy_pay = read
+    assert (offer.kind, offer.percent) == (kind, percent)
+    if buy_pay is not None:
+        assert (offer.buy_n, offer.pay_m) == buy_pay
+
+
+@pytest.mark.parametrize(
+    ("text", "discounted"),
+    [
+        ("Comprando 3, la unidad sale a 4,38 €", False),  # 1.5 units: leftovers unpriced
+        ("Lleva 3 unidades por 1,99€", False),
+        ("10% de descuento", True),  # already in the struck-down price
+        ("Por compras superiores a 20€ participa en el sorteo de un lote", False),
+        ("Con regalo de 1 tiramisú Gildo", False),
+        ("5€ de descuento por compras superiores a 15€. Introduce código DULCESDTO", False),
+    ],
+)
+def test_eci_offer_leaves_out_what_no_mechanic_states(text, discounted):
+    assert eci_offer(text, Decimal("8.75"), discounted=discounted) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "price"),
+    [
+        # A group price is exact: three for 1.99 at 0.99 is a cent off a 3x2, so no 3x2.
+        ("Lleva 3 unidades por 1,99€", "0.99"),
+        # Two for less than one is no second-unit discount: the shelf price is not the pair's.
+        ("Comprando 2, la unidad sale a 8,90 €", "17.90"),
+    ],
+)
+def test_eci_offer_leaves_out_a_group_no_mechanic_prices_exactly(text, price):
+    assert eci_offer(text, Decimal(price), discounted=False) is None
+
+
+def test_parse_eci_products_reads_the_original_price_and_the_offer():
+    card = (
+        '<div class="food-product-preview-responsive__image_block"></div>'
+        '<div class="food-prices"><div class="food-prices__offer">3,17 €</div>'
+        '<div class="food-prices__price--original">3,23 €</div></div>'
+        '<a class="food-product-preview-responsive__description" '
+        'href="/supermercado/B001020666600068-te-verde/">Té verde HORNIMANS</a>'
+        '<p class="food-promotional-actions__content__title">'
+        "Comprando 4, la unidad sale a 2,38 €</p>"
+    )
+
+    (product,) = parse_eci_products(card, category_code="x")
+
+    assert (product.price, product.regular_price) == (Decimal("3.17"), Decimal("3.23"))
+    assert [(o.kind, o.buy_n, o.pay_m) for o in product.offers] == [("nxm", 4, 3)]

@@ -6,7 +6,7 @@ tags: [decision, optimizer, pricing, routing, implementation]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-03T01:40:00+01:00
+  at: 2026-12-10T23:00:00+01:00
 ---
 # Context
 
@@ -17,7 +17,7 @@ Decisions [0002](/decisions/0002-routing-in-three-layers.md), [0007](/decisions/
 ## Comparing stores
 
 1. **Comparable cost.** When a line is covered with the rule of 0010, stores are compared by the chosen combination's price per base unit times the requested quantity, not by the amount paid. Otherwise a store whose packs fall short (800 g for a 1 kg request) would always look cheaper than one that reaches the quantity. The amount paid and the quantity bought are reported for every line, and `total_cost` is what the shopper pays. The objective is the sum of comparable costs plus lambda x minutes.
-2. **Lines with exact brand or format, pack counts and fallbacks** (rules below) compare by the amount paid, since the quantity bought is not chosen within a band.
+2. **Lines with exact brand or format, pack counts and fallbacks** (rules below) compare by the amount paid, since the quantity bought is not chosen within a band. A fallback that falls short of the quantity (a line counted in units of a guessed usual pack, where the store's nearest pack is smaller) compares by its price per base unit times the quantity, as in point 1: «Pimiento» with a usual 500 g took a 350 g piece at 1.05 € over three pieces of 600 g at 2.90 €/kg, and added a store to the walk (2026-12-10).
 
 ## Covering a line in one store
 
@@ -42,7 +42,8 @@ Decisions [0002](/decisions/0002-routing-in-three-layers.md), [0007](/decisions/
 13. **Route:** the trip **returns to the origin** by default (a shopping trip ends at home or at the car); requests can set `return_to_origin = false`. Every permutation of the subset is checked (at most 6); ties go to the smallest order of store ids. A leg the routing engine marks unreachable discards the route.
 14. **Missing lines** (FR-21) are listed with a reason: `not_available` (no candidate store sells a product satisfying the line), `separate_stop` (left out by point 11, with the stop details) or `unreachable` (some store sells it, but none can be added to today's route because the travel matrix marks a leg unreachable). They are excluded from the totals and never dropped silently.
 15. **Lambda:** an explicit value in €/min, or the preset of the priority mode: savings 0.05, balanced 0.15, time 0.40 (FR-09).
-16. **Determinism and version:** inputs are sorted by id before the search, money is `Decimal` and every tie has a rule, so the same request gives byte-identical JSON. The result carries `engine_version` (`basket-engine/1.1.0` since the separate-stop rule), to be bumped whenever the same input could give a different basket.
+    * **The cheaper plan is offered, not imposed** (the author's choice, 2026-12-10). Under the balanced or time priority, a plan that visits two stores a walk away can lose to one nearby store that costs a euro more. The recommendation then also carries the plan of the savings priority (`cheaper`: its stores, total, minutes, what it saves and the minutes it adds) when it saves at least 0.50 € and buys every line the shown plan buys; nothing is offered under the savings priority or when the shopper required chains. The app shows it with a button that asks again with the savings priority and keeps that priority for the list until a new list or a change of options. The presets stay as they are.
+16. **Determinism and version:** inputs are sorted by id before the search, money is `Decimal` and every tie has a rule, so the same request gives byte-identical JSON. The result carries `engine_version` (`basket-engine/1.1.0` since the separate-stop rule, `1.2.0` since a short fallback compares per base unit, 2026-12-10), to be bumped whenever the same input could give a different basket.
 
 ## Store count and lambda
 

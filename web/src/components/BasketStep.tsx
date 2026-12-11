@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { AgentRunResponse, BasketLine, Recommendation } from "../api";
+import type {
+  AgentRunResponse,
+  BasketLine,
+  CardSaving,
+  CheaperPlan,
+  Recommendation,
+} from "../api";
 import {
   formatAmount,
   formatDateTime,
@@ -90,6 +96,30 @@ export function formatBoughtLine(
   return "1 envase";
 }
 
+/**
+ * «En Dia y Mercadona: 12,93 €, 1,30 € menos con 11 min más de trayecto.» Minutes that round to
+ * zero are left out.
+ */
+export function cheaperText(plan: CheaperPlan): string {
+  const stores = plan.store_names.join(" y ");
+  const extra = formatMinutes(plan.extra_minutes);
+  const minutes = extra === "" || extra === "0" ? "" : ` con ${extra} min más de trayecto`;
+  return `En ${stores}: ${formatEuro(plan.total_cost)}, ${formatEuro(plan.savings)} menos${minutes}.`;
+}
+
+/** «Con Club Dia ahorrarías 1,20 €.» */
+export function cardSavingText(saving: CardSaving): string {
+  return `Con ${saving.program} ahorrarías ${formatEuro(saving.savings)}.`;
+}
+
+/** How a line's offer reads under its product: «Precio Club Dia», «2ª UD AL 50% DTO.». */
+export function offerText(line: BasketLine): string | null {
+  if (!line.offer_kind) return null;
+  if (line.offer_kind === "loyalty_price") return `Precio ${line.offer ?? "con tarjeta"}`;
+  if (line.offer_kind === "promo_price") return "Precio de oferta";
+  return line.offer ?? "Oferta";
+}
+
 export interface BasketStepProps {
   recommendation: Recommendation;
   origin: StoredOrigin | null;
@@ -110,6 +140,10 @@ export interface BasketStepProps {
   onBack: () => void;
   onNewList: () => void;
   onApplyAnyBrand: () => void;
+  /** Asks again for the cheaper plan the recommendation offers (`cheaper`). */
+  onUseCheaper?: () => void;
+  /** Marks a chain's card and asks for the plan again (`card_savings`). */
+  onUseCard?: (chain: string) => void;
   onChangeProduct: (lineId: number, productId: number) => void;
 }
 
@@ -135,6 +169,8 @@ export function BasketStep({
   onBack,
   onNewList,
   onApplyAnyBrand,
+  onUseCheaper,
+  onUseCard,
   onChangeProduct,
 }: BasketStepProps) {
   const [editingLine, setEditingLine] = useState<EditingLine | null>(null);
@@ -235,6 +271,46 @@ export function BasketStep({
         </div>
       )}
 
+      {/* A cheaper plan with more minutes: the shopper chooses whether the walk is worth it. */}
+      {recommendation.cheaper && onUseCheaper && (
+        <div
+          data-testid="cheaper-plan"
+          className="flex min-w-0 flex-col gap-2 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="min-w-0 text-[0.9375rem] font-semibold">
+            {cheaperText(recommendation.cheaper)}
+          </p>
+          <button
+            type="button"
+            onClick={onUseCheaper}
+            disabled={calculating}
+            className={`${PRIMARY} shrink-0`}
+          >
+            Usar esta opción
+          </button>
+        </div>
+      )}
+
+      {/* A card the shopper has not marked that would make the list cheaper. */}
+      {onUseCard &&
+        (recommendation.card_savings ?? []).map((saving) => (
+          <div
+            key={saving.chain}
+            data-testid="card-saving"
+            className="flex min-w-0 flex-col gap-2 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)] sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="min-w-0 text-[0.9375rem] font-semibold">{cardSavingText(saving)}</p>
+            <button
+              type="button"
+              onClick={() => onUseCard(saving.chain)}
+              disabled={calculating}
+              className={`${PRIMARY} shrink-0`}
+            >
+              Tengo {saving.program}
+            </button>
+          </div>
+        ))}
+
       {/* Local savings history (FR-30). */}
       {onSaveBasket && recommendation.stores.length > 0 && (
         <button
@@ -327,6 +403,11 @@ export function BasketStep({
                             <p className="min-w-0 text-[0.8125rem] text-[var(--ink-secondary)]">
                               {formatBoughtLine(line)}
                             </p>
+                            {offerText(line) && (
+                              <p className="text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
+                                {offerText(line)}
+                              </p>
+                            )}
                             {savings && parseDecimal(savings) > 0 && (
                               <p className="text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                                 {formatEuro(savings)} menos con cualquier marca

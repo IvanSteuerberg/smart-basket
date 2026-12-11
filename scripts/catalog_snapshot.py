@@ -19,8 +19,9 @@ do come back with a crawl. This script keeps the first apart from the second:
   staging canonical the regroup then takes them out of. Without `--apply` it only reports
   and writes the grouping; nothing is stored.
 * `finish FILE [--apply]` runs after the regroup: it puts the withdrawn products, which a
-  regroup does not move, in the canonical of the rest of their group, and gives every
-  canonical back its usual quantity and its unit.
+  regroup does not move, in the canonical of the rest of their group, gives every canonical
+  back its usual quantity and its unit, and lists each canonical again under the sibling
+  leaves it was linked to (decision 0030), with the links that were turned down.
 * `compare FILE` says how much of the file the database already reproduces.
 
 It reads the database from `DATABASE_URL`, like every command of the backend.
@@ -44,8 +45,10 @@ from sqlalchemy.orm import Session
 from smart_basket.db import session_scope
 from smart_basket.matching.comparable import sync_comparable_sizes
 
-FORMAT = 2
-_LISTS = ("categories", "canonicals")
+FORMAT = 3
+#: Format 2 had no links; it is still read.
+_READABLE = (2, 3)
+_LISTS = ("categories", "canonicals", "links")
 #: Hex digits kept of each fingerprint: the SKU finds the product, the name is the fallback.
 SKU_DIGITS = 16
 NAME_DIGITS = 12
@@ -97,7 +100,8 @@ def export(session: Session) -> dict[str, Any]:
             "  p.match_method, p.match_confidence "
             "from chain_product p join chain ch on ch.id = p.chain_id "
             "join canonical_product c on c.id = p.canonical_id "
-            "where c.merged_into is null"
+            # A flyer's products are made again from the flyer every night (decision 0033).
+            "where c.merged_into is null and p.match_method is distinct from 'flyer'"
         )
     ):
         products[row.canonical_id].append(
@@ -128,6 +132,26 @@ def export(session: Session) -> dict[str, Any]:
         )
         if row.id in products
     ]
+    links = [
+        {
+            "canonical": [row.leaf, row.name, row.variant_key],
+            "category": row.key,
+            "accepted": row.accepted,
+            "source": row.source,
+            "model": row.model,
+        }
+        for row in session.execute(
+            text(
+                "select own.key as leaf, c.name, c.variant_key, k.key, l.accepted, l.source, "
+                "  l.model "
+                "from canonical_category_link l "
+                "join canonical_product c on c.id = l.canonical_id and c.merged_into is null "
+                "join category own on own.id = c.category_id "
+                "join category k on k.id = l.category_id "
+                "order by k.key, own.key, c.name, c.variant_key"
+            )
+        )
+    ]
     revision = session.execute(text("select version_num from alembic_version")).scalar_one()
     return {
         "format": FORMAT,
@@ -137,9 +161,12 @@ def export(session: Session) -> dict[str, Any]:
             "categories": len(categories),
             "canonicals": len(canonicals),
             "products": sum(len(c["products"]) for c in canonicals),
+            "links": sum(link["accepted"] for link in links),
+            "links turned down": sum(not link["accepted"] for link in links),
         },
         "categories": categories,
         "canonicals": canonicals,
+        "links": links,
     }
 
 
@@ -157,8 +184,9 @@ def write_snapshot(path: Path, snapshot: dict[str, Any]) -> None:
 
 def read_snapshot(path: Path) -> dict[str, Any]:
     snapshot = json.loads(path.read_text(encoding="utf-8"))
-    if snapshot.get("format") != FORMAT:
+    if snapshot.get("format") not in _READABLE:
         raise SystemExit(f"unknown snapshot format: {snapshot.get('format')!r}")
+    snapshot.setdefault("links", [])
     return snapshot
 
 
@@ -472,6 +500,7 @@ def finish(session: Session, snapshot: dict[str, Any]) -> Counter[str]:
         stats["of them, changed again by the measures of the products"] = sum(
             row.base_unit != units[row.id] for row in kept
         )
+    restore_links(session, snapshot, stats)
     stats["products still in the staging canonical"] = session.execute(
         text(
             "select count(*) from chain_product p join canonical_product c "
@@ -480,6 +509,50 @@ def finish(session: Session, snapshot: dict[str, Any]) -> Counter[str]:
         {"variant": STAGING_VARIANT, "name": STAGING_NAME},
     ).scalar_one()
     return stats
+
+
+def restore_links(session: Session, snapshot: dict[str, Any], stats: Counter[str]) -> None:
+    """List each canonical again under the leaves it was linked to (decision 0030).
+
+    A canonical is found by its leaf, name and variant key, as `finish` finds them; a link
+    whose canonical or leaf is gone is counted and left out. A stored link keeps its verdict.
+    """
+    canonicals = {
+        (row.key, row.name, row.variant_key): row.id
+        for row in session.execute(
+            text(
+                "select c.id, k.key, c.name, c.variant_key from canonical_product c "
+                "join category k on k.id = c.category_id where c.merged_into is null"
+            )
+        )
+    }
+    leaves = dict(session.execute(text("select key, id from category")).all())
+    rows = []
+    for link in snapshot["links"]:
+        canonical = canonicals.get(tuple(link["canonical"]))
+        category = leaves.get(link["category"])
+        if canonical is None or category is None:
+            stats["links whose canonical or leaf is gone"] += 1
+            continue
+        rows.append(
+            {
+                "canonical": canonical,
+                "category": category,
+                "accepted": link["accepted"],
+                "source": link["source"],
+                "model": link["model"],
+            }
+        )
+    for row in rows:
+        stats["links restored"] += session.execute(
+            text(
+                "insert into canonical_category_link "
+                "  (canonical_id, category_id, accepted, source, model, batch) "
+                "values (:canonical, :category, :accepted, :source, :model, 'snapshot') "
+                "on conflict (canonical_id, category_id) do nothing"
+            ),
+            row,
+        ).rowcount
 
 
 def compare(session: Session, snapshot: dict[str, Any]) -> Counter[str]:

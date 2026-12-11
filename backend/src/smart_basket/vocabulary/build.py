@@ -21,18 +21,69 @@ from smart_basket.preprocessor import (
     InMemoryLexicon,
     VariantTerm,
 )
+from smart_basket.preprocessor.text import fold
 from smart_basket.seed import DEFAULT_DATA_DIR
 
 #: General Spanish variants shipped with the seed; they are not personal vocabulary.
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 
+#: Nothing linked: no canonical of another leaf listed under it (decision 0030) has a product on
+#: sale. A leaf that offers only linked canonicals still has something to offer.
+_NOTHING_LINKED = (
+    "not exists (select 1 from category_closure cc "
+    "            join canonical_category_link l on l.category_id = cc.descendant_id and l.accepted "
+    "            join canonical_product cp on cp.id = l.canonical_id and cp.merged_into is null "
+    "            join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "            where cc.ancestor_id = c.id)"
+)
+
+#: Emptied: a regroup moved canonicals out of it, or one of its canonicals was merged into one
+#: outside it, and no product on sale is left under it, its own or linked. A category that never
+#: held a canonical is not emptied, and neither is one whose products are only off sale today.
+_EMPTIED = (
+    "(not c.is_vague "
+    " and (exists (select 1 from canonical_regroup_canonical h "
+    "              where h.old_category_id = c.id) "
+    "      or exists (select 1 from category_closure cc "
+    "                 join canonical_product gone on gone.category_id = cc.descendant_id "
+    "                 join canonical_product target on target.id = gone.merged_into "
+    "                 where cc.ancestor_id = c.id and not exists ("
+    "                   select 1 from category_closure inside "
+    "                   where inside.ancestor_id = c.id "
+    "                     and inside.descendant_id = target.category_id))) "
+    " and not exists (select 1 from category_closure cc "
+    "                 join canonical_product cp on cp.category_id = cc.descendant_id "
+    "                   and cp.merged_into is null "
+    "                 join chain_product p on p.canonical_id = cp.id and p.is_active "
+    f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
+)
+
+#: Never filled: a leaf the catalog agent proposed with no product on sale under it, its own or
+#: linked. Most of the agent's leaves (I20) lost their canonicals to regroups and merges and
+#: kept a long name («valja jamón gran reserva»), so their words sent a line where nothing is
+#: found; without them the line lands on the leaf that sells it («Jamón serrano»). A vague node
+#: offers its refinements and stays.
+_NEVER_FILLED = (
+    "(not c.is_vague "
+    " and exists (select 1 from catalog_leaf_proposal lp "
+    "         where lp.category_key = c.key and lp.status = 'applied') "
+    " and not exists (select 1 from category_closure cc "
+    "                 join canonical_product cp on cp.category_id = cc.descendant_id "
+    "                   and cp.merged_into is null "
+    "                 join chain_product p on p.canonical_id = cp.id and p.is_active "
+    f"                 where cc.ancestor_id = c.id) and {_NOTHING_LINKED})"
+)
+
 _CATEGORIES_SQL = text(
     "select c.key, c.name, c.forms, c.base_unit, c.default_quantity, c.is_vague, "
     "  (select ancestor.key from category_closure cc "
     "   join category ancestor on ancestor.id = cc.ancestor_id "
-    "   where cc.descendant_id = c.id order by cc.depth desc limit 1) as root_key "
+    "   where cc.descendant_id = c.id order by cc.depth desc limit 1) as root_key, "
+    f"  {_EMPTIED} as emptied, {_NEVER_FILLED} as never_filled "
     "from category c where cardinality(c.forms) > 0 order by c.key"
 )
+
+_HIDDEN_SQL = text(f"select c.id from category c where {_EMPTIED} or {_NEVER_FILLED}")
 
 _BRANDS_SQL = text(
     "select id, name, is_private_label, aliases, implies_category, match_name "
@@ -51,8 +102,20 @@ _WEIGHT_SQL = text(
 
 
 def build_lexicon(session: Session) -> InMemoryLexicon:
-    """One generic term per seeded category with forms, plus brands and general variants."""
-    rows = list(session.execute(_CATEGORIES_SQL))
+    """One generic term per seeded category with forms, plus brands and general variants.
+
+    A category a regroup or a merge emptied gives no term: what it held lives elsewhere and
+    nothing is on sale under it, so its words would send the line where nothing is found for
+    certain. Without the term the line matches a shorter known word or stays unresolved for
+    the interpreter. A seeded category that never held a canonical keeps its term, so a
+    catalog not yet ingested still has its whole lexicon, and so does one whose products are
+    only off sale today. A leaf the catalog agent proposed gives no term while nothing is on
+    sale under it: it is not part of the seed, and its words are the plural or the long name
+    of a leaf that sells the product.
+    """
+    rows = [
+        row for row in session.execute(_CATEGORIES_SQL) if not row.emptied and not row.never_filled
+    ]
     owners = _form_owners(session, rows)
     generic = [
         GenericTerm(
@@ -66,7 +129,11 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
             vague=row.is_vague,
         )
         for row in rows
-        if (forms := tuple(form for form in row.forms if row.key in owners.get(form, {row.key})))
+        if (
+            forms := tuple(
+                form for form in row.forms if row.key in owners.get(_form_key(form), {row.key})
+            )
+        )
     ]
     brands = [
         BrandTerm(
@@ -81,6 +148,16 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
     return InMemoryLexicon(generic, brands, _load_variants())
 
 
+def hidden_category_ids(session: Session) -> frozenset[int]:
+    """Categories with nothing to offer: emptied by a regroup or a merge, or never filled.
+
+    The same rules `build_lexicon` applies to its terms, for every category with forms or not:
+    the category search leaves them out, so «atún en lata» no longer offers a leaf whose tuna
+    a regroup moved to «Atún».
+    """
+    return frozenset(session.execute(_HIDDEN_SQL).scalars())
+
+
 def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:
     """For every form two or more categories claim, the one whose products it should reach.
 
@@ -89,11 +166,12 @@ def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:
     an empty seeded leaf and on the leaf that holds the products. A shopping line then landed on
     whichever the matcher met first. The form stays with the category with the most active
     products under it (a vague node counts its refinements too); a tie keeps every claimant.
+    Forms are compared as the preprocessor reads them, so «azafran» and «azafrán» are one.
     """
-    claims: dict[str, list[str]] = {}
+    claims: dict[str, set[str]] = {}
     for row in rows:
         for form in row.forms:
-            claims.setdefault(form, []).append(row.key)
+            claims.setdefault(_form_key(form), set()).add(row.key)
     shared = {form: keys for form, keys in claims.items() if len(keys) > 1}
     if not shared:
         return {}
@@ -104,6 +182,10 @@ def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:
         best = max(weight.get(key, 0) for key in claimants)
         owners[form] = {key for key in claimants if weight.get(key, 0) == best}
     return owners
+
+
+def _form_key(form: str) -> str:
+    return " ".join(fold(form).split())
 
 
 def _brand_aliases(name: str, aliases: list[str] | None, match_name: bool) -> tuple[str, ...]:

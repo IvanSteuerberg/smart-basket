@@ -28,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--policy",
-        choices=("default", "gemini_chat", "deepseek_chat", "ollama_chat"),
+        choices=("default", "gemini_chat", "deepseek_chat", "anthropic_chat", "ollama_chat"),
         default=None,
         help="política del vigilante; sin valor, la configurada en el entorno",
     )

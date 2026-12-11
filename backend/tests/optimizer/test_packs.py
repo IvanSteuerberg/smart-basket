@@ -134,6 +134,66 @@ def test_a_line_without_quantity_takes_the_lowest_price_per_kilo_around_the_usua
     assert packs(cover(line, [tin, can, bargain])) == [(3, 2)]
 
 
+def test_a_guessed_usual_pack_buys_one_pack_per_unit_asked():
+    # "queso" with 310 g as the median pack on sale: the band runs from 248 g to 465 g.
+    def line(units: int) -> Line:
+        return Line("q", 10, D(units), Unit.UD, default_quantity=D("0.31"), default_is_pack=True)
+
+    sliced = product(1, 10, "2.25", "0.2")  # 11.25 €/kg: two of them fit the band
+    wedge = product(2, 10, "3.90", "0.3")  # 13.00 €/kg
+    family = product(3, 10, "5.40", "0.45")  # 12.00 €/kg, the cheapest per kilo in one pack
+    option = cover(line(1), [sliced, wedge, family])
+    assert option.rule is CoverRule.COVER
+    assert packs(option) == [(3, 1)]
+    assert packs(cover(line(1), [sliced, wedge])) == [(2, 1)]
+    # Two units asked may take two packs, and one bigger pack when it is cheaper per kilo.
+    assert packs(cover(line(2), [sliced, wedge])) == [(1, 1), (2, 1)]
+    block = product(4, 10, "5.00", "0.6")
+    assert packs(cover(line(2), [sliced, wedge, block])) == [(4, 1)]
+    # No pack of the store near the usual size: the nearest one, still a single pack.
+    option = cover(line(1), [sliced, product(5, 10, "20.00", "2")])
+    assert option.rule is CoverRule.FALLBACK
+    assert packs(option) == [(1, 1)]
+    # It falls short of the usual 310 g, so it is compared by its price per kilo times 310 g
+    # (11.25 €/kg), not by the 2.25 € paid for 200 g.
+    assert option.cost == D("2.25")
+    assert option.comparable_cost == D("3.4875")
+
+
+def test_a_family_pack_wins_a_line_without_quantity_only_when_it_saves() -> None:
+    # "tomates" with 1 kg as the usual pack: a 2 kg bag competes only if cheaper per kilo.
+    line = Line("t", 10, D(1), Unit.UD, default_quantity=D("1"), default_is_pack=True)
+    usual = product(1, 10, "2.00", "1")  # 2.00 €/kg
+    family = product(2, 10, "3.60", "2")  # 1.80 €/kg, 10 % less
+    assert packs(cover(line, [usual, family])) == [(2, 1)]
+    # Within the near tie (5 %) the usual pack stays: bigger alone is no reason.
+    same = product(3, 10, "3.90", "2")  # 1.95 €/kg
+    assert packs(cover(line, [usual, same])) == [(1, 1)]
+    # Past twice the usual pack it is no longer a family pack.
+    sack = product(4, 10, "4.00", "2.5")  # 1.60 €/kg
+    assert packs(cover(line, [usual, sack])) == [(1, 1)]
+    # A line with a quantity keeps the normal band: 2 kg is past 1.5 times 1 kg.
+    weighed = Line("t", 10, D(1), Unit.KG)
+    assert packs(cover(weighed, [usual, family])) == [(1, 1)]
+
+
+def test_loose_pieces_still_add_up_to_a_guessed_usual_pack():
+    # "plátanos" with 900 g as the median pack on sale: a loose banana is a piece, not a pack.
+    line = Line("p", 10, D(1), Unit.UD, default_quantity=D("0.9"), default_is_pack=True)
+    banana = product(1, 10, "0.29", "0.184")
+    assert packs(cover(line, [banana])) == [(1, 5)]
+    # A bunch near the usual size is one pack; pieces and a pack do not mix past the cap.
+    bunch = product(2, 10, "1.20", "0.8")
+    assert packs(cover(line, [banana, bunch])) == [(2, 1)]
+    # Pieces reach the usual quantity as any covered line does, whatever else is on sale.
+    small = Line("p", 10, D(1), Unit.UD, default_quantity=D("0.3"), default_is_pack=True)
+    option = cover(small, [product(3, 10, "0.10", "0.14")])
+    assert packs(option) == [(3, 3)]
+    option = cover(small, [product(4, 10, "5.00", "2"), product(5, 10, "0.10", "0.05")])
+    assert option.rule is CoverRule.COVER
+    assert packs(option) == [(5, 6)]
+
+
 def test_units_without_default_quantity_buy_that_many_cheapest_packs():
     small = product(1, 10, "1.10", "0.25")
     big = product(2, 10, "2.50", "1")

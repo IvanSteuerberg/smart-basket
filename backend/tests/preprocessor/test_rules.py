@@ -149,6 +149,8 @@ def test_general_synonyms(one, text, generic):
         ("1kg de arroz", "1", "kg"),
         ("arroz 1 kilo", "1", "kg"),
         ("500 g de queso", "500", "g"),
+        ("cien gramos de jamón serrano", "100", "g"),
+        ("doscientos gramos de queso", "200", "g"),
         ("750 ml de vino", "750", "ml"),
         ("33 cl de cerveza", "330", "ml"),
         ("medio kilo de carne picada", "0.5", "kg"),
@@ -173,6 +175,10 @@ def test_general_synonyms(one, text, generic):
         ("agua mineral 6x1,5 l", "9", "l"),
         ("agua mineral 6 x 1,5 l", "9", "l"),
         ("cerveza 6 x 33 cl", "1980", "ml"),
+        ("6 latas de cerveza 33 cl", "1980", "ml"),
+        ("pack de 6 cervezas 33cl", "1980", "ml"),
+        ("2 botes de garbanzos 400 g", "800", "g"),
+        ("agua 6 botellas 1,5 l", "9", "l"),
         ("pan", "1", "ud"),
     ],
 )
@@ -213,6 +219,7 @@ def test_number_words_inside_a_phrase_are_not_quantities(one):
         ("yogur x4", "yogur", "4", "ud"),
         ("2 l de leche", "leche", "2", "l"),
         ("huevos 12", "huevos", "12", "ud"),
+        ("pañales talla 4", "pañales", "1", "ud"),
     ],
 )
 def test_numbers_that_belong_to_the_name_are_not_quantities(one, text, expected, qty, unit):
@@ -252,6 +259,11 @@ def test_brand_with_a_generic_product(one):
 def test_eponymous_brands(one):
     assert one("colacao").generic_key == "cacao_soluble"
     assert one("nocilla").generic_key == "crema_cacao"
+
+
+def test_words_split_around_an_article_are_not_a_one_word_brand(one):
+    assert one("jamón de la casa").brand is None
+    assert one("turrón lacasa").brand == "Lacasa"
 
 
 def test_private_label_brand(one):

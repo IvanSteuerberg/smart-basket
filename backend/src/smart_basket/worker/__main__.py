@@ -2,6 +2,8 @@
 
 import logging
 import signal
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -13,14 +15,30 @@ from smart_basket.worker import jobs
 log = logging.getLogger("smart_basket.worker")
 
 
-def build_scheduler() -> BlockingScheduler:
+#: A run the computer slept through still runs when it wakes, up to this late.
+GRACE_SECONDS = 12 * 3600
+
+
+def build_scheduler(*, catch_up: bool = False) -> BlockingScheduler:
+    """The worker's jobs; `catch_up` runs the daily pipeline and the offers' end at once (a
+    worker started after a missed night)."""
     tz = get_settings().timezone
-    scheduler = BlockingScheduler(timezone=tz, job_defaults={"coalesce": True, "max_instances": 1})
-    # Times are placeholders until the first ingestion runs set rate and frequency (0006).
-    # Ingestion, matching, the catalog agent, the watcher and the BI refresh run one after the
+    scheduler = BlockingScheduler(
+        timezone=tz,
+        job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": GRACE_SECONDS},
+    )
+    now = datetime.now(ZoneInfo(tz))
+    first = {"next_run_time": now} if catch_up else {}
+    # Ingestion, catalog entry, the flyers, the watcher and the BI refresh run one after the
     # other: the crawl takes close to three hours, so fixed times would overlap it.
     scheduler.add_job(
-        jobs.daily_pipeline, CronTrigger(hour=5, minute=7, timezone=tz), id="daily_pipeline"
+        jobs.daily_pipeline,
+        CronTrigger(hour=jobs.PIPELINE_HOUR, minute=jobs.PIPELINE_MINUTE, timezone=tz),
+        id="daily_pipeline",
+        **first,
+    )
+    scheduler.add_job(
+        jobs.end_offers, CronTrigger(hour=0, minute=5, timezone=tz), id="end_offers", **first
     )
     scheduler.add_job(
         jobs.ensure_price_history_partitions,
@@ -40,7 +58,11 @@ def main() -> None:
     logging.basicConfig(
         level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    scheduler = build_scheduler()
+    now = datetime.now(ZoneInfo(get_settings().timezone))
+    catch_up = jobs.pipeline_missed(now)
+    if catch_up:
+        log.info("the daily pipeline missed its last run: it runs now")
+    scheduler = build_scheduler(catch_up=catch_up)
 
     def stop(signum: int, _frame: object) -> None:
         log.info("signal %s received, shutting down", signum)

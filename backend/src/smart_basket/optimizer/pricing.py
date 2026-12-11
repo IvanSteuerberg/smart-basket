@@ -90,12 +90,15 @@ def mechanic_cost(promo: Promotion, price: Decimal, units: int) -> Decimal | Non
                 return None
             return round_money(price * (units - free))
         case PromotionKind.SECOND_UNIT:
+            # «2ª unidad al 50 %»; with `buy_n` the discounted unit is the n-th of each group
+            # («3ª unidad al 15 %»: buy_n 3).
             assert promo.percent is not None
-            pairs, single = divmod(units, 2)
-            if pairs == 0:
+            group = promo.buy_n or 2
+            groups, single = divmod(units, group)
+            if groups == 0:
                 return None
-            pair_price = price * (2 - promo.percent / HUNDRED)
-            return round_money(pair_price * pairs + price * single)
+            group_price = price * (group - promo.percent / HUNDRED)
+            return round_money(group_price * groups + price * single)
         case PromotionKind.VOLUME_TIER:
             reached = [t for t in promo.tiers if t.min_units <= units]
             if not reached:

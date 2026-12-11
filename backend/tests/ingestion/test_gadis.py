@@ -78,6 +78,52 @@ def test_parse_gadis_products_extracts_spanish_text_decimal_and_image():
     assert p.image_url == "https://storage.gadisline.com/catalog/thumb"
 
 
+def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
+    def offer(icon: str, end: str = "2026-12-02") -> dict:
+        return {"icon": {"name": icon}, "type": "DIPTYCH", "end_date": end, "is_gift": False}
+
+    payload = {
+        "elements": [
+            {
+                "product_code": 1,
+                "commercial_description": [{"language": "ES", "value": "Kefir UNICLA 500 g"}],
+                "price": 2.29,
+                "offers": [offer("2da unidad al 70%"), offer("TBO ROJO (tienes buen ojo)")],
+            },
+            {
+                "product_code": 2,
+                "commercial_description": [{"language": "ES", "value": "Vino PORTIA 75 cl"}],
+                "price": 10.29,
+                "offers": [offer("2da unidad mitad precio", "2026-12-13")],
+            },
+            {
+                "product_code": 3,
+                "commercial_description": [{"language": "ES", "value": "ACTIMEL 6x100 g"}],
+                "price": 3.99,
+                "offers": [offer("2x1")],
+            },
+            {
+                "product_code": 4,
+                "commercial_description": [{"language": "ES", "value": "Espuma GIORGI 250 ml"}],
+                "price": 3.45,
+                "offers": [offer("0,25", "2026-12-16")],
+            },
+        ]
+    }
+    products = parse_gadis_products(payload, category_code="lacteos")
+    read = [
+        [(o.kind, o.percent, o.buy_n, o.pay_m, o.valid_until, o.requires_loyalty) for o in p.offers]
+        for p in products
+    ]
+    assert read == [
+        [("second_unit", Decimal("70"), None, None, "2026-12-02", False)],
+        [("second_unit", Decimal("50"), None, None, "2026-12-13", False)],
+        [("nxm", None, 2, 1, "2026-12-02", False)],
+        [("percent_off", Decimal("25"), None, None, "2026-12-16", False)],
+    ]
+    assert products[3].offers[0].label == "25% de descuento"
+
+
 def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -125,3 +171,27 @@ def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
     assert result.status == "succeeded"
     assert len(result.categories) == 2
     assert [p.sku for p in result.products] == ["1001"]
+
+
+def test_a_fruit_sold_by_the_kilo_is_a_kilogram_whatever_its_piece_weighs():
+    payload = {
+        "elements": [
+            {
+                "product_code": 1,
+                "commercial_description": [
+                    {"language": "ES", "value": "Chirimoya (peso pieza 250-350 g) kilo"}
+                ],
+                "price": 4.49,
+                "price_kilo_litre": 4.49,
+                "price_kilo_litre_suffix": [{"language": "ES", "value": "el kilo"}],
+            }
+        ]
+    }
+
+    (fruit,) = parse_gadis_products(payload, category_code="frutas")
+
+    assert (fruit.base_quantity, fruit.base_unit, fruit.price_per_unit) == (
+        Decimal(1),
+        "kg",
+        Decimal("4.4900"),
+    )

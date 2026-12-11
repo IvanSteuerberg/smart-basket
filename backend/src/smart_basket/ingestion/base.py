@@ -23,6 +23,33 @@ class CategoryObservation:
     parent_code: str | None
 
 
+type OfferKind = Literal["promo_price", "percent_off", "nxm", "second_unit", "loyalty_price"]
+
+
+@dataclass(frozen=True, slots=True)
+class OfferObservation:
+    """An offer the product's shelf price does not include (decision 0007, point 6).
+
+    A price for the chain's card or app (`loyalty_price`, `requires_loyalty`), an offer that
+    starts later (`promo_price` from `valid_from`), or a mechanic that needs several units
+    (`nxm`: buy `buy_n`, pay `pay_m`; `second_unit`: the second at `percent` off). The store
+    keeps them as `promotion` rows of the product, replaced at every run that sees it, and the
+    optimizer applies them on the shopping date. Dates are ISO strings and both ends count;
+    no `valid_from` means from the run, no `valid_until` means while the chain shows it.
+    """
+
+    kind: OfferKind
+    source: Literal["web", "flyer"]
+    promo_price: Decimal | None = None
+    percent: Decimal | None = None
+    buy_n: int | None = None
+    pay_m: int | None = None
+    requires_loyalty: bool = False
+    valid_from: str | None = None
+    valid_until: str | None = None
+    label: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ProductObservation:
     """A product as sold by the chain, with its size and the price seen in one crawl.
@@ -30,6 +57,10 @@ class ProductObservation:
     Flyer-borne observations may also carry the regular (pre-offer) price, a temporary-item
     flag and the offer validity dates; the controlled-staples retention of decision 0006
     reads them to keep staples sellable after the flyer that carried them rotates away.
+
+    `price_is_current` is false when the source shows the price only as the last one known
+    (RadarSuper: «Último precio conocido, a 1 dic»): the product stays in the catalog but is
+    not on sale in the zone, and its recorded price is left as it was.
     """
 
     sku: str
@@ -48,6 +79,8 @@ class ProductObservation:
     valid_from: str | None = None
     valid_until: str | None = None
     dietary_tags: tuple[str, ...] = ()
+    offers: tuple[OfferObservation, ...] = ()
+    price_is_current: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +103,12 @@ class CrawlError:
 @dataclass(frozen=True, slots=True)
 class SkippedProduct(CrawlError):
     """A product the parser dropped; a small share of them does not spoil the run."""
+
+
+@dataclass(frozen=True, slots=True)
+class OfferError(CrawlError):
+    """An offer source that failed apart from the catalog: it is recorded, but the catalog is
+    whole, so the run keeps its status and may still close out the products it did not see."""
 
 
 type Observation = CategoryObservation | ProductObservation | RawResponse | CrawlError
@@ -129,6 +168,8 @@ def collect(
                 case SkippedProduct():
                     errors.append(observation)
                     skipped += 1
+                case OfferError():
+                    errors.append(observation)
                 case CategoryObservation():
                     categories.setdefault(observation.code, observation)
                 case ProductObservation():

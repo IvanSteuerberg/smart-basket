@@ -78,10 +78,14 @@ def unit_by_unit(p: Promotion, price: Fraction, n: int) -> int | None:
                 paid += price
         return cents(paid) if free else None
     if k is PromotionKind.SECOND_UNIT:
-        if n < 2:
+        group = p.buy_n or 2
+        if n < group:
             return None
         total = sum(
-            (price * (1 - Fraction(p.percent) / 100) if i % 2 == 1 else price for i in range(n)),
+            (
+                price * (1 - Fraction(p.percent) / 100) if i % group == group - 1 else price
+                for i in range(n)
+            ),
             Fraction(0),
         )
         return cents(total)
@@ -174,6 +178,8 @@ def line_option(line: Line, store: Store, req: BasketRequest) -> Fraction | None
 
     cfg = req.config
     lo, hi = Fraction(cfg.band_min) * q, Fraction(cfg.band_max) * q
+    # Lines without quantity (guessed usual pack, with its one-pack cap) are not generated
+    # here; their family band is covered by test_packs.
     ranges = [range(math.floor(hi / s) + 1) for s in sizes]
     cands = []
     for counts in itertools.product(*ranges):

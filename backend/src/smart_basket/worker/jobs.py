@@ -1,21 +1,29 @@
 """Worker jobs: ingestion, matching, the BI refresh and the partition upkeep."""
 
+import json
 import logging
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
 from smart_basket import stores
+from smart_basket.agent.catalog_entry import ENTRY_TIMEOUT_SECONDS, run_entry
 from smart_basket.agent.catalog_executors import run_catalog_agent
 from smart_basket.agent.catalog_gate import GatedCatalogPolicy, load_auto_tau
+from smart_basket.agent.catalog_merge import follow_merges
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
+from smart_basket.flyers.service import chains_setting, sync_flyer_products
+from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.ingestion.__main__ import ADAPTERS
-from smart_basket.ingestion.store import ingest_catalog, log_ingest_summary
+from smart_basket.ingestion.store import expire_offers, ingest_catalog, log_ingest_summary
 from smart_basket.llm.base import LLMError, provider_from_settings
+from smart_basket.llm.claude import claude_client
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
@@ -25,8 +33,15 @@ from smart_basket.matching.embeddings import (
     embed_missing_products,
     refresh_centroids,
 )
+from smart_basket.stores.directory import run_directory_sync
 
 log = logging.getLogger(__name__)
+
+#: When the daily pipeline runs, and the file that says when it last finished: a worker started
+#: after a missed run (the computer asleep, Docker restarted) runs it at once.
+PIPELINE_HOUR = 5
+PIPELINE_MINUTE = 7
+PIPELINE_DONE = "daily_pipeline.done"
 
 
 def ingest_catalogs() -> None:
@@ -51,6 +66,11 @@ def ingest_catalogs() -> None:
                 )
             finally:
                 adapter.close()
+    if ingested:
+        _follow_merges_step()
+    if ingested and not settings.match_after_ingest:
+        log.info("product classification skipped (MATCH_AFTER_INGEST=false)")
+        return
     # The new products need a canonical product before the recommender can price them, and
     # one pass after every chain and zone classifies them all.
     if ingested:
@@ -61,6 +81,17 @@ def ingest_catalogs() -> None:
         # Rule-based matching comes first; the catalog agent only refines what it left behind
         # and must never make the ingestion job depend on an AI provider (ADR 0022, NFR-09).
         _run_catalog_agent_step(settings)
+
+
+def _follow_merges_step() -> None:
+    """Put the products back on sale on a retired canonical under the card it went to."""
+    try:
+        with session_scope() as session:
+            moved = follow_merges(session)
+        if moved:
+            log.info("%d products back on sale followed the merge of their canonical", moved)
+    except Exception:
+        log.exception("following canonical merges failed; the ingestion keeps its result")
 
 
 def _classify_new_attributes(settings: Settings) -> None:
@@ -134,10 +165,32 @@ def import_stores() -> None:
         bbox = stores.BoundingBox.parse(settings.stores_bbox)
         with stores.OverpassClient(url=settings.overpass_url) as client:
             observations = stores.fetch_stores(client, bbox)
-        summary = stores.import_stores(observations, bbox)
-        stores.log_store_summary(summary)
+            summary = stores.import_stores(observations, bbox)
+            stores.log_store_summary(summary)
+            log.info("import_stores: %s towns named", stores.fill_municipalities(client))
+            # The chains' own lists add the stores the map lacks (Dia shops Alcampo bought).
+            log.info("import_stores: %s", run_directory_sync(settings, client).message())
     except Exception:
         log.exception("store import failed; other jobs keep running")
+
+
+def end_offers() -> None:
+    """End the dated offers whose last day has passed (decision 0007, point 5).
+
+    Runs just after midnight so a price never keeps an offer past its day, crawl or not. The
+    products a flyer added (decision 0033) go on sale on their page's first day and off after
+    its last. A failure is logged and swallowed so the other jobs keep running (NFR-09).
+    """
+    try:
+        settings = get_settings()
+        summary = expire_offers(settings.database_url, timezone=settings.timezone)
+        log.info("end_offers: %s", summary.message())
+        today = datetime.now(ZoneInfo(settings.timezone)).date()
+        with session_scope(settings.database_url) as session:
+            started, ended = sync_flyer_products(session, today)
+        log.info("end_offers: flyer products on sale %d, off sale %d", started, ended)
+    except Exception:
+        log.exception("end_offers failed; other jobs keep running")
 
 
 def daily_pipeline() -> None:
@@ -151,8 +204,88 @@ def daily_pipeline() -> None:
         ingest_catalogs()
     except Exception:
         log.exception("catalog ingestion step failed; the watcher and the BI refresh still run")
+    enter_products()
+    refresh_flyers()
     watch_prices()
     refresh_bi()
+    _pipeline_mark(get_settings()).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+
+
+def _pipeline_mark(settings: Settings) -> Path:
+    folder = settings.data_dir / "state"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / PIPELINE_DONE
+
+
+def pipeline_missed(now: datetime, settings: Settings | None = None) -> bool:
+    """Whether the daily pipeline has not finished since its last scheduled time (`now` with
+    its time zone)."""
+    slot = now.replace(hour=PIPELINE_HOUR, minute=PIPELINE_MINUTE, second=0, microsecond=0)
+    if slot > now:
+        slot -= timedelta(days=1)
+    try:
+        mark = _pipeline_mark(settings or get_settings()).read_text(encoding="utf-8").strip()
+        return datetime.fromisoformat(mark) < slot
+    except OSError, ValueError:
+        return True
+
+
+def enter_products() -> None:
+    """Place the products a crawl brought without a canonical in the catalog (decision 0034).
+
+    Off unless `CATALOG_ENTRY_ENABLED`; the decisions are written to a report in the data
+    folder for sampling, and a failure is logged and the pipeline goes on (NFR-09).
+    """
+    settings = get_settings()
+    if not settings.catalog_entry_enabled:
+        return
+    if not settings.anthropic_api_key:
+        log.warning("enter_products: ANTHROPIC_API_KEY is not set")
+        return
+    try:
+        summary = run_entry(
+            session_scope,
+            claude_client(settings.anthropic_api_key, ENTRY_TIMEOUT_SECONDS),
+            model=settings.catalog_entry_model,
+            escalation_model=settings.catalog_entry_escalation_model,
+            effort=settings.catalog_entry_effort,
+            workers=settings.catalog_entry_workers,
+        )
+        log.info("enter_products: %s", summary.message())
+        for error in summary.errors[:20]:
+            log.warning("enter_products: %s", error)
+        if summary.lines:
+            reports = settings.data_dir / "reports"
+            reports.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            (reports / f"catalog-entry-{stamp}.json").write_text(
+                json.dumps(
+                    {"run_id": str(summary.run_id), "lines": summary.lines},
+                    ensure_ascii=False,
+                    indent=1,
+                ),
+                encoding="utf-8",
+            )
+    except Exception:
+        log.exception("catalog entry failed; other jobs keep running")
+
+
+def refresh_flyers() -> None:
+    """Read the official flyers of the chains whose shops show no offer (Carrefour, Alcampo).
+
+    Runs after the crawl, since the matcher compares flyer prices with today's shelf prices.
+    Off unless `FLYER_READER_ENABLED`; a failure is logged and the pipeline goes on.
+    """
+    settings = get_settings()
+    if not settings.flyer_reader_enabled:
+        return
+    try:
+        summary = run_flyer_refresh(settings, chains_setting(settings.flyer_chains))
+        log.info("refresh_flyers: %s", summary.message())
+        for error in summary.errors:
+            log.warning("refresh_flyers: %s", error)
+    except Exception:
+        log.exception("flyer reader failed; other jobs keep running")
 
 
 def match_products() -> None:

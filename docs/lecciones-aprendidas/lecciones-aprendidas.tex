@@ -1,0 +1,264 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.8cm, right=2.8cm}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% Una lección: \leccion{Enunciado}{Prueba y fuente}
+\newcommand{\leccion}[2]{\item \textbf{#1} \\ \textit{Prueba:} #2}
+
+\title{Lecciones aprendidas \\ \large Recomendador de la compra (Smart Basket)}
+\author{Iván Rodríguez Steuerberg}
+\date{Documento vivo, iniciado el 10 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Cómo leer este documento}
+Recoge lo aprendido al construir el proyecto, área por área, para la memoria y la presentación finales. Cada lección dice qué se aprendió y con qué prueba: una cifra medida y el archivo del repositorio donde consta. Las decisiones técnicas están en \texttt{knowledge/decisions/} (ADR), las cifras de cada iteración en \texttt{knowledge/log.md} y en los planes de \texttt{docs/planes/}, y el trabajo semana a semana en el \textit{Registro de actividad}. Este documento no repite esos detalles: los ordena y saca la lección.
+
+Es un documento vivo: se completa al final de cada sesión que deja una lección nueva, no se reconstruye al final. Los capítulos van por áreas del proyecto: el catálogo de productos, los agentes, el optimizador de la cesta y la web, la recogida de datos, los modelos de IA y su coste, y el método de trabajo con agentes de IA.
+
+\tableofcontents
+
+\section{El catálogo de productos}
+
+\subsection{El problema}
+El recomendador compara la misma compra en doce cadenas. Para eso necesita saber qué productos de cadenas distintas son \textit{el mismo producto}. A cada grupo de productos iguales lo llamamos ficha o \textit{canónico}; las fichas cuelgan de un árbol de categorías cuyas hojas reúnen productos intercambiables. Son unos 96.000 productos, y cada cadena los nombra a su manera: con la marca delante o detrás, con el tamaño en el nombre o aparte, con texto promocional, con abreviaturas.
+
+El criterio que fijó el autor el 6 de diciembre es el que se aplica desde entonces: una ficha es \textit{lo que pondrías en la lista de la compra sin pensar en la marca}. El sabor separa; la marca, la gama comercial, el tamaño y el número de unidades del pack nunca separan, porque se comparan por precio por kilo o por litro. Y el listón: cero fusiones erróneas y cero duplicados. Las metas numéricas intermedias (R1, R2…) se pueden redefinir, nunca relajar.
+
+\subsection{Historia en fases}
+\begin{description}[leftmargin=0pt, itemsep=5pt]
+\item[Modelo canónico (19 de octubre, ADR 0004).] Una ficha por producto, sin enlaces libres de par en par entre productos: las equivalencias encadenadas derivan (desnatada $\approx$ semidesnatada $\approx$ entera).
+\item[Taxonomía semilla (9 de noviembre, ADR 0015).] 13 secciones, 57 grupos y 338 hojas que cubren todo Mercadona, revisadas por el autor.
+\item[Emparejado por reglas (14 y 15 de noviembre, I12, ADR 0020).] Reglas primero y una cola de revisión. DeepSeek etiquetó a ciegas, Gemini arbitró los desacuerdos, Opus revisó lo que ninguno acertó y Haiku midió como tercer modelo ajeno a los arreglos. La precisión pasó del 89,6--92,6\,\% al 95,6\,\% cuando Sonnet revisó cada hoja con todos sus productos delante.
+\item[Embeddings y agente de catálogo (20 de noviembre, I14, ADR 0024).] Recuperación por vectores con un verificador LLM encima. El acierto directo del vector (75,7\,\%) no llegó al 90\,\% buscado; el verificador decide entre los candidatos.
+\item[Doce cadenas (20 y 21 de noviembre, I15--I17).] 96.197 productos clasificados al 100\,\%. Auditorías exhaustivas a ciegas: de un 3,31\,\% de errores graves en 30.749 productos a 0 tras arreglarlos en el código. Se fundieron 1.908 hojas duplicadas (singular y plural, orden de palabras, sinónimos).
+\item[Separar fichas demasiado anchas (5 y 6 de diciembre, I20, ADR 0027).] Separación por unidad y por segmento. Dos ejecuciones se deshicieron en vivo: la primera guardaba los multipacks como unidades y la segunda separaba el yogur por tamaño de envase.
+\item[Parchear fichas (6 y 7 de diciembre, I21, ADR 0028).] Cuatro tandas de fusión movieron 19.117 productos, pero una auditoría a ciegas de todo el catálogo seguía encontrando un gemelo para el 51,5\,\% de las fichas, y un 25\,\% de fichas impuras.
+\item[Reconstruir desde los productos (7 de diciembre, ADR 0028).] Una ficha de atributos por producto, bloques de productos parecidos juzgados de una vez, guarda contra intrusos y barrido de gemelos. Se aplicó como reagrupación reversible: 95.060 productos en 30.680 grupos. Pureza 96,0\,\%, gemelos 5,3\,\% (antes 51,5\,\%).
+\item[Medidas comparables (8 de diciembre, ADR 0029).] Cada producto guarda todas las medidas que declara; la ficha se compara en la unidad que declara la mayoría de sus productos; nunca se estima una medida.
+\item[Bloques 1 y 2 (8 y 9 de diciembre).] Auditoría de las hojas creadas por el agente (925 fichas cambian de hoja) y búsqueda de gemelos entre las 15.691 fichas de un solo producto con un juez, un refutador de otro modelo y una última revisión de Opus: 664 uniones, más 116 de las apartadas por unidad o precio y 36 entre hojas hermanas.
+\item[Enlaces a hojas hermanas (9 de diciembre, ADR 0030).] Una ficha puede aparecer también en una hoja hermana cuyo nombre cumple («Queso gouda en lonchas» en «Queso en lonchas»). De 4.653 candidatas, 1.702 enlazadas y 2.951 rechazadas, todas revisadas.
+\item[Segunda ronda con modelos gratuitos (10 de diciembre).] Muse Ember 1.1 y SubQ Savant 1.4, gratis por OpenCode Go, se calibraron sobre casos ya resueltos y se usaron para una pasada de pureza sobre las 12.044 fichas de dos o más productos, una segunda vuelta de gemelos en todas las hojas y una pasada de hojas duplicadas. Resultados pendientes en el momento de escribir esto.
+\end{description}
+
+\subsection{Los papeles}
+Ninguna pieza sola es fiable; lo fiable es la cadena. Estos son los papeles que se han usado y lo que se sabe de cada uno.
+
+\begin{small}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}LL@{}}
+\toprule
+\textbf{Papel} & \textbf{Qué hace y con qué} & \textbf{Fiabilidad y fallos} \\
+\midrule
+Reglas de emparejado & Deciden primero, de forma determinista, a partir del nombre (ADR 0020). & Al arrancar deshacían las separaciones y las reagrupaciones porque derivan la ficha del nombre; se arregló fijando los productos reagrupados. \\
+Buscador por vectores & Propone fichas candidatas (Gemini y luego OpenAI por Go; centroides de los productos). & El acierto directo cae con el tamaño del catálogo: 75,7\,\% con 2.185 fichas, 33,6\,\% con 37.692; con centroides, 48,0\,\% en primer lugar y 90,9\,\% entre los ocho primeros. \\
+Agente de catálogo & Verifica candidatos y crea hojas (Gemini Flash-Lite; puerta de autonomía). & Auditorías del 94 al 97,6\,\%; creó miles de hojas que luego hubo que auditar; para productos nuevos, sin medir tras la reconstrucción (R6 0 de 82). \\
+Escritor de fichas de atributos & Una ficha por producto (DeepSeek por Go). & Base de la reconstrucción; un atributo que la ficha no dice, el juez no lo ve. \\
+Juez por bloques & Ve un bloque de fichas parecidas y devuelve conjuntos iguales (DeepSeek, Sonnet, Ember). & Mejor que juzgar por parejas. Los baratos proponen de más; Sonnet se quedó corto. \\
+Refutador & Otro modelo intenta tumbar cada propuesta con los productos delante y una lista de fallos concreta. & En enlaces objetó 297 de 1.807 y Opus le dio la razón en 82. SubQ, el mejor refutador medido (77\,\% en lo que decidió Opus), es demasiado estricto con las hojas. \\
+Última revisión (Opus) & Decide lo que aprobaron los anteriores. & Ninguna unión mala en unas 150 revisadas a mano; tras un empate de jueces falla 1 de cada 7 u 8. \\
+Reagrupación & Aplica cambios a la base de forma reversible, con rastro de cada movimiento. & Decenas aplicadas; tres se deshicieron en vivo con una orden. \\
+Localizador & Busca hoja en todo el árbol para una ficha sacada de su grupo. & Dio hoja a 76 de 148; se aceptaron 61 a mano. \\
+Auditor a ciegas & Mide errores sobre una muestra (DeepSeek, Sonnet, Haiku). & Solo mide el tipo de error que busca (ver la lección 1). \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Lecciones}
+
+\subsubsection*{Medir}
+\begin{enumerate}[itemsep=4pt]
+\leccion{Una auditoría mide un solo tipo de error.}{Las auditorías de noviembre daban 0 errores graves (producto en la ficha equivocada), y la de gemelos del 6 de diciembre encontró que el 51,5\,\% de las fichas tenía un gemelo (\texttt{knowledge/evaluation/catalog-agent-evaluation.md}, ADR 0028).}
+\leccion{Una auditoría que busca con el mismo buscador que el proceso no ve lo que el proceso dejó escapar.}{En el piloto de lácteos, 4\,\% de gemelos con los vecinos del propio barrido y 10\,\% con un buscador independiente; el 5,3\,\% final es un mínimo (\texttt{catalog-agent-evaluation.md}).}
+\leccion{Un indicador no es la meta.}{R1 y R2 tienen un techo por los surtidos que solo vende una cadena; el autor redefinió la meta como dos errores auditados, fusiones malas y duplicados (ADR 0028).}
+\leccion{Calibrar un modelo nuevo con casos ya resueltos es barato y rápido.}{El 10 de diciembre se compararon Ember, SubQ, DeepSeek y Sonnet sobre 1.451 candidatos a enlace y 100 bloques de gemelos ya decididos, sin coste. Ojo: la referencia es lo que decidió Opus, así que no es independiente de sus errores.}
+\leccion{Revisar a mano una muestra de lo que nadie revisó destapa huecos del proceso.}{De 30 propuestas de Ember que el bloque 2 nunca vio, unas 18 eran gemelos reales que el primer juez había dejado escapar, sobre todo en bloques que juzgó Sonnet (10 de diciembre).}
+\end{enumerate}
+
+\subsubsection*{Diseñar el juicio}
+\begin{enumerate}[resume, itemsep=4pt]
+\leccion{Juzgar por parejas y unir en cadena propaga errores.}{Una ficha vaga («Huevos M») unió huevos camperos y de suelo; 9 de 13 impurezas del piloto venían de cadenas así. Juzgar un bloque entero y devolver conjuntos las eliminó (ADR 0028).}
+\leccion{El juez acierta más con todo el vecindario delante.}{Los 18 gemelos que dejó el segundo piloto se habían encontrado y rechazado al compararlos de dos en dos (\texttt{catalog-agent-evaluation.md}).}
+\leccion{Un juez que ve nombres y no productos se equivoca.}{Un nombre de ficha correcto con productos equivocados es invisible; desde la I21 todo juez ve los productos. Las dudas de las revisiones a mano venían casi siempre de nombres de ficha engañosos.}
+\leccion{El primer juez debe encontrar mucho; la precisión la ponen los siguientes.}{Ember encontró el 90\,\% de las uniones confirmadas y propuso de más; Sonnet, prudente, dejó escapar gemelos. Lo que propone el primero pasa siempre por refutador y Opus.}
+\leccion{Un refutador de otro modelo, con una lista de fallos concreta, y Opus decidiendo la objeción arreglan casi todo.}{Opus tras un empate de jueces falló en 6 de 50; el refutador objetó 297 de 1.807 enlaces y Opus le dio la razón en 82 (ADR 0030, plan I21 §7).}
+\leccion{Lo que se pide en la instrucción se cumple al pie de la letra.}{Una instrucción que daba «formato» como motivo para separar partió el yogur por tamaño de envase; se deshizo (ADR 0027).}
+\leccion{Un auditor que ve el nombre que puso el proceso se deja convencer por él.}{En la ronda 2 las fichas separadas llevaban en el nombre el atributo que las separaba; para auditarlas se quitaron los nombres y el juez vio solo productos. Llamó «mismo producto» a 56 de 254 separaciones; 28 eran dudosas y se deshicieron (10 de diciembre).}
+\leccion{Ante la duda, no separar.}{Separar por algo que solo dice uno de los lados (el nivel de grasa, la etapa del bebé, el grado del aceite) fragmenta el catálogo sin que el comprador gane nada; la regla de la ronda 2 exige nombrar un atributo de la lista y que esté en los dos lados.}
+\leccion{Reglas generales, no ejemplos sueltos.}{Los enlaces salieron de una regla sobre todo el catálogo (4.653 candidatas), no caso a caso; las comprobaciones se piden como reglas sobre los 95.000 productos (ADR 0030).}
+\leccion{Un buscador que compara nombres enteros esconde las fichas de nombre corto.}{En el primer ensayo del agente de entrada, «ALCAMPO CULTIVAMOS LO BUENO Mandarinas IGP barqueta 1~kg» no encontró la ficha «Mandarina» y Haiku creó otra; lo mismo con «Yogur bífidus con cereales». Pesar las palabras por lo raras que son y medir cuánto del nombre de la ficha contiene el producto las encontró (ADR 0034, 11 de diciembre).}
+\leccion{Normalizar palabras borra los números, y en el súper los números son variedades.}{En la primera tanda real, «Chocolate negro 72\,\% de cacao» empató con las fichas de 85, 90 y 99\,\%, la ficha «Chocolate negro 72\,\% cacao» quedó fuera de las 16 ofrecidas y Opus creó otra con ese mismo nombre. Ahora el porcentaje que comparten sube la ficha y uno distinto la baja, y nunca se crean dos fichas con el mismo nombre (ADR 0034).}
+\leccion{Revisar la primera tanda real antes de dejar correr el resto.}{Los ensayos sobre 130 productos no mostraron ni el pan tostado de nombre engañoso ni el chocolate al 72\,\%; las dos primeras tandas de la pasada real sí, y se deshicieron con una orden antes de seguir.}
+\leccion{Si hacen falta varias auditorías, el que decide no tiene criterio escrito.}{El agente de entrada colocó los 2.203 productos atrasados; una auditoría a ciegas con tres modelos (ds, Savant y Ember) confirmó un 3,5\,\% de fichas nuevas duplicadas y un 8,7\,\% de uniones erróneas. De los 23 errores, cuatro eran del código (dos productos del mismo artículo decididos a la vez), uno de la búsqueda y dieciocho de criterio: el calibre, el tono, la fragancia, los estuches. Cada modelo acierta casi siempre por separado, pero discrepan con los otros y con el catálogo en uno de cada diez casos. Las auditorías miden; el arreglo es escribir el criterio como características de cada familia (decisión 0031), para que decidir sea comparar datos y no opinar.}
+\leccion{Dos opiniones baratas que deben coincidir valen más que un modelo caro en todo.}{Un revisor Haiku que solo responde «¿es este artículo?» paró las uniones malas de Haiku (un champú matizador en «Champú para cabello rubio», una gelatina azucarada por una 0\,\%) y Opus las corrigió. Las dos llamadas de Haiku cuestan unos 0,001~\$; una de Opus, unos 0,03~\$ (ADR 0034).}
+\end{enumerate}
+
+\subsubsection*{Datos y unidades}
+\begin{enumerate}[resume, itemsep=4pt]
+\leccion{La mayoría de las separaciones falsas son tamaños mal leídos.}{692 nombres repartidos en dos unidades, casi siempre el mismo producto con el tamaño mal leído; packs de El Corte Inglés leídos como una lata (607 de 631 bien por unidad tras el arreglo) (ADR 0028, 0029).}
+\leccion{No estimar medidas.}{El autor rechazó convertir unidades con factores aprendidos: un factor mal da un precio por kilo falso sin avisar (ADR 0029).}
+\leccion{Un dato viejo en la ficha puede esconderla.}{2.812 fichas con la unidad desactualizada no salían en la búsqueda; la subida de R4 al 94\,\% vino sobre todo de arreglar eso, no de un modelo mejor (ADR 0028).}
+\leccion{No descartar productos básicos por prudencia: buscar otra señal.}{El filtro de folletos quitó los envases de 1\,kg y 1\,l y con ellos el arroz y el aceite; los rótulos «EL KILO» y «EL LITRO» o el reembolso recuperaron 21 (9 de diciembre).}
+\end{enumerate}
+
+\subsubsection*{Operar sin romper}
+\begin{enumerate}[resume, itemsep=4pt]
+\leccion{Todo cambio estructural, reversible y con rastro.}{Tres ejecuciones malas se deshicieron en vivo con una orden cada una: la separación por unidades, la primera por segmentos y la reagrupación 29.}
+\leccion{Probar el arranque real antes de cerrar.}{La sincronización al arrancar habría deshecho 812 productos de la reagrupación y recreado 272 fichas viejas (ADR 0028).}
+\leccion{Las listas reales encuentran fallos que ninguna comprobación del catálogo ve.}{Tras la ronda 2 la lista R2 en coche subió 2,42\,€: las fichas creadas por las reagrupaciones llevan una clave técnica de variante que el recomendador lee como variante y aparta de las líneas genéricas (7.729 fichas, el 29\,\%) (10 de diciembre).}
+\leccion{Un arreglo correcto por partes puede empeorar el resultado entero.}{Dar a 7.729 fichas sus variantes reales pasó las pruebas y la comprobación del catálogo, y encareció las cuatro listas reales hasta 3,56~€: la regla de «producto normal» depende de un vocabulario de sabores incompleto, y en una hoja donde todo lleva sabor la única ficha sin sabor conocido pasó a ser la elegida. Se deshizo y el problema pasó al diseño de características (10 de diciembre).}
+\leccion{Al separar, la parte que se queda conserva la ficha.}{En 65 de 274 separaciones la parte apartada era mayor; sin fijar la ficha, la reagrupación la habría renombrado y las listas guardadas habrían cambiado de producto (\texttt{keep\_canonical\_id}, 10 de diciembre).}
+\leccion{La automatización necesita esperas entre pasos.}{El bucle que aplicaba por familias dio una por terminada antes de que Opus viera sus uniones (\texttt{data/i21-work/twins/REANUDAR.md}).}
+\end{enumerate}
+
+\subsubsection*{Modelos, coste y cuota}
+\begin{enumerate}[resume, itemsep=4pt]
+\leccion{Un lote grande por una API de pago vacía el saldo.}{El juez de absorción pasó 17.147 casos por la API de DeepSeek (unos 15,7 millones de tokens de entrada) y agotó el saldo; los lotes pasaron a modelos de suscripción.}
+\leccion{Decir plan y coste antes de lanzar un lote de subagentes.}{Cien jueces de Sonnet de unos 110.000 tokens cada uno agotaron el límite de 5 horas en menos de una hora.}
+\leccion{Probar un proveedor con un «hola» y un tiempo máximo antes de construir nada.}{SubQ tardó 5 minutos en una tarea trivial el 7 de diciembre; el 10 respondió con normalidad (unos 25 segundos por petición) y sirvió como refutador.}
+\leccion{Un modelo gratuito y de otra familia sirve como juez o refutador si se calibra antes.}{Ember (80,6\,\% en enlaces) y SubQ (77\,\% en los casos difíciles) no gastan cuota; DeepSeek, el mejor juez medido, sí (10 de diciembre).}
+\leccion{Al dar un coste, decir qué parte cuenta.}{«1 o 2 \$ por todo el catálogo» contaba solo los tokens que la app registró, no los lotes de subagentes; el autor lo cuestionó con razón (10 de diciembre).}
+\end{enumerate}
+
+\subsection{Lo que sigue abierto}
+\begin{itemize}[itemsep=3pt]
+\item Auditar a ciegas una muestra de lo que coloca el agente de entrada (ADR 0034), que desde el 11 de diciembre da ficha a los productos nuevos sin revisión a mano.
+\item Características de las fichas (formato, variedad, dieta\ldots) para que la lista en texto y la navegación dejen de depender de hojas casi iguales («Queso», «Queso en lonchas», «Queso gouda en lonchas»): diseño previsto en la decisión 0031, con boceto navegable antes de tocar la base.
+\item Repetir las auditorías a ciegas de pureza y gemelos sobre el catálogo actual tras la segunda ronda.
+\end{itemize}
+
+\section{Los agentes: recomendador y vigilante de precios}
+
+\subsection{Historia en fases}
+\begin{description}[leftmargin=0pt, itemsep=5pt]
+\item[El agente orquesta, no calcula (19 de octubre, ADR 0001 y 0002).] Precios, tiempos y la cesta óptima salen de código determinista; el modelo de lenguaje coordina.
+\item[IA local primero (31 de octubre, ADR 0005).] Con una regla de aceptación fijada antes de medir: p95 $\le$ 5\,s, JSON válido a la primera $\ge$ 95\,\% y F1 $\ge$ 0,90.
+\item[Reglas delante del modelo (1--3 de noviembre, ADR 0014).] Ningún modelo local interpretó una lista entera en menos de 5\,s, y con una lista real las reglas sacaron mejor F1 que los modelos.
+\item[Agente racional (16 de noviembre, ADR 0022).] El autor vio superficial el uso del agente (una llamada para las líneas sin resolver). Se redefinió: actúa sobre observaciones eligiendo entre un conjunto cerrado de acciones tipadas, con un máximo de 6 pasos, traza completa y un modo degradado sin modelo. Tres agentes (recomendador, catálogo y vigilante) se coordinan a través de la base de datos.
+\item[Elección del modelo (19 de noviembre, I13, ADR 0023).] 41 escenarios congelados con su huella antes de ejecutar nada. Gana Gemini 3.5 Flash-Lite.
+\item[Prueba de uso real (19 y 25 de noviembre).] El autor encontró pesado el flujo de lista asistido por IA, y la revisión de Opus en navegador vio que solo 2 de 12 peticiones de cambio surtían efecto. Se arregló en la I17 con un agente conversacional acumulativo.
+\item[Vigilante de precios (30 de noviembre, ADR 0025).] 28 escenarios congelados; 21 de 21 en seguridad crítica.
+\item[Cambio a DeepSeek (5 de diciembre, ADR 0026).] Al acabarse los créditos de Gemini, DeepSeek V4.1 Flash por su API se midió sobre los mismos conjuntos y cumplió: 93,9\,\% y 100\,\% en el recomendador, 89,3\,\% en el vigilante.
+\end{description}
+
+\subsection{Lecciones}
+\begin{enumerate}[itemsep=4pt]
+\leccion{Fijar la regla y congelar los escenarios antes de medir convierte la elección del modelo en una medición.}{Cambiar de Gemini a DeepSeek fue repetir la medición sobre los mismos escenarios, idénticos byte a byte, no un debate (ADR 0023 y 0026).}
+\leccion{Hay que medir contra una política sin modelo.}{La política fija resolvió el 24,2\,\% de las excepciones; el modelo sumó 68,7 puntos (\texttt{knowledge/evaluation/agent-evaluation.md}).}
+\leccion{La velocidad no decide sola: la seguridad entra en la prueba.}{Gemini Decision 1, 2,5 veces más rápido, hizo cambios no pedidos en 6 de 24 casos con inyección y quedó fuera (ADR 0023).}
+\leccion{Lo local falló por latencia, no por calidad.}{Gemma 4 E4B acertó 17 de 20 decisiones, pero tardaba unos 6\,s por decisión frente a 800\,ms de presupuesto; lo local queda para trabajos por lotes (ADR 0023).}
+\leccion{Las listas de ejemplo sobrestiman el acierto.}{Con las 8 listas de ejemplo las reglas sacaban F1 0,967, pero el léxico se escribió conociéndolas; las listas reales trajeron abreviaturas, palabras juntas, números dentro de nombres y alternativas con barra (ADR 0014, \texttt{ai-model-benchmark.md}).}
+\leccion{Las listas reales de una persona tampoco bastan.}{Las cuatro listas reales se resolvían al 100\,\%, y una batería de 132 líneas típicas encontró cuatro fallos de reglas en una noche: «6 latas de coca-cola» se leía como una conserva, «pañales talla 4» pedía cuatro paquetes, «espaguetis gallo» no leía la marca y «cien gramos de jamón» leía la marca Cien de Lidl. Las listas de una persona solo cubren su forma de escribir; hace falta además una batería amplia contra el intérprete en marcha (10 de diciembre).}
+\leccion{Un conjunto sintético esconde lo que pasa en vivo.}{El vigilante solo tenía eventos de mercado corroborados; en vivo, 88 de 122 no lo estaban (\texttt{watcher-evaluation.md}).}
+\leccion{Un modelo muy seguro de sí no escala nunca; lo prohibido se impone en el código.}{El vigilante dio confianza media 0,95 y resolvió el 0\,\% de los escenarios ambiguos con Gemini (33,3\,\% con DeepSeek); las acciones prohibidas ni se ofrecen al modelo (\texttt{watcher-evaluation.md}).}
+\leccion{Una prueba en navegador real encuentra lo que no encuentran los tests.}{Solo 2 de 12 peticiones de cambio surtían efecto: el mensaje del usuario se procesaba el último y un falso empate técnico bloqueaba el resto (\texttt{docs/qa/2026-11-25-qa-web.md}).}
+\end{enumerate}
+
+\subsection{Lo que sigue abierto}
+\begin{itemize}[itemsep=3pt]
+\item El vigilante sigue sin escalar bien los casos ambiguos, y falta un conjunto congelado con eventos sin corroborar.
+\item Elegir el modelo de producción entre DeepSeek, Claude Haiku 5.5 y Muse Ember con los mismos conjuntos congelados.
+\end{itemize}
+
+\section{El optimizador de la cesta y la web}
+
+\subsection{Lecciones}
+\begin{enumerate}[itemsep=4pt]
+\leccion{Comparar tiendas por lo pagado premia comprar menos.}{Se compara por coste comparable: precio por unidad por la cantidad pedida (ADR 0013).}
+\leccion{Un total más bajo no siempre es mejor.}{Al comparar bien las medidas, los totales de las listas reales subieron (de 16,07 a 17,25\,€) porque antes se compraba menos producto del pedido (ADR 0029).}
+\leccion{El número de tiendas no crece ni baja de forma ordenada con la prioridad entre tiempo y dinero.}{Una tienda barata y lejana puede dar paso a dos cercanas; las pruebas comprueban minutos y coste, no cuántas tiendas (ADR 0013, \texttt{recommender-evaluation.md}).}
+\leccion{Las listas reales del autor encuentran fallos que ninguna prueba sintética encuentra.}{La salsa de soja medida en kilos cuando todas se venden en litros (34 categorías cambiaron de medida), el pollo de mostrador comprado por kilo entero, y dos latas de atún de 52\,g a 18\,€/kg al lado de una de 195\,g a 10,7\,€/kg (ADR 0029, \texttt{knowledge/log.md} del 9 y 10 de diciembre).}
+\leccion{Mejor ofrecer la alternativa que cambiar un ajuste.}{La recomendación enseña «1,29\,€ menos por 11 minutos más» con un botón, y el usuario decide (ADR 0013, punto 15).}
+\leccion{La IA no debe estorbar en el flujo principal.}{El autor encontró pesado el flujo de lista asistido frente a navegar el catálogo (19 de noviembre); la lista se escribe y se calcula con un botón, las preguntas van en línea y las marcas se fijan con un toque (ADR 0021).}
+\leccion{La velocidad de navegación cuenta.}{El listado tardaba 670--880\,ms y la búsqueda 1,5\,s; con un índice y caché, 5--43\,ms y 0,1\,s (\texttt{knowledge/log.md}, 7 de diciembre).}
+\leccion{Más tiendas al alcance destapan reglas que dependían de las tiendas cercanas.}{Con las 10 tiendas más cercanas, León solo veía cuatro cadenas. Al tomar la más cercana de cada cadena, R3 subió de 18,99 a 26,92\,€: la ficha «corriente» de cada línea era la que hubiera a mano, y en «arroz basmati» resultó ser el ecológico de Carrefour. Reetiquetar 7.669 fichas por su nombre falló por segunda vez (compraba atún en tomate por «Atún»); funcionó una regla sobre la propia estantería: si una ficha con variante tiene más productos que todas las corrientes, la línea las toma todas (ADR 0017 y 0020, 10 de diciembre).}
+\leccion{Una batería de líneas sueltas comparada con el código anterior encuentra lo que las listas reales no tocan.}{De 132 líneas típicas cambiaron 43 elecciones; así salieron «sin corteza» comprando «con corteza» y «yogur grande» comprando la marca Casa Grande de Xanceda (\texttt{knowledge/log.md}, 10 de diciembre).}
+\end{enumerate}
+
+\section{La recogida de datos de las cadenas}
+
+\subsection{Lecciones}
+\begin{enumerate}[itemsep=4pt]
+\leccion{Probar con un navegador real antes de dar una cadena por bloqueada.}{La Señal de Tiempo 6 daba por inaccesibles cadenas que con navegador sí lo eran (Carrefour, Dia, Alimerka) y decía que Lupa no tenía web; se acabaron recogiendo las 12 (96.197 productos).}
+\leccion{Fijar el umbral antes de probar hace la decisión reversible.}{El desbloqueo supervisado de Alcampo volvió a pedir un reto una hora después, incumplió el límite escrito de un reto por semana y se pasó a un agregador sin barreras (\texttt{knowledge/data/source-viability.md}, ADR 0006).}
+\leccion{Navegador con pantalla o sin ella cambia el resultado.}{Lanzadas sin pantalla virtual, tres cadenas fallaron y el vigilante dio falsas caídas críticas (\texttt{watcher-evaluation.md}).}
+\leccion{OpenStreetMap está incompleto.}{Solo 17 de 41 tiendas tenían dirección y ningún Mercadona (ADR 0018).}
+\leccion{Los folletos necesitan reglas propias.}{Hace falta vigencia explícita, y su texto no tiene orden de lectura: solo se queda un bloque si precio, tamaño y precio por kilo impreso cuadran (189 de 681 en E.Leclerc) (ADR 0006, 9 de diciembre).}
+\leccion{Cada tamaño mal leído acaba en un precio por kilo falso.}{401 packs de Mercadona con el tamaño del pack entero, packs de El Corte Inglés leídos como una lata, pañales guardados como 15\,kg (ADR 0028 y 0029).}
+\leccion{Antes de arreglar un lector, buscar la fuente que ya trae el dato.}{El JSON del folleto de Lidl daba palabras sueltas sin tamaño y a menudo el precio por kilo. El PDF que el mismo JSON enlaza imprime nombre, tamaño y los dos precios por kilo. Leído con pypdf y comprobado con aritmética: 185 productos con tamaño, frente a 3 de 321 (10 de diciembre).}
+\leccion{El precio de una oferta no siempre es el de una unidad para cualquiera.}{En Aldi, «2ª ud al -50\,\%» pone en el precio el de la segunda unidad (12 productos guardados a la mitad). En Dia, el precio de 97 productos es el de la tarjeta Club~Dia. En Lidl, 20 ofertas exigen la app. Hay que leer la etiqueta de la oferta además del número (10 de diciembre).}
+\leccion{Las fechas del folleto entero no son las de cada producto.}{El folleto de Lidl del 30-11 dice en su JSON que las ofertas acaban el 13-12; las páginas imprimen «hasta el 6/12», y las del fin de semana empiezan el 4-12. Cada producto toma ahora las fechas de su página y una oferta que aún no ha empezado no se aplica antes de tiempo (10 de diciembre).}
+\leccion{Tener el modelo de datos listo no es tener el dato.}{El esquema y el optimizador aplicaban tarjetas y multicompras desde noviembre (ADR 0007 y 0013), pero ningún lector las guardaba y el recomendador no las cargaba. Se vio al medir lo que trae cada cadena, no al revisar el diseño (10 de diciembre).}
+\leccion{Un agregador cambia de formato sin avisar.}{RadarSuper dejó de mandar los productos como datos internos de la página y pasó a tarjetas HTML: las pasadas de Carrefour y Alcampo leyeron cero productos. La regla de que una pasada sin productos no retira nada evitó dar de baja unos 29.000; desde entonces se mira el número de productos de cada pasada antes de seguir (10 de diciembre).}
+\leccion{Probar en el entorno donde va a correr.}{Las páginas de ofertas de Carrefour cargan con normalidad en el navegador del ordenador del autor (3.386 productos con oferta), pero el navegador del worker recibe un bloqueo de Cloudflare en la API y en las páginas. No se intenta esquivar: el lector para y se anota (10 de diciembre).}
+\leccion{Un fallo de una fuente secundaria no debe estropear la principal.}{El error de las ofertas de Carrefour dejaba la pasada del catálogo como parcial, y una pasada parcial no retira los productos desaparecidos. Las ofertas tienen ahora su propio tipo de error, que se registra sin cambiar el estado de la pasada (10 de diciembre).}
+\leccion{Un auditor que no ve todo el dato marca falsos errores.}{Muse~Ember marcó 78 de 91 ofertas de Dia porque el texto no menciona la tarjeta, pero la marca Club~Dia va en un campo aparte de cada promoción; el icono de Gadis dice «70\,\% descuento» aunque su nombre diga «al 70\,\%». Cada marca se comprobó en el dato en bruto antes de tocar el código, y solo tres patrones eran errores reales (10 de diciembre).}
+\leccion{Contar lo leído no sirve para saber si una página está llena.}{En Alimerka, un anuncio ocupa una casilla de la rejilla con su propio identificador; una página llena de 100 productos se leía como de 99 y el lector paraba en la primera. «Desayunos y dulces» perdió 649 productos en una pasada que, en conjunto, parecía buena. Ahora se cuentan las casillas, y una categoría que pierde más de la mitad de golpe conserva sus productos una semana (10 de diciembre).}
+\leccion{Una baja que parece un fallo puede ser real.}{Alcampo perdió 2.060 productos repartidos por muchas categorías. Antes de tocar el lector se miró la fuente: las fichas de RadarSuper siguen publicadas, pero dicen «Último precio conocido: 23 nov», y el listado de galletas tiene hoy 512 productos sin ellas. No había nada que arreglar (10 de diciembre).}
+\leccion{Probar una línea de verdad descubre lo que no ven las métricas.}{En el navegador, «camembert Président» no encontraba nada: la palabra «camembert» era de una hoja genérica sin camembert, y miles de hojas propuestas por los agentes sin nada a la venta seguían quedándose palabras de la lista. Y «tomate frito Solís» y «tomate frito Orlando» se fundían en una línea sin marca porque solo había 140 marcas. Ninguna de las dos cosas salía en las repeticiones de las listas reales, que casi no llevan marcas (10 de diciembre).}
+\leccion{Las convenciones de cada cadena son datos.}{Alcampo abre el nombre con la marca en mayúsculas, El Corte Inglés lo cierra con ella y Gadis la escribe en mayúsculas en medio. De ahí salieron 2.817 marcas presentes en al menos dos cadenas; se apartaron las que las cadenas escriben en minúsculas («toque», «nacional») y la que, sin espacios, deletrea palabras de la lista («Lapasion»). Antes de cargarlas se pasaron en memoria las 9.587 formas de la lista y las líneas reales: solo cambió «fruta de la pasión» (10 de diciembre).}
+\leccion{Un diccionario minado se comprueba contra todo lo que etiqueta.}{La prueba de las marcas pasó porque las palabras de la lista y las líneas reales casi nunca llevan tamaño. Pero las mayúsculas también traían el tamaño: 435 marcas tenían números («33~cl», «Gallo 250», «12 Voll Damm») y 7.450 productos mostraban «75~cl» como marca. Se vio al contar, por cada marca, cuántos productos la tomaban. Ahora las marcas con número salen de una lista revisada (Licor~43, Vat~69, Kh-7) y las demás pierden el número o se descartan (10 de diciembre).}
+\leccion{Medir en el contenedor que sirve, no en el código del disco.}{Tras cargar las marcas, el plan de una lista tardaba 1,01~s en vez de 0,34~s: la API seguía con la imagen anterior, que recorría las 3.000 marcas por cada producto. Con la imagen nueva, que las busca por palabra, tarda 0,19~s (10 de diciembre).}
+\leccion{Emparejar los productos nuevos con reglas duplica un catálogo curado.}{Las reglas dan a un producto nuevo una ficha hecha con su hoja, nombre y variante, y las fichas curadas por reagrupaciones llevan otra clave, así que no se encuentran y nace un duplicado. El worker rastrea ahora sin emparejar (\texttt{MATCH\_AFTER\_INGEST=false}) hasta tener una vía de entrada al catálogo curado (10 de diciembre).}
+\leccion{Un folleto no vale en todas las tiendas de su cadena.}{El folleto «Pasamanos» de Alcampo vale en San Andrés del Rabanedo (C/~Colada) y no en León; el nacional, al revés. La lista de centros va en letra pequeña en la última página. Haiku la leyó mal en dos de cuatro folletos (puso León en uno de hipermercado y no vio San Andrés en gris claro); Opus acertó los cuatro, y como se decide una vez por folleto cuesta céntimos (ADR 0033, 11 de diciembre).}
+\leccion{El mapa abierto no sabe qué tiendas tiene cada cadena.}{OpenStreetMap no tenía tres de las cinco tiendas de Alcampo de la zona (antiguos Dia) ni un Carrefour Express. Las listas de tiendas que publica cada cadena en RadarSuper las completan; una tienda nueva solo se añade si su calle pasa por su punto, o si el geocodificador de OpenStreetMap la encuentra en su calle y su municipio: el punto de RadarSuper del Dia de Gran Capitán estaba a 0,9~km (ADR 0033, 11 de diciembre).}
+\leccion{Un precio publicado no es siempre un precio actual.}{El 16\,\% de una muestra de fichas de Alcampo en RadarSuper y el 9\,\% de las de Carrefour solo enseñaban «Último precio conocido», alguno de mayo. Los huevos ROIG a 1,43\,€ que el autor vio raros eran uno de ellos. Ahora esos productos quedan fuera de venta con su precio guardado (ADR 0033, 11 de diciembre).}
+\leccion{Lo que el folleto define vale aunque esa página no lo diga.}{El folleto nacional de Alcampo explica que la «Promoción Club Alcampo» se acumula como saldo sobre el precio en tienda; el de «Pasamanos» pone el mismo recuadro sin la nota. Leído página a página, el aguacate salía a 1,59\,€ en caja; según la definición del propio folleto se pagan 1,99\,€ y 0,40\,€ van al saldo. La regla va ahora por cadena (ADR 0033, 11 de diciembre).}
+\leccion{Una oferta sin producto en la tienda en línea se puede atar a su gemelo.}{RadarSuper apenas tiene droguería de Alcampo (ni Dixan, ni Finish, ni Nicky), así que esas ofertas del folleto se perdían. Las otras cadenas sí venden el mismo artículo, y el catálogo curado ya lo agrupa en una ficha: la oferta se compara con esas fichas y la cadena recibe el producto desde el folleto, solo en sus tiendas y fechas. En la primera pasada el folleto nombró al fabricante («A.~AGUINAGA») y la tienda a la marca (La Gula del Norte): el modelo tiene que ver también los productos de la propia cadena para no crear uno que ya existe (ADR 0033, 11 de diciembre).}
+\leccion{Un uso nuevo del dato destapa errores que ninguna auditoría buscaba.}{Las auditorías del catálogo miraban fichas, no tamaños. Al comparar las ofertas del folleto con sus gemelos por precio por pastilla salieron 194 packs con regalo guardados con una sola parte (Finish «30 + 30» como 30 pastillas, una patata «5~kg + 1~kg» como 1~kg) y 26 frutas de Gadis vendidas al kilo con el peso de una pieza, que parecían hasta diez veces más caras. Cada consumidor nuevo del catálogo es también una auditoría; conviene escanear el catálogo entero con la regla antes de aplicarla, porque el escaneo encontró los casos que la regla no debía tocar (cajas de helado que ya dan el peso total, collares antiparasitarios con su dosis).}
+\leccion{Se audita también lo descartado, no solo lo aceptado.}{En el primer pase de Carrefour los 103 productos hechos tenían fallos visibles, pero el error mayor estaba en las 158 ofertas sin emparejar: una compuerta pensada para no duplicar productos («si la cadena ya vende algo de esa marca en ese formato, no se buscan gemelos») apartaba LAN Reserva, Emilio Moro Crianza o Johnnie Walker Gold porque Carrefour vende otro vino o whisky de la marca. La compuerta ya sobraba: el paso siguiente enseña los productos de la propia cadena y les da la oferta cuando son el artículo. Repasar los descartes por motivo, y no solo una muestra de aciertos, es lo que la encontró.}
+\leccion{El folleto también se equivoca.}{Carrefour imprime «El litro sale a 4,19\,€» bajo una botella de 75\,cl a 3,89\,€ (serían 5,19\,€). Una regla que solo comprobaba la coherencia del precio por litro la habría tomado por vino a granel. La regla que funciona es de dominio: en un supermercado las bebidas no se venden sueltas, así que un volumen impreso es siempre el de la botella.}
+\end{enumerate}
+
+\subsection{Lo que sigue abierto}
+\begin{itemize}[itemsep=3pt]
+\item Carrefour y Alcampo dependen de un agregador externo; Lidl y E.Leclerc, de folletos con cobertura parcial.
+\item Las ofertas de Carrefour y Alcampo se leen de sus folletos con visión (ADR 0033). Un artículo que RadarSuper no tiene recibe su oferta a través de su gemelo en otras cadenas; uno que ninguna otra cadena vende (una marca regional, un lote de Navidad) espera a la vía de entrada para productos nuevos. Las promociones solo en línea de \texttt{carrefour.es} siguen tras el bloqueo de Cloudflare.
+\item Los productos nuevos de cada rastreo esperan sin ficha hasta que haya una vía de entrada al catálogo curado.
+\end{itemize}
+
+\section{Modelos de IA, proveedores y coste}
+
+\subsection{Lecciones}
+\begin{enumerate}[itemsep=4pt]
+\leccion{La IA local era la hipótesis preferida y se descartó por medición.}{Sin coste recurrente y con los datos en casa, pero ningún modelo local cumplió la latencia; queda para trabajos por lotes (ADR 0005 y 0023).}
+\leccion{Lo caro fue una tarea puntual, no el uso diario.}{La clasificación de todo el catálogo del 20 de noviembre gastó 34,3 millones de tokens en un día; noviembre salió por unos 30 \$ brutos (ADR 0026).}
+\leccion{Registrar los tokens desde el primer día.}{Sin la tabla \texttt{llm\_usage} nadie sabía qué costaba un lote (ADR 0027).}
+\leccion{Las condiciones de uso deciden la arquitectura.}{Los modelos de texto de OpenCode Go no se pueden usar desde la app; sus embeddings sí. Hay que comprobarlo con la documentación y una llamada de prueba antes de decir que algo no se puede (ADR 0026).}
+\leccion{El nivel de esfuerzo del modelo cambia coste y tiempo al doble.}{En un piloto de 60 productos, esfuerzo bajo: 76\,s y 13.000 tokens; alto: 204\,s y 25.000. Se valida el bajo con una auditoría antes de usarlo en lote (\texttt{catalog-agent-evaluation.md}).}
+\leccion{Un límite agotado no debe dejar el trabajo parado.}{El límite semanal se agotó de madrugada y la sesión estuvo unas 3 horas parada porque nada la despertó; ahora se programa la reanudación a la hora de renovación.}
+\leccion{La privacidad se decide por escrito.}{DeepSeek procesa fuera del Espacio Económico Europeo; solo se envía el texto de la lista y del catálogo, nunca ubicación ni identificadores (ADR 0026).}
+\leccion{Ningún proveedor con cobro automático sin tope.}{Se descartó la API de Meta por eso; el crédito de API del plan Max se agota sin cobrar nada más (10 de diciembre).}
+\leccion{Mirar qué recursos hay antes de decir que no están.}{La clave de Anthropic llevaba días en la bóveda; dije que no estaba sin mirar, y la app siguió pagando DeepSeek cuando Haiku pasaba las mismas metas por menos (ADR 0032).}
+\leccion{Pasar los benchmarks no basta: hay que repetir las listas reales con el modelo.}{Haiku cumplió todas las metas, pero en las listas del autor inventó una marca («Petisuis») y una cantidad («Pollo», 1~kg) que dejaban una línea vacía o duplicaban la compra. El código rechaza ahora esas respuestas venga de donde venga, porque Haiku no admite fijar la temperatura y la misma línea cambia de una llamada a otra (ADR 0032).}
+\end{enumerate}
+Las lecciones de coste de los lotes del catálogo están en el capítulo 1.
+
+\section{El método de trabajo con agentes de IA}
+
+\subsection{Lecciones}
+\begin{enumerate}[itemsep=4pt]
+\leccion{Los modelos responden con conocimiento viejo si no se les pide buscar y citar.}{En la Señal de Tiempo 5, Gemini recomendó modelos y límites que la página oficial ya no publicaba; desde entonces cada consulta pide buscar en la web, da la fecha y exige fuentes con URL (memoria de prompts, octubre).}
+\leccion{Lo que la IA dijo mal se anota en la propia entrada.}{Las Señales 1 y 2 atribuían el cálculo de rutas a PostGIS y a Neo4j (corregido en la 3); la 8 dijo que Apache AGE no tenía versión estable para PostgreSQL 18 (ADR 0002 y 0019).}
+\leccion{Dos fuentes con contexto distinto se complementan.}{La fuente sin contexto no conoce el proyecto (propuso esperar a 500 decisiones cuando ya había 2.860), pero tampoco hereda sus supuestos (ADR 0022).}
+\leccion{Una investigación larga no se corta con un tiempo máximo corto.}{El lanzador no puede reanudar, y un límite de 15 minutos tiró la primera respuesta de la Señal 9.}
+\leccion{Separar papeles: uno implementa, otro revisa, otro prueba sin arreglar.}{En la I17, 12 entregas con DeepSeek implementando, GLM revisando y Opus probando en navegador «encontrar, nunca arreglar»: 2.048 pruebas de backend, 338 de interfaz y 31 de extremo a extremo (\texttt{knowledge/log.md}).}
+\leccion{Quien hace el trabajo no es quien lo audita.}{Las auditorías a ciegas las hace otro modelo sobre una muestra con intervalo (ADR 0020 y 0028).}
+\leccion{Metas registradas antes de medir; si eran inventadas, se redefinen por escrito sin bajar el listón.}{R1 se quedó en 78,4\,\% frente a 85\,\% y R2 en 58,0\,\% frente a 30\,\%; la meta pasó a ser dos errores auditados (ADR 0028).}
+\leccion{El repositorio es la única fuente de verdad entre ordenadores.}{La Señal 2 solo existía en OSF y hubo que recuperarla; la base del catálogo no está en el repositorio, así que se exporta una instantánea que en una prueba restauró 97.347 de 97.347 productos.}
+\leccion{Conocer las herramientas también es método.}{En Windows, los heredocs de Bash rompen las barras invertidas de LaTeX y de las expresiones regulares (pasó tres veces, y otra al escribir este documento); un proceso en segundo plano estuvo colgado 11 horas sin avisar, y desde entonces toda ejecución larga lleva tiempo máximo y vigilancia.}
+\leccion{Lo que el sistema necesita para funcionar no se aplaza dentro de un diseño mayor.}{El camino de entrada de los productos nuevos quedó dentro del diseño de características (decisión 0031) por prudencia, y durante días 2.203 productos a la venta no llegaban a ninguna lista. El autor lo señaló: el catalogador existe para que nadie revise productos a mano. Se construyó aparte en una tarde (ADR 0034, 11 de diciembre).}
+\leccion{El crédito de la API es de producción; los lotes van por la suscripción.}{En un día gasté unos 18~\$ de la API de Claude en ensayos y tandas del agente de entrada, la misma falta que con el saldo de DeepSeek el 6 de diciembre. El autor ya lo había dicho: para lotes, ds por Go, Ember, Savant o la suscripción. El agente responde ahora desde un fichero que contestan Haiku y Opus con el acceso del autor: los primeros 150 productos, sin gasto de API y con el 9\,\% del límite de 5~horas (ADR 0034).}
+\leccion{No editar un guion mientras se ejecuta.}{Bash lee los guiones a trozos: cambiar el lanzador a mitad de un bucle rompió una de sus ejecuciones (11 de diciembre).}
+\end{enumerate}
+
+\end{document}

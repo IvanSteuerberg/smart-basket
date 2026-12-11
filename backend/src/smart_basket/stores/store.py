@@ -21,7 +21,14 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
-from smart_basket.stores.osm import CHAIN_ALIASES, BoundingBox, StoreObservation
+from smart_basket.stores.osm import (
+    CHAIN_ALIASES,
+    BoundingBox,
+    OverpassClient,
+    StoreObservation,
+    municipality_query,
+    parse_municipalities,
+)
 
 log = logging.getLogger("smart_basket.stores")
 
@@ -35,8 +42,14 @@ _UPSERT_STORE = text(
     "on conflict (osm_id) do update set chain_id = excluded.chain_id, "
     "zone_id = excluded.zone_id, name = excluded.name, format = excluded.format, "
     "address = excluded.address, geom = excluded.geom, "
-    "opening_hours = excluded.opening_hours, is_active = true"
+    "opening_hours = excluded.opening_hours, is_active = true, "
+    # A store that moved may be in another town: name it again.
+    "municipality = case when st_dwithin(store.geom, excluded.geom, 50) "
+    "then store.municipality end"
 )
+
+#: Stores per Overpass query when naming their towns.
+MUNICIPALITY_BATCH = 40
 
 
 class StoreSetupError(RuntimeError):
@@ -110,6 +123,35 @@ def import_stores(
         updated=updated,
         deactivated=deactivated,
     )
+
+
+def fill_municipalities(client: OverpassClient, *, database_url: str | None = None) -> int:
+    """Name the town of every active store that has none yet; returns how many were named.
+
+    A chain's flyer lists the towns whose stores it is valid in («León», «San Andrés del
+    Rabanedo»), and OSM rarely gives a store's town in its address.
+    """
+    with session_scope(database_url) as session:
+        rows = session.execute(
+            text(
+                "select id, st_y(geom::geometry) as lat, st_x(geom::geometry) as lon "
+                "from store where is_active and municipality is null order by id"
+            )
+        ).all()
+    named = 0
+    for start in range(0, len(rows), MUNICIPALITY_BATCH):
+        batch = rows[start : start + MUNICIPALITY_BATCH]
+        found = parse_municipalities(
+            client.run(municipality_query([(row.id, row.lat, row.lon) for row in batch]))
+        )
+        with session_scope(database_url) as session:
+            for store_id, name in found.items():
+                session.execute(
+                    text("update store set municipality = :name where id = :id"),
+                    {"name": name, "id": store_id},
+                )
+        named += len(found)
+    return named
 
 
 def log_store_summary(summary: StoreImportSummary) -> None:
@@ -313,7 +355,8 @@ def _deactivate_unseen(
     with session_scope(database_url) as session:
         active = session.execute(
             text(
-                "select count(*) from store where is_active and chain_id in ("
+                "select count(*) from store where is_active and osm_id is not null "
+                "and chain_id in ("
                 "select id from chain where code = any(cast(:codes as text[]))) "
                 "and ST_Covers("
                 "ST_MakeEnvelope(:west, :south, :east, :north, 4326)::geography, geom)"
@@ -331,7 +374,9 @@ def _deactivate_unseen(
             return 0
         result = session.execute(
             text(
-                "update store set is_active = false where is_active and chain_id in ("
+                # Stores added from a chain's own list (osm_id null) are that list's to keep.
+                "update store set is_active = false where is_active and osm_id is not null "
+                "and chain_id in ("
                 "select id from chain where code = any(cast(:codes as text[]))) "
                 "and not (osm_id = any(cast(:seen as text[]))) "
                 "and ST_Covers("

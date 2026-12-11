@@ -31,6 +31,9 @@ class RegroupGroup:
     fiche: str = ""
     #: Key of the leaf the group belongs in; empty keeps the leaf of most of its products.
     category_key: str = ""
+    #: Canonical this group keeps whatever its size: when a card is split, the part that stays
+    #: keeps the card shopping lists point at even if the part set apart is larger.
+    keep_canonical_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +82,7 @@ def load_grouping(path: Path) -> list[RegroupGroup]:
     """Read and validate a grouping file (`{"groups": [{"product_ids", "name", "fiche"}]}`).
 
     A group may carry `category_key`, the leaf it belongs in when that is not the leaf of most
-    of its products.
+    of its products, and `keep_canonical_id`, the canonical it keeps whatever its size.
     """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -88,6 +91,7 @@ def load_grouping(path: Path) -> list[RegroupGroup]:
     if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
         raise ValueError(f"{path}: expected an object with a `groups` list")
     seen: dict[int, int] = {}
+    kept: dict[int, int] = {}
     groups: list[RegroupGroup] = []
     for index, entry in enumerate(data["groups"]):
         if not isinstance(entry, dict):
@@ -112,7 +116,14 @@ def load_grouping(path: Path) -> list[RegroupGroup]:
         category_key = entry.get("category_key", "")
         if not isinstance(category_key, str):
             raise ValueError(f"group {index} has an invalid category_key")
-        groups.append(RegroupGroup(tuple(product_ids), name, fiche, category_key.strip()))
+        keep = entry.get("keep_canonical_id")
+        if keep is not None and (isinstance(keep, bool) or not isinstance(keep, int) or keep <= 0):
+            raise ValueError(f"group {index} has an invalid keep_canonical_id: {keep!r}")
+        if keep is not None and keep in kept:
+            raise ValueError(f"canonical {keep} is kept by groups {kept[keep]} and {index}")
+        if keep is not None:
+            kept[keep] = index
+        groups.append(RegroupGroup(tuple(product_ids), name, fiche, category_key.strip(), keep))
     return groups
 
 
@@ -186,11 +197,13 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
         ).all()
     }
 
-    # Largest groups choose first; ties by their position in the file.
+    # Groups that keep a named canonical choose first, then the largest; ties by their position
+    # in the file.
     taken: set[int] = set()
     planned: list[PlannedGroup] = []
     for index, group, usable, unit in sorted(
-        usable_groups, key=lambda item: (-len(item[2]), item[0])
+        usable_groups,
+        key=lambda item: (item[1].keep_canonical_id is None, -len(item[2]), item[0]),
     ):
         counts = Counter(canonical_id for _, canonical_id in usable)
         free = {
@@ -198,11 +211,25 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
             for canonical_id, count in counts.items()
             if canonical_id not in taken and canonicals[canonical_id].merged_into is None
         }
+        keep = group.keep_canonical_id
+        if keep is not None and keep not in free:
+            # Never fall back to another canonical: that is the rename the pin is there to avoid.
+            rejected.append((index, "kept canonical not available"))
+            continue
         category_source = min(
             counts, key=lambda canonical_id: (-counts[canonical_id], canonical_id)
         )
         category_id = leaves.get(group.category_key) or canonicals[category_source].category_id
-        if free:
+        if keep is not None:
+            target = keep
+            taken.add(target)
+            create = False
+            moves = tuple(
+                (product_id, from_canonical_id)
+                for product_id, from_canonical_id in sorted(usable)
+                if from_canonical_id != target
+            )
+        elif free:
             target = min(free, key=lambda canonical_id: (-free[canonical_id], canonical_id))
             taken.add(target)
             create = False
@@ -233,7 +260,7 @@ def plan_regroup(session: Session, groups: list[RegroupGroup]) -> RegroupPlan:
     return RegroupPlan(
         groups=tuple(planned),
         retire=retire,
-        rejected=tuple(rejected),
+        rejected=tuple(sorted(rejected)),
         retire_to_created=retire_to_created,
     )
 

@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
-from smart_basket.brands import Brands, brands_for
+from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.preprocessor.rules_es import CONNECTORS
@@ -347,12 +347,16 @@ def _phrase_pattern(phrase: str) -> str:
     return rf"(^|[^a-z0-9])({body})([^a-z0-9]|$)"
 
 
-def _relevance_rank_sql(name_columns: Sequence[str], has_categories: bool) -> str:
+def _relevance_rank_sql(
+    name_columns: Sequence[str], has_categories: bool, canonical_column: str = "cp.canonical_id"
+) -> str:
     """Deterministic relevance rank of `q` against the given folded name columns.
 
     Level 0 is an exact name match or a category-form match whose name starts with the query;
     level 1 is a canonical prefix match of the whole normalized phrase; level 2 is a category
     subtree match or a prefix match of the first word; level 3 is a plain all-words match.
+    A canonical linked to a category the query names (`canonical_column`, decision 0030) ranks
+    as one below it.
     """
     folded = [_fold_sql(column) for column in name_columns]
     exact = " or ".join(f"{name} = :q_norm" for name in folded)
@@ -360,8 +364,8 @@ def _relevance_rank_sql(name_columns: Sequence[str], has_categories: bool) -> st
     starts = " or ".join(f"{name} ~ :q_start" for name in folded)
     if has_categories:
         in_categories = (
-            "ec.id in (select descendant_id from category_closure "
-            "where ancestor_id = any(:q_categories))"
+            f"(ec.id in ({_QUERY_CATEGORIES_SQL})"
+            f" or {canonical_column} in ({linked_canonicals_sql(_QUERY_CATEGORIES_SQL)}))"
         )
         level_zero = f"({exact}) or ({in_categories} and ({starts}))"
         level_two = f"({in_categories}) or ({starts})"
@@ -438,7 +442,8 @@ def _search_restriction(query: tuple[str, ...], category_ids: list[int]) -> str:
 
 
 def _products_in_categories_sql(categories: str) -> str:
-    """Ids of the active products whose effective category is one of `categories` (a query)."""
+    """Ids of the active products whose effective category is one of `categories` (a query), or
+    whose canonical is linked to one of them (decision 0030)."""
     return (
         "select cp.id from chain_product cp where cp.is_active and cp.canonical_id in ("
         f"select canon.id from canonical_product canon where canon.category_id in ({categories}))"
@@ -446,7 +451,45 @@ def _products_in_categories_sql(categories: str) -> str:
         " select cp.id from chain_product cp where cp.is_active and cp.canonical_id is null"
         " and cp.chain_category_id in ("
         f"select ccat.id from chain_category ccat where ccat.category_id in ({categories}))"
+        " union all"
+        " select cp.id from chain_product cp where cp.is_active"
+        f" and cp.canonical_id in ({linked_canonicals_sql(categories)})"
     )
+
+
+def linked_canonicals_sql(categories: str) -> str:
+    """The canonicals linked to one of `categories` (a query of category ids) besides their own
+    leaf: `canonical_category_link` rows that were accepted (decision 0030)."""
+    return (
+        "select link.canonical_id from canonical_category_link link"
+        f" where link.accepted and link.category_id in ({categories})"
+    )
+
+
+def taxonomy_with_links(taxonomy: Sequence[str], canonical_column: str) -> str:
+    """The section and category conditions on `ec`, met by the row's own category or by a
+    category its canonical (`canonical_column`) is linked to (decision 0030)."""
+    own = " and ".join(taxonomy)
+    return (
+        f"(({own}) or {canonical_column} in (select link.canonical_id"
+        " from canonical_category_link link join category ec on ec.id = link.category_id"
+        f" where link.accepted and {own}))"
+    )
+
+
+_LINKED_PRODUCTS_SQL = text(
+    "select cp.id from chain_product cp"
+    " join canonical_category_link link on link.canonical_id = cp.canonical_id and link.accepted"
+    " where cp.is_active and link.category_id = any(:categories)"
+)
+
+
+def linked_rows(session: Session, statement: Any, categories: Collection[int] | None) -> set[int]:
+    """Ids `statement` gives for the categories of a listing: the rows listed there through a
+    link of their canonical (decision 0030); none when the listing is not narrowed."""
+    if not categories:
+        return set()
+    return set(session.execute(statement, {"categories": sorted(categories)}).scalars())
 
 
 def _taxonomy_categories(
@@ -550,12 +593,22 @@ def _chains_within_radius(
     return frozenset(rows)
 
 
+def _brand_pattern(term: str) -> str:
+    """Whole-word pattern for a brand: its words written apart, together or hyphenated.
+
+    The same spellings `brands.contains_brand` accepts («El Pozo», «ELPOZO», «EL-POZO»); a
+    one-word brand is never split, so «Lacasa» does not match «la casa».
+    """
+    body = r"[^a-z0-9]*".join(f"({_word_regex_body(part)})" for part in brand_parts(term))
+    return rf"(^|[^a-z0-9])({body})([^a-z0-9]|$)"
+
+
 def _brand_condition(brand: str, brands: Brands, params: dict[str, Any]) -> str:
     """Whole-word match of the brand's folded name or any of its aliases."""
     patterns = []
     for index, term in enumerate(sorted(brands.terms(brand))):
         key = f"brand_{index}"
-        params[key] = _phrase_pattern(term)
+        params[key] = _brand_pattern(term)
         patterns.append(f"{_FOLDED_NAME} ~ :{key}")
     return f"({' or '.join(patterns)})"
 
@@ -753,11 +806,13 @@ class CatalogOrderCache:
         categories: Collection[int] | None,
         offset: int,
         size: int,
+        also: Collection[int] = frozenset(),
     ) -> tuple[list[int], int]:
         """Ids of one page in the order of `sort`, and how many rows the listing has.
 
         `load` returns the (id, category) pairs of the whole listing in order; it runs when the
-        entry is missing or older than the TTL. `categories` keeps the rows of those categories.
+        entry is missing or older than the TTL. `categories` keeps the rows of those categories,
+        and `also` the rows listed there through a link of their canonical (decision 0030).
         """
         # The lock is held while loading so that concurrent requests sort the catalog once.
         with self._lock:
@@ -775,7 +830,7 @@ class CatalogOrderCache:
         listed = [
             row_id
             for row_id, category_id in zip(ids, category_ids, strict=True)
-            if category_id in categories
+            if category_id in categories or row_id in also
         ]
         return listed[offset : offset + size], len(listed)
 
@@ -909,12 +964,14 @@ def products(
     offset = (page - 1) * size
     if not query and not own_conditions and not joined_conditions:
         # Nothing but the section narrows the listing: a slice of the cached catalog order.
+        categories = _taxonomy_categories(session, taxonomy, params)
         ids, total = default_product_order_cache.page(
             order,
             lambda: session.execute(text(_catalog_order_sql(order))),
-            _taxonomy_categories(session, taxonomy, params),
+            categories,
             offset,
             size,
+            linked_rows(session, _LINKED_PRODUCTS_SQL, categories),
         )
     else:
         if query:
@@ -934,7 +991,8 @@ def products(
         else:
             restrict = ""
         restrict += "".join(f" and {condition}" for condition in own_conditions)
-        where = "".join(f" and {condition}" for condition in [*taxonomy, *joined_conditions])
+        narrowed = [taxonomy_with_links(taxonomy, "cp.canonical_id")] if taxonomy else []
+        where = "".join(f" and {condition}" for condition in [*narrowed, *joined_conditions])
         ids, total = ranked_page(
             session,
             _CHAIN_ZONE

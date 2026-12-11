@@ -16,6 +16,8 @@ from smart_basket.recommender.catalog import (
     load_categories,
 )
 
+from .conftest import _chain_product
+
 pytestmark = pytest.mark.db
 
 
@@ -29,6 +31,7 @@ def entry(
     product: str | None = None,
     accept: str = "equivalent",
     variants: tuple[str, ...] | None = None,
+    brand: str | None = None,
 ):
     with Session(bind=world.connection) as session:
         categories = load_categories(session, {category_key} if category_key else set())
@@ -40,6 +43,7 @@ def entry(
             variants=variants,
             quantity=Decimal(quantity),
             unit=Unit(unit),
+            brand=brand,
         )
         (catalog_entry,) = build_catalog(
             session, [item], categories, {world.ids["z1"], world.ids["z2"]}
@@ -65,6 +69,16 @@ def test_a_generic_line_takes_the_plain_canonicals(world):
     assert names(entry(world, "leche", "leche", "1", "l")) == {
         "Leche entera Pascual",
         "Leche semidesnatada Hacendado",
+    }
+
+
+def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):
+    # Dia's only milk is lactose-free: the plain milks of other brands must not hide it.
+    assert names(entry(world, "leche dia", "leche", "1", "l", brand="Dia")) == {
+        "Leche sin lactosa Dia",
+    }
+    assert names(entry(world, "leche pascual", "leche", "1", "l", brand="Pascual")) == {
+        "Leche entera Pascual",
     }
 
 
@@ -168,4 +182,28 @@ def test_an_unknown_product_is_reported(world):
 def test_a_counted_line_of_a_weighed_leaf_uses_the_median_pack(world):
     # Sizes on sale: 0.46, 0.46, 0.60, 0.63 and 0.63 kg; the lower median of an even count is 0.60.
     catalog_entry = entry(world, "pollo", "pollo", "1", "ud")
+    assert catalog_entry.line.default_quantity == Decimal("0.60")
+
+
+def test_a_product_sold_loose_by_the_kilo_is_no_usual_pack(world):
+    # Three loose kilos of chicken would lift the lower median to 0.63 kg; they are left out.
+    chain_category, canonical = world.connection.execute(
+        text("select chain_category_id, canonical_id from chain_product where chain_sku = 'PO5'")
+    ).one()
+    for number in (1, 2, 3):
+        _chain_product(
+            world.connection,
+            world.ids,
+            chain_category,
+            f"PO-loose-{number}",
+            "Pechuga de pollo kg",
+            "1",
+            "kg",
+            1,
+            "6.95",
+            "6.95",
+            canonical_id=canonical,
+        )
+    catalog_entry = entry(world, "pollo", "pollo", "1", "ud")
+    assert "Pechuga de pollo kg" in names(catalog_entry)
     assert catalog_entry.line.default_quantity == Decimal("0.60")

@@ -27,7 +27,9 @@ def configure(monkeypatch, handler, *, bbox: str = "42.56,-5.62,42.63,-5.52") ->
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
 
     def factory(*, url: str) -> OverpassClient:
-        return OverpassClient(httpx.Client(transport=httpx.MockTransport(handler)), url=url)
+        return OverpassClient(
+            httpx.Client(transport=httpx.MockTransport(handler)), url=url, sleep=lambda _: None
+        )
 
     monkeypatch.setattr(cli, "OverpassClient", factory)
 

@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useTheme, type ThemePreference } from "../theme";
+import type { ActiveChain } from "../api";
 import { DIETARY_LABELS } from "../texts";
 
 export const DIETARY_RULES = ["sin_gluten", "sin_lactosa"] as const;
 export const PREFERENCES_DIETARY_NOTICE =
   "Comprueba siempre la etiqueta del fabricante. El filtro se basa en el nombre publicado por el supermercado.";
+export const CARDS_NOTICE =
+  "Con una tarjeta marcada, el plan usa sus precios para socios. Sin marcar, el precio para todos.";
 export const IMPORT_OK = "Preferencias importadas.";
 export const IMPORT_ERROR = "No se ha podido importar: el archivo no es válido.";
 export const EXPORT_OK = "Preferencias exportadas.";
@@ -54,6 +57,11 @@ export interface PreferencesDialogProps {
   /** Active dietary rule keys of the browser profile (`sin_gluten`, `sin_lactosa`). */
   dietaryRules: string[];
   onToggleDietaryRule: (rule: string) => void;
+  /** Chains with a card or app (`loyalty_program`), for «Mis tarjetas». */
+  cardChains?: ActiveChain[];
+  /** Chain codes whose card the shopper holds. */
+  loyaltyCards?: string[];
+  onToggleLoyaltyCard?: (code: string) => void;
   onExportProfile: () => void;
   onImportProfile: (json: string) => void | Promise<void>;
 }
@@ -64,6 +72,9 @@ export function PreferencesDialog({
   onClose,
   dietaryRules,
   onToggleDietaryRule,
+  cardChains = [],
+  loyaltyCards = [],
+  onToggleLoyaltyCard,
   onExportProfile,
   onImportProfile,
 }: PreferencesDialogProps) {
@@ -171,6 +182,27 @@ export function PreferencesDialog({
           ))}
           <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{PREFERENCES_DIETARY_NOTICE}</p>
         </section>
+
+        {cardChains.length > 0 && onToggleLoyaltyCard && (
+          <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-5">
+            <h3 className="text-[0.9375rem] font-bold">Mis tarjetas</h3>
+            {cardChains.map((chain) => (
+              <label
+                key={chain.code}
+                className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.9375rem]"
+              >
+                <input
+                  type="checkbox"
+                  checked={loyaltyCards.includes(chain.code)}
+                  onChange={() => onToggleLoyaltyCard(chain.code)}
+                  className="h-5 w-5 shrink-0"
+                />
+                {chain.loyalty_program} ({chain.name})
+              </label>
+            ))}
+            <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{CARDS_NOTICE}</p>
+          </section>
+        )}
 
         <section className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-5">
           <h3 className="text-[0.9375rem] font-bold">Tus datos en este navegador</h3>

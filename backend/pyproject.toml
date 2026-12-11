@@ -6,13 +6,16 @@ readme = "README.md"
 requires-python = ">=3.15,<3.16"
 dependencies = [
     "alembic==1.20.1",
+    "anthropic==2.20.0",
     "apscheduler==3.11.3",
     "fastapi==0.162.0",
     "httpx==0.28.1",
     "numpy==2.5.5",
+    "pillow==13.0.0",
     "psycopg[binary]==3.3.6",
     "pydantic==2.14.2",
     "pydantic-settings==2.16.2",
+    "pypdf==7.3.1",
     "rapidfuzz==3.14.6",
     "sqlalchemy==2.1.6",
     "uvicorn[standard]==0.54.0",
@@ -32,6 +35,7 @@ smart-basket-catalog-agent = "smart_basket.agent.catalog_cli:main"
 smart-basket-watcher = "smart_basket.agent.watcher_cli:main"
 smart-basket-watcher-eval = "smart_basket.agent.watcher_eval:main"
 smart-basket-bi = "smart_basket.bi.__main__:main"
+smart-basket-flyers = "smart_basket.flyers.__main__:main"
 
 [dependency-groups]
 dev = [

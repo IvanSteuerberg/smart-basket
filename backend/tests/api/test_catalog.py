@@ -5,7 +5,7 @@ import os
 import pytest
 from sqlalchemy import text
 
-from smart_basket.api.lexicon_cache import LexiconCache
+from smart_basket.api.lexicon_cache import LexiconCache, default_cache
 from tests.api.conftest import FakeClock
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -159,6 +159,87 @@ def test_search_marks_the_leaves_with_shades(client, session):
     assert flags["pan"] is False
 
 
+_CANONICAL = text(
+    "insert into canonical_product (category_id, name, variant_key, base_unit) "
+    "select id, :name, '', base_unit from category where key = :key returning id"
+)
+
+
+def _merge_grape_into_apple(session) -> None:
+    """«Uva» held a canonical that a merge took to «Manzana»: nothing is left under «Uva»."""
+    grape = session.execute(_CANONICAL, {"name": "Uva blanca", "key": "uva"}).scalar_one()
+    apple = session.execute(_CANONICAL, {"name": "Fruta", "key": "manzana"}).scalar_one()
+    session.execute(
+        text("update canonical_product set merged_into = :apple where id = :grape"),
+        {"apple": apple, "grape": grape},
+    )
+    session.flush()
+
+
+def test_search_leaves_out_an_emptied_category(client, session):
+    results = client.get("/api/search", params={"q": "uva"}).json()["results"]
+    assert "uva" in [result["key"] for result in results]
+    default_cache.reset()
+    _merge_grape_into_apple(session)
+
+    results = client.get("/api/search", params={"q": "uva"}).json()["results"]
+    assert "uva" not in [result["key"] for result in results]
+    # «Pera» never held a canonical: the catalog may not be ingested yet, so it stays.
+    results = client.get("/api/search", params={"q": "pera"}).json()["results"]
+    assert results[0]["key"] == "pera"
+
+
+def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session, add_product):
+    canonical = session.execute(
+        _CANONICAL, {"name": "Pan de molde blanco", "key": "pan_molde"}
+    ).scalar_one()
+    product = add_product("pan_molde", sku="molde-1")
+    session.execute(
+        text("update chain_product set canonical_id = :c, match_method = 'rule' where id = :p"),
+        {"c": canonical, "p": product},
+    )
+    session.flush()
+
+    def keys() -> list[str]:
+        results = client.get("/api/search", params={"q": "pan de molde"}).json()["results"]
+        return [result["key"] for result in results]
+
+    assert keys()[0] == "pan_molde"
+    session.execute(
+        text("update chain_product set is_active = false where id = :p"), {"p": product}
+    )
+    session.flush()
+    assert "pan_molde" not in keys()
+    # Its products come back, and so does the category.
+    session.execute(text("update chain_product set is_active = true where id = :p"), {"p": product})
+    session.flush()
+    assert keys()[0] == "pan_molde"
+
+
+def test_search_keeps_a_vague_node_that_lists_nothing_itself(client, session):
+    # «Yogures» held a canonical once; what it offers is its options, not products of its own.
+    session.execute(
+        text(
+            "insert into canonical_product (category_id, name, variant_key, base_unit) "
+            "select id, 'Yogur suelto', '', 'ud' from category where key = 'yogures'"
+        )
+    )
+    session.flush()
+    results = client.get("/api/search", params={"q": "yogurt"}).json()["results"]
+    assert "yogures" in [result["key"] for result in results]
+
+
+def test_a_merge_refreshes_the_hidden_categories(session):
+    clock = FakeClock()
+    cache = LexiconCache(check_interval=60.0, clock=clock)
+    grape = session.execute(text("select id from category where key = 'uva'")).scalar_one()
+    assert grape not in cache.hidden_categories(session)
+
+    _merge_grape_into_apple(session)
+    clock.now += 61.0
+    assert grape in cache.hidden_categories(session)
+
+
 def test_search_needs_two_characters_once_stripped(client):
     for query in ("p", "", "   "):
         assert client.get("/api/search", params={"q": query}).status_code == 422
@@ -207,3 +288,19 @@ def test_lexicon_is_rebuilt_when_a_category_is_renamed_or_its_forms_change(sessi
     clock.now += 61.0
     assert cache.preprocessor(session) is not second
     assert cache.search_forms(session)[category_id] == ("pan de molde integral", "pan sandwich")
+
+
+def test_the_seeded_brands_read_the_chains_spellings_and_no_size_is_a_brand(session):
+    from smart_basket.brands import Brands
+
+    brands = Brands(session)
+    assert brands.brand_for("Escalopín de lomo adobado ELPOZO bandeja 400 g") == "El Pozo"
+    assert brands.brand_for("Tónica Premium Indian FEVER-TREE") == "Fever Tree"
+    assert brands.brand_for("Licor LICOR 43 botella 70 cl") == "Licor 43"
+    assert brands.brand_for("Gazpacho fresco tradicional 33 cl") is None
+    assert brands.brand_for("Jamón de la casa") is None
+    # Brands the chains also write in small letters («bombones lindor») are brands all the same.
+    assert brands.brand_for("Bombones LINDT LINDOR leche 200 g") == "Lindor"
+    assert brands.brand_for("Chocolatina Kit Kat 3x41,5 g Nestlé") == "Kit Kat"
+    # Ordinary words are read from the list, never taken from a product name.
+    assert brands.brand_for("Ambientador baño frescor de abril") is None

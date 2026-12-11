@@ -186,7 +186,9 @@ _GRADE = re.compile(
     r"\bcalibre\s+\d+(?:\s*/\s*\d+)?"
     r"|\bintensidad\s+\d{1,2}\b"
     r"|(?<![\d/.,])(?![13]\s*/\s*[24]\b)\d+\s*/\s*\d+(?=\s*(?:kg|kilos?)\b)"
-    r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)",
+    r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)"
+    # `"langostino cocido 40-60 piezas/kg"`, `"carabinero 6-7 pzas/kg"`: pieces per kilo.
+    r"|(?<![\d.,-])\d+(?:\s*-\s*\d+)?\s*(?:piezas|pzas|pzs)\s*/\s*(?=kg\b|kilos?\b)",
     re.IGNORECASE,
 )
 # Half, a quarter or three quarters of a kilo or a litre (`"mantequilla rulo 1/2 kilo"`), which
@@ -238,12 +240,33 @@ _SIZE_THEN_PACK = re.compile(
     re.IGNORECASE,
 )
 _LOT_TAIL = re.compile(r"[+].*[0-9]")
+# El Corte Inglés writes the count of a pack in the name (`"Refresco pack 9 SPRITE"`) and the
+# size of each container in its packaging (`"latas | 33 cl"`). Compared with the other chains'
+# prices, the per-unit reading is the right one for 607 of 631 such packs (2026-12-09). It is not
+# taken when the packaging is the outer box (`"estuche | 120 g"`, `"caja | 140 g"`), when the
+# count is followed by more than a count of units or containers (`"pack 2 de 2 barritas"`,
+# `"pack 4x2"`, `"pack 2 medallones"`), or when the name gives a size of its own.
+_PACKAGING_SIZE = re.compile(
+    rf"^\s*(?P<container>[^|\d]+?)\s*\|\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b",
+    re.IGNORECASE,
+)
+_NAMED_PACK = re.compile(
+    rf"\b(?i:pack)\s+(?:(?i:de)\s+)?(?P<pack>\d{{1,2}})\b(?:\s+(?i:{_PACK_UNITS})\b\.?)?"
+    r"(?!\s*(?:[x×]|(?i:de)\b|[.,]?\d))(?:\s+(?P<noun>[a-záéíóúñ]+s)\b)?"
+)
+_CONTAINER_WORD = re.compile(rf"^(?:{_PACK_CONTAINERS}|envases|frascos|tarritos|vasos)$")
+_OUTER_PACKAGING = frozenset(
+    {"estuche", "estuches", "caja", "cajas", "paquete", "bandeja", "bolsa", "blister", "lote"}
+)
 _VOLUME_UNITS = ("l", "ml", "cl", "lt", "lts", "litro", "litros", "mililitros", "centilitros")
 _DIGIT = re.compile(r"\d")
 _INTEGER = re.compile(r"\d+")
 # A name that ends in its selling unit (`"rodaballo 1-2 el kilo"`, `"nuez calibre 32mm+ kilo"`,
-# `"tomate al peso."`) is priced per kilogram even when it carries other numbers.
-_BULK_TAIL = re.compile(r"(?:\bkilos?|\bal peso)\s*\.?\s*$", re.IGNORECASE)
+# `"tomate al peso."`, `"pimiento rojo kg"`) is priced per kilogram even when it carries other
+# numbers. A `kg` right after a number (`"naranja 3 kg"`) is the size of the package instead.
+_BULK_TAIL = re.compile(
+    r"(?:\bkilos?|\bal peso|(?<![\d.,/])(?<![\d.,]\s)\bkg)\s*\.?\s*$", re.IGNORECASE
+)
 
 
 def parse_size(
@@ -331,6 +354,19 @@ def parse_size(
 def _fraction_as_decimal(match: re.Match[str]) -> str:
     value = _FRACTIONS.get((match.group("num"), match.group("den")))
     return match.group(0) if value is None else f"{value} {match.group('unit')}"
+
+
+def sold_by_the_kilo(name: str) -> bool:
+    """Whether the name says the product is priced per kilogram and gives no other number.
+
+    `"Pimiento rojo kg"`, `"Ternera para asar Kg."`, `"Langostino cocido 40-60 piezas/kg"`: the
+    price is the one of a kilogram, whatever a piece weighs.
+    """
+    if not isinstance(name, str):
+        return False
+    text = _GRADE.sub(" ", unicodedata.normalize("NFC", name))
+    tail = _BULK_TAIL.search(text)
+    return tail is not None and not _DIGIT.search(text[: tail.start()])
 
 
 def has_weight_range(name: str) -> bool:
@@ -443,12 +479,41 @@ def size_text(chain_code: str, name: str, packaging: str | None) -> str:
 def read_size(
     chain_code: str, name: str, packaging: str | None
 ) -> tuple[Decimal | None, str | None, int]:
-    """The size of a product as its chain writes it: `parse_size` over the chain's size text."""
+    """The size of a product as its chain writes it: `parse_size` over the chain's size text.
+
+    A chain that writes the size in its packaging and the count of a pack in the name
+    (`NAME_AND_PACKAGING`) gives the size of each unit and that count.
+    """
+    if chain_code in NAME_AND_PACKAGING:
+        packed = _pack_of_packaging_size(name, packaging)
+        if packed is not None:
+            return packed
     return parse_size(size_text(chain_code, name, packaging))
+
+
+def _pack_of_packaging_size(name: str, packaging: str | None) -> tuple[Decimal, str, int] | None:
+    """`"Refresco pack 9 SPRITE"` with packaging `"latas | 33 cl"`: nine units of 33 cl."""
+    if not isinstance(name, str) or not packaging:
+        return None
+    sized = _PACKAGING_SIZE.search(unicodedata.normalize("NFC", packaging))
+    if sized is None or sized.group("container").strip().lower() in _OUTER_PACKAGING:
+        return None
+    text = unicodedata.normalize("NFC", name).replace("×", "x")
+    if _WEIGHT_ANYWHERE.search(_GRADE.sub(" ", text)) or _LOT_TAIL.search(text):
+        return None
+    packs = list(_NAMED_PACK.finditer(text))
+    if len(packs) != 1:
+        return None
+    noun = packs[0].group("noun")
+    if noun is not None and not _CONTAINER_WORD.match(noun.lower()):
+        return None
+    return _sized_pack(sized.group("qty"), sized.group("unit"), packs[0].group("pack"))
 
 
 def has_sized_pack(chain_code: str, name: str, packaging: str | None) -> bool:
     """Whether the product states a pack of units with their own weight or volume."""
+    if chain_code in NAME_AND_PACKAGING and _pack_of_packaging_size(name, packaging) is not None:
+        return True
     text = _GRADE.sub(" ", size_text(chain_code, name, packaging))
     text = unicodedata.normalize("NFC", text).replace("×", "x")
     return _pack_of_sized_units(text, unit_then_pack=False) is not None
@@ -621,3 +686,126 @@ def _quantity_decimal(value: object) -> Decimal | None:
     if not number.is_finite() or number < 0:
         return None
     return number.quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
+
+
+# --- promotional packs («N + M gratis») ------------------------------------------------------
+
+_PROMO_NUM = r"(\d+(?:[.,]\d+)?)"
+_PROMO_UNIT = r"(kg|g|gr|grs|ml|cl|l)"
+_PROMO_UNIT_WORDS = r"(?:uds?|unds?|unid|unidades|uni|u)"
+_PROMO_CONTAINERS = r"(?:latas|botellas|botellines|briks|bricks|botes)"
+_PROMO_COUNT_NOUN = (
+    rf"(?:{_PROMO_UNIT_WORDS}|{_PROMO_CONTAINERS}|dosis|pastillas|lavados|c[aá]psulas|rollos|"
+    r"bolsitas|toallitas|pa[nñ]ales|compresas|salvaslips|protegeslips|bayetas|piezas|sobres)"
+)
+#: «330+70 ml», «93+35 g», «150 g + 20 g gratis»: both parts measured; without a first unit
+#: the «+» joins the numbers («45+ 50 ml» is an age and a size).
+_PROMO_MEASURE = re.compile(
+    rf"\b{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\b"
+    rf"|\b{_PROMO_NUM}\+{_PROMO_NUM}\s*{_PROMO_UNIT}\b"
+)
+#: «2 x 192 gr + 145 g»: the second part is added to the whole pack.
+_PROMO_TIMES_BEFORE = re.compile(r"\b(\d+)\s*x\s*$")
+#: «250 g + 10% gratis», «650+20% ml».
+_PROMO_PERCENT = re.compile(
+    rf"\b{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*(\d+)\s*%"
+    rf"|\b{_PROMO_NUM}\s*\+\s*(\d+)\s*%\s*{_PROMO_UNIT}\b"
+)
+#: «4 x 85 g + 2 gratis»: more units of the same size.
+_PROMO_MULTIPACK = re.compile(
+    rf"\b(\d+)\s*x\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*(\d+)\s*"
+    rf"(?:{_PROMO_COUNT_NOUN}\b\.?\s*)?gratis\b"
+)
+#: «30 uds + 30 uds gratis», «15+3 pastillas», «pack 18 + 6 latas gratis», «4+2 Rollos»: a
+#: count after the second number (or «gratis») says what is counted.
+_PROMO_COUNT = re.compile(
+    rf"\b(?P<a>\d+)\s*(?:(?P<na>{_PROMO_COUNT_NOUN})\b\.?)?\s*\+\s*(?P<b>\d+)\s*"
+    rf"(?:(?P<nb>{_PROMO_COUNT_NOUN})\b\.?\s*(?:gratis\b)?|gratis\b)"
+)
+#: «Lote 2 + 1 und.» and «90 ml 3+1 gratis»: the free units are whole items of the size
+#: printed.
+_PROMO_WHOLE_BEFORE = re.compile(rf"(?:\blote|{_PROMO_NUM}\s*{_PROMO_UNIT}\.?)\s*$")
+#: «talla 4 + 2», «etapa 3 + 1 años»: the numbers grade the item.
+_PROMO_GRADE = re.compile(r"\b(?:talla|etapa|edad|t\.|n[ºo°])\s*$")
+#: Below this a measured «+» is a dose («4,50 g + 2,03 g collar»), not a gift.
+_PROMO_LEAST = Decimal("0.01")
+
+
+def _same_count(first: str | None, second: str | None) -> bool:
+    """«16 u + 2 toallitas» counts two things; «30 uds + 30 uds» one."""
+    if not first or not second:
+        return True
+    units = re.compile(rf"^{_PROMO_UNIT_WORDS}$")
+    return bool(units.match(first) and units.match(second)) or first[:4] == second[:4]
+
+
+def promo_pack_size(
+    name: str, size: tuple[Decimal | None, str | None, int]
+) -> tuple[Decimal, str, int] | None:
+    """The whole contents of a pack sold with free units or extra content, from its name.
+
+    The price pays for all of it, so a «30 + 30» pack is 60 tablets, not 30 (as Gadis and Lupa
+    stored them) nor 3 (Froiz kept the «+3» of «15+3»). `size` is the size read so far, as
+    (`quantity`, `unit`, `pack_count`): free units of an item measured by weight or volume add
+    to the pack only when they are cans or bottles of the size printed («18 + 6 latas»); an ice
+    cream box «3 + 1 gratis 384 g» already prints the whole weight. Returns None when the name
+    prints no such pack.
+    """
+    if not isinstance(name, str):
+        return None
+    quantity, unit, _pack = size
+    text = unicodedata.normalize("NFKC", name.lower())
+    if match := _PROMO_MULTIPACK.search(text):
+        count, each, each_unit, extra = match.groups()
+        amount, normalized = _normalized_size(each, each_unit)
+        if amount is not None and normalized is not None:
+            return (amount, normalized, int(count) + int(extra))
+    if match := _PROMO_PERCENT.search(text):
+        groups = match.groups()
+        amount_text, amount_unit, percent = (
+            (groups[0], groups[1], groups[2]) if groups[0] else (groups[3], groups[5], groups[4])
+        )
+        amount, normalized = _normalized_size(amount_text, amount_unit)
+        if amount is not None and normalized is not None:
+            whole = amount * (100 + int(percent)) / 100
+            return (whole.quantize(SIZE_STEP, rounding=ROUND_HALF_UP), normalized, 1)
+    if match := _PROMO_MEASURE.search(text):
+        groups = match.groups()
+        if groups[0]:
+            first, first_unit, second, second_unit = groups[0], groups[1], groups[2], groups[3]
+        else:
+            first, second, second_unit = groups[4], groups[5], groups[6]
+            first_unit = second_unit
+        one, unit_one = _normalized_size(first, first_unit)
+        two, unit_two = _normalized_size(second, second_unit)
+        if one is not None and two is not None and unit_one == unit_two and unit_one:
+            if times := _PROMO_TIMES_BEFORE.search(text[: match.start()]):
+                one *= int(times.group(1))
+            if one + two >= _PROMO_LEAST:
+                return (one + two, unit_one, 1)
+    for match in _PROMO_COUNT.finditer(text):
+        plus = text.index("+", match.start())
+        if text[plus - 1] != " " and text[plus + 1] == " ":
+            continue  # «talla 5+ 40 pañales», «45+ 50 ml»: an age or a size, not a gift
+        if _PROMO_GRADE.search(text[: match.start()]):
+            continue
+        if not _same_count(match["na"], match["nb"]):
+            continue
+        total = int(match["a"]) + int(match["b"])
+        if not 1 < total <= 500:
+            continue
+        if unit in (None, "ud"):
+            return (Decimal(total), "ud", 1)
+        containers = re.compile(rf"^{_PROMO_CONTAINERS}$")
+        units = re.compile(rf"^{_PROMO_UNIT_WORDS}$")
+        if quantity is not None and (
+            any(noun and containers.match(noun) for noun in (match["na"], match["nb"]))
+            or (
+                # «12+4 pastillas» of a 160 g box are cubes in it, not more boxes.
+                all(not noun or units.match(noun) for noun in (match["na"], match["nb"]))
+                and _PROMO_WHOLE_BEFORE.search(text[: match.start()])
+            )
+        ):
+            return (quantity, unit, total)
+        return None
+    return None

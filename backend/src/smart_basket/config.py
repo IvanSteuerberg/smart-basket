@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Europe/Madrid"
 
-    llm_provider: Literal["ollama", "gemini", "deepseek", "none"] = "ollama"
+    llm_provider: Literal["ollama", "gemini", "deepseek", "anthropic", "none"] = "ollama"
     ollama_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen3.5:0.8b"
     gemini_api_key: str | None = None
@@ -31,6 +31,38 @@ class Settings(BaseSettings):
     gemini_max_output_tokens: int | None = None
     deepseek_api_key: str | None = None
     deepseek_model: str = "deepseek-flash"
+    #: Claude through the Anthropic API: thinking disabled, effort `low` unless set.
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_effort: Literal["low", "medium", "high"] = "low"
+    #: Offers read from the official flyers of the chains whose shops serve none (Carrefour,
+    #: Alcampo): a vision model reads each page and matches its offers to the products.
+    flyer_reader_enabled: bool = False
+    flyer_chains: str = "carrefour,alcampo"
+    flyer_province: str = "leon"
+    flyer_model: str = "claude-haiku-5-5"
+    flyer_read_effort: Literal["low", "medium", "high"] = "low"
+    flyer_match_effort: Literal["low", "medium", "high"] = "high"
+    #: Which stores a flyer is for is read from its small print once per flyer, by a
+    #: stronger model: a town missed there loses every offer of the flyer.
+    flyer_scope_model: str = "claude-opus-5-5"
+    flyer_scope_effort: Literal["low", "medium", "high"] = "high"
+    #: Chains whose card offers are always saved as balance, never taken off at the till:
+    #: Alcampo's flyers define «Promoción Club Alcampo: acumula en tu tarjeta el descuento sobre
+    #: el precio en tienda», but only some of them print it (Pasamanos does not).
+    flyer_card_balance_chains: str = "alcampo"
+    flyer_workers: int = 4
+    #: The way new products enter the curated catalog (decision 0034): a crawl's products and
+    #: the flyer items no chain sells online, placed by a model with code guards; what the
+    #: guards stop goes to the stronger model.
+    catalog_entry_enabled: bool = False
+    catalog_entry_model: str = "claude-haiku-5-5"
+    catalog_entry_escalation_model: str = "claude-opus-5-5"
+    catalog_entry_effort: Literal["low", "medium", "high"] = "high"
+    catalog_entry_workers: int = 8
+    #: A folder of saved answers (`answers.jsonl`) the entry agent answers from instead of the API,
+    #: writing the questions it lacks to its `pending.jsonl`: batch work on the subscription.
+    catalog_entry_answers: Path | None = None
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.
@@ -74,13 +106,18 @@ class Settings(BaseSettings):
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     stores_bbox: str = "42.56,-5.62,42.63,-5.52"
     nominatim_url: str = "https://nominatim.openstreetmap.org/search"
-    #: Stores looked at per recommendation, and how far the shopper is willing to go.
-    candidate_stores: int = 10
+    #: Stores looked at per recommendation (the nearest of each chain and price zone), and how
+    #: far the shopper is willing to go.
+    candidate_stores: int = 16
     walk_radius_m: int = 3000
     car_radius_m: int = 20000
 
     data_dir: Path = Path("data")
     match_decisions_file: Path | None = None
+    #: Classify the new products after the daily ingestion. Turned off, prices and offers still
+    #: refresh and the new products wait unmatched, which keeps a curated catalog from gaining
+    #: rule-made duplicates until new products have an entry path into it (Iteration 21).
+    match_after_ingest: bool = True
     mercadona_warehouses: str = "3683"
     dia_zones: str = "24001"
     gadis_zones: str = "24001"
@@ -101,7 +138,7 @@ class Settings(BaseSettings):
         """An empty environment variable (compose always sets it) means "not configured"."""
         return None if isinstance(v, str) and not v.strip() else v
 
-    @field_validator("match_decisions_file", mode="before")
+    @field_validator("match_decisions_file", "catalog_entry_answers", mode="before")
     @classmethod
     def _empty_as_none(cls, v: Any) -> Any:
         if v is None or (isinstance(v, str) and not v.strip()):

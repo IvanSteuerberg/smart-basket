@@ -49,6 +49,8 @@ class PreprocessedItem:
     #: The other alternatives of "pasta/espaguetis" or "pasta o espaguetis" (any will do);
     #: `item` names them all and the match uses the most specific one.
     alternatives: tuple[str, ...] = ()
+    #: Whether the line wrote a quantity; without one, `quantity` is the default 1 ud.
+    quantity_stated: bool = False
 
     @property
     def needs_llm(self) -> bool:
@@ -98,6 +100,10 @@ class GenericHit:
     length: int
 
 
+#: Words a number after them names a size or a stage of the product, not how many to buy.
+_SIZE_MARKERS = frozenset({"talla", "tallas", "numero", "n", "no", "fase", "etapa"})
+
+
 @dataclass(slots=True)
 class _Quantity:
     value: Decimal = Decimal(1)
@@ -136,6 +142,25 @@ class Preprocessor:
             ((self._compact(words(a)), b) for b in lexicon.brands() for a in b.aliases),
             key=lambda ab: -len(ab[0]),
         )
+        # The first brand of that order for each spelling: thousands of brands are looked up
+        # once per window of the line instead of one by one.
+        self._brand_by_alias: dict[str, BrandTerm] = {}
+        for alias, brand in self.brands:
+            self._brand_by_alias.setdefault(alias, brand)
+        #: Brands whose bare name is an ordinary word ("Gallo", "Dia"): taken only from the words
+        #: left once the product is found ("espaguetis gallo"), never as the product itself.
+        self._bare_brands: dict[str, BrandTerm] = {}
+        for b in lexicon.brands():
+            name = self._compact(words(b.name))
+            if len(name) > 2 and name not in {self._compact(words(a)) for a in b.aliases}:
+                self._bare_brands.setdefault(name, b)
+        #: The most words a brand spelling is written with, hyphens split («coca-cola» is two).
+        self._brand_parts: dict[str, int] = {}
+        for b in lexicon.brands():
+            for a in b.aliases:
+                parts = sum(len([p for p in w.split("-") if p]) for w in words(a))
+                key = self._compact(words(a))
+                self._brand_parts[key] = max(self._brand_parts.get(key, 0), parts)
         #: Lexicon forms with a number in their name ("omega 3", "7 cereales"): there the
         #: number is part of the product, not a quantity.
         all_forms = (
@@ -249,6 +274,9 @@ class Preprocessor:
             pick = next((k for k, m in enumerate(matches) if m[0]), 0)
         seq = groups[pick]
         generic, span, rest_after = matches[pick]
+        if generic is None and brand is not None and brand.implies in self.generic_by_key:
+            # "6 latas de coca-cola": the brand names the product, not the container word.
+            generic = self.generic_by_key[brand.implies]
         if generic is None and qty.container:
             # "2 bolsas de basura": the container word belongs to the product.
             generic2, span2, rest2 = self._match_generic(qty.container + seq)
@@ -256,9 +284,7 @@ class Preprocessor:
             if generic2 is not None:
                 generic, span, rest_after = generic2, span2, rest2
                 qty.container = []
-        if generic is None and brand is not None and brand.implies in self.generic_by_key:
-            generic = self.generic_by_key[brand.implies]
-        elif generic is None and brand is not None and len(groups) == 1:
+        if generic is None and brand is not None and len(groups) == 1:
             # The brand swallowed the whole line ("gallo", "pastas gallo") and says nothing
             # about the product: try the generic match again with the brand tokens back in.
             generic2, span2, rest2 = self._match_generic(tokens_after_qty)
@@ -270,6 +296,8 @@ class Preprocessor:
                 brand = None
 
         attributes, rest_after = self.find_variants(rest_after)
+        if brand is None and generic is not None:
+            brand, rest_after = self._bare_brand(rest_after, seq)
         unknown, context = self._leftovers(rest_after)
         # The other alternatives are shown, not resolved: their unknown words do not block.
         texts: list[str] = []
@@ -313,6 +341,7 @@ class Preprocessor:
             corrections=tuple(corrections),
             context=context,
             alternatives=tuple(alternatives),
+            quantity_stated=qty.found,
         )
 
     # Normalization ------------------------------------------------------------
@@ -454,8 +483,27 @@ class Preprocessor:
                     qty.container.append(rest[0])
                 rest = rest[1:]
             qty.found = True
+            if qty.unit == "ud":
+                qty, rest = self._size_of_each(qty, rest)
             return qty, rest
         return _Quantity(), tokens
+
+    def _size_of_each(self, count: _Quantity, tokens: list[Token]) -> tuple[_Quantity, list[Token]]:
+        """A count followed by the size of each: "6 latas de cerveza 33 cl" is 6 × 33 cl.
+
+        The line then asks for the whole amount, as "cerveza 6 x 33 cl" does; the container
+        word stays with the count.
+        """
+        for i in range(len(tokens)):
+            found = self._quantity_at(tokens, i)
+            if found is None:
+                continue
+            size, end = found
+            if size.unit == "ud" or size.container or size.value <= 0:
+                continue
+            total = _Quantity(count.value * size.value, size.unit, True, count.container)
+            return total, tokens[:i] + tokens[end:]
+        return count, tokens
 
     def _quantity_at(self, tokens: list[Token], i: int) -> tuple[_Quantity, int] | None:
         key = tokens[i].key
@@ -528,6 +576,9 @@ class Preprocessor:
         after = tokens[i + 1] if i + 1 < len(tokens) else None
         if after is not None and after.key == "%":
             return False
+        if i > 0 and tokens[i - 1].key in _SIZE_MARKERS:
+            # "pañales talla 4", "leche de continuación fase 2": a size, not a count.
+            return False
         if self._in_name(tokens, i):
             return False
         if i == 0:
@@ -550,15 +601,56 @@ class Preprocessor:
 
     # Brands, generic terms, variants ------------------------------------------
 
+    def known_brand(self, text: str) -> str | None:
+        """The lexicon's name of the brand `text` spells, apart or together, or None.
+
+        A model may answer a brand that no chain sells («Petisuis» for a petit suisse); only a
+        brand of the lexicon may narrow a line.
+        """
+        brand = self._brand_by_alias.get(self._compact(words(text)))
+        return brand.name if brand is not None else None
+
     def find_brand(self, tokens: list[Token]) -> tuple[BrandTerm | None, list[Token], list[Token]]:
-        """The brand of a line, the line without it and the tokens of the brand."""
+        """The brand of a line, the line without it and the tokens of the brand.
+
+        A brand may be written together or apart («cola cao»), but words split around an
+        article or a preposition are not a brand written apart: «de la casa» is not Lacasa.
+        """
         for size in (3, 2, 1):
             for i in range(len(tokens) - size + 1):
-                compact = self._compact([t.key for t in tokens[i : i + size]])
-                for alias, brand in self.brands:
-                    if alias == compact:
-                        return brand, tokens[:i] + tokens[i + size :], tokens[i : i + size]
+                window = tokens[i : i + size]
+                compact = self._compact([t.key for t in window])
+                brand = self._brand_by_alias.get(compact)
+                if brand is None:
+                    continue
+                parts = sum(len([p for p in t.key.split("-") if p]) for t in window)
+                if parts > self._brand_parts.get(compact, parts) and any(
+                    t.key in R.CONNECTORS for t in window
+                ):
+                    continue
+                return brand, tokens[:i] + tokens[i + size :], window
         return None, tokens, []
+
+    def _bare_brand(
+        self, tokens: list[Token], line: Sequence[Token]
+    ) -> tuple[BrandTerm | None, list[Token]]:
+        """A brand whose bare name is an ordinary word, among the words left after the product.
+
+        After a connector the word describes the product instead: "pan del dia" is not Dia.
+        """
+        position = {id(t): k for k, t in enumerate(line)}
+        for size in (3, 2, 1):
+            for i in range(len(tokens) - size + 1):
+                window = tokens[i : i + size]
+                if any(t.kind != "word" for t in window):
+                    continue
+                at = position.get(id(window[0]))
+                if at is None or (at > 0 and line[at - 1].key in R.CONNECTORS):
+                    continue
+                brand = self._bare_brands.get(self._compact([t.key for t in window]))
+                if brand is not None:
+                    return brand, tokens[:i] + tokens[i + size :]
+        return None, tokens
 
     def generic_hits(self, tokens: Sequence[Token]) -> tuple[GenericHit, ...]:
         """Every generic term named in the tokens, with the span of the form that matched."""
