@@ -2,6 +2,9 @@
 
 ## 2026-12-11
 
+* **Add** [0031](/decisions/0031-canonical-characteristics.md) (canonicals defined by the characteristics of their family), as a draft — Iteration 21, evening of 2026-12-11.
+  * The blind audit of the entry agent showed that most of its errors are judgement with no written rule; the author approved a plan in six deliveries (E0–E5) and five rules: the calibre is a filter, a shade and a fragrance separate, gift boxes and bundles separate, packs of equal units do not. The Señal de Tiempo comes first.
+  * The decision records where the work stands (merges 12037–12044, 13 released products, 370 without a canonical, the nightly entry off), so it can be resumed from any computer.
 * **Update** [0034](/decisions/0034-catalog-entry-agent.md): measured on the backlog and audited blind — Iteration 21, evening of 2026-12-11, local commits on `feat/i21-catalogo-comparable`.
   * The backlog ran on the subscription, not the API: the agent reads its answers from a file (`--answers`, `smart_basket.llm.answer_book`) that Haiku, Opus and Muse Ember answer apart; `catalog_cli entry` takes `--model` and `--escalation-model`. 1,558 products joined a canonical, 288 made a new one, 115 were left out with their reason.
   * DeepSeek V4.1 Flash judged the 288 new canonicals and 150 joins; SubQ Savant 1.4 and Muse Ember 1.1 looked again at the 73 it flagged. All three agree on 10 duplicates (3.5 %) and 13 wrong joins (8.7 %): 8 recorded merges (two duplicates were pairs) and 13 products released, recorded as waiting for characteristics.

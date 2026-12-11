@@ -6,7 +6,7 @@ tags: [decision, catalog, matching, agents, llm]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-11T20:30:00+01:00
+  at: 2026-12-11T19:10:00+01:00
 sources:
   - id: adr0020
     resource: /decisions/0020-rule-based-canonical-matching.md
@@ -60,4 +60,4 @@ The old catalog agent ([0022](/decisions/0022-recommender-agent-and-system-agent
 
 * A sample audit finds a duplicate or a wrong merge the guards did not stop: the guard or the prompt that let it through is tightened first.
 * The cost of Opus grows with the chains: the reviewer can take more of the work, or a cheaper strong model can confirm new canonicals.
-* The characteristics design of decision 0031 gives canonicals structured attributes: the agent should place by them instead of by names. That extends this agent rather than replacing it: the answer also gives the product's characteristics, and a new canonical must differ from its leaf's canonicals in one of them. The pipeline, the record and undo, the retries, the guards and the escalation stay. What the agent placed before then gets its characteristics in the same pass as every other canonical; if 0031 changes what splits a canonical (a make-up shade, a flavour), the regroup covers these canonicals like the rest. The first real batch showed the case: the catalog splits lipsticks by shade but keeps several eyeshadow sticks in one canonical, and Opus split a matte brown one off.
+* The characteristics design of [0031](/decisions/0031-canonical-characteristics.md) gives canonicals structured attributes: the agent should place by them instead of by names. That extends this agent rather than replacing it: the answer also gives the product's characteristics, and a new canonical must differ from its leaf's canonicals in one of them. The pipeline, the record and undo, the retries, the guards and the escalation stay. What the agent placed before then gets its characteristics in the same pass as every other canonical; if 0031 changes what splits a canonical (a make-up shade, a flavour), the regroup covers these canonicals like the rest. The first real batch showed the case: the catalog splits lipsticks by shade but keeps several eyeshadow sticks in one canonical, and Opus split a matte brown one off.
