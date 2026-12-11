@@ -137,12 +137,13 @@ def cover_line(
                 packs=int(line.quantity.to_integral_value(rounding=ROUND_CEILING)),
                 piece=_milli(line.default_quantity) // 2,
             )
+
     else:
         return _pack_count(line, store, base, priced)
 
     if line.preferences.exact:
         return _exact(store, base, requested, priced)
-    return _cover(store, base, requested, priced, config, cap) or _fallback(
+    return _cover(store, base, requested, priced, config, cap, family=cap is not None) or _fallback(
         store, base, requested, priced, cap
     )
 
@@ -296,6 +297,25 @@ def _combinations(
     yield from walk(0, max_distinct, 0, 0, (), 0, True)
 
 
+def _family_if_cheaper(
+    candidates: list[tuple[int, int, tuple[tuple[int, int], ...]]], hi: int, near_tie: Decimal
+) -> list[tuple[int, int, tuple[tuple[int, int], ...]]]:
+    """The candidates past `hi` only if the cheapest of them per base unit beats the cheapest
+    within `hi` by more than `near_tie`; otherwise only those within."""
+    normal = [c for c in candidates if c[0] <= hi]
+    larger = [c for c in candidates if c[0] > hi]
+    if not larger or not normal:
+        # Nothing of the usual size: the fallback picks as it always did.
+        return normal
+
+    def cheapest(group: list[tuple[int, int, tuple[tuple[int, int], ...]]]) -> Fraction:
+        return min(Fraction(cost, total) for total, cost, _ in group)
+
+    if cheapest(larger) * (1 + Fraction(near_tie)) < cheapest(normal):
+        return candidates
+    return normal
+
+
 def _prune_dominated(priced: list[_Priced], max_distinct: int) -> list[_Priced]:
     """Drop unpromoted products that another one of the same size beats on price.
 
@@ -331,12 +351,28 @@ def _cover(
     priced: list[_Priced],
     config: OptimizerConfig,
     cap: _PackCap | None = None,
+    *,
+    family: bool = False,
 ) -> LineOption | None:
+    """Cover the line within the band, at the lowest price per base unit.
+
+    With `family` (a line without quantity, whose usual pack is guessed) packs up to
+    `family_band_max` times the usual one also compete, but only when they save beyond the
+    near tie per base unit against the best within the normal band: the author prefers a
+    family pack when it is cheaper per kilo, not just bigger (2026-12-08).
+    """
     target = _milli(requested)
     lo = int((config.band_min * target).to_integral_value(rounding=ROUND_CEILING))
     hi = int((config.band_max * target).to_integral_value(rounding=ROUND_FLOOR))
+    top = (
+        int((config.family_band_max * target).to_integral_value(rounding=ROUND_FLOOR))
+        if family
+        else hi
+    )
     priced = _prune_dominated(priced, config.max_distinct_products)
-    candidates = list(_combinations(priced, lo, hi, config.max_distinct_products, cap))
+    candidates = list(_combinations(priced, lo, top, config.max_distinct_products, cap))
+    if top > hi:
+        candidates = _family_if_cheaper(candidates, hi, config.near_tie)
     if not candidates:
         return None
 

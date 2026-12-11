@@ -13,6 +13,7 @@ from smart_basket.ingestion.sizes import (
     parse_measures,
     parse_size,
     product_measures,
+    promo_pack_size,
     read_size,
     size_text,
     sold_by_the_kilo,
@@ -515,3 +516,58 @@ def test_read_size_keeps_the_packaging_size_whole_when_it_is_the_box_or_the_name
     assert read_size(eci, "Guinas pack 2 raciones de 100 g", "bandeja | 200 g")[2] != 2
     assert read_size(eci, "Paté de pato pack 2 +33% gratis MARTIKO", "envases | 100 g")[2] == 1
     assert not has_sized_pack(eci, "Foie de Canard pack 2 medallones ZUBIA", "envase | 40 g")
+
+
+@pytest.mark.parametrize(
+    ("name", "size", "expected"),
+    [
+        # Free units of a counted item add up.
+        ("Pastillas LAVAPLUS 30 uds + 30 uds gratis", (D(30), "ud", 1), (D(60), "ud", 1)),
+        ("Pastillas lavavajillas Marca 15+3 pastillas", (D(3), "ud", 1), (D(18), "ud", 1)),
+        ("Papel higiénico Marca 4+2 rollos", (D(2), "ud", 1), (D(6), "ud", 1)),
+        ("Estropajo Marca pack 2 + 1 und gratis", (D(1), "ud", 2), (D(3), "ud", 1)),
+        ("Pila alcalina Marca LR6 4+2 gratis", (None, None, 1), (D(6), "ud", 1)),
+        # Extra content adds up, also as a percentage and over a pack.
+        ("Loción corporal Marca 330+70 ml gratis", (D("0.07"), "l", 1), (D("0.4"), "l", 1)),
+        ("Galletas Marca 150 g + 20 g gratis", (D("0.15"), "kg", 1), (D("0.17"), "kg", 1)),
+        ("Patata lavada 5 kg + 1 kg", (D(1), "kg", 1), (D(6), "kg", 1)),
+        ("Galletas Marca 600 g + 33% gratis", (D("0.6"), "kg", 1), (D("0.798"), "kg", 1)),
+        ("Colonia Marca 650+20% ml", (None, None, 1), (D("0.78"), "l", 1)),
+        ("Bombones Marca 2 x 192 gr + 145 g.", (D("0.192"), "kg", 2), (D("0.529"), "kg", 1)),
+        ("Comida gatos Marca 4 x 85 g + 2 gratis", (D("0.085"), "kg", 4), (D("0.085"), "kg", 6)),
+        # More cans or whole items of the size printed.
+        ("Cerveza Marca pack 18 + 6 latas gratis", (D("0.33"), "l", 1), (D("0.33"), "l", 24)),
+        ("Bombones Marca 100 grs. lote 2 + 1 und.", (D("0.1"), "kg", 1), (D("0.1"), "kg", 3)),
+        ("Helado Marca 90 ml 3+1 gratis, 322 gr", (D("0.09"), "l", 1), (D("0.09"), "l", 4)),
+    ],
+)
+def test_a_pack_with_free_units_or_extra_content_is_sized_whole(
+    name: str, size: tuple[D | None, str | None, int], expected: tuple[D, str, int]
+) -> None:
+    quantity, unit, pack = promo_pack_size(name, size) or (None, None, 0)
+    assert (quantity, unit, pack) == expected or (
+        quantity is not None
+        and quantity.normalize() == expected[0].normalize()
+        and (unit, pack) == expected[1:]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    [
+        # An ice cream box prints its whole weight; cubes are inside the box.
+        ("Helado Marca nata 3 unidades + 1 gratis 384 g", (D("0.384"), "kg", 1)),
+        ("Caldo Marca 12+4 pastillas 160 g", (D("0.16"), "kg", 1)),
+        # Two different things, a grade, an age, a dose, a «gratis» abbreviated.
+        ("Bandas depilatorias Marca 16 u + 2 toallitas", (D(16), "ud", 1)),
+        ("Pañales Marca talla 5+ 40 pañales", (D(40), "ud", 1)),
+        ("Crema antiarrugas Marca 45+ 50 ml", (D("0.05"), "l", 1)),
+        ("1,25 g + 0,56 g collar antiparasitario Marca", (None, None, 1)),
+        ("Estropajo Marca pack 1+1 gr.", (None, None, 1)),
+        ("Bombones Marca 3+1 268g", (D("0.268"), "kg", 1)),
+    ],
+)
+def test_a_name_without_a_gift_pack_keeps_its_size(
+    name: str, size: tuple[D | None, str | None, int]
+) -> None:
+    assert promo_pack_size(name, size) is None

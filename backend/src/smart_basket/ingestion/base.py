@@ -57,6 +57,10 @@ class ProductObservation:
     Flyer-borne observations may also carry the regular (pre-offer) price, a temporary-item
     flag and the offer validity dates; the controlled-staples retention of decision 0006
     reads them to keep staples sellable after the flyer that carried them rotates away.
+
+    `price_is_current` is false when the source shows the price only as the last one known
+    (RadarSuper: «Último precio conocido, a 1 dic»): the product stays in the catalog but is
+    not on sale in the zone, and its recorded price is left as it was.
     """
 
     sku: str
@@ -76,6 +80,7 @@ class ProductObservation:
     valid_until: str | None = None
     dietary_tags: tuple[str, ...] = ()
     offers: tuple[OfferObservation, ...] = ()
+    price_is_current: bool = True
 
 
 @dataclass(frozen=True, slots=True)

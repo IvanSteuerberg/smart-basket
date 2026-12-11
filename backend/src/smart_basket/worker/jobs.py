@@ -1,7 +1,8 @@
 """Worker jobs: ingestion, matching, the BI refresh and the partition upkeep."""
 
 import logging
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
@@ -14,6 +15,8 @@ from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
+from smart_basket.flyers.service import chains_setting, sync_flyer_products
+from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.ingestion.__main__ import ADAPTERS
 from smart_basket.ingestion.store import expire_offers, ingest_catalog, log_ingest_summary
 from smart_basket.llm.base import LLMError, provider_from_settings
@@ -26,6 +29,7 @@ from smart_basket.matching.embeddings import (
     embed_missing_products,
     refresh_centroids,
 )
+from smart_basket.stores.directory import run_directory_sync
 
 log = logging.getLogger(__name__)
 
@@ -151,8 +155,11 @@ def import_stores() -> None:
         bbox = stores.BoundingBox.parse(settings.stores_bbox)
         with stores.OverpassClient(url=settings.overpass_url) as client:
             observations = stores.fetch_stores(client, bbox)
-        summary = stores.import_stores(observations, bbox)
-        stores.log_store_summary(summary)
+            summary = stores.import_stores(observations, bbox)
+            stores.log_store_summary(summary)
+            log.info("import_stores: %s towns named", stores.fill_municipalities(client))
+            # The chains' own lists add the stores the map lacks (Dia shops Alcampo bought).
+            log.info("import_stores: %s", run_directory_sync(settings, client).message())
     except Exception:
         log.exception("store import failed; other jobs keep running")
 
@@ -160,13 +167,18 @@ def import_stores() -> None:
 def end_offers() -> None:
     """End the dated offers whose last day has passed (decision 0007, point 5).
 
-    Runs just after midnight so a price never keeps an offer past its day, crawl or not. A
-    failure is logged and swallowed so the other jobs keep running (NFR-09).
+    Runs just after midnight so a price never keeps an offer past its day, crawl or not. The
+    products a flyer added (decision 0033) go on sale on their page's first day and off after
+    its last. A failure is logged and swallowed so the other jobs keep running (NFR-09).
     """
     try:
         settings = get_settings()
         summary = expire_offers(settings.database_url, timezone=settings.timezone)
         log.info("end_offers: %s", summary.message())
+        today = datetime.now(ZoneInfo(settings.timezone)).date()
+        with session_scope(settings.database_url) as session:
+            started, ended = sync_flyer_products(session, today)
+        log.info("end_offers: flyer products on sale %d, off sale %d", started, ended)
     except Exception:
         log.exception("end_offers failed; other jobs keep running")
 
@@ -182,8 +194,27 @@ def daily_pipeline() -> None:
         ingest_catalogs()
     except Exception:
         log.exception("catalog ingestion step failed; the watcher and the BI refresh still run")
+    refresh_flyers()
     watch_prices()
     refresh_bi()
+
+
+def refresh_flyers() -> None:
+    """Read the official flyers of the chains whose shops show no offer (Carrefour, Alcampo).
+
+    Runs after the crawl, since the matcher compares flyer prices with today's shelf prices.
+    Off unless `FLYER_READER_ENABLED`; a failure is logged and the pipeline goes on.
+    """
+    settings = get_settings()
+    if not settings.flyer_reader_enabled:
+        return
+    try:
+        summary = run_flyer_refresh(settings, chains_setting(settings.flyer_chains))
+        log.info("refresh_flyers: %s", summary.message())
+        for error in summary.errors:
+            log.warning("refresh_flyers: %s", error)
+    except Exception:
+        log.exception("flyer reader failed; other jobs keep running")
 
 
 def match_products() -> None:

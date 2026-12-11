@@ -5,8 +5,8 @@ description: A canonical holds the products of one item whatever measure each ch
 tags: [decision, catalog, matching, sizes, optimizer]
 status: draft
 generated:
-  by: claude-code/claude-fable-5-2
-  at: 2026-12-08T17:45:00+01:00
+  by: claude-code/claude-opus-5-5
+  at: 2026-12-11T03:00:00+01:00
 sources:
   - id: adr0010
     resource: /decisions/0010-covering-quantities-with-packs.md
@@ -37,8 +37,10 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 3. **A product is compared in the unit of its canonical only when it states that measure.** Otherwise it keeps its own size, is listed with its canonical and is not compared by unit price. No measure is ever estimated.
 4. **A product sold by the piece is one unit** when the chain says so without a count: `unidad`, `und`, `ud` in the name (not after an ordinal or a slash) or a packaging that starts with `pieza`. A name with no other size becomes `1 ud`; a name that also states a weight keeps the weight as its size and gains the unit as a second measure.
 5. **Whole pieces and cut bags are different canonicals.** A lettuce head and a bag of washed leaves are not the same item; the head is compared by the piece and the bag by the kilo.
-6. **A line without a quantity on a leaf sold by weight or volume buys around the usual pack.** The usual quantity is the leaf's `default_quantity` or, without one, the lower median of the packs on sale as the shopper takes them from the shelf (three tins of 80 g are one pack of 240 g). The optimizer then takes the lowest price per kilo or litre inside the band of decision [0010](/decisions/0010-covering-quantities-with-packs.md). Packs sized only by count cannot be compared by weight and do not take such a line while the store sells one that states it.
+6. **A line without a quantity on a leaf sold by weight or volume buys around the usual pack.** The usual quantity is the leaf's `default_quantity` or, without one, the lower median of the packs on sale as the shopper takes them from the shelf (three tins of 80 g are one pack of 240 g). The optimizer then takes the lowest price per kilo or litre inside the band of decision [0010](/decisions/0010-covering-quantities-with-packs.md). Packs sized only by count cannot be compared by weight and do not take such a line while the store sells one that states it. Such a line may also take a bigger pack, up to twice the usual quantity (`family_band_max`), but only when its price per kilo or litre beats every pack of the usual size by more than the near-tie margin; with nothing of the usual size on sale the fallback picks as before (2026-12-11, the author's rule: the family format when it saves). Replaying the real lists, every bigger pack chosen was cheaper by the kilo (coffee 500 g at 8.80 €/kg against 10.00, shampoo refill 750 ml at 2.52 €/l against 4.75).
 7. **The size repair reads the same text as the ingestion** (`size_text`: name plus packaging for El Corte Inglés), so a size the chain writes in the packaging is no longer lost.
+8. **A pack with free units or extra content is its whole contents** (`sizes.promo_pack_size`, applied to every observation before it is stored). The price pays for all of it: «30 uds + 30 uds gratis» is 60 tablets, «4+2 rollos» 6 rolls, «330+70 ml» 400 ml, «600 g + 33% gratis» 798 g, «2 x 192 gr + 145 g» 529 g. Free units of an item measured by weight or volume add to the pack only when they are cans or bottles («18 + 6 latas»), follow a lot («lote 2 + 1 und.») or a size printed just before them («90 ml 3+1»); an ice cream box «3 + 1 gratis 384 g» already prints the whole weight. Two different things («16 u + 2 toallitas»), a grade («talla 5+»), an age («45+ 50 ml») and a dose under 10 g («1,25 g + 0,56 g collar») are not gifts.
+9. **An item a chain names «… kilo» and prices per kilogram is one kilogram**, whatever weight the name gives a piece (Gadis «Chirimoya (peso pieza 250-350 g) kilo» at 4,49 €/kg).
 
 ## Consequences
 
@@ -47,6 +49,7 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 * Lettuce heads of eight chains are compared by the piece; regroup 20 split the bags of cut iceberg, romaine, trocadero and curly endive from the heads.
 * On the author's three real lists nothing is missing. "Atún" is the 195 g tin, "lechuga" the cheapest head of the store, and lines such as "yogur" or "natillas" buy a pack of four or six instead of one single pot. The totals rise because of that (16.07 → 17.25 €, 39.65 → 42.31 €, 20.98 → 21.10 € by car): the earlier totals bought less product.
 * A whole piece whose chain states only a weight (Mercadona's trocadero filed as `Paquete`, Carrefour's "250 g aprox") stays compared by weight and off the unit of its canonical.
+* On 2026-12-11, 194 products of seven chains were stored with one part of a gift pack (Gadis and Lupa kept 30 of «30 + 30», Froiz the 3 of «15+3», Gadis 70 ml of «330+70 ml», Carrefour 1 kg of «5 kg + 1 kg») and 26 Gadis fruits and fish by the kilo with the weight of one piece, so their price per unit was up to twice, or ten times, too high. Both were fixed in place (backups `i21_backup_promo_sizes`, `i21_backup_gadis_kilo`) and the crawl applies the rules from then on.
 
 ## Revisit when
 

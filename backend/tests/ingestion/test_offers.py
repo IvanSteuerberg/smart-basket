@@ -26,6 +26,11 @@ from smart_basket.ingestion.offers import multibuy_offer
         ("2ª Unidad al 80%", "second_unit", D("80"), (None, None)),
         ("2ª unidad gratis", "nxm", None, (2, 1)),
         ("8x7", "nxm", None, (8, 7)),
+        ("3ª UD 15%", "second_unit", D("15"), (3, None)),
+        ("3ª unidad al 50%", "second_unit", D("50"), (3, None)),
+        ("3a ud mitad de precio", "second_unit", D("50"), (3, None)),
+        ("3ª unidad gratis", "nxm", None, (3, 2)),
+        ("4ª ud al 100%", "nxm", None, (4, 3)),
     ],
 )
 def test_a_multi_buy_wording_is_read(text, kind, percent, buy_pay):
@@ -41,7 +46,9 @@ def test_a_multi_buy_wording_is_read(text, kind, percent, buy_pay):
     [
         "20% DTO. PAPEL HIGIÉNICO",  # a discount already in the price, not a second unit
         "3 EUR DTO COMPRANDO 12 EUR",  # a basket threshold
-        "3ª unidad al 15%",  # no mechanic for a third unit
+        "3 uds -15%",  # maybe all three units: a later unit needs a written ordinal
+        "3 UD A 5 EUROS",  # a price for three is not a pair
+        "3 a 2,50 €",  # a price for three, not a third unit
         "Pack 6x1 l",  # a pack size
         "1x2",  # paying more than taking
         "TBO ROJO (tienes buen ojo)",

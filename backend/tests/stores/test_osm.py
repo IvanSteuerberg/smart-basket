@@ -31,9 +31,14 @@ MERCADONA = {
 }
 
 
+PAUSES: list[float] = []
+
+
 def make_client(handler) -> OverpassClient:
     return OverpassClient(
-        httpx.Client(transport=httpx.MockTransport(handler)), url="https://overpass.test/api"
+        httpx.Client(transport=httpx.MockTransport(handler)),
+        url="https://overpass.test/api",
+        sleep=PAUSES.append,
     )
 
 
@@ -332,8 +337,9 @@ def test_the_client_posts_the_query_identifying_itself():
     assert "supermarket" in seen["body"]
 
 
-def test_a_server_error_is_retried_once():
+def test_a_server_error_is_retried_after_a_pause():
     attempts = []
+    PAUSES.clear()
 
     def handler(request: httpx.Request) -> httpx.Response:
         attempts.append(1)
@@ -343,11 +349,14 @@ def test_a_server_error_is_retried_once():
 
     assert [element["id"] for element in make_client(handler).fetch(BBOX)] == [1]
     assert len(attempts) == 2
+    assert PAUSES == [10.0]
 
 
-def test_a_persistent_failure_raises_overpass_error():
+def test_a_persistent_failure_raises_overpass_error_after_growing_pauses():
+    PAUSES.clear()
     with pytest.raises(OverpassError, match="HTTP 504"):
         make_client(lambda request: httpx.Response(504)).fetch(BBOX)
+    assert PAUSES == [10.0, 20.0]
 
 
 def test_a_client_error_is_not_retried():
@@ -378,3 +387,21 @@ def test_fetch_stores_keeps_only_the_ten_chains():
     client = make_client(lambda request: httpx.Response(200, json={"elements": [MERCADONA, other]}))
 
     assert [observation.osm_id for observation in fetch_stores(client, BBOX)] == ["node/1"]
+
+
+def test_one_query_names_the_town_of_every_store_by_its_key():
+    from smart_basket.stores.osm import municipality_query, parse_municipalities
+
+    query = municipality_query([(14, 42.59532, -5.57209), (15, 42.6153, -5.614)])
+
+    assert query.count("is_in(") == 2
+    assert 'key="14"' in query
+    assert '["admin_level"="8"]' in query
+    assert parse_municipalities(
+        [
+            {"type": "municipality", "tags": {"key": "15", "name": "San Andrés del Rabanedo"}},
+            {"type": "municipality", "tags": {"key": "14", "name": "León"}},
+            {"type": "municipality", "tags": {"key": "x", "name": "Nada"}},
+            {"type": "municipality", "tags": {"key": "16"}},
+        ]
+    ) == {15: "San Andrés del Rabanedo", 14: "León"}

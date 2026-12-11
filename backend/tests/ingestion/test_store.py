@@ -566,6 +566,68 @@ def test_product_reappearing_after_unavailable_becomes_available(db, tmp_path):
     )
 
 
+def test_a_product_with_only_its_last_known_price_goes_off_sale_and_keeps_its_price(db, tmp_path):
+    run(db, (*CATEGORIES, product("100", "1.00"), product("200", "2.00")), T1, tmp_path)
+    stale = replace(product("200", "1.43"), price_is_current=False)
+    second = run(db, (*CATEGORIES, product("100", "1.00"), stale), T2, tmp_path)
+
+    def state(sku: str):
+        with db.engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "select z.is_available, c.price, z.last_seen from chain_product_zone z "
+                    "join chain_product p on p.id = z.chain_product_id "
+                    "join price_current c on c.chain_product_id = p.id "
+                    "and c.zone_id = z.zone_id where p.chain_sku = :sku"
+                ),
+                {"sku": sku},
+            ).one()
+
+    assert second.status == "succeeded"
+    available, price, seen = state("200")
+    assert (available, price, seen) == (False, D("2.00"), T2)
+    assert state("100")[0] is True
+    # Once the source sees its price again it is back on sale at that price.
+    run(db, (*CATEGORIES, product("100", "1.00"), product("200", "1.90")), T3, tmp_path)
+    assert state("200")[:2] == (True, D("1.90"))
+
+
+def test_a_product_off_sale_takes_the_price_per_unit_of_its_size_read_again(db, tmp_path):
+    first = product("300", "3.98", base_quantity="1", base_unit="kg")
+    run(db, (*CATEGORIES, first), T1, tmp_path)
+    tray = replace(
+        product("300", "3.98", price_per_unit="7.95", base_quantity="0.5006", base_unit="kg"),
+        price_is_current=False,
+    )
+    run(db, (*CATEGORIES, tray), T2, tmp_path)
+
+    with db.engine.connect() as conn:
+        price, unit_price, quantity = conn.execute(
+            text(
+                "select c.price, c.price_per_unit, p.base_quantity from price_current c "
+                "join chain_product p on p.id = c.chain_product_id where p.chain_sku = '300'"
+            )
+        ).one()
+    assert (price, unit_price, quantity) == (D("3.98"), D("7.95"), D("0.5006"))
+
+
+def test_a_pack_with_free_units_is_stored_whole(db, tmp_path):
+    tablets = replace(
+        product("310", "10.75", price_per_unit="0.3583", base_quantity="30", base_unit="ud"),
+        name="Pastillas lavavajillas LAVAPLUS 30 uds + 30 uds gratis",
+    )
+    run(db, (*CATEGORIES, tablets), T1, tmp_path)
+
+    with db.engine.connect() as conn:
+        quantity, unit_price = conn.execute(
+            text(
+                "select p.base_quantity, c.price_per_unit from price_current c "
+                "join chain_product p on p.id = c.chain_product_id where p.chain_sku = '310'"
+            )
+        ).one()
+    assert (quantity, unit_price) == (D("60"), D("0.1792"))
+
+
 def test_run_whose_tree_request_fails_ends_failed_and_keeps_its_row(db, tmp_path):
     class BrokenAdapter:
         chain_code = "mercadona"

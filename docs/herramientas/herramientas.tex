@@ -59,6 +59,7 @@ También se usaron como fuentes de la memoria de prompts, en septiembre, Gemini 
 Gemini 3.5 Flash-Lite & Modelo del agente recomendador, del vigilante de precios y del verificador del agente de catálogo hasta diciembre; sigue disponible como alternativa. & ADR 0023, 0024, 0025 \\
 DeepSeek V4.1 Flash (API de DeepSeek) & Modelo de los agentes del 5 al 10 de diciembre, tras medirlo sobre los mismos escenarios congelados; sigue disponible como alternativa. & ADR 0026 \\
 Claude Haiku 5.5 (API de Anthropic, SDK oficial \texttt{anthropic}) & Modelo de los agentes y del intérprete de listas desde el 10 de diciembre: pasa las mismas metas, el servidor impone el formato de la respuesta y se paga con el crédito mensual de API de la suscripción Max. & ADR 0032 \\
+Claude Haiku 5.5 y Opus 5.5 con visión & Lector de folletos de Carrefour y Alcampo: Haiku lee cada página y empareja cada oferta con un producto, o con su gemelo en otras cadenas cuando la tienda de RadarSuper no tiene el artículo; Opus decide una vez por folleto en qué tiendas vale, porque Haiku falló en dos de cuatro. & ADR 0033 \\
 Embeddings: gemini-embedding-001, después text-embedding-3-small (por OpenCode Go) & Búsqueda por significado de la ficha de cada producto (768 dimensiones). & ADR 0024, 0027 \\
 Ollama (Qwen3.5 0.8B, Gemma 4 E4B) & Modo local y de respaldo. & ADR 0005, 0023 \\
 Código propio sin marco de agentes & Preprocesador por reglas, optimizador de la cesta y arnés del agente con acciones cerradas. & ADR 0013, 0014, 0022 \\
@@ -69,13 +70,13 @@ Código propio sin marco de agentes & Preprocesador por reglas, optimizador de l
 \section{La aplicación}
 
 \subsection{Backend}
-Python 3.15 con uv para entorno y empaquetado; FastAPI y Uvicorn para la API; SQLAlchemy, Alembic (migraciones escritas en SQL) y psycopg para la base de datos; Pydantic para la validación; APScheduler para los trabajos programados del worker (hora de Madrid); httpx para las peticiones a las cadenas; NumPy y RapidFuzz para los cálculos y la comparación de nombres. Pruebas con pytest y estilo con ruff (ADR 0008 y 0011).
+Python 3.15 con uv para entorno y empaquetado; FastAPI y Uvicorn para la API; SQLAlchemy, Alembic (migraciones escritas en SQL) y psycopg para la base de datos; Pydantic para la validación; APScheduler para los trabajos programados del worker (hora de Madrid); httpx para las peticiones a las cadenas; NumPy y RapidFuzz para los cálculos y la comparación de nombres; Pillow para recortar y reducir las páginas de los folletos antes de mandarlas al modelo (ADR 0033). Pruebas con pytest y estilo con ruff (ADR 0008 y 0011).
 
 \subsection{Base de datos}
 Una sola instancia de PostgreSQL 18 con PostGIS (tiendas y distancias) y pgvector (embeddings, índice HNSW): un modelo transaccional y un esquema en estrella \texttt{bi} para el análisis, con el histórico de precios particionado por años (ADR 0003, 0007 y 0012). Es la decisión OLTP frente a OLAP central en la asignatura.
 
 \subsection{Rutas y mapas}
-Valhalla con el extracto de Castilla y León de Geofabrik calcula la matriz de tiempos a pie y en coche que usa el optimizador (ADR 0009). Las tiendas salen de OpenStreetMap por Overpass, y las direcciones se geocodifican con Nominatim a través del backend, para que la ubicación del usuario no llegue a terceros (ADR 0018).
+Valhalla con el extracto de Castilla y León de Geofabrik calcula la matriz de tiempos a pie y en coche que usa el optimizador (ADR 0009). Las tiendas salen de OpenStreetMap por Overpass, y las direcciones se geocodifican con Nominatim a través del backend, para que la ubicación del usuario no llegue a terceros (ADR 0018). Las tiendas que faltan en el mapa salen de las listas de tiendas de cada cadena en RadarSuper, y Nominatim sitúa las que no traen un punto fiable en su calle y su municipio (ADR 0033).
 
 \subsection{Frontend}
 React 19 con Vite y TypeScript, Tailwind CSS para el estilo, Leaflet para los mapas y vite-plugin-pwa para que la web se instale como aplicación. Pruebas con Vitest y de extremo a extremo con Playwright (ADR 0021).
@@ -132,6 +133,7 @@ Solo se anota lo que consta en una fuente, diciendo qué parte cubre.
 \item \textbf{Embeddings por OpenCode Go:} unos 0,24\,\$ por volver a calcular todo el catálogo.
 \item \textbf{Suscripciones:} OpenCode Go (unos 10\,€ al mes) y Claude Max, que cubren los agentes de desarrollo y los lotes de jueces.
 \item \textbf{Claude Haiku 5.5 (API):} las tres baterías congeladas y las pruebas del 10 de diciembre gastaron unos 0,44 millones de tokens de entrada, unos 0,05\,\$ del crédito mensual de la suscripción Max (100\,\$ al mes, que caducan cada ciclo).
+\item \textbf{Lector de folletos (API de Anthropic):} la primera pasada completa de Alcampo (16 folletos, 72 páginas) gastó unos 0,90\,\$ de Opus 5.5 para decidir en qué tiendas vale cada folleto, 0,20\,\$ de Haiku 5.5 leyendo páginas y 0,27\,\$ emparejando ofertas, del mismo crédito (\texttt{bi.v\_llm\_usage\_daily}, 11 de diciembre).
 \item \textbf{Modelos gratuitos:} Muse Ember 1.1 y SubQ Savant 1.4 en la segunda ronda del catálogo, sin gastar cuota.
 \end{itemize}
 

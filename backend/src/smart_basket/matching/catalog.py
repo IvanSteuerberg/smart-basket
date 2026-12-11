@@ -30,7 +30,7 @@ from smart_basket.preprocessor import Preprocessor
 from smart_basket.vocabulary import build_lexicon, variant_terms
 
 #: Methods a run never overwrites: a human decision and the stronger EAN or embedding matches.
-PROTECTED_METHODS = ("review", "ean", "embedding")
+PROTECTED_METHODS = ("review", "ean", "embedding", "flyer")
 
 
 @dataclass(frozen=True, slots=True)

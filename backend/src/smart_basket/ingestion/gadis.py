@@ -225,6 +225,10 @@ class GadisAdapter:
                 return
 
 
+#: A name that ends in «kilo»: the item is sold by weight.
+_BY_THE_KILO = re.compile(r"\bkilo\.?\s*$", re.IGNORECASE)
+
+
 def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductObservation | None:
     sku_raw = raw.get("product_code") or raw.get("id")
     name = _spanish_text(raw.get("commercial_description"))
@@ -234,6 +238,10 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
     sku = str(sku_raw).strip()
     base_quantity, base_unit, pack_count = parse_dia_size(name)
     ppu = _decimal(raw.get("price_kilo_litre"), PER_UNIT_STEP)
+    if _BY_THE_KILO.search(name) and ppu is not None and ppu == price:
+        # «Chirimoya (peso pieza 250-350 g) kilo» at 4,49 €/kg: the weight printed is the one
+        # of a piece, and the price is the one of a kilogram.
+        base_quantity, base_unit, pack_count = Decimal(1), "kg", 1
     if base_quantity is None and ppu is not None and ppu > 0:
         suffix = (_spanish_text(raw.get("price_kilo_litre_suffix")) or "").lower()
         inferred_unit = None

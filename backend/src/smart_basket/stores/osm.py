@@ -4,8 +4,9 @@ Only the chains of the seed matter: every other brand is ignored, so a store of 
 always a chain the recommender can price (decisions 0002, 0006).
 """
 
+import time
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
@@ -41,6 +42,7 @@ CHAIN_ALIASES: dict[str, str] = {
     "carrefourleon": "carrefour",
     "carrefourexpressleon": "carrefour",
     "carrefourmarketleon": "carrefour",
+    "carrefourplanet": "carrefour",
     "gadis": "gadis",
     "claudio": "gadis",
     "froiz": "froiz",
@@ -60,6 +62,7 @@ STORE_FORMATS: dict[str, str] = {
     "carrefourmarket": "Market",
     "carrefourexpressleon": "Express",
     "carrefourmarketleon": "Market",
+    "carrefourplanet": "Planet",
     "diago": "Dia&Go",
     "laplazadedia": "La Plaza",
     "hiperfroiz": "Hiper Froiz",
@@ -141,6 +144,17 @@ class BoundingBox:
         if south >= north or west >= east:
             raise ValueError(f"a bounding box needs south < north and west < east: {value!r}")
         return cls(south=south, west=west, north=north, east=east)
+
+    def covers(self, lat: float, lon: float, *, margin: float = 0.0) -> bool:
+        """Whether a point lies inside the box widened by `margin` degrees."""
+        return (
+            self.south - margin <= lat <= self.north + margin
+            and self.west - margin <= lon <= self.east + margin
+        )
+
+    def as_params(self) -> dict[str, float]:
+        """The corners as SQL parameters for `st_makeenvelope(:west, :south, :east, :north)`."""
+        return {"west": self.west, "south": self.south, "east": self.east, "north": self.north}
 
     def query(self) -> str:
         """The Overpass QL query: supermarkets, hypermarkets and chain-named buildings."""
@@ -308,11 +322,13 @@ class OverpassClient:
         *,
         url: str = DEFAULT_OVERPASS_URL,
         timeout: float = OVERPASS_TIMEOUT_SECONDS,
-        retries: int = 1,
+        retries: int = 2,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._client = client or httpx.Client(timeout=timeout)
         self._url = url
         self._retries = retries
+        self._sleep = sleep
 
     def __enter__(self) -> OverpassClient:
         return self
@@ -325,8 +341,14 @@ class OverpassClient:
 
     def fetch(self, bbox: BoundingBox) -> list[dict[str, Any]]:
         """The Overpass elements inside `bbox`, or `OverpassError` after the retries."""
-        query = bbox.query()
+        return self.run(bbox.query())
+
+    def run(self, query: str) -> list[dict[str, Any]]:
+        """The elements one Overpass query answers, or `OverpassError` after the retries."""
         for attempt in range(self._retries + 1):
+            if attempt:
+                # A busy server (502, 504, 429) gets a growing pause before the next try.
+                self._sleep(min(60.0, 10.0 * 2 ** (attempt - 1)))
             try:
                 response = self._client.post(
                     self._url, data={"data": query}, headers={"User-Agent": user_agent()}
@@ -352,6 +374,34 @@ class OverpassClient:
                 raise OverpassError(f"{self._url}: the answer has no elements list")
             return elements
         raise AssertionError("unreachable")
+
+
+def municipality_query(points: Sequence[tuple[int, float, float]]) -> str:
+    """One Overpass query naming the municipality (admin level 8) of each `(key, lat, lon)`.
+
+    Each answer element carries the key it belongs to, so the order of the answer does not
+    matter. A chain's flyer names the towns whose stores it is valid in, so a store needs its
+    town, which its OSM address rarely gives.
+    """
+    lines = [f"[out:json][timeout:{OVERPASS_QUERY_TIMEOUT_SECONDS}];"]
+    for key, lat, lon in points:
+        lines.append(
+            f"is_in({lat:.6f},{lon:.6f})->.a;"
+            'area.a["boundary"="administrative"]["admin_level"="8"]->.m;'
+            f'.m convert municipality ::id=id(),key="{int(key)}",name=t["name"];out;'
+        )
+    return "\n".join(lines)
+
+
+def parse_municipalities(elements: Iterable[dict[str, Any]]) -> dict[int, str]:
+    """The municipality name of each key in a `municipality_query` answer."""
+    found: dict[int, str] = {}
+    for element in elements:
+        tags = element.get("tags") or {}
+        key, name = tags.get("key"), tags.get("name")
+        if key and name and str(key).isdigit():
+            found.setdefault(int(key), str(name))
+    return found
 
 
 def fetch_stores(client: OverpassClient, bbox: BoundingBox) -> tuple[StoreObservation, ...]:

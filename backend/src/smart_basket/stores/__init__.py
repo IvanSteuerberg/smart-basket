@@ -15,6 +15,7 @@ from smart_basket.stores.store import (
     StoreImportSummary,
     StoreSetupError,
     count_by_chain,
+    fill_municipalities,
     import_stores,
     log_store_summary,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "chain_for_tags",
     "count_by_chain",
     "fetch_stores",
+    "fill_municipalities",
     "import_stores",
     "log_store_summary",
     "parse_elements",

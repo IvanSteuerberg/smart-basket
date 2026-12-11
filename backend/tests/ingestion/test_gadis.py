@@ -171,3 +171,27 @@ def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
     assert result.status == "succeeded"
     assert len(result.categories) == 2
     assert [p.sku for p in result.products] == ["1001"]
+
+
+def test_a_fruit_sold_by_the_kilo_is_a_kilogram_whatever_its_piece_weighs():
+    payload = {
+        "elements": [
+            {
+                "product_code": 1,
+                "commercial_description": [
+                    {"language": "ES", "value": "Chirimoya (peso pieza 250-350 g) kilo"}
+                ],
+                "price": 4.49,
+                "price_kilo_litre": 4.49,
+                "price_kilo_litre_suffix": [{"language": "ES", "value": "el kilo"}],
+            }
+        ]
+    }
+
+    (fruit,) = parse_gadis_products(payload, category_code="frutas")
+
+    assert (fruit.base_quantity, fruit.base_unit, fruit.price_per_unit) == (
+        Decimal(1),
+        "kg",
+        Decimal("4.4900"),
+    )

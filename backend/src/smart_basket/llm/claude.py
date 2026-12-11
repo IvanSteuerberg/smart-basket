@@ -96,14 +96,19 @@ def complete(
     client: anthropic.Anthropic,
     model: str,
     system: str | None,
-    messages: Sequence[Mapping[str, str]],
+    messages: Sequence[Mapping[str, Any]],
     *,
     schema: Mapping[str, Any] | None = None,
     max_tokens: int = 512,
     effort: str = DEFAULT_EFFORT,
     component: str | None = None,
+    thinking: str = "disabled",
 ) -> str:
-    """One message; returns its text (JSON when `schema` is given) or raises `LLMError`."""
+    """One message; returns its text (JSON when `schema` is given) or raises `LLMError`.
+
+    `thinking` is `disabled` (the agents) or `adaptive`, for a judgement worth a few hundred
+    tokens of reasoning (matching a flyer offer to products).
+    """
     output_config: dict[str, Any] = {"effort": effort}
     if schema is not None:
         output_config["format"] = {"type": "json_schema", "schema": strict_schema(schema)}
@@ -111,7 +116,7 @@ def complete(
         "model": model,
         "max_tokens": max_tokens,
         "messages": [dict(message) for message in messages],
-        "thinking": {"type": "disabled"},
+        "thinking": {"type": thinking},
         "output_config": output_config,
     }
     if system:

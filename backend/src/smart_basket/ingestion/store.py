@@ -38,7 +38,12 @@ from smart_basket.ingestion.quality import (
     normalize_image_url,
     sanitize_unit_pricing,
 )
-from smart_basket.ingestion.sizes import comparable_size, product_measures, size_text
+from smart_basket.ingestion.sizes import (
+    comparable_size,
+    product_measures,
+    promo_pack_size,
+    size_text,
+)
 
 log = logging.getLogger("smart_basket.ingestion")
 
@@ -62,6 +67,9 @@ ABANDONED_RUN_AFTER = timedelta(hours=6)
 STAPLE_RETENTION_TTL = timedelta(days=21)
 #: Offers end at midnight of the chains' own day.
 TIMEZONE = "Europe/Madrid"
+#: The `chain_sku` prefix of the products a flyer added to a chain (decision 0033): no crawl
+#: sees them, so none takes them off sale; their flyer does.
+FLYER_SKU = "flyer:"
 
 # Private-label staples of the flyer chains (Lidl's own brands and a few shared names): only
 # these are worth retaining once their flyer is gone, because the regular price is what the
@@ -238,8 +246,27 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
 
     A corrupted size or unit price is re-derived from the multipack expression in the name
     when that expression is sane, and cleared otherwise, so no impossible `price_per_unit`
-    ever reaches `price_current`.
+    ever reaches `price_current`. A pack with free units or extra content («30 + 30 uds»,
+    «330+70 ml») is sized whole first: the price pays for all of it.
     """
+    whole = promo_pack_size(
+        product.name, (product.base_quantity, product.base_unit, product.pack_count)
+    )
+    if whole is not None and whole != (
+        product.base_quantity,
+        product.base_unit,
+        product.pack_count,
+    ):
+        quantity, unit, pack_count = whole
+        product = replace(
+            product,
+            base_quantity=quantity,
+            base_unit=unit,
+            pack_count=pack_count,
+            price_per_unit=(product.price / (quantity * pack_count)).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            ),
+        )
     pricing = sanitize_unit_pricing(
         product.name,
         product.price,
@@ -383,6 +410,12 @@ def _persist(
             product = replace(
                 product, price_per_unit=derived_price_per_unit(product.price, *converted)
             )
+        if not product.price_is_current:
+            # Seen, but only with the last price the source knew: off sale here, price kept.
+            _refresh_kept_unit_price(
+                session, product_id=product_id, zone_id=zone_id, product=product
+            )
+            continue
         prices_changed += _update_price(
             session,
             product_id=product_id,
@@ -652,13 +685,44 @@ def _upsert_product(
         text(
             "insert into chain_product_zone "
             "(chain_product_id, zone_id, first_seen, last_seen, is_available) "
-            "values (:product, :zone, :now, :now, true) "
+            "values (:product, :zone, :now, :now, :available) "
             "on conflict (chain_product_id, zone_id) do update "
-            "set last_seen = excluded.last_seen, is_available = true"
+            "set last_seen = excluded.last_seen, is_available = excluded.is_available"
         ),
-        {"product": product_id, "zone": zone_id, "now": observation_time},
+        {
+            "product": product_id,
+            "zone": zone_id,
+            "now": observation_time,
+            "available": product.price_is_current,
+        },
     )
     return product_id, converted
+
+
+def _refresh_kept_unit_price(
+    session: Session, *, product_id: int, zone_id: int, product: ProductObservation
+) -> None:
+    """Give a product off sale the price per unit of the size it states now.
+
+    Its last price is kept, but a size read again (a tray first taken as 1 kg, then as the
+    0.5 kg its price per kilo gives) must not leave the old price per unit beside it. Nothing
+    changes unless the kept price is the one the source shows.
+    """
+    if product.price_per_unit is None:
+        return
+    session.execute(
+        text(
+            "update price_current set price_per_unit = :unit_price "
+            "where chain_product_id = :product and zone_id = :zone and price = :price "
+            "and price_per_unit is distinct from :unit_price"
+        ),
+        {
+            "unit_price": product.price_per_unit,
+            "product": product_id,
+            "zone": zone_id,
+            "price": product.price,
+        },
+    )
 
 
 def _update_price(
@@ -826,7 +890,9 @@ def _mark_unavailable(
             "where p.id = z.chain_product_id and p.chain_id = :chain "
             "and z.zone_id = :zone and z.is_available and z.last_seen < :observed "
             "and not coalesce(p.chain_category_id = any(cast(:held as bigint[])) "
-            "and z.last_seen >= :hold_from, false)"
+            "and z.last_seen >= :hold_from, false) "
+            # Products a flyer added are never in the catalog the crawl reads (decision 0033).
+            f"and p.chain_sku not like '{FLYER_SKU}%'"
         ),
         {
             "chain": chain_id,
@@ -841,7 +907,8 @@ def _mark_unavailable(
             "update chain_product p set is_active = false "
             "where p.chain_id = :chain and p.is_active and not exists ("
             "select 1 from chain_product_zone z "
-            "where z.chain_product_id = p.id and z.is_available)"
+            "where z.chain_product_id = p.id and z.is_available) "
+            f"and p.chain_sku not like '{FLYER_SKU}%'"
         ),
         {"chain": chain_id},
     )
@@ -929,7 +996,8 @@ def _replace_offers(
     The offers of a product in a zone are whatever the latest run that saw it showed: a card
     price that is gone, or a 2x1 that ended, disappears with that run. An offer whose end is
     already past is not stored. The flyer reference promotions (`applied_in_price`) are left
-    to the controlled-staples retention.
+    to the controlled-staples retention, and the offers read from a chain's flyer
+    (`flyer_id`) to the flyer reader.
     """
     session.execute(
         text(
@@ -938,7 +1006,7 @@ def _replace_offers(
             "join promotion p on p.id = pt.promotion_id "
             "join promotion_zone pz on pz.promotion_id = p.id "
             "where pt.chain_product_id = :product and pz.zone_id = :zone "
-            "and p.chain_id = :chain and not p.applied_in_price)"
+            "and p.chain_id = :chain and not p.applied_in_price and p.flyer_id is null)"
         ),
         {"chain": chain_id, "product": product_id, "zone": zone_id},
     )
@@ -1098,7 +1166,8 @@ def expire_offers(
                     "update chain_product p set is_active = false "
                     "where p.is_active and not exists ("
                     "select 1 from chain_product_zone z "
-                    "where z.chain_product_id = p.id and z.is_available)"
+                    "where z.chain_product_id = p.id and z.is_available) "
+                    f"and p.chain_sku not like '{FLYER_SKU}%'"
                 )
             )
     return ExpirySummary(reverted=reverted, withdrawn=withdrawn)
@@ -1214,7 +1283,8 @@ def _apply_controlled_staple_retention(
             "update chain_product p set is_active = false "
             "where p.chain_id = :chain and p.is_active and not exists ("
             "select 1 from chain_product_zone z "
-            "where z.chain_product_id = p.id and z.is_available)"
+            "where z.chain_product_id = p.id and z.is_available) "
+            f"and p.chain_sku not like '{FLYER_SKU}%'"
         ),
         {"chain": chain_id},
     )

@@ -160,6 +160,23 @@ def test_a_guessed_usual_pack_buys_one_pack_per_unit_asked():
     assert option.comparable_cost == D("3.4875")
 
 
+def test_a_family_pack_wins_a_line_without_quantity_only_when_it_saves() -> None:
+    # "tomates" with 1 kg as the usual pack: a 2 kg bag competes only if cheaper per kilo.
+    line = Line("t", 10, D(1), Unit.UD, default_quantity=D("1"), default_is_pack=True)
+    usual = product(1, 10, "2.00", "1")  # 2.00 €/kg
+    family = product(2, 10, "3.60", "2")  # 1.80 €/kg, 10 % less
+    assert packs(cover(line, [usual, family])) == [(2, 1)]
+    # Within the near tie (5 %) the usual pack stays: bigger alone is no reason.
+    same = product(3, 10, "3.90", "2")  # 1.95 €/kg
+    assert packs(cover(line, [usual, same])) == [(1, 1)]
+    # Past twice the usual pack it is no longer a family pack.
+    sack = product(4, 10, "4.00", "2.5")  # 1.60 €/kg
+    assert packs(cover(line, [usual, sack])) == [(1, 1)]
+    # A line with a quantity keeps the normal band: 2 kg is past 1.5 times 1 kg.
+    weighed = Line("t", 10, D(1), Unit.KG)
+    assert packs(cover(weighed, [usual, family])) == [(1, 1)]
+
+
 def test_loose_pieces_still_add_up_to_a_guessed_usual_pack():
     # "plátanos" with 900 g as the median pack on sale: a loose banana is a piece, not a pack.
     line = Line("p", 10, D(1), Unit.UD, default_quantity=D("0.9"), default_is_pack=True)

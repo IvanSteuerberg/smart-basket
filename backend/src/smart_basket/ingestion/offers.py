@@ -1,8 +1,9 @@
 """Multi-buy offers as the chains word them, read into one shape (decision 0007, point 5).
 
 Every chain prints its multi-buys its own way («2ª UD AL 50% DTO.», «2da unidad al 70%»,
-«2.ª unidad -50 %», «2x1», «3 X 2», «2 UD A 3 EURO», «2ª unidad gratis»). The text is read from
-its start, where the mechanic is; a text read no other way is left out rather than guessed.
+«2.ª unidad -50 %», «2x1», «3 X 2», «2 UD A 3 EURO», «2ª unidad gratis», «3ª UD 15%»). The text
+is read from its start, where the mechanic is; a text read no other way is left out rather than
+guessed.
 """
 
 from __future__ import annotations
@@ -15,11 +16,14 @@ from smart_basket.ingestion.base import OfferObservation
 
 PERCENT_STEP = Decimal("0.01")
 
-_ORDINAL = r"2\s*(?:\.\s*)?(?:ª|º|a\b|da\b|nd\b)?"
+_ORDINAL = r"([2-9])\s*(?:\.\s*)?(?:ª|º|a\b|da\b|nd\b|era\b|ta\b)?"
 _UNIT = r"(?:unidades|unidad|unid|unds|und|uds|ud|u)\b\.?"
 _SECOND_UNIT_RE = re.compile(
     rf"^{_ORDINAL}\s*(?:{_UNIT})?\s*(?:al|a)?\s*-?\s*(\d{{1,3}}(?:[.,]\d+)?)\s*%", re.IGNORECASE
 )
+#: A later unit (the third or more) needs a written ordinal: «3 uds -15 %» may be a discount on
+#: all three, «3ª ud -15 %» is the third one alone.
+_LATER_ORDINAL = re.compile(r"^[3-9](?:\.\s*)?(?:ª|º|a\b|era\b|ta\b)", re.IGNORECASE)
 _SECOND_HALF_RE = re.compile(
     rf"^{_ORDINAL}\s*(?:{_UNIT})?\s*(?:a\s+)?(?:mitad|½)\s*(?:de\s+)?precio", re.IGNORECASE
 )
@@ -46,8 +50,9 @@ def multibuy_offer(
     """The multi-buy `text` says, on a product whose single unit costs `price`; None otherwise.
 
     The second unit at X % off, at half price or free, «N x M» (buy N, pay M), and «2 for X
-    EUR» as the second unit at the discount that makes the pair cost X. The label keeps the
-    chain's own words.
+    EUR» as the second unit at the discount that makes the pair cost X. A later unit with a
+    written ordinal («3ª UD 15%») is the n-th unit of each group of n (`buy_n`). The label keeps
+    the chain's own words.
     """
     clean = " ".join(text.split())
     label = clean[:120]
@@ -63,13 +68,16 @@ def multibuy_offer(
         )
 
     percent: Decimal | None = None
-    if _HAS_SECOND_MARK.match(clean):
+    group: int | None = None
+    if _HAS_SECOND_MARK.match(clean) or _LATER_ORDINAL.match(clean):
+        nth = int(clean[0])
+        group = nth if nth > 2 else None
         if match := _SECOND_UNIT_RE.match(clean):
-            percent = Decimal(match.group(1).replace(",", "."))
+            percent = Decimal(match.group(2).replace(",", "."))
         elif _SECOND_HALF_RE.match(clean):
             percent = Decimal(50)
         elif _SECOND_FREE_RE.match(clean):
-            return offer(kind="nxm", buy_n=2, pay_m=1)
+            return offer(kind="nxm", buy_n=nth, pay_m=nth - 1)
     if percent is None and (match := _PAIR_FOR_RE.match(clean)):
         pair = Decimal(match.group(1).replace(",", "."))
         if price > 0:
@@ -80,8 +88,9 @@ def multibuy_offer(
         if not 0 < percent <= 100:
             return None
         if percent == 100:
-            return offer(kind="nxm", buy_n=2, pay_m=1)
-        return offer(kind="second_unit", percent=percent)
+            nth = group or 2
+            return offer(kind="nxm", buy_n=nth, pay_m=nth - 1)
+        return offer(kind="second_unit", percent=percent, buy_n=group)
     if match := _NXM_RE.match(clean):
         buy, pay = int(match.group(1)), int(match.group(2))
         if pay < buy:

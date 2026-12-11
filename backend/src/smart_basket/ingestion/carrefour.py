@@ -54,7 +54,16 @@ _CARD_RE = re.compile(r'<article class="rs-tp">(.*?)</article>', re.DOTALL)
 _CARD_LINK_RE = re.compile(r'<a class="rs-tp-enl" href="([^"]+)">(.*?)</a>', re.DOTALL)
 _CARD_SIZE_RE = re.compile(r'</p>\s*<span class="rs-ud">([^<]*)</span>')
 _CARD_PRICE_RE = re.compile(r'<span class="rs-precio">([^<]*)</span>')
+# The price per kilo or litre the chain prints next to the price («8,95 €/kg»).
+_CARD_UNIT_PRICE_RE = re.compile(
+    r'<span class="rs-precio">[^<]*</span>\s*<span class="rs-ud">((?:[^<]|<!-- -->)*)</span>'
+)
+_UNIT_PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)\s*€\s*/\s*(kg|l)\b", re.IGNORECASE)
 _CARD_IMG_RE = re.compile(r'<img src="([^"]+)"')
+# A card whose price RadarSuper no longer sees says so under it; the price is not current.
+_CARD_STALE_RE = re.compile(
+    r'<span class="rs-tp-fecha">[^<]*(?:<!-- -->)?\s*[ÚúUu]ltimo precio conocido', re.IGNORECASE
+)
 _SIZE_TEXT_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([^\d\s]+)\s*$")
 _PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)")
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
@@ -150,6 +159,19 @@ def parse_radarsuper_card_items(html: str, chain_slug: str) -> list[dict[str, An
         image = _CARD_IMG_RE.search(card)
         if image is not None:
             item["image"] = re.sub(r"&w=\d+$", "", html_lib.unescape(image.group(1)))
+        unit_price = _CARD_UNIT_PRICE_RE.search(card)
+        per = (
+            _UNIT_PRICE_TEXT_RE.search(
+                html_lib.unescape(unit_price.group(1).replace("<!-- -->", ""))
+            )
+            if unit_price
+            else None
+        )
+        if per is not None:
+            item["unit_price"] = per.group(1).replace(".", "").replace(",", ".")
+            item["unit_price_unit"] = per.group(2).lower()
+        if _CARD_STALE_RE.search(card):
+            item["stale"] = True
         items.append(item)
     return items
 
@@ -244,6 +266,14 @@ def parse_radarsuper_product(
         return None
 
     base_unit, unit_qty, pack_count = _normalize_size(raw.get("size"), raw.get("unit"), name)
+    weighed = _weighed_size(raw, price)
+    if weighed is not None and raw.get("size") is None:
+        # No size on the card, so the name's guess («al peso» as 1 kg) gives way to the weight
+        # the printed price per kilo or litre implies, unless they agree.
+        unit, quantity = weighed
+        stated = unit_qty * pack_count if unit_qty is not None else None
+        if base_unit != unit or stated is None or abs(stated - quantity) > quantity * WEIGHED_SLACK:
+            base_unit, unit_qty, pack_count = unit, quantity, 1
     unit_price: Decimal | None = None
     if unit_qty is not None and unit_qty * pack_count > 0:
         unit_price = (price / (unit_qty * pack_count)).quantize(
@@ -267,7 +297,27 @@ def parse_radarsuper_product(
         price=price,
         price_per_unit=unit_price,
         image_url=image_url,
+        price_is_current=not raw.get("stale"),
     )
+
+
+#: How far a size may be from the weight the printed price per kilo implies and still agree.
+WEIGHED_SLACK = Decimal("0.05")
+
+
+def _weighed_size(raw: Mapping[str, Any], price: Decimal) -> tuple[str, Decimal] | None:
+    """`(unit, quantity)` that the card's price per kilo or litre implies for `price`."""
+    per, unit = raw.get("unit_price"), raw.get("unit_price_unit")
+    if per is None or unit not in ("kg", "l"):
+        return None
+    try:
+        per_unit = Decimal(str(per))
+    except InvalidOperation:
+        return None
+    if per_unit <= 0:
+        return None
+    quantity = (price / per_unit).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
+    return (str(unit), quantity) if quantity > 0 else None
 
 
 def parse_carrefour_product(

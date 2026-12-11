@@ -8,7 +8,8 @@ a savepoint so a half-written leaf leaves no trace.
 
 The three effects of ADR 0022 are enforced here, not in the policy:
 
-* an assignment never overwrites `PROTECTED_METHODS` (`review`, `ean`, `embedding`) and only
+* an assignment never overwrites `PROTECTED_METHODS` (`review`, `ean`, `embedding`,
+  `flyer`) and only
   applies above `min_auto_confidence`;
 * a new leaf needs two independent signal families and at least three distinct unmatched
   products, and it records a `catalog_leaf_proposal` that `undo_leaf_proposal` can reverse;

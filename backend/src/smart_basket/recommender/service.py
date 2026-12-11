@@ -682,25 +682,26 @@ def _stores(
     offers: Offers = NO_OFFERS,
 ) -> tuple[Store, ...]:
     """One optimizer store per candidate, with the products its zone sells for every line
-    and the offers on them."""
+    and the offers on them. A product a flyer added is only in the flyer's stores."""
     by_zone: dict[int, dict[tuple[int, int], Product]] = {}
     for entry in entries:
         for zone_id, products in entry.products_by_zone.items():
             bucket = by_zone.setdefault(zone_id, {})
             for product in products:
                 bucket.setdefault((product.product_id, product.canonical_id), product)
-    return tuple(
-        Store(
-            store_id=c.store_id,
-            chain_id=c.chain_id,
-            zone_id=c.zone_id,
-            products=tuple(by_zone.get(c.zone_id, {}).values()),
-            promotions=offers.for_zone(
-                c.zone_id, (product_id for product_id, _ in by_zone.get(c.zone_id, {}))
-            ),
+    stores = []
+    for c in candidates:
+        sold = tuple(p for p in by_zone.get(c.zone_id, {}).values() if p.sold_in(c.store_id))
+        stores.append(
+            Store(
+                store_id=c.store_id,
+                chain_id=c.chain_id,
+                zone_id=c.zone_id,
+                products=sold,
+                promotions=offers.for_zone(c.zone_id, (p.product_id for p in sold), c.store_id),
+            )
         )
-        for c in candidates
-    )
+    return tuple(stores)
 
 
 def _route(

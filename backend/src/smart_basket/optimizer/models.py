@@ -111,13 +111,16 @@ class OptimizerConfig:
 
     band_min: Decimal = Decimal("0.80")
     band_max: Decimal = Decimal("1.50")
+    #: Upper band of a line without quantity, whose usual pack is guessed: a family pack up to
+    #: twice the usual one competes, and wins only if cheaper per base unit beyond `near_tie`.
+    family_band_max: Decimal = Decimal("2.00")
     near_tie: Decimal = Decimal("0.05")
     #: Distinct products mixed to cover one line in one store (e.g. a 1 kg and a 500 g pack).
     max_distinct_products: int = 2
 
     def __post_init__(self) -> None:
-        if not (0 < self.band_min <= 1 <= self.band_max):
-            raise ValueError("band must satisfy 0 < band_min <= 1 <= band_max")
+        if not (0 < self.band_min <= 1 <= self.band_max <= self.family_band_max):
+            raise ValueError("band must satisfy 0 < band_min <= 1 <= band_max <= family_band_max")
         if self.near_tie < 0:
             raise ValueError("near_tie must be >= 0")
         if self.max_distinct_products < 1:
@@ -149,7 +152,8 @@ class Promotion:
 
     `valid_to` is exclusive (as a PostgreSQL `daterange`); `None` means open-ended.
     `zone_ids` empty means the whole chain. `percent` is the discount in percent, also for
-    `second_unit` ("2ª unidad al 50 %" → percent 50).
+    `second_unit` ("2ª unidad al 50 %" → percent 50); its `buy_n`, when set, makes the
+    discounted unit the n-th of each group ("3ª unidad al 15 %" → buy_n 3, percent 15).
     """
 
     promotion_id: int
@@ -201,7 +205,8 @@ class Product:
 
     One pack holds `pack_count` units of `base_quantity` each (a 6 x 1 l pack of milk is
     base_quantity 1, pack_count 6). `category_ids` holds the product's category and all its
-    ancestors, so category promotions match descendants.
+    ancestors, so category promotions match descendants. `store_ids`, when set, are the only
+    stores of its zone that sell it: a product a flyer added (decision 0033).
     """
 
     product_id: int
@@ -213,6 +218,10 @@ class Product:
     brand_id: int | None = None
     is_private_label: bool = False
     category_ids: frozenset[int] = frozenset()
+    store_ids: frozenset[int] | None = None
+
+    def sold_in(self, store_id: int) -> bool:
+        return self.store_ids is None or store_id in self.store_ids
 
     def __post_init__(self) -> None:
         if self.price < 0 or self.base_quantity <= 0 or self.pack_count < 1:

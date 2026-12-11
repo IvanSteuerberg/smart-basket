@@ -35,6 +35,23 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-haiku-5-5"
     anthropic_effort: Literal["low", "medium", "high"] = "low"
+    #: Offers read from the official flyers of the chains whose shops serve none (Carrefour,
+    #: Alcampo): a vision model reads each page and matches its offers to the products.
+    flyer_reader_enabled: bool = False
+    flyer_chains: str = "carrefour,alcampo"
+    flyer_province: str = "leon"
+    flyer_model: str = "claude-haiku-5-5"
+    flyer_read_effort: Literal["low", "medium", "high"] = "low"
+    flyer_match_effort: Literal["low", "medium", "high"] = "high"
+    #: Which stores a flyer is for is read from its small print once per flyer, by a
+    #: stronger model: a town missed there loses every offer of the flyer.
+    flyer_scope_model: str = "claude-opus-5-5"
+    flyer_scope_effort: Literal["low", "medium", "high"] = "high"
+    #: Chains whose card offers are always saved as balance, never taken off at the till:
+    #: Alcampo's flyers define «Promoción Club Alcampo: acumula en tu tarjeta el descuento sobre
+    #: el precio en tienda», but only some of them print it (Pasamanos does not).
+    flyer_card_balance_chains: str = "alcampo"
+    flyer_workers: int = 4
     llm_timeout_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.

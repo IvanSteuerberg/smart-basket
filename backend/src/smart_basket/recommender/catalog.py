@@ -543,10 +543,11 @@ def _product_rows(
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            coalesce(canon.category_id, cc.category_id) as category_id,
-                           pc.zone_id, pc.price
+                           pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from chain_product cp
                     left join canonical_product canon on canon.id = cp.canonical_id
                     left join chain_category cc on cc.id = cp.chain_category_id
+                    left join flyer_product fp on fp.chain_product_id = cp.id
                     join chain_product_zone cpz
                       on cpz.chain_product_id = cp.id and cpz.is_available
                     join price_current pc
@@ -583,6 +584,7 @@ def _product_rows(
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.zone_id, m.price,
+                       m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
@@ -629,6 +631,11 @@ def _product(
         pack_count=row["pack_count"],
         is_private_label=brands.is_private_label(row["chain_id"], row["name"]),
         category_ids=frozenset(ancestors),
+        store_ids=(
+            frozenset(int(store) for store in row["only_store_ids"])
+            if row.get("only_store_ids") is not None
+            else None
+        ),
     )
 
 
