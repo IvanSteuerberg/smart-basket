@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from smart_basket.matching.characteristics import (
     Plain,
     Role,
     SchemaError,
     parse_schema,
+    schema_from_db,
+    seed_schema,
 )
 
 
@@ -206,3 +210,107 @@ def test_ordinary_keys_and_for_leaf():
     assert [characteristic.key for characteristic in family.for_leaf("yogur_natural")] == [
         "flavour",
     ]
+
+
+@pytest.mark.db
+def test_schema_from_db_rebuilds_the_dataclasses_from_the_tables(engine):
+    data = {
+        "version": 4,
+        "families": [
+            {
+                "family": "yogures",
+                "characteristics": [
+                    {
+                        "key": "sabor",
+                        "name": "Sabor",
+                        "role": "separates",
+                        "values": [
+                            {
+                                "key": "natural",
+                                "name": "Natural",
+                                "forms": ["natural"],
+                                "ordinary": True,
+                            },
+                            {"key": "fresa", "name": "Fresa", "forms": ["fresa", "fresas"]},
+                        ],
+                    },
+                    {
+                        "key": "grasa",
+                        "role": "filter",
+                        "plain": "any",
+                        "leaves": ["yogur_griego"],
+                        "values": [{"key": "entera"}],
+                    },
+                ],
+            }
+        ],
+    }
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        session = Session(bind=connection)
+        try:
+            session.execute(
+                text(
+                    "truncate characteristic, characteristic_value, category "
+                    "restart identity cascade"
+                )
+            )
+            root = session.execute(
+                text(
+                    "insert into category (key, name, level) "
+                    "values ('frescos', 'Frescos', 1) returning id"
+                )
+            ).scalar_one()
+            session.execute(
+                text(
+                    "insert into category (key, name, level, parent_id) "
+                    "values ('yogures', 'Yogures', 2, :root)"
+                ),
+                {"root": root},
+            )
+            seed_schema(session, parse_schema(data))
+
+            schema = schema_from_db(session)
+
+            assert schema.version == 4
+            assert set(schema.families) == {"yogures"}
+            family = schema.families["yogures"]
+            assert [characteristic.key for characteristic in family.characteristics] == [
+                "sabor",
+                "grasa",
+            ]
+
+            sabor = family.characteristic("sabor")
+            assert sabor is not None
+            assert (sabor.name, sabor.role, sabor.plain, sabor.leaves) == (
+                "Sabor",
+                Role.SEPARATES,
+                Plain.LISTED,
+                (),
+            )
+            assert [value.key for value in sabor.values] == ["natural", "fresa"]
+            natural = sabor.value("natural")
+            assert natural is not None
+            assert (natural.name, natural.forms, natural.ordinary) == (
+                "Natural",
+                ("natural",),
+                True,
+            )
+            fresa = sabor.value("fresa")
+            assert fresa is not None
+            assert (fresa.name, fresa.forms) == ("Fresa", ("fresa", "fresas"))
+
+            grasa = family.characteristic("grasa")
+            assert grasa is not None
+            assert (grasa.role, grasa.plain, grasa.leaves) == (
+                Role.FILTER,
+                Plain.ANY,
+                ("yogur_griego",),
+            )
+            assert [value.key for value in grasa.values] == ["entera"]
+
+            assert set(schema_from_db(session, ["yogures"]).families) == {"yogures"}
+            assert schema_from_db(session, ["agua"]).families == {}
+        finally:
+            session.close()
+            transaction.rollback()

@@ -18,11 +18,45 @@ from smart_basket.preprocessor.text import fold
 #: The only characteristic whose values are ranges of numbers instead of words.
 CALIBRE_KEY = "calibre"
 
-#: Units that turn two numbers into a size, a format or a pack, never into a calibre.
-_UNITS = frozenset({"kg", "g", "mg", "ml", "cl", "dl", "l", "ud", "uds", "unidad", "unidades", "%"})
+#: Units that turn two numbers into a size, a format or a pack, never into a calibre. The name is
+#: folded before matching, so a written unit is listed without its accent («cápsula» -> capsula).
+_UNITS = frozenset(
+    {
+        "kg",
+        "g",
+        "mg",
+        "ml",
+        "cl",
+        "dl",
+        "l",
+        "ud",
+        "uds",
+        "unidad",
+        "unidades",
+        "%",
+        "kilo",
+        "kilos",
+        "gr",
+        "grs",
+        "gramo",
+        "gramos",
+        "litro",
+        "litros",
+        "mililitro",
+        "mililitros",
+        "pieza",
+        "piezas",
+        "lavado",
+        "lavados",
+        "rollo",
+        "rollos",
+        "capsula",
+        "capsulas",
+    }
+)
 
-# The longest unit first, so "uds" wins over "ud" and "unidades" over "unidad". The lookahead on
-# a word character keeps "l" from swallowing "litros".
+# The longest unit first, so "uds" wins over "ud" and "litros" over "l". The lookahead on a word
+# character keeps a short unit from matching the start of a longer word.
 _UNIT_RE = re.compile(
     r"\s*(?:"
     + "|".join(sorted((re.escape(unit) for unit in _UNITS), key=len, reverse=True))
@@ -100,15 +134,19 @@ def _form_matches(folded_name: str, characteristic: Characteristic) -> tuple[Rul
 
 
 def _calibre(folded_name: str, characteristic: Characteristic) -> RuleValue | None:
-    """The first range of the name whose key is a value of the characteristic."""
+    """The range of the name when exactly one of its keys is a value of the characteristic."""
+    found: dict[str, str] = {}
     for match in _RANGE_RE.finditer(folded_name):
         low, high = int(match.group(1)), int(match.group(2))
         if low >= high or _UNIT_RE.match(folded_name, match.end()):
             continue
         key = f"{low}_{high}"
-        if characteristic.value(key) is not None:
-            return RuleValue(characteristic=characteristic.key, value=key, form=match.group(0))
-    return None
+        if characteristic.value(key) is not None and key not in found:
+            found[key] = match.group(0)
+    if len(found) != 1:
+        return None
+    key, form = next(iter(found.items()))
+    return RuleValue(characteristic=characteristic.key, value=key, form=form)
 
 
 def _phrase(form: str) -> re.Pattern[str]:
