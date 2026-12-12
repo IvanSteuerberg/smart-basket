@@ -17,7 +17,7 @@ from smart_basket.api.products import default_product_order_cache, default_secti
 from smart_basket.brands import default_cache as default_brand_cache
 from smart_basket.db.engine import get_session
 from smart_basket.db.migrate import alembic_config
-from smart_basket.navigation.service import default_family_rows
+from smart_basket.navigation.service import default_family_rows, default_section_families
 from smart_basket.seed import DEFAULT_DATA_DIR
 from smart_basket.seed.loader import load_seed
 
@@ -64,6 +64,7 @@ def client(session: Session) -> Iterator[TestClient]:
     default_catalog_order_cache.reset()
     default_product_order_cache.reset()
     default_family_rows.reset()
+    default_section_families.reset()
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.clear()
