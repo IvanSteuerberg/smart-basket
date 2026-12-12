@@ -79,6 +79,30 @@ describe("listReducer", () => {
     expect(twice[0].quantity).toBe("3");
   });
 
+  it("merges the same view and keeps views of the same family with other values apart", () => {
+    const view = line({
+      categoryKey: "quesos",
+      categoryName: "Quesos",
+      productId: null,
+      pinBrand: false,
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+    const twice = listReducer(
+      listReducer([], { type: "add", line: view }),
+      { type: "add", line: { ...view, id: "l2", quantity: "2" } },
+    );
+    expect(twice).toHaveLength(1);
+    expect(twice[0].quantity).toBe("3");
+
+    const other = listReducer(twice, {
+      type: "add",
+      line: { ...view, id: "l3", values: ["tipo:fresco"] },
+    });
+    expect(other).toHaveLength(2);
+  });
+
   it("keeps a concrete product apart from its generic category", () => {
     const lines = listReducer(
       listReducer([], { type: "add", line: line() }),

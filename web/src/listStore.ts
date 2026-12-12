@@ -3,7 +3,7 @@
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
 import type { InterpretOption, Unit } from "./api";
-import { MAX_QUANTITY, MIN_QUANTITY, type CartLine } from "./cart";
+import { MAX_QUANTITY, MIN_QUANTITY, sameValues, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
 
 export interface UnifiedLine {
@@ -67,11 +67,6 @@ function normalizeQuantity(quantity: string, unit: Unit): string {
 /** A pinned line (or one of shades) buys exactly its product; the others accept any of its category. */
 function pinned(line: Pick<UnifiedLine, "pinBrand" | "exactOnly">): boolean {
   return line.exactOnly || line.pinBrand;
-}
-
-/** Same values in force, whatever the order the URL listed them in. */
-function sameValues(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((value) => b.includes(value));
 }
 
 function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {

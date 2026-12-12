@@ -72,7 +72,7 @@ export function clampQuantity(quantity: number): number {
 }
 
 /** Same values in force, whatever the order the URL listed them in. */
-function sameValues(a: string[], b: string[]): boolean {
+export function sameValues(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((value) => b.includes(value));
 }
 

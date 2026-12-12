@@ -128,6 +128,25 @@ describe("ListStep", () => {
     expect(html).toContain("Cantidad de Leche entera Hacendado: 1 envase");
   });
 
+  it("shows a view line by its view name, with the cheapest-per-kilo label", () => {
+    const view = line({
+      id: "view",
+      text: "Quesos · Curados · Curado",
+      categoryKey: "quesos",
+      categoryName: "Quesos",
+      productId: null,
+      brand: "",
+      pinBrand: false,
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+    const html = render({ lines: [view] });
+
+    expect(html).toContain("Quesos · Curados · Curado");
+    expect(html).toContain("Cualquiera (el más barato)");
+  });
+
   it("offers a unit selector on generic lines", () => {
     const html = render({
       lines: [line({ productId: null, text: "leche", quantity: "2", unit: "l", brand: "" })],
