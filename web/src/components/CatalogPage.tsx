@@ -275,7 +275,9 @@ function CatalogListings({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
-      {section !== null && (showFamilies || familiesLoading) && (
+      {section !== null &&
+        (showFamilies || familiesLoading) &&
+        (families.length > 0 || familiesLoading || familiesError !== null) && (
         <section aria-label="Familias de la sección" className="mb-6">
           {familiesError && (
             <p role="alert" className="mb-2 text-[0.9375rem] font-semibold text-[var(--danger-fg)]">
