@@ -319,3 +319,29 @@ def test_a_slow_family_does_not_block_the_cached_rows_of_another(monkeypatch):
 
     assert not blocked
     assert read == [[]]
+
+
+def test_a_section_rule_reads_the_folded_name_cached_on_the_row():
+    catalog = parse_sections(
+        {
+            "version": 1,
+            "families": [
+                {
+                    "family": "quesos",
+                    "sections": [{"key": "anejos", "name": "Añejos", "rule": {"name": "anejo"}}],
+                }
+            ],
+        }
+    )
+    row = CanonicalRow(
+        id=1,
+        leaf="queso",
+        name="Otro",
+        folded_name="queso anejo",
+        facets={},
+        image_url=None,
+        product_count=1,
+        brands=frozenset(),
+    )
+
+    assert [found.id for found in select([row], catalog.families["quesos"], "anejos", {})] == [1]
