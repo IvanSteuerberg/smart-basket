@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     _is_plain,
+    _named_choice,
+    _named_values,
     _ordinary_shelf,
     _with_line_words,
     _without_other_equivalences,
@@ -16,6 +19,46 @@ def rows(*specs: tuple[int, int, str, str | None]) -> list[dict]:
         {"product_id": pid, "canonical_id": cid, "name": name, "canonical_name": card}
         for pid, cid, name, card in specs
     ]
+
+
+#: The non-ordinary values of each canonical of the cream family, as `canonical.unusual` keeps
+#: them: cooking cream (11), light cooking cream (11, 12), soy (11, 13), natural (none) and one
+#: whose verdict is not known yet.
+UNUSUAL = {
+    1: frozenset({11}),
+    2: frozenset({11, 12}),
+    3: frozenset({11, 13}),
+    4: frozenset(),
+    5: None,
+}
+#: The forms of those values, split into words as the seed gives them.
+FORMS = {
+    11: (words("para cocinar"), words("cocinar")),
+    12: (words("ligera"),),
+    13: (words("vegetal"), words("soja")),
+}
+
+
+def test_a_line_naming_a_non_ordinary_value_names_that_value_alone():
+    named = _named_values("Nata d cocinar", UNUSUAL, FORMS)
+    assert named == frozenset({11})
+    assert _named_choice(UNUSUAL, named) == {1}
+
+
+def test_a_line_naming_two_values_takes_the_canonical_carrying_only_them():
+    named = _named_values("Nata ligera para cocinar", UNUSUAL, FORMS)
+    assert named == frozenset({11, 12})
+    assert _named_choice(UNUSUAL, named) == {2}
+
+
+def test_a_named_value_no_canonical_carries_alone_falls_back_to_the_superset():
+    only_mixed = {2: frozenset({11, 12}), 3: frozenset({11, 13})}
+    assert _named_choice(only_mixed, frozenset({11})) == {2, 3}
+
+
+def test_a_line_naming_no_value_names_none():
+    assert _named_values("Nata", UNUSUAL, FORMS) == frozenset()
+    assert _named_choice(UNUSUAL, frozenset()) == set()
 
 
 def test_the_format_token_of_a_unit_split_is_not_a_variant():

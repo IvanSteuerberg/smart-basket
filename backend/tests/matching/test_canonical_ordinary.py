@@ -213,6 +213,25 @@ def verdicts(db: World) -> dict[int, bool | None]:
     )
 
 
+def unusual_values(db: World) -> dict[int, list[int] | None]:
+    return dict(
+        db.session.connection()
+        .execute(text("select id, unusual from canonical_product order by id"))
+        .all()
+    )
+
+
+def value_id(db: World, characteristic: str, key: str) -> int:
+    """The id of one value of the schema, which is what `unusual` stores."""
+    return _scalar(
+        db.session.connection(),
+        "select id from characteristic_value "
+        "where characteristic_id = :characteristic and key = :key",
+        characteristic=db.characteristics[characteristic],
+        key=key,
+    )
+
+
 def test_a_canonical_of_natural_products_is_ordinary(db: World) -> None:
     canonical = add_canonical(db, "yogur", "Yogur natural")
     natural(db, canonical, "p1")
@@ -356,3 +375,66 @@ def test_a_full_run_clears_the_verdict_of_a_canonical_without_active_products(db
 
     assert report == OrdinaryReport(unknown=1)
     assert verdicts(db) == {canonical: None}
+
+
+def test_a_non_ordinary_agreed_value_is_written_as_unusual(db: World) -> None:
+    canonical = add_canonical(db, "yogur", "Yogur de fresa", variant_key="sabor:fresa")
+    for sku in ("p1", "p2"):
+        state(db, add_product(db, sku, canonical), "sabor", "fresa")
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(not_ordinary=1)
+    assert verdicts(db) == {canonical: False}
+    assert unusual_values(db) == {canonical: [value_id(db, "sabor", "fresa")]}
+
+
+def test_an_ordinary_canonical_has_no_unusual_value(db: World) -> None:
+    canonical = add_canonical(db, "yogur", "Yogur natural")
+    natural(db, canonical, "p1")
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(ordinary=1)
+    assert unusual_values(db) == {canonical: []}
+
+
+def test_a_mixed_or_incomplete_canonical_has_no_unusual_value(db: World) -> None:
+    mixed = add_canonical(db, "yogur", "Yogur mezclado")
+    natural(db, mixed, "p1")
+    state(db, add_product(db, "p2", mixed), "sabor", "fresa")
+    without_row = add_canonical(db, "yogur", "Yogur sin dato")
+    natural(db, without_row, "p3")
+    add_product(db, "p4", without_row)
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(unknown=2)
+    assert verdicts(db) == {mixed: None, without_row: None}
+    assert unusual_values(db) == {mixed: None, without_row: None}
+
+
+def test_a_value_of_a_characteristic_that_accepts_any_is_never_unusual(db: World) -> None:
+    # `curacion` reads every value a bare line accepts, so none of them singles out a canonical.
+    tierno = add_canonical(db, "queso", "Queso tierno")
+    product = add_product(db, "q1", tierno)
+    state(db, product, "sabor", "natural")
+    state(db, product, "grasa", "entera")
+    state(db, product, "curacion", "tierno")
+    skimmed = add_canonical(db, "queso", "Queso desnatado")
+    product = add_product(db, "q2", skimmed)
+    state(db, product, "sabor", "natural")
+    state(db, product, "grasa", "desnatada")
+    state(db, product, "curacion", "tierno")
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(ordinary=1, not_ordinary=1)
+    assert unusual_values(db) == {tierno: [], skimmed: [value_id(db, "grasa", "desnatada")]}
+
+
+def test_a_full_run_clears_the_unusual_values_of_a_canonical_out_of_scope(db: World) -> None:
+    canonical = add_canonical(db, "yogur", "Yogur de fresa")
+    product = add_product(db, "p1", canonical)
+    state(db, product, "sabor", "fresa")
+    refresh_canonical_ordinary(db.session)
+    db.session.connection().execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": product}
+    )
+
+    report = refresh_canonical_ordinary(db.session)
+
+    assert report == OrdinaryReport(unknown=1)
+    assert unusual_values(db) == {canonical: None}
