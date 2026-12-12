@@ -358,7 +358,7 @@ export interface FilterGroupsProps {
 /** The groups of filters, collapsed on a phone and all open on a desktop. */
 export function FilterGroups({ groups, expanded, onToggle }: FilterGroupsProps) {
   // A group with a chosen value already shows on a phone, so it is not one of the hidden ones.
-  const hidden = groups.filter((group, index) => index >= 2 && !group.active).length;
+  const hiddenCount = groups.filter((group, index) => index >= 2 && !group.active).length;
   return (
     <>
       <div className="flex flex-col gap-3">
@@ -372,14 +372,14 @@ export function FilterGroups({ groups, expanded, onToggle }: FilterGroupsProps) 
           </div>
         ))}
       </div>
-      {hidden > 0 && (
+      {groups.length > 2 && (hiddenCount > 0 || expanded) && (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={onToggle}
           className={`${SECONDARY} mt-3 md:hidden`}
         >
-          {expanded ? FAMILY_LESS_FILTERS : FAMILY_MORE_FILTERS(hidden)}
+          {expanded ? FAMILY_LESS_FILTERS : FAMILY_MORE_FILTERS(hiddenCount)}
         </button>
       )}
     </>
@@ -474,6 +474,15 @@ export function FamilyView({
   );
   // The URL is the source of truth: follow it when a chip, a section or «Quitar todo» changes it.
   useEffect(() => setSearch(query), [query]);
+  // Another family starts with its filters closed and without the notice of the previous one.
+  useEffect(() => {
+    setFiltersExpanded(false);
+    setAdded(null);
+    if (addedTimer.current !== null) {
+      window.clearTimeout(addedTimer.current);
+      addedTimer.current = null;
+    }
+  }, [family]);
   useEffect(() => {
     if (search.trim() === query.trim()) return;
     const timer = window.setTimeout(() => onSearch(search.trim()), SEARCH_DELAY_MS);
