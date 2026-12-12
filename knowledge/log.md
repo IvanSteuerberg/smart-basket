@@ -2,6 +2,11 @@
 
 ## 2026-12-12
 
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): the author's answers to the night's rule doubts, and an ingestion fix — Iteration 21, local commits on `feat/i21-catalogo-comparable`.
+  * A line word that is a form of a characteristic value also finds the products named with the other forms of that value (`load_value_synonyms`, `_with_synonyms`): «trozos» finds «taquitos». «trozos» is now a form of diced cured meat as well. Values that one word of the line names together are alternatives (`_named_values` returns groups). No R1–R4 line is empty any more.
+  * The author keeps the night's prudent choices (egg size, organic, labels, sizes, shades and the rest separate), accepts whole milk for a bare «Leche», and chooses option (c) for the silent value: two models say the real value of a product whose name does not say it.
+  * Migration 0029: `recommendation_item.promotion_id` is set to null when its offer is deleted. A saved recommendation had blocked the replacement of a Dia offer, and the night's Dia run was lost. I22's migration becomes 0030.
+
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): E5b, the schema clean-up and the second blind audit — Iteration 21, morning of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
   * The API container dated from the afternoon of 2026-12-11, so the night's R1–R4 replays measured the recommender before E5. Rebuilt, R1–R4 cost the same or less than the base, but two rises are pack choices, not catalog errors.
   * E5b (migration 0028): `canonical_product.unusual` keeps a canonical's agreed non-ordinary values. A bare line that names some of them (`_named_values`) takes the canonicals whose non-ordinary values are exactly those, else a superset (`_named_choice`). «Nata d cocinar» no longer buys light cooking cream.
