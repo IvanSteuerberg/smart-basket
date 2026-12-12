@@ -4,12 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from smart_basket.navigation.sections import (
-    FamilyNav,
-    NavCatalog,
-    NavSection,
-    UnknownNavSection,
-)
+from smart_basket.navigation.sections import FamilyNav, NavCatalog, NavSection, UnknownNavSection
 from smart_basket.navigation.sections import Rule as NavRule
 from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
