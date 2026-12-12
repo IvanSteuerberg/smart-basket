@@ -3,6 +3,17 @@
 ## 2026-12-12
 
 * Added decision 0035 (navigation by sections defined over characteristics) and the plan of Iteration 23, approved by the author.
+
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): regrouping after the rereads and a second round of held groups — Iteration 21, late evening, live catalog.
+  * 46 families regrouped after their reread, every merge read in a dry run first (about 60 doubtful ones blocked); readable names in 37 families.
+  * Second round of held groups (Ember proposes, DeepSeek V4.1 Flash at low effort corrects; it matched Savant on 75 % of the values where both answered). Values both models agree on can still be noise (a store snack line taken for a shape, «none» against «chocolate» on the same bun, two words for one softness), and they split canonicals that are one article. Families written from that round regroup with merges only (`merges_only.py`); splits are applied only after reading them one by one.
+
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): option (c) on more families, leaves that name a value, and descriptive characteristics — Iteration 21, evening, live catalog.
+  * Two models (Ember and Savant) read each canonical whole and change a value only where both agree; applied to 18 families with every merge read first (22 doubtful ones blocked). The held groups of the first 9 families were reviewed the same way; their new characteristics were restricted, filled by rule or silence and the rest asked again.
+  * 1,173 (leaf, characteristic) pairs where the leaf key names a value of a characteristic that did not apply to it (`leaf_gaps.py`). Extending them all blindly was wrong (insole material on shower gels) and was undone. Ember and Savant judged each pair (`leaf_imply.py`): 959 leaves joined their characteristic, the name rule filled 13,210 values there, and the value the leaf implies filled 2,893 more where both models named it and fewer than 15 % of the leaf's products held another value.
+  * A new characteristic is born with `plain: listed`, so only its silent value is ordinary and a bare line drops every other value. Cabello's «ingrediente destacado» dropped the egg shampoo from R3's «Mi champú» line (19.11 € instead of 18.72 € on foot). Descriptive characteristics that do not change the article (ingredient, technology, «sin sulfatos», a comb's colour, vegan seasoning, disposable razors) now have `plain: any`, and green is the ordinary olive colour. R1–R4 cost the same as the base again and the 132-line battery does not change.
+  * Cheese type (`quesos.variedad`) applies to all 238 cheese leaves, so the navigation can filter gouda, edam and the rest; 567 cheeses took their type from the name.
+
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): cheeses and yoghurts read again by two models over whole canonicals (1,119 values on 832 canonicals), 34 cheese types and other missing values added, and both families regrouped (226 canonicals fewer) with R1–R4 and the 132-line battery unchanged; repeated names now say what tells them apart.
 
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): the author's answers to the night's rule doubts, and an ingestion fix — Iteration 21, local commits on `feat/i21-catalogo-comparable`.
