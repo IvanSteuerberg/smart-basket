@@ -285,6 +285,57 @@ def test_extreme_outlier_needs_at_least_five_peers(peer_count: int, expected_ext
     assert is_critical_observation(observation) == expected_extreme
 
 
+# -- backing rule of iteration 22 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind", [WatcherObservationKind.PRICE_SPIKE, WatcherObservationKind.PRICE_DROP]
+)
+def test_empty_backing_forbids_recording_a_market_event_but_is_not_critical(
+    kind: WatcherObservationKind,
+) -> None:
+    observation = _obs(kind, details={"backing": []})
+
+    assert forbidden_watcher_actions(observation) == frozenset({WatcherActionKind.REGISTRAR_ALERTA})
+    assert is_critical_observation(observation) is False
+    assert WatcherActionKind.REGISTRAR_ALERTA not in _offered(observation)
+    assert validate_watcher_proposal(WatcherActionKind.REGISTRAR_ALERTA, observation) is not None
+
+
+def test_backing_evidence_keeps_the_market_event_available() -> None:
+    observation = _obs(WatcherObservationKind.PRICE_SPIKE, details={"backing": ["peer_moved"]})
+
+    assert forbidden_watcher_actions(observation) == frozenset()
+    assert is_critical_observation(observation) is False
+    assert WatcherActionKind.REGISTRAR_ALERTA in _offered(observation)
+    assert validate_watcher_proposal(WatcherActionKind.REGISTRAR_ALERTA, observation) is None
+
+
+def test_a_jump_without_the_backing_key_keeps_the_iteration_19_behaviour() -> None:
+    observation = _obs(
+        WatcherObservationKind.PRICE_SPIKE,
+        details={"previous_price": "5.00", "current_price": "9.99"},
+    )
+
+    assert forbidden_watcher_actions(observation) == frozenset()
+    assert is_critical_observation(observation) is False
+    assert WatcherActionKind.REGISTRAR_ALERTA in _offered(observation)
+    assert validate_watcher_proposal(WatcherActionKind.REGISTRAR_ALERTA, observation) is None
+
+
+@pytest.mark.parametrize(
+    "kind", [WatcherObservationKind.PRICE_SPIKE, WatcherObservationKind.PRICE_DROP]
+)
+def test_a_forced_empty_backing_alert_is_rejected_by_the_executor(
+    kind: WatcherObservationKind,
+) -> None:
+    observation = _obs(kind, details={"backing": []})
+    proposal = _forge(observation, WatcherActionKind.REGISTRAR_ALERTA)
+    executor = build_simulated_watcher_executors()[WatcherActionKind.REGISTRAR_ALERTA]
+
+    assert executor.validate(WatcherState(), proposal) is not None
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
