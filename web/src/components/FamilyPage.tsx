@@ -6,6 +6,8 @@ import {
   type ActiveChain,
   type BrandCount,
   type CanonicalCard as CanonicalCardData,
+  type CanonicalsQuery,
+  type CatalogFilterQuery,
   type CatalogSection,
   type Facet,
   type FamilyNav,
@@ -36,8 +38,10 @@ import {
   FAMILY_CLEAR_FILTERS,
   FAMILY_COUNT,
   FAMILY_EMPTY,
+  FAMILY_LESS_FILTERS,
   FAMILY_LOADING,
   FAMILY_MORE,
+  FAMILY_MORE_FILTERS,
   FAMILY_OTHER_FILTERS,
   FAMILY_RETRY,
   FAMILY_SEARCH,
@@ -87,8 +91,8 @@ const PRIMARY =
 export const VISIBLE_VALUES = 12;
 /** Keystrokes pause before the search inside the family is written to the URL. */
 export const SEARCH_DELAY_MS = 300;
-/** How long the button confirms the view was added before it goes back to its label. */
-export const ADDED_MS = 2000;
+/** How long the notice confirms the view was added before it goes away. */
+export const ADDED_MS = 2500;
 
 export interface FamilyPageProps {
   section: string | null;
@@ -135,6 +139,31 @@ function locationHash(
     { ...filters, page: 1 },
     { family: location.family, nav, values },
   );
+}
+
+/**
+ * The listing of a family: the family is enough, and the section comes back in the navigation
+ * answer, so the one in the URL is never sent (it may name another section).
+ */
+export function familyListingQuery(
+  family: string,
+  nav: string | null,
+  values: string[],
+  query: string,
+  sort: Filters["sort"],
+  apiFilters: CatalogFilterQuery,
+): CanonicalsQuery {
+  return { family, nav, values, q: query, sort, ...apiFilters };
+}
+
+/** The URL of a family with the section the server named; null when it already matches. */
+export function familySectionHash(location: FamilyLocation, sectionKey: string): string | null {
+  if (location.section === sectionKey) return null;
+  return catalogHash(sectionKey, location.view, location.filters, {
+    family: location.family,
+    nav: location.nav,
+    values: location.values,
+  });
 }
 
 /** «Todo» or any section of the family strip. */
@@ -227,28 +256,28 @@ export function addView(input: ViewLineInput, onAddView: (line: CartLine) => voi
 export interface AddViewButtonProps {
   /** Cards of the view: what the button would add. */
   total: number;
-  /** The view was just added: the label confirms it for a moment. */
-  added: boolean;
+  /** Name of the line just added; null while there is nothing to confirm. */
+  added: string | null;
   onAdd: () => void;
 }
 
-/** «Añadir cualquiera a la lista (320 fichas)», with its brief confirmation. */
+/** «Añadir cualquiera a la lista (320 productos)», with its brief confirmation. */
 export function AddViewButton({ total, added, onAdd }: AddViewButtonProps) {
   return (
     <>
       <button type="button" onClick={onAdd} disabled={total === 0} className={PRIMARY}>
-        {added ? FAMILY_ADDED : `${FAMILY_ADD_ANY} (${FAMILY_VIEW_COUNT(total)})`}
+        {added !== null ? FAMILY_ADDED : `${FAMILY_ADD_ANY} (${FAMILY_VIEW_COUNT(total)})`}
       </button>
       <p
         role="status"
         aria-live="polite"
         className={
-          added
+          added !== null
             ? "mt-1 text-center text-[0.8125rem] font-semibold text-[var(--accent-primary)]"
             : "sr-only"
         }
       >
-        {added ? FAMILY_ADDED_NOTICE : ""}
+        {added !== null ? FAMILY_ADDED_NOTICE(added) : ""}
       </p>
     </>
   );
@@ -303,6 +332,57 @@ function ChipRow({ label, chips }: { label: string; chips: Chip[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** One group of one-tap filters: a facet, the flags or the brands. */
+export interface FilterGroup {
+  key: string;
+  label: string;
+  /** The group holds a chosen value, so a phone always shows it. */
+  active: boolean;
+  chips: Chip[];
+}
+
+/** On a phone only the first two groups show; the rest wait behind «Más filtros». */
+export function filterGroupClass(index: number, expanded: boolean, active: boolean): string {
+  return index < 2 || expanded || active ? "" : "hidden md:block";
+}
+
+export interface FilterGroupsProps {
+  groups: FilterGroup[];
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+/** The groups of filters, collapsed on a phone and all open on a desktop. */
+export function FilterGroups({ groups, expanded, onToggle }: FilterGroupsProps) {
+  // A group with a chosen value already shows on a phone, so it is not one of the hidden ones.
+  const hidden = groups.filter((group, index) => index >= 2 && !group.active).length;
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        {groups.map((group, index) => (
+          <div
+            key={group.key}
+            data-filter-group={group.key}
+            className={filterGroupClass(index, expanded, group.active)}
+          >
+            <ChipRow label={group.label} chips={group.chips} />
+          </div>
+        ))}
+      </div>
+      {hidden > 0 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={onToggle}
+          className={`${SECONDARY} mt-3 md:hidden`}
+        >
+          {expanded ? FAMILY_LESS_FILTERS : FAMILY_MORE_FILTERS(hidden)}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -382,7 +462,9 @@ export function FamilyView({
 }: FamilyViewProps) {
   const location: FamilyLocation = { section, family, nav, values, view, filters };
   const [search, setSearch] = useState(query);
-  const [added, setAdded] = useState(false);
+  // Name of the line just added, while the notice confirms it.
+  const [added, setAdded] = useState<string | null>(null);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const addedTimer = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -402,7 +484,7 @@ export function FamilyView({
   const navSection = sections.find((candidate) => candidate.key === nav) ?? null;
 
   function handleAddView() {
-    addView(
+    const line = addView(
       {
         family,
         familyName: name,
@@ -413,9 +495,9 @@ export function FamilyView({
       },
       onAddView,
     );
-    setAdded(true);
+    setAdded(line.name);
     if (addedTimer.current !== null) window.clearTimeout(addedTimer.current);
-    addedTimer.current = window.setTimeout(() => setAdded(false), ADDED_MS);
+    addedTimer.current = window.setTimeout(() => setAdded(null), ADDED_MS);
   }
 
   const picks = facets.filter((facet) => facet.kind === "pick");
@@ -465,6 +547,39 @@ export function FamilyView({
       label: chip.label,
       remove: () => onFiltersChange(chip.patch),
     })),
+  ];
+
+  const filterGroups: FilterGroup[] = [
+    ...picks.map((facet) => {
+      const chips = valueChips(facet);
+      return {
+        key: `facet:${facet.key}`,
+        label: facet.label,
+        // The value may be missing from the answer; it is still in force in the URL.
+        active: values.some((value) => splitValue(value).key === facet.key),
+        chips,
+      };
+    }),
+    ...(flagChips.length > 0
+      ? [
+          {
+            key: "flags",
+            label: FAMILY_OTHER_FILTERS,
+            active: flagChips.some((chip) => chip.active),
+            chips: flagChips,
+          },
+        ]
+      : []),
+    ...(brandChips.length > 0
+      ? [
+          {
+            key: "brands",
+            label: FAMILY_BRANDS,
+            active: filters.brand.trim() !== "",
+            chips: brandChips,
+          },
+        ]
+      : []),
   ];
 
   const empty = !loading && error === null && cards.length === 0;
@@ -596,13 +711,11 @@ export function FamilyView({
         </div>
 
         <div className="mt-4 min-w-0 flex-1 lg:mt-0">
-          <div className="flex flex-col gap-3">
-            {picks.map((facet) => (
-              <ChipRow key={facet.key} label={facet.label} chips={valueChips(facet)} />
-            ))}
-            {flagChips.length > 0 && <ChipRow label={FAMILY_OTHER_FILTERS} chips={flagChips} />}
-            {brandChips.length > 0 && <ChipRow label={FAMILY_BRANDS} chips={brandChips} />}
-          </div>
+          <FilterGroups
+            groups={filterGroups}
+            expanded={filtersExpanded}
+            onToggle={() => setFiltersExpanded((current) => !current)}
+          />
 
           {removals.length > 0 && (
             <ul
@@ -734,8 +847,8 @@ export function FamilyPage({
 
   const trimmedQuery = query.trim();
   const apiFilters = filterQuery(filters, origin, mode);
+  // `section` is absent: the family implies it, and the URL may even name the wrong one.
   const requestKey = JSON.stringify([
-    section,
     family,
     navKey,
     values,
@@ -759,6 +872,20 @@ export function FamilyPage({
     return () => controller.abort();
   }, [family, attempt]);
 
+  // The navigation answer names the section of the family: an address with another one is put
+  // right in place, without a history entry and without asking the listing again.
+  const sectionKey = nav?.section_key ?? null;
+  useEffect(() => {
+    if (sectionKey === null) return;
+    const corrected = familySectionHash(
+      { section, family, nav: navKey, values, view, filters },
+      sectionKey,
+    );
+    if (corrected !== null) replaceHash(corrected);
+    // `requestKey` stands for every input of the corrected URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionKey, requestKey]);
+
   // Another family starts from scratch: the sections, the filters and the cards of the previous
   // one say nothing of it, and showing them under the new name would be a lie.
   useEffect(() => {
@@ -776,15 +903,9 @@ export function FamilyPage({
     setError(null);
     getCanonicals(
       {
-        section,
-        family,
-        nav: navKey,
-        values,
-        q: trimmedQuery,
-        sort: filters.sort,
+        ...familyListingQuery(family, navKey, values, trimmedQuery, filters.sort, apiFilters),
         size: PAGE_SIZE,
         page: 1,
-        ...apiFilters,
       },
       controller.signal,
     )
@@ -816,15 +937,9 @@ export function FamilyPage({
     setLoadingMore(true);
     try {
       const result = await getCanonicals({
-        section,
-        family,
-        nav: navKey,
-        values,
-        q: trimmedQuery,
-        sort: filters.sort,
+        ...familyListingQuery(family, navKey, values, trimmedQuery, filters.sort, apiFilters),
         size: PAGE_SIZE,
         page: page + 1,
-        ...apiFilters,
       });
       setCards((current) => [...current, ...result.items]);
       setTotal(result.total);

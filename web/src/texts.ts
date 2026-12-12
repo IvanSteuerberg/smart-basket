@@ -84,11 +84,15 @@ export const FAMILY_CLEAR_ALL = "Quitar todo";
 export const FAMILY_MORE = "Ver más";
 export const FAMILY_ADD_ANY = "Añadir cualquiera a la lista";
 export const FAMILY_ADDED = "Añadido ✓";
-export const FAMILY_ADDED_NOTICE = "Añadido a la lista";
-/** «320 fichas»: what the view on screen holds, shown next to the button. */
+/** Confirmation of the whole view added to the list, with the name of the line. */
+export const FAMILY_ADDED_NOTICE = (name: string) => `Añadido a la lista: ${name}`;
+/** On a phone, the button that opens the filter groups that do not fit. */
+export const FAMILY_MORE_FILTERS = (count: number) => `Más filtros (${count})`;
+export const FAMILY_LESS_FILTERS = "Menos filtros";
+/** «320 productos»: what the view on screen holds, shown next to the button. */
 export const FAMILY_VIEW_COUNT = (count: number) =>
   `${new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(count)} ${
-    count === 1 ? "ficha" : "fichas"
+    count === 1 ? "producto" : "productos"
   }`;
 export const FAMILY_SEARCH = (family: string) => `Buscar en ${family}`;
 export const FAMILY_BREADCRUMB = "Catálogo";
