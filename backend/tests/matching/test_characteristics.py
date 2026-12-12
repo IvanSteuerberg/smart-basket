@@ -110,6 +110,32 @@ def test_valid_schema_parses_forms_and_defaults():
     assert mineral.forms == ("mineral",)
 
 
+def test_silent_is_absent_by_default():
+    schema = parse_schema(_base())
+    flavour = schema.families["yogures"].characteristic("flavour")
+
+    assert flavour is not None
+    assert flavour.silent is None
+
+
+def test_silent_reads_the_key_of_one_of_its_values():
+    data = _base()
+    data["families"][0]["characteristics"][0]["silent"] = "natural"
+
+    flavour = parse_schema(data).families["yogures"].characteristic("flavour")
+
+    assert flavour is not None
+    assert flavour.silent == "natural"
+
+
+def test_silent_must_name_a_value_of_its_characteristic():
+    data = _base()
+    data["families"][0]["characteristics"][0]["silent"] = "missing"
+
+    with pytest.raises(SchemaError, match="silent 'missing'"):
+        parse_schema(data)
+
+
 def test_duplicate_value_key_names_the_value():
     data = _base()
     data["families"][0]["characteristics"][0]["values"].append(
@@ -224,6 +250,7 @@ def test_schema_from_db_rebuilds_the_dataclasses_from_the_tables(engine):
                         "key": "sabor",
                         "name": "Sabor",
                         "role": "separates",
+                        "silent": "natural",
                         "values": [
                             {
                                 "key": "natural",
@@ -282,11 +309,12 @@ def test_schema_from_db_rebuilds_the_dataclasses_from_the_tables(engine):
 
             sabor = family.characteristic("sabor")
             assert sabor is not None
-            assert (sabor.name, sabor.role, sabor.plain, sabor.leaves) == (
+            assert (sabor.name, sabor.role, sabor.plain, sabor.leaves, sabor.silent) == (
                 "Sabor",
                 Role.SEPARATES,
                 Plain.LISTED,
                 (),
+                "natural",
             )
             assert [value.key for value in sabor.values] == ["natural", "fresa"]
             natural = sabor.value("natural")
@@ -302,10 +330,11 @@ def test_schema_from_db_rebuilds_the_dataclasses_from_the_tables(engine):
 
             grasa = family.characteristic("grasa")
             assert grasa is not None
-            assert (grasa.role, grasa.plain, grasa.leaves) == (
+            assert (grasa.role, grasa.plain, grasa.leaves, grasa.silent) == (
                 Role.FILTER,
                 Plain.ANY,
                 ("yogur_griego",),
+                None,
             )
             assert [value.key for value in grasa.values] == ["entera"]
 
