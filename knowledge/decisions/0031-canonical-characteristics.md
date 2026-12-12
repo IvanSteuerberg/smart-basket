@@ -83,7 +83,7 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
 | E4 | The entry agent places by lookup; the 370 products without a canonical and the Carrefour and Alcampo flyer offers are placed; the nightly entry is switched on | Audit at zero; every flyer offer has a canonical |
 | E5 | Lines without a variant take the ordinary values | The battery of 132 typical lines and R1–R4 without empty lines and the same or cheaper |
 
-Later, possibly in the next iteration: navigation by sections as views over characteristics, with a sketch of cheeses, yoghurts and oils.
+Later, possibly in the next iteration: navigation by sections as views over characteristics. A clickable sketch with the live catalog of 2026-12-12 (cheeses, yoghurts and oils) is waiting for the author's review: 15, 13 and 6 sections in place of 89, 20 and 12 leaves; every canonical falls in at least one section, a section is a rule over values with the leaf filling a value the name does not say, and filters are one-tap chips with counts. Its rules live in `data/i21-work/nav/build.py` (local, as the catalog data is the chains').
 
 # Where the work stands (2026-12-12)
 
