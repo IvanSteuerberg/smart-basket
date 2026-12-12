@@ -289,3 +289,26 @@ La I21 hizo parte de este plan. Lo comprobado en el código de `feat/i21-catalog
 | **Ola 2** | `0028` en vivo, relleno de las fotos, vigilante real, benchmarks k=3, Metabase, QA de Opus, ADR, evaluación y registro. Los benchmarks gastan crédito de la API: esperan al autor | todo | Opus | — |
 
 El antiguo E5 (precio efectivo) queda cubierto por `expire_offers`. Solo se comprueba con los cuatro casos de su §5 en las pruebas de C0.
+
+### 9.1. Estado de la noche del 12 de diciembre
+
+- **C0** integrada: las ofertas web quedan como historia; `expire_offers` solo revierte las ventanas con referencia y no toca las que cerró la ingesta.
+- **E1** integrada.
+  - Día con `is_promo_price` y sin Club guarda el tachado como precio de referencia.
+  - Gadis guarda sus rebajas (TBO ROJO, Oportunigadis, MAXI AHORRO) hasta su último día y sin referencia.
+  - Revisión de Sonnet: dos cambios.
+    - Al caducar, una ventana web sin referencia ya no retira el producto de la venta; eso queda solo para los folletos.
+    - Una fecha de fin ya pasada no crea ventana.
+- **E2** cerrada sin código. En las 2.644 respuestas en bruto de El Corte Inglés, `promotional_id` solo trae la mecánica: porcentaje de la segunda unidad, «100%» o un importe. `is_crossed_out_price` es siempre `false`. El precio de referencia es el tachado del HTML (`food-prices__price--original`, 4.888 apariciones), que el adaptador ya lee como `regular_price`, así que C0 ya guarda esas ventanas con su referencia.
+- **E3** integrada: fin de oferta (`promo_ended`), respaldo de cada evento, antigüedad del precio anterior y separación entre crítica y prohibida. Los 28 escenarios no cambian.
+- **E4** partida en dos:
+  - E4a: núcleo y cadenas JSON (Día, Gadis, Froiz, Aldi);
+  - E4b: cadenas HTML (Lupa, Alimerka, El Corte Inglés).
+
+  Hay respuestas en bruto de cuatro días: 20-11, 01-12, 10-12 y 11-12. El relleno trabaja «a fecha de» cada ejecución:
+  - nunca borra filas;
+  - nunca toca ventanas que empiezan después;
+  - corta la ventana nueva el día antes de la siguiente;
+  - una segunda pasada no cambia nada.
+
+  Mercadona queda fuera: su precio anterior anunciado vive en `price_current` y solo vale para el día en que se lee.
