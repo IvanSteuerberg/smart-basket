@@ -14,6 +14,7 @@ from smart_basket.navigation.sections import (
     load_sections,
     matches,
     parse_sections,
+    parse_view_values,
     section_members,
 )
 
@@ -265,6 +266,27 @@ def test_name_ignores_accents_and_case():
 
     assert matches(rule, leaf="queso_viejo_anejo", name="Queso Añejo", facets={})
     assert not matches(rule, leaf="queso_curado", name="Queso curado", facets={})
+
+
+def test_a_given_folded_name_is_used_instead_of_folding_again():
+    rule = _rule({"name": "\\bqueso anejo\\b"})
+
+    assert matches(
+        rule, leaf="queso_viejo_anejo", name="otro", facets={}, folded_name="queso anejo"
+    )
+
+
+def test_view_values_are_grouped_and_stripped():
+    assert parse_view_values([" leche : vaca ", "leche:oveja", "grasa:entera"]) == {
+        "leche": {"vaca", "oveja"},
+        "grasa": {"entera"},
+    }
+
+
+@pytest.mark.parametrize("raw", [["leche"], [":vaca"], ["leche:"], ["leche:   "]])
+def test_a_malformed_view_value_names_the_expected_shape(raw):
+    with pytest.raises(ValueError, match="expected 'characteristic:value'"):
+        parse_view_values(raw)
 
 
 def test_section_members_lists_a_canonical_in_every_section_it_falls_in():

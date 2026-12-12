@@ -53,6 +53,10 @@ class SectionsError(ValueError):
     """The navigation sections file is not valid or does not fit the family schema."""
 
 
+class UnknownNavSection(ValueError):
+    """A navigation view names a family or a section the sections file does not have."""
+
+
 @dataclass(frozen=True, slots=True)
 class Rule:
     """A parsed rule tree: one operator and its operands."""
@@ -118,11 +122,37 @@ def fold_name(name: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char)).casefold()
 
 
-def matches(rule: Rule, *, leaf: str, name: str, facets: Mapping[str, Sequence[str]]) -> bool:
+def parse_view_values(raw: Iterable[str]) -> dict[str, set[str]]:
+    """Group `characteristic:value` pairs by characteristic, both sides stripped.
+
+    Values within a characteristic are alternatives and characteristics combine with and. A
+    pair without its `:` or with either side empty raises ValueError, so every caller names the
+    same malformed input the same way.
+    """
+    values: dict[str, set[str]] = {}
+    for item in raw:
+        characteristic, separator, value = item.partition(":")
+        characteristic = characteristic.strip()
+        value = value.strip()
+        if not separator or not characteristic or not value:
+            raise ValueError(f"invalid view value {item!r}: expected 'characteristic:value'")
+        values.setdefault(characteristic, set()).add(value)
+    return values
+
+
+def matches(
+    rule: Rule,
+    *,
+    leaf: str,
+    name: str,
+    facets: Mapping[str, Sequence[str]],
+    folded_name: str | None = None,
+) -> bool:
     """Whether a canonical with this leaf, name and values falls in `rule`.
 
     `facets` maps each characteristic to the values the canonical has, and a characteristic it
-    does not carry has none. `name` is folded before a `name` rule looks at it.
+    does not carry has none. `name` is folded before a `name` rule looks at it; callers that
+    already hold the folded name pass it in `folded_name` instead of paying for it again.
     """
     if rule.op == "leaves":
         return leaf in rule.leaves
@@ -132,13 +162,22 @@ def matches(rule: Rule, *, leaf: str, name: str, facets: Mapping[str, Sequence[s
             for characteristic, wanted in rule.values
         )
     if rule.op == "name":
-        return rule.pattern is not None and rule.pattern.search(fold_name(name)) is not None
+        folded = folded_name if folded_name is not None else fold_name(name)
+        return rule.pattern is not None and rule.pattern.search(folded) is not None
     if rule.op == "all":
-        return all(matches(child, leaf=leaf, name=name, facets=facets) for child in rule.children)
+        return all(
+            matches(child, leaf=leaf, name=name, facets=facets, folded_name=folded_name)
+            for child in rule.children
+        )
     if rule.op == "any":
-        return any(matches(child, leaf=leaf, name=name, facets=facets) for child in rule.children)
+        return any(
+            matches(child, leaf=leaf, name=name, facets=facets, folded_name=folded_name)
+            for child in rule.children
+        )
     if rule.op == "not":
-        return not matches(rule.children[0], leaf=leaf, name=name, facets=facets)
+        return not matches(
+            rule.children[0], leaf=leaf, name=name, facets=facets, folded_name=folded_name
+        )
     raise SectionsError(f"unknown rule operator {rule.op!r}")
 
 
@@ -409,10 +448,12 @@ __all__ = [
     "Rule",
     "RuleOp",
     "SectionsError",
+    "UnknownNavSection",
     "default_sections_path",
     "fold_name",
     "load_sections",
     "matches",
     "parse_sections",
+    "parse_view_values",
     "section_members",
 ]

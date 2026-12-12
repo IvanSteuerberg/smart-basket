@@ -323,13 +323,21 @@ def refresh_catalog_views() -> None:
     """Write the catalog columns the recommender and the navigation read (decision 0031).
 
     The ordinary verdict and the characteristic values of each canonical come from its active
-    products, so both are written from the same session, after the entry step.
+    products, so both are written after the entry step. Each goes in its own transaction and
+    its own guard: a failure in the values keeps the ordinary verdicts, and the other way round.
     """
-    with session_scope() as session:
-        ordinary = refresh_canonical_ordinary(session)
-        facets = refresh_canonical_facets(session)
-    log.info("refresh_catalog_views: %s", ordinary.message())
-    log.info("refresh_catalog_views: %s", facets.message())
+    try:
+        with session_scope() as session:
+            ordinary = refresh_canonical_ordinary(session)
+        log.info("refresh_catalog_views: %s", ordinary.message())
+    except Exception:
+        log.exception("refresh_catalog_views: ordinary verdicts failed; the values still run")
+    try:
+        with session_scope() as session:
+            facets = refresh_canonical_facets(session)
+        log.info("refresh_catalog_views: %s", facets.message())
+    except Exception:
+        log.exception("refresh_catalog_views: characteristic values failed")
 
 
 def watch_prices() -> None:

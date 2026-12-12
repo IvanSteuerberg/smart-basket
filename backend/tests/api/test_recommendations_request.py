@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
-from smart_basket.api.recommendations import ItemRequest
+from smart_basket.api import recommendations
+from smart_basket.api.recommendations import (
+    ItemRequest,
+    RecommendationRequest,
+    create_recommendation,
+)
+from smart_basket.navigation.sections import UnknownNavSection
 
 #: A view line: the family as its category, cow milk on sliced cheese.
 VIEW = {
@@ -60,3 +69,35 @@ def test_a_line_without_family_keeps_its_old_validation():
     assert ItemRequest(text="yogur", category_key="yogur", quantity="1", unit="ud").family is None
     with pytest.raises(ValidationError):
         ItemRequest(text="yogur", quantity="1", unit="ud")
+
+
+def _request(nav: str = "en_lonchas") -> RecommendationRequest:
+    return RecommendationRequest(
+        items=[ItemRequest(**line(nav=nav))],
+        origin={"lat": 42.6, "lon": -5.57},
+        mode="walk",
+        max_stores=1,
+    )
+
+
+def test_a_view_naming_an_unknown_section_is_a_422(monkeypatch):
+    def fail(*args, **kwargs):
+        raise UnknownNavSection("unknown navigation section 'no-existe' of family 'quesos'")
+
+    monkeypatch.setattr(recommendations, "recommend", fail)
+
+    with pytest.raises(HTTPException) as raised:
+        create_recommendation(_request(), object(), object(), date(2026, 12, 12))
+
+    assert raised.value.status_code == 422
+    assert "unknown navigation section" in raised.value.detail
+
+
+def test_another_value_error_is_not_turned_into_a_422(monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("something else broke")
+
+    monkeypatch.setattr(recommendations, "recommend", fail)
+
+    with pytest.raises(ValueError, match="something else broke"):
+        create_recommendation(_request(), object(), object(), date(2026, 12, 12))

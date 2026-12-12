@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
+from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
 from smart_basket.optimizer import PriorityMode, Unit
 from smart_basket.recommender import NoCandidateStores, RecommendationQuery, recommend
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
@@ -74,12 +75,7 @@ class ItemRequest(BaseModel):
                 raise ValueError("a navigation view cannot name a concrete product")
             if self.accept not in ("equivalent", "any"):
                 raise ValueError("a navigation view only accepts equivalent products")
-            for value in self.values or ():
-                characteristic, separator, name = value.partition(":")
-                if not separator or not characteristic or not name:
-                    raise ValueError(
-                        f"invalid view value {value!r}: expected 'characteristic:value'"
-                    )
+            parse_view_values(self.values or ())
         return self
 
 
@@ -180,8 +176,9 @@ def create_recommendation(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=BASKET_FAILED
         ) from None
-    except ValueError as exc:
-        # A navigation view that names a section its family does not have.
+    except UnknownNavSection as exc:
+        # A navigation view that names a family or a section the sections file does not have.
+        # Any other ValueError is a calculation bug and keeps its 500.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from None

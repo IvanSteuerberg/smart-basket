@@ -28,6 +28,7 @@ from smart_basket.navigation.sections import (
     NavCatalog,
     NavSection,
     default_sections_path,
+    fold_name,
     load_sections,
     matches,
 )
@@ -119,13 +120,16 @@ class FamilyInfo:
 class CanonicalRow:
     """A listable canonical of a family as the navigation sees it.
 
-    `facets` maps each characteristic to the values of its active priced products, `brands` is
-    the set of brands those products name, and `product_count` how many of them are listed.
+    `facets` maps each characteristic to the values of `canonical_product.facets`, which gathers
+    every active product of the canonical, not only those with a price; `brands` is the set of
+    brands its priced products name, and `product_count` how many of them are listed.
+    `folded_name` is `fold_name(name)`, computed once when the family is read.
     """
 
     id: int
     leaf: str
     name: str
+    folded_name: str
     facets: Mapping[str, Sequence[str]]
     image_url: str | None
     product_count: int
@@ -199,6 +203,7 @@ def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[C
                 id=row["id"],
                 leaf=row["leaf"],
                 name=row["name"],
+                folded_name=fold_name(row["name"]),
                 facets=facets,
                 image_url=row["image_url"],
                 product_count=row["product_count"],
@@ -212,7 +217,9 @@ class FamilyRows:
     """The listable canonicals of each family, reused for `ttl_seconds`.
 
     The rows change with the catalog, so they live no longer than the cached catalog order.
-    Tests call `reset` between databases.
+    Each family has its own lock, so reading a slow family does not hold up the cached rows of
+    the others; the global lock only creates those per-family locks. Tests call `reset` between
+    databases.
     """
 
     def __init__(
@@ -223,11 +230,21 @@ class FamilyRows:
         self.ttl_seconds = ttl_seconds
         self._clock = clock
         self._lock = threading.Lock()
+        self._family_locks: dict[int, threading.Lock] = {}
         self._entries: dict[int, tuple[float, list[CanonicalRow]]] = {}
+
+    def _lock_for(self, family_id: int) -> threading.Lock:
+        """The lock of a family, created on first use under the global lock."""
+        with self._lock:
+            lock = self._family_locks.get(family_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._family_locks[family_id] = lock
+            return lock
 
     def rows(self, session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
         """The cached rows of a family, read on first use or when the entry is older."""
-        with self._lock:
+        with self._lock_for(family_id):
             entry = self._entries.get(family_id)
             if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
                 entry = (self._clock(), load_family_rows(session, family_id, brands))
@@ -317,7 +334,13 @@ def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
 
 
 def _in_section(row: CanonicalRow, section: NavSection) -> bool:
-    return matches(section.rule, leaf=row.leaf, name=row.name, facets=row.facets)
+    return matches(
+        section.rule,
+        leaf=row.leaf,
+        name=row.name,
+        facets=row.facets,
+        folded_name=row.folded_name,
+    )
 
 
 def _keeps(row: CanonicalRow, values: Mapping[str, set[str]]) -> bool:
@@ -365,7 +388,8 @@ def facet_counts(
 
     A characteristic is counted with the section and with every other requested value applied,
     but not with its own one, so a pick keeps offering the sibling values. A value that leaves
-    no canonical is hidden, as is a whole filter without values. With `nav` None the counts are
+    no canonical is hidden, as is a whole filter without values, except a requested one: it
+    stays with count 0 so the shopper can always turn it off. With `nav` None the counts are
     taken over the whole family, which is what the family's own page shows.
     """
     from smart_basket.api.navigation import FacetOut, FacetValueOut
@@ -380,12 +404,13 @@ def facet_counts(
         others = {key: found for key, found in wanted.items() if key != spec.characteristic}
         kept = [row for row in members if _keeps(row, others)]
         known = labels.get(spec.characteristic, {})
+        requested = wanted.get(spec.characteristic, set())
         if spec.kind == "flag":
             assert spec.value is not None
             count = sum(
                 1 for row in kept if spec.value in (row.facets.get(spec.characteristic) or ())
             )
-            if count:
+            if count or spec.value in requested:
                 facets.append(
                     FacetOut(
                         key=spec.characteristic,
@@ -407,6 +432,9 @@ def facet_counts(
             for value in set(row.facets.get(spec.characteristic) or ())
             if value not in SILENT_VALUES
         )
+        for value in requested:
+            if value not in SILENT_VALUES:
+                counts.setdefault(value, 0)
         if not counts:
             continue
         facets.append(
