@@ -39,7 +39,9 @@ import {
   FAMILY_SEARCH,
   FAMILY_SECTIONS_LABEL,
   FAMILY_SEE_LESS,
+  FAMILY_SEE_LESS_VALUES,
   FAMILY_SEE_MORE,
+  FAMILY_SEE_MORE_VALUES,
 } from "../texts";
 import { CanonicalCard } from "./CanonicalCard";
 import {
@@ -231,6 +233,7 @@ function ChipRow({ label, chips }: { label: string; chips: Chip[] }) {
           <button
             type="button"
             aria-expanded={expanded}
+            aria-label={`${expanded ? FAMILY_SEE_LESS_VALUES : FAMILY_SEE_MORE_VALUES} ${label}`}
             onClick={() => setExpanded(!expanded)}
             className={SECONDARY + " shrink-0"}
           >
@@ -658,10 +661,15 @@ export function FamilyPage({
     return () => controller.abort();
   }, [family, attempt]);
 
-  // Another family starts its filters from scratch: the previous ones say nothing of it.
+  // Another family starts from scratch: the sections, the filters and the cards of the previous
+  // one say nothing of it, and showing them under the new name would be a lie.
   useEffect(() => {
+    setNav(null);
     setListingFacets(null);
     setListingBrands(null);
+    setCards([]);
+    setTotal(0);
+    setLoading(true);
   }, [family]);
 
   useEffect(() => {

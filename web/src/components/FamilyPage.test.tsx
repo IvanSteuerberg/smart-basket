@@ -1,16 +1,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   BrandCount,
   CanonicalCard as CanonicalCardData,
   Facet,
   NavSection,
 } from "../api";
+import { getCanonicals, getFamilyNav } from "../api";
 import { DEFAULT_CATALOG_FILTERS, parseRoute } from "../router";
 import {
   activeValueChips,
   brandHash,
   clearedFamilyHash,
+  FamilyPage,
   FamilyView,
   filtersHash,
   searchHash,
@@ -20,8 +22,15 @@ import {
   valueHash,
   VISIBLE_VALUES,
   type FamilyLocation,
+  type FamilyPageProps,
   type FamilyViewProps,
 } from "./FamilyPage";
+
+// No test touches the network: the API is simulated, as in the other catalog tests.
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return { ...actual, getCanonicals: vi.fn(), getFamilyNav: vi.fn() };
+});
 
 const sections: NavSection[] = [
   { key: "curados", name: "Curados", count: 12, image_url: null },
@@ -253,6 +262,41 @@ describe("FamilyView", () => {
   });
 });
 
+describe("FamilyPage", () => {
+  function pageProps(overrides: Partial<FamilyPageProps> = {}): FamilyPageProps {
+    return {
+      section: "lacteos",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+      query: "",
+      view: "product",
+      filters: DEFAULT_CATALOG_FILTERS,
+      sections: [{ key: "lacteos", name: "Lácteos", products: 4, image_url: null }],
+      activeChains: [],
+      origin: null,
+      mode: "walk",
+      lines: [],
+      onAddCanonical: () => undefined,
+      onUpdateLineQuantity: () => undefined,
+      onRemoveLine: () => undefined,
+      ...overrides,
+    };
+  }
+
+  it("paints the shell of the family with its skeletons and asks nothing yet", () => {
+    const html = renderToStaticMarkup(<FamilyPage {...pageProps()} />);
+
+    // Until the server names it, the key of the family is the best name there is.
+    expect(html).toContain(">quesos</h1>");
+    expect(html).toContain('data-testid="family-skeleton"');
+    expect(html).toContain('placeholder="Buscar en quesos"');
+    // A server render runs no effect, so no request has left the page.
+    expect(getFamilyNav).not.toHaveBeenCalled();
+    expect(getCanonicals).not.toHaveBeenCalled();
+  });
+});
+
 describe("family hashes", () => {
   it("takes a section tap to its URL, keeping the values in force", () => {
     expect(sectionHash(location(), "curados")).toBe("#/catalogo/lacteos/quesos/curados");
@@ -269,6 +313,15 @@ describe("family hashes", () => {
     // The same tap again takes it out.
     const again = location({ nav: "curados", values: toggleValue([], "tipo:curado") });
     expect(valueHash(again, "tipo:curado")).toBe("#/catalogo/lacteos/quesos/curados");
+  });
+
+  it("switches a flag on and off with one tap", () => {
+    expect(valueHash(location(), "sin_lactosa:si")).toBe(
+      "#/catalogo/lacteos/quesos?v=sin_lactosa%3Asi",
+    );
+    expect(valueHash(location({ values: ["sin_lactosa:si"] }), "sin_lactosa:si")).toBe(
+      "#/catalogo/lacteos/quesos",
+    );
   });
 
   it("puts a brand and takes it out with the same tap", () => {

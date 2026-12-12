@@ -84,7 +84,7 @@ export interface CatalogPageProps {
 
 /** The catalog and the rows of families; a family delegates in its own screen. */
 export function CatalogPage(props: CatalogPageProps) {
-  if (props.family !== undefined && props.family !== null) {
+  if (props.family != null) {
     return (
       <FamilyPage
         section={props.section}
@@ -160,6 +160,8 @@ function CatalogListings({
   useEffect(() => {
     if (section === null) {
       setFamilies([]);
+      setFamiliesError(null);
+      setFamiliesLoading(false);
       return;
     }
     const controller = new AbortController();

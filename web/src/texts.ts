@@ -74,6 +74,7 @@ export const FAMILY_OTHER_FILTERS = "Más filtros";
 export const FAMILY_SEE_MORE = "Ver más";
 export const FAMILY_SEE_LESS = "Ver menos";
 export const FAMILY_SEE_MORE_VALUES = "Ver más valores de";
+export const FAMILY_SEE_LESS_VALUES = "Ver menos valores de";
 export const FAMILY_LOADING = "Cargando…";
 export const FAMILY_RETRY = "Reintentar";
 export const FAMILY_EMPTY = "No hay productos con estos filtros.";

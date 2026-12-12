@@ -121,6 +121,25 @@ describe("CatalogFilterFields", () => {
     expect(fields({ sub: "hielo" })).toContain("Todo en Hielo");
   });
 
+  it("hides the sub-category selector on the family screen", () => {
+    const html = renderToStaticMarkup(
+      <CatalogFilterFields
+        idPrefix="t"
+        section="lacteos"
+        filters={filters()}
+        categories={categories}
+        chains={chains}
+        hasOrigin
+        showSubcategory={false}
+        onChange={() => undefined}
+      />,
+    );
+    expect(html).not.toContain("Subcategoría");
+    expect(html).not.toContain("Leches");
+    expect(html).toContain("Solo ofertas");
+    expect(html).toContain("Cerca de mí");
+  });
+
   it("marks the selected chains with aria-pressed", () => {
     const html = fields({ chains: ["dia"] });
     expect(html).toContain('aria-pressed="true"');
