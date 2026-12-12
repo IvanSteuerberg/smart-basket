@@ -883,17 +883,17 @@ export function FamilyPage({
 
   // The navigation answer names the section of the family: an address with another one is put
   // right in place, without a history entry and without asking the listing again.
-  const sectionKey = nav?.section_key ?? null;
   useEffect(() => {
-    if (sectionKey === null) return;
+    // A navigation answer of the previous family says nothing of this one.
+    if (nav === null || nav.key !== family) return;
     const corrected = familySectionHash(
       { section, family, nav: navKey, values, view, filters },
-      sectionKey,
+      nav.section_key,
     );
     if (corrected !== null) replaceHash(corrected);
     // `requestKey` stands for every input of the corrected URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionKey, requestKey]);
+  }, [nav, family, requestKey]);
 
   // Another family starts from scratch: the sections, the filters and the cards of the previous
   // one say nothing of it, and showing them under the new name would be a lie.
