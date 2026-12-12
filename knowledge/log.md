@@ -2,6 +2,12 @@
 
 ## 2026-12-12
 
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): E2c and E3b in all 58 families — Iteration 21, morning of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
+  * `seed/data/characteristics_es.json` now holds the schemas of the 58 families (672 characteristics, 7,932 values), as seeded in the live database.
+  * Every merge of a dry run is read before it is applied; a doubtful one is blocked per family. Batch 2 blocked 39 of 44, batch 3 blocked 3 of 10.
+  * Two values for one thing split what is equal: carne fresca had both `entero` and `pieza` for a whole cut, and the chicken breasts split into two canonicals (R4 changed store). The run was undone and the two values merged (also in verdura).
+  * The duplicate guard holds a group when two different words name the shared value (gender folded), when one canonical specializes another's word («jamón» and «jamón ibérico»), and when the numbers in the names differ unless they are only calibres in a family with a calibre characteristic.
+  * A schema that grows leaves products without a value for the new characteristics, and their canonicals drop out of duplicate detection as incomplete. The blind audit of the pilot found most of its 52 confirmed errors there. Missing values are filled by rule or with the silent value when no form of the characteristic is in the name; the rest are asked to two models.
 * **Update** [0031](/decisions/0031-canonical-characteristics.md) to stable — Iteration 21, night of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
   * Señal de Tiempo 11 contrasted it (Claude Opus with the project's context; Gemini 4 Neon from its web app, without it and, by its own account, without web search). Adopted: three states besides a value (no aplica, ordinary, unknown), evidence from the name for every value a model gives, unknown values never merge or split, and two free audit checks (same EAN, same values; price spread within a canonical).
   * Open for the author: the calibre of eggs, which Gemini would separate, and the cases no rule covers; all are treated as separating meanwhile.
