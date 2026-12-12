@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* Added decision 0035 (navigation by sections defined over characteristics) and the plan of Iteration 23, approved by the author.
+
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): the author's answers to the night's rule doubts, and an ingestion fix — Iteration 21, local commits on `feat/i21-catalogo-comparable`.
   * A line word that is a form of a characteristic value also finds the products named with the other forms of that value (`load_value_synonyms`, `_with_synonyms`): «trozos» finds «taquitos». «trozos» is now a form of diced cured meat as well. Values that one word of the line names together are alternatives (`_named_values` returns groups). No R1–R4 line is empty any more.
   * The author keeps the night's prudent choices (egg size, organic, labels, sizes, shades and the rest separate), accepts whole milk for a bare «Leche», and chooses option (c) for the silent value: two models say the real value of a product whose name does not say it.
