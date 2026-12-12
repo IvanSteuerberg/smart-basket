@@ -328,3 +328,31 @@ def test_canonical_ids_limit_what_is_written(db: World) -> None:
 
     assert report == OrdinaryReport(ordinary=1)
     assert verdicts(db) == {ordinary: True, flavoured: None}
+
+
+def test_an_inactive_product_does_not_count(db: World) -> None:
+    canonical = add_canonical(db, "yogur", "Yogur natural")
+    natural(db, canonical, "p1")
+    gone = add_product(db, "p2", canonical)
+    state(db, gone, "sabor", "fresa")
+    db.session.connection().execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": gone}
+    )
+
+    refresh_canonical_ordinary(db.session)
+
+    assert verdicts(db) == {canonical: True}
+
+
+def test_a_full_run_clears_the_verdict_of_a_canonical_without_active_products(db: World) -> None:
+    canonical = add_canonical(db, "yogur", "Yogur natural")
+    product = natural(db, canonical, "p1")
+    refresh_canonical_ordinary(db.session)
+    db.session.connection().execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": product}
+    )
+
+    report = refresh_canonical_ordinary(db.session)
+
+    assert report == OrdinaryReport(unknown=1)
+    assert verdicts(db) == {canonical: None}

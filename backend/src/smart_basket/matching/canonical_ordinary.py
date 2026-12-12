@@ -49,14 +49,19 @@ def refresh_canonical_ordinary(
 ) -> OrdinaryReport:
     """Write `canonical_product.ordinary` for the canonicals in scope.
 
-    In scope are the canonicals with a leaf and at least one active product, all of them or only
-    `canonical_ids`; a canonical out of scope keeps the verdict it had. The report counts the
-    canonicals written with each verdict, null included.
+    In scope are the canonicals with a leaf, not merged away and with at least one active product,
+    all of them or only `canonical_ids`. A full run also clears the verdict of every canonical out
+    of scope; a scoped run leaves them as they were. The report counts the canonicals written
+    with each verdict, null included.
     """
     params = {
         "canonical_ids": None if canonical_ids is None else sorted(set(canonical_ids)),
     }
     values = list(session.execute(_REFRESH, params).scalars())
+    if canonical_ids is None:
+        # A full run is the whole truth: a canonical merged away or left without active products
+        # loses the verdict it had, so no stale `true` waits for its products to come back.
+        values += [None] * session.execute(_CLEAR).rowcount
     return OrdinaryReport(
         ordinary=values.count(True),
         not_ordinary=values.count(False),
@@ -76,6 +81,7 @@ _REFRESH = text(
         select canon.id, canon.category_id
         from canonical_product canon
         where canon.category_id is not null
+          and canon.merged_into is null
           and (cast(:canonical_ids as bigint[]) is null
                or canon.id = any(cast(:canonical_ids as bigint[])))
           and exists (
@@ -137,6 +143,21 @@ _REFRESH = text(
     from verdict
     where canon.id = verdict.canonical_id
     returning canon.ordinary
+    """
+)
+
+
+#: The canonicals out of scope of a full run that still hold a verdict.
+_CLEAR = text(
+    """
+    update canonical_product canon
+    set ordinary = null
+    where canon.ordinary is not null
+      and (canon.category_id is null
+           or canon.merged_into is not null
+           or not exists (
+               select 1 from chain_product p where p.canonical_id = canon.id and p.is_active
+           ))
     """
 )
 
