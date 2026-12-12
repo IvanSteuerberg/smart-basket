@@ -157,6 +157,20 @@ export interface ProductsPage {
   size: number;
 }
 
+/** A family (level-2 category) of a section, as a tile of the navigation. */
+export interface FamilySummary {
+  key: string;
+  name: string;
+  /** Canonicals of the family. */
+  count: number;
+  image_url: string | null;
+}
+
+/** The families of a section, when the server wraps the listing like the other ones. */
+export interface FamiliesResponse {
+  families: FamilySummary[];
+}
+
 /** Filters shared by the product and canonical listings. */
 export interface CatalogFilterQuery {
   chains?: string[];
@@ -262,8 +276,9 @@ export interface CanonicalsQuery extends CatalogFilterQuery {
   sort?: ProductSort | CanonicalSort;
   page?: number;
   size?: number;
-  family?: string;
-  nav?: string;
+  /** Family being browsed and its open navigation section. */
+  family?: string | null;
+  nav?: string | null;
   /** Facet values the shopper tapped, each one "característica:valor". */
   values?: string[];
 }
@@ -306,6 +321,12 @@ export interface RecommendationItemRequest {
   unit: Unit;
   brand: string | null;
   private_label_ok: boolean;
+  /** Family of a view line: it accepts any product of the view; absent for other lines. */
+  family?: string;
+  /** Open navigation section of that family; null shows all of them. */
+  nav?: string | null;
+  /** Facet values in force, each "característica:valor". */
+  values?: string[];
 }
 
 export interface RecommendationRequest {
@@ -693,6 +714,22 @@ export function getSections(signal?: AbortSignal): Promise<SectionsResponse> {
   return request<SectionsResponse>("/api/sections", { signal });
 }
 
+/** The families of a section, with their photo and how many canonicals each one groups. */
+export async function getFamilies(
+  section: string,
+  signal?: AbortSignal,
+): Promise<FamilySummary[]> {
+  const path = `/api/families?section=${encodeURIComponent(section)}`;
+  // The listing is a bare array; a wrapped one is accepted too, like the rest of the catalog.
+  const body = await request<FamilySummary[] | FamiliesResponse>(path, { signal });
+  return Array.isArray(body) ? body : body.families;
+}
+
+/** The sections and the filters of a family, for its navigation screen. */
+export function getFamilyNav(key: string, signal?: AbortSignal): Promise<FamilyNav> {
+  return request<FamilyNav>(`/api/families/${encodeURIComponent(key)}`, { signal });
+}
+
 /** Serializes the filters shared by the product and canonical listings. */
 function setFilterParams(params: URLSearchParams, query: CatalogFilterQuery): void {
   if (query.chains && query.chains.length > 0) params.set("chains", query.chains.join(","));
@@ -750,6 +787,10 @@ export function getCanonicals(
   const params = new URLSearchParams();
   if (query.section) params.set("section", query.section);
   if (query.category) params.set("category", query.category);
+  if (query.family) params.set("family", query.family);
+  if (query.nav) params.set("nav", query.nav);
+  // One `v` per value: the server reads the repeated parameter as a list.
+  for (const value of query.values ?? []) params.append("v", value);
   if (query.q) params.set("q", query.q);
   if (query.chain) params.set("chain", query.chain);
   if (query.sort) params.set("sort", query.sort);

@@ -4,15 +4,17 @@ import {
   describeError,
   getCanonicals,
   getCategories,
+  getFamilies,
   getProducts,
   type ActiveChain,
   type CanonicalCard as CanonicalCardData,
-  type CatalogFilterQuery,
   type CatalogSection,
+  type FamilySummary,
   type Product,
   type SectionCategory,
   type TravelMode,
 } from "../api";
+import type { CartLine } from "../cart";
 import type { UnifiedLine } from "../listStore";
 import {
   CATALOG_HASH,
@@ -31,6 +33,8 @@ import {
   CATALOG_SEE_ALL,
 } from "../texts";
 import { CanonicalCard } from "./CanonicalCard";
+import { FamilyPage } from "./FamilyPage";
+import { FamilyTiles } from "./FamilyTiles";
 import {
   activeFilterChips,
   CatalogFilters,
@@ -46,13 +50,21 @@ import {
   ProductCard,
 } from "./ProductCard";
 
-export const PAGE_SIZE = 24;
+import { PAGE_SIZE, filterQuery } from "../catalogQuery";
+
+export { PAGE_SIZE, filterQuery };
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
 
 export interface CatalogPageProps {
   section: string | null;
+  /** Family being browsed; when set, the page delegates in `FamilyPage`. */
+  family?: string | null;
+  /** Open navigation section of the family. */
+  nav?: string | null;
+  /** Facet values in force, each one "característica:valor". */
+  values?: string[];
   view: CatalogView;
   filters: Filters;
   sections: CatalogSection[];
@@ -67,33 +79,40 @@ export interface CatalogPageProps {
   onQueryChange: (query: string) => void;
   onAdd: (product: Product) => void;
   onAddCanonical: (card: CanonicalCardData) => void;
+  /** Adds the view of a family as a line: any product of it, the cheapest per kilo. */
+  onAddView: (line: CartLine) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
 }
 
-/** API filters of the URL filters; `category` is the chosen sub-category. */
-export function filterQuery(
-  filters: Filters,
-  origin: StoredOrigin | null,
-  mode: TravelMode,
-): CatalogFilterQuery & { category: string | null } {
-  const near = filters.near && origin !== null;
-  return {
-    category: filters.sub,
-    chains: filters.chains,
-    brand: filters.brand.trim() === "" ? null : filters.brand.trim(),
-    private_label: filters.privateLabel ? true : null,
-    dietary: filters.dietary,
-    on_promo: filters.onPromo ? true : null,
-    min_price: filters.minPrice,
-    max_price: filters.maxPrice,
-    near_lat: near ? origin.lat : null,
-    near_lon: near ? origin.lon : null,
-    mode: near ? mode : null,
-  };
+/** The catalog and the rows of families; a family delegates in its own screen. */
+export function CatalogPage(props: CatalogPageProps) {
+  if (props.family != null) {
+    return (
+      <FamilyPage
+        section={props.section}
+        family={props.family}
+        nav={props.nav ?? null}
+        values={props.values ?? []}
+        query={props.query}
+        view={props.view}
+        filters={props.filters}
+        sections={props.sections}
+        activeChains={props.activeChains}
+        origin={props.origin}
+        mode={props.mode}
+        lines={props.lines}
+        onAddCanonical={props.onAddCanonical}
+        onAddView={props.onAddView}
+        onUpdateLineQuantity={props.onUpdateLineQuantity}
+        onRemoveLine={props.onRemoveLine}
+      />
+    );
+  }
+  return <CatalogListings {...props} />;
 }
 
-export function CatalogPage({
+function CatalogListings({
   section,
   view,
   filters,
@@ -119,6 +138,9 @@ export function CatalogPage({
   const [error, setError] = useState<string | null>(null);
   const [sectionMissing, setSectionMissing] = useState(false);
   const [categories, setCategories] = useState<SectionCategory[]>([]);
+  const [families, setFamilies] = useState<FamilySummary[]>([]);
+  const [familiesLoading, setFamiliesLoading] = useState(false);
+  const [familiesError, setFamiliesError] = useState<string | null>(null);
 
   const trimmedQuery = query.trim();
   // Searching goes across sections: the section filter only applies without a query.
@@ -126,6 +148,8 @@ export function CatalogPage({
   const byProduct = view === "product";
   const apiFilters = filterQuery(filters, origin, mode);
   const requestKey = JSON.stringify([effectiveSection, trimmedQuery, byProduct, filters.sort, apiFilters]);
+  // The families belong to a section, so a search across sections hides them.
+  const showFamilies = section !== null && trimmedQuery === "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,6 +160,30 @@ export function CatalogPage({
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (section === null) {
+      setFamilies([]);
+      setFamiliesError(null);
+      setFamiliesLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setFamiliesLoading(true);
+    setFamiliesError(null);
+    getFamilies(section, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setFamilies(result);
+      })
+      .catch((cause: unknown) => {
+        // The families are a shortcut above the listing: the listing still works without them.
+        if (!controller.signal.aborted) setFamiliesError(describeError(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFamiliesLoading(false);
+      });
+    return () => controller.abort();
+  }, [section]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -231,6 +279,24 @@ export function CatalogPage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
+      {section !== null &&
+        (showFamilies || familiesLoading) &&
+        (families.length > 0 || familiesLoading || familiesError !== null) && (
+        <section aria-label="Familias de la sección" className="mb-6">
+          {familiesError && (
+            <p role="alert" className="mb-2 text-[0.9375rem] font-semibold text-[var(--danger-fg)]">
+              {familiesError}
+            </p>
+          )}
+          <FamilyTiles
+            families={families}
+            section={section}
+            view={view}
+            loading={familiesLoading && families.length === 0}
+          />
+        </section>
+      )}
+
       <div
         role="group"
         aria-label="Vista del catálogo"

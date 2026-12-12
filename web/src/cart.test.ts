@@ -10,7 +10,11 @@ import {
   genericLine,
   MAX_QUANTITY,
   specificLine,
+  viewLine,
+  viewLineName,
+  withCartDefaults,
   type CartLine,
+  type ViewLineInput,
 } from "./cart";
 import { toRequestItem } from "./draft";
 
@@ -77,6 +81,129 @@ describe("genericLine", () => {
 
   it("is not possible without a canonical", () => {
     expect(genericLine(product({ canonical: null }))).toBeNull();
+  });
+});
+
+describe("viewLine", () => {
+  function view(overrides: Partial<ViewLineInput> = {}): ViewLineInput {
+    return {
+      family: "quesos",
+      familyName: "Quesos",
+      nav: "curados",
+      navName: "Curados",
+      values: [{ key: "tipo:curado", label: "Curado" }],
+      imageUrl: null,
+      ...overrides,
+    };
+  }
+
+  it("accepts any product of the view, with its family, section and values", () => {
+    const values = [
+      { key: "tipo:lonchas", label: "En lonchas" },
+      { key: "leche:de_vaca", label: "De vaca" },
+    ];
+    const added = viewLine(view({ values }));
+
+    expect(added.product_id).toBeNull();
+    expect(added.category_key).toBe("quesos");
+    expect(added.category_name).toBe("Quesos");
+    expect(added.accept).toBe("equivalent");
+    expect(added.brand).toBeNull();
+    expect(added.family).toBe("quesos");
+    expect(added.nav).toBe("curados");
+    expect(added.values).toEqual(["tipo:lonchas", "leche:de_vaca"]);
+  });
+
+  it("names the view with its family, section and values", () => {
+    expect(
+      viewLineName(
+        view({
+          navName: "En lonchas",
+          values: [{ key: "leche:de_vaca", label: "De vaca" }],
+        }),
+      ),
+    ).toBe("Quesos · En lonchas · De vaca");
+    expect(viewLineName(view({ values: [] }))).toBe("Quesos · Curados");
+    expect(viewLineName(view({ nav: null, navName: null, values: [] }))).toBe(
+      "Quesos (cualquiera)",
+    );
+  });
+
+  it("sums the quantity of the same view instead of repeating it", () => {
+    const next = cartReducer([viewLine(view())], { type: "add", line: viewLine(view()) });
+
+    expect(next).toHaveLength(1);
+    expect(next[0].quantity).toBe(2);
+  });
+
+  it("keeps two views of the same family apart when their values differ", () => {
+    const other = viewLine(view({ values: [{ key: "tipo:fresco", label: "Fresco" }] }));
+    const next = cartReducer([viewLine(view())], { type: "add", line: other });
+
+    expect(next).toHaveLength(2);
+  });
+
+  it("keeps a view line and a canonical line of its family apart", () => {
+    const canonical = canonicalLine({
+      id: 10,
+      name: "Quesos",
+      category_key: "quesos",
+      category_name: "Quesos",
+      image_url: null,
+      from_price: "2.00",
+      from_unit_price: "10.00",
+      base_unit: "kg",
+      product_count: 3,
+      chains: ["dia"],
+      exact_only: false,
+    });
+    const next = cartReducer([viewLine(view({ nav: null, navName: null, values: [] }))], {
+      type: "add",
+      line: canonical,
+    });
+
+    expect(next).toHaveLength(2);
+  });
+
+  it("carries the view to the draft item and to the request", () => {
+    const draft = draftItemFromCartLine(viewLine(view()));
+
+    expect(draft).toMatchObject({
+      categoryKey: "quesos",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+    expect(toRequestItem(draft!)).toMatchObject({
+      category_key: "quesos",
+      accept: "equivalent",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+  });
+
+  it("reads a line saved before the view fields existed", () => {
+    const legacy = {
+      id: "old",
+      product_id: 1,
+      name: "Leche entera 1 L",
+      brand: "Pascual",
+      packaging: null,
+      image_url: null,
+      category_key: "leche-entera",
+      category_name: "Leche entera",
+      quantity: 2,
+    };
+
+    expect(withCartDefaults(legacy)).toMatchObject({
+      family: null,
+      nav: null,
+      values: [],
+      accept: "exact",
+      locked: false,
+      exact_only: false,
+    });
   });
 });
 

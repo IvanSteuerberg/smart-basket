@@ -33,6 +33,9 @@ function list(id: string, name: string, count: number): SavedList {
       generic: false,
       genericKey: null,
       usual: false,
+      family: null,
+      nav: null,
+      values: [],
     })),
   };
 }

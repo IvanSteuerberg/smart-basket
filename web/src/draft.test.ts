@@ -205,6 +205,37 @@ describe("generic lines", () => {
   });
 });
 
+describe("toRequestItem with a view line", () => {
+  it("sends the family, the section and the values of the view", () => {
+    const item = baseItem({
+      text: "Quesos · Curados · Curado",
+      categoryKey: "quesos",
+      categoryName: "Quesos",
+      quantity: "1",
+      unit: "ud",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+
+    expect(toRequestItem(item)).toMatchObject({
+      category_key: "quesos",
+      accept: "equivalent",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+  });
+
+  it("leaves the view fields out of every other line", () => {
+    const request = toRequestItem(baseItem());
+
+    expect(request).not.toHaveProperty("family");
+    expect(request).not.toHaveProperty("nav");
+    expect(request).not.toHaveProperty("values");
+  });
+});
+
 describe("draftFromSearchResult", () => {
   it("creates a resolved line with one unit", () => {
     const draft = draftFromSearchResult({

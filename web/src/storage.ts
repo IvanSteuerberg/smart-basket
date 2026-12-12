@@ -1,7 +1,7 @@
 // Versioned browser storage for the user's saved lists (data model, browser storage).
 
 import type { AgentRunResponse, PriorityMode, Recommendation, TravelMode } from "./api";
-import type { CartLine } from "./cart";
+import { withCartDefaults, type CartLine, type StoredCartLine } from "./cart";
 import { isUnit, newId, withLineDefaults, type DraftItem } from "./draft";
 
 export const STORAGE_KEY = "smart-basket.lists";
@@ -77,7 +77,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A line saved before the concrete-product fields existed allows them missing. */
 type StoredDraftItem = Omit<
   DraftItem,
-  "productId" | "accept" | "locked" | "imageUrl" | "options" | "exactOnly"
+  "productId" | "accept" | "locked" | "imageUrl" | "options" | "exactOnly" | "family" | "nav" | "values"
 > &
   Partial<Omit<DraftItem, "options">> & {
     options?: DraftItem["options"];
@@ -101,6 +101,10 @@ function isDraftItem(value: unknown): value is StoredDraftItem {
     (value.locked === undefined || typeof value.locked === "boolean") &&
     (value.exactOnly === undefined || typeof value.exactOnly === "boolean") &&
     (value.imageUrl === undefined || value.imageUrl === null || typeof value.imageUrl === "string") &&
+    (value.family === undefined || value.family === null || typeof value.family === "string") &&
+    (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
+    (value.values === undefined ||
+      (Array.isArray(value.values) && value.values.every((item) => typeof item === "string"))) &&
     (value.options === undefined ||
       (Array.isArray(value.options) &&
         value.options.every(
@@ -129,10 +133,6 @@ function isSavedList(value: unknown): value is StoredSavedList {
   );
 }
 
-/** A line saved before `accept`/`locked` existed has them missing; the guard allows that. */
-type StoredCartLine = Omit<CartLine, "accept" | "locked" | "exact_only"> &
-  Partial<Pick<CartLine, "accept" | "locked" | "exact_only">>;
-
 function isCartLine(value: unknown): value is StoredCartLine {
   if (!isRecord(value)) return false;
   return (
@@ -149,7 +149,11 @@ function isCartLine(value: unknown): value is StoredCartLine {
     value.quantity >= 1 &&
     (value.accept === undefined || value.accept === "exact" || value.accept === "equivalent") &&
     (value.locked === undefined || typeof value.locked === "boolean") &&
-    (value.exact_only === undefined || typeof value.exact_only === "boolean")
+    (value.exact_only === undefined || typeof value.exact_only === "boolean") &&
+    (value.family === undefined || value.family === null || typeof value.family === "string") &&
+    (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
+    (value.values === undefined ||
+      (Array.isArray(value.values) && value.values.every((item) => typeof item === "string")))
   );
 }
 
@@ -177,16 +181,6 @@ function isStoredRouteOptions(value: unknown): value is StoredRouteOptions {
     priorities.includes(value.priority as PriorityMode) &&
     typeof value.returnToOrigin === "boolean"
   );
-}
-
-/** Old concrete lines read as exact, old generic ones as equivalent, and nothing as pinned. */
-function withCartDefaults(line: StoredCartLine): CartLine {
-  return {
-    ...line,
-    accept: line.accept ?? (line.product_id === null ? "equivalent" : "exact"),
-    locked: line.locked ?? false,
-    exact_only: line.exact_only ?? false,
-  };
 }
 
 function readStore(storage: Storage | null): StoredStore {

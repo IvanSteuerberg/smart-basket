@@ -114,7 +114,7 @@ export function activeFilterChips(
 }
 
 /** Filters back to their defaults, keeping the search text and the sorting. */
-export function clearedFilters(filters: Filters): FilterPatch {
+export function clearedFilters(filters: Filters): Filters {
   return {
     ...DEFAULT_CATALOG_FILTERS,
     q: filters.q,
@@ -138,6 +138,8 @@ interface FieldsProps {
   categories: SectionCategory[];
   chains: ActiveChain[];
   hasOrigin: boolean;
+  /** The family screen has its own sections strip instead of a sub-category list. */
+  showSubcategory?: boolean;
   onChange: (patch: FilterPatch) => void;
 }
 
@@ -225,6 +227,7 @@ export function CatalogFilterFields({
   categories,
   chains,
   hasOrigin,
+  showSubcategory = true,
   onChange,
 }: FieldsProps) {
   const visibleSections = categories.filter(
@@ -237,31 +240,33 @@ export function CatalogFilterFields({
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${idPrefix}-sub`} className={GROUP_TITLE}>
-          Subcategoría
-        </label>
-        <select
-          id={`${idPrefix}-sub`}
-          value={filters.sub ?? ""}
-          onChange={(event) => onChange({ sub: event.target.value || null })}
-          className={FIELD}
-        >
-          <option value="">Todas</option>
-          {visibleSections.map((candidate) =>
-            candidate.children.filter(offered).map((group) => (
-              <optgroup key={group.key} label={group.name}>
-                <option value={group.key}>{`Todo en ${group.name}`}</option>
-                {group.children.filter(offered).map((leaf) => (
-                  <option key={leaf.key} value={leaf.key}>
-                    {leaf.name}
-                  </option>
-                ))}
-              </optgroup>
-            )),
-          )}
-        </select>
-      </div>
+      {showSubcategory && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${idPrefix}-sub`} className={GROUP_TITLE}>
+            Subcategoría
+          </label>
+          <select
+            id={`${idPrefix}-sub`}
+            value={filters.sub ?? ""}
+            onChange={(event) => onChange({ sub: event.target.value || null })}
+            className={FIELD}
+          >
+            <option value="">Todas</option>
+            {visibleSections.map((candidate) =>
+              candidate.children.filter(offered).map((group) => (
+                <optgroup key={group.key} label={group.name}>
+                  <option value={group.key}>{`Todo en ${group.name}`}</option>
+                  {group.children.filter(offered).map((leaf) => (
+                    <option key={leaf.key} value={leaf.key}>
+                      {leaf.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )),
+            )}
+          </select>
+        </div>
+      )}
 
       {chains.length > 0 && (
         <fieldset className="min-w-0">
@@ -381,6 +386,8 @@ export interface CatalogFiltersProps {
   categories: SectionCategory[];
   chains: ActiveChain[];
   hasOrigin: boolean;
+  /** Off on the family screen, which navigates with its own sections strip. */
+  showSubcategory?: boolean;
   onChange: (patch: FilterPatch) => void;
   onClear: () => void;
 }

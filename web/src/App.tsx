@@ -949,7 +949,13 @@ export default function App() {
   /** CatalogPage clears the query through here; the URL stays the source of truth. */
   function handleCatalogQueryChange(query: string) {
     if (route.name === "catalog") {
-      replaceHash(catalogHash(route.section, route.view, { ...route.filters, q: query }));
+      replaceHash(
+        catalogHash(route.section, route.view, { ...route.filters, q: query }, {
+          family: route.family,
+          nav: route.nav,
+          values: route.values,
+        }),
+      );
     }
   }
 
@@ -1287,6 +1293,9 @@ export default function App() {
           {route.name === "catalog" && (
             <CatalogPage
               section={route.section}
+              family={route.family}
+              nav={route.nav}
+              values={route.values}
               view={route.view}
               filters={route.filters}
               sections={catalogSections}
@@ -1299,6 +1308,7 @@ export default function App() {
               onQueryChange={handleCatalogQueryChange}
               onAdd={handleAddSpecific}
               onAddCanonical={handleAddCanonical}
+              onAddView={addCatalogLine}
               onUpdateLineQuantity={handleSetLineQuantity}
               onRemoveLine={handleRemoveLine}
             />

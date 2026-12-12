@@ -5,6 +5,8 @@ import {
   describeError,
   getCanonicals,
   getChains,
+  getFamilies,
+  getFamilyNav,
   getProducts,
   sendAgentMessage,
   geocode,
@@ -362,6 +364,40 @@ describe("catalog filters and new endpoints", () => {
     }
   });
 
+  it("serializes the family, its open section and one v per tapped value", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ items: [], total: 0, page: 1, size: 24, facets: [], brands: [] }),
+    );
+
+    const page = await getCanonicals({
+      section: "lacteos",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado", "leche:vaca"],
+      q: "manchego",
+    });
+
+    const params = new URL((fetchMock.mock.calls[0] as [string])[0], "http://x").searchParams;
+    expect(params.get("section")).toBe("lacteos");
+    expect(params.get("family")).toBe("quesos");
+    expect(params.get("nav")).toBe("curados");
+    expect(params.getAll("v")).toEqual(["tipo:curado", "leche:vaca"]);
+    expect(params.get("q")).toBe("manchego");
+    expect(page.facets).toEqual([]);
+    expect(page.brands).toEqual([]);
+  });
+
+  it("sends no family, nav or v when the listing is not opened by navigation", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ items: [], total: 0, page: 1, size: 24 }));
+
+    await getCanonicals({ section: "lacteos", values: [] });
+
+    const params = new URL((fetchMock.mock.calls[0] as [string])[0], "http://x").searchParams;
+    expect(params.has("family")).toBe(false);
+    expect(params.has("nav")).toBe(false);
+    expect(params.getAll("v")).toEqual([]);
+  });
+
   it("calls GET /api/chains", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ chains: [] }));
     await getChains();
@@ -392,6 +428,57 @@ describe("catalog filters and new endpoints", () => {
     await sendAgentMessage("run/1", "en coche", null);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.body).toBe(JSON.stringify({ message: "en coche" }));
+  });
+});
+
+describe("getFamilies and getFamilyNav", () => {
+  it("asks for the families of a section and reads the bare array", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse([{ key: "quesos", name: "Quesos", count: 320, image_url: null }]),
+    );
+
+    const families = await getFamilies("lacteos");
+
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe("/api/families?section=lacteos");
+    expect(families).toHaveLength(1);
+    expect(families[0]).toMatchObject({ key: "quesos", count: 320 });
+  });
+
+  it("accepts the same wrapped shape as the other listings", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ families: [{ key: "quesos", name: "Quesos", count: 1, image_url: null }] }),
+    );
+
+    await expect(getFamilies("lacteos")).resolves.toHaveLength(1);
+  });
+
+  it("encodes the section key", async () => {
+    fetchMock.mockResolvedValue(jsonResponse([]));
+    await getFamilies("aceites y vinagres");
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe(
+      "/api/families?section=aceites%20y%20vinagres",
+    );
+  });
+
+  it("asks for the navigation of a family", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        key: "quesos",
+        name: "Quesos",
+        section_key: "lacteos",
+        section_name: "Lácteos",
+        count: 320,
+        image_url: null,
+        sections: [{ key: "curados", name: "Curados", count: 12, image_url: null }],
+        facets: [],
+      }),
+    );
+
+    const nav = await getFamilyNav("quesos");
+
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe("/api/families/quesos");
+    expect(nav.section_name).toBe("Lácteos");
+    expect(nav.sections[0].key).toBe("curados");
   });
 });
 

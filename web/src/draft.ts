@@ -39,6 +39,12 @@ export interface DraftItem {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** Family of the view the line was added from; null for every other line. */
+  family: string | null;
+  /** Open navigation section of that family; null shows all of them. */
+  nav: string | null;
+  /** Facet values in force, each "característica:valor". */
+  values: string[];
 }
 
 export function newId(): string {
@@ -79,6 +85,9 @@ export const GENERIC_DEFAULTS = {
   generic: false,
   genericKey: null,
   usual: false,
+  family: null,
+  nav: null,
+  values: [] as string[],
 } as const satisfies Pick<
   DraftItem,
   | "productId"
@@ -90,12 +99,22 @@ export const GENERIC_DEFAULTS = {
   | "generic"
   | "genericKey"
   | "usual"
+  | "family"
+  | "nav"
+  | "values"
 >;
 
 /** Lines saved before the concrete-product fields existed read as generic lines. */
 export function withLineDefaults(item: Omit<DraftItem, keyof typeof GENERIC_DEFAULTS> &
   Partial<DraftItem>): DraftItem {
-  return { ...GENERIC_DEFAULTS, ...item, options: item.options ?? [] };
+  return {
+    ...GENERIC_DEFAULTS,
+    ...item,
+    options: item.options ?? [],
+    family: item.family ?? null,
+    nav: item.nav ?? null,
+    values: item.values ?? [],
+  };
 }
 
 export function draftFromSearchResult(result: SearchResult): DraftItem {
@@ -256,9 +275,13 @@ export function toRequestItem(item: DraftItem): RecommendationItemRequest {
       : anyOfGeneric
         ? { category_key: item.genericKey, accept: "any" as const, unit: item.unit }
         : { category_key: item.categoryKey, accept: "equivalent" as const, unit: item.unit };
+  // A view line says which family, section and values the recommender may pick from.
+  const view =
+    item.family === null ? {} : { family: item.family, nav: item.nav, values: item.values };
   return {
     text: item.text,
     ...target,
+    ...view,
     quantity: normalizeQuantity(item.quantity),
     // A concrete line names its product; its brand is not a filter.
     brand: item.productId !== null || brand === "" ? null : brand,
