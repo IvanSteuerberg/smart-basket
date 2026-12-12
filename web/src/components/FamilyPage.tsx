@@ -893,7 +893,7 @@ export function FamilyPage({
     if (corrected !== null) replaceHash(corrected);
     // `requestKey` stands for every input of the corrected URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav, family, requestKey]);
+  }, [nav, family, section, requestKey]);
 
   // Another family starts from scratch: the sections, the filters and the cards of the previous
   // one say nothing of it, and showing them under the new name would be a lie.
