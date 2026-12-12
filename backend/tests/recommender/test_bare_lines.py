@@ -44,24 +44,38 @@ FORMS = {
 
 def test_a_line_naming_a_non_ordinary_value_names_that_value_alone():
     named = _named_values("Nata d cocinar", UNUSUAL, FORMS)
-    assert named == frozenset({11})
+    assert named == (frozenset({11}),)
     assert _named_choice(UNUSUAL, named) == {1}
 
 
 def test_a_line_naming_two_values_takes_the_canonical_carrying_only_them():
     named = _named_values("Nata ligera para cocinar", UNUSUAL, FORMS)
-    assert named == frozenset({11, 12})
+    assert named == (frozenset({12}), frozenset({11}))
     assert _named_choice(UNUSUAL, named) == {2}
 
 
 def test_a_named_value_no_canonical_carries_alone_falls_back_to_the_superset():
     only_mixed = {2: frozenset({11, 12}), 3: frozenset({11, 13})}
-    assert _named_choice(only_mixed, frozenset({11})) == {2, 3}
+    assert _named_choice(only_mixed, (frozenset({11}),)) == {2, 3}
 
 
 def test_a_line_naming_no_value_names_none():
-    assert _named_values("Nata", UNUSUAL, FORMS) == frozenset()
-    assert _named_choice(UNUSUAL, frozenset()) == set()
+    assert _named_values("Nata", UNUSUAL, FORMS) == ()
+    assert _named_choice(UNUSUAL, ()) == set()
+
+
+def test_values_one_word_names_are_alternatives():
+    # «trozos» is the plural of a piece («trozo») and the form of diced («tacos»): a line asking
+    # for «trozos de chorizo» takes either, and a canonical with neither is not chosen.
+    unusual = {1: frozenset({41}), 2: frozenset({42}), 3: frozenset({43}), 4: frozenset()}
+    forms = {
+        41: (words("trozo"),),
+        42: (words("trozos"), words("taquitos")),
+        43: (words("lonchas"),),
+    }
+    named = _named_values("Trozos d chorizo", unusual, forms)
+    assert named == (frozenset({41, 42}),)
+    assert _named_choice(unusual, named) == {1, 2}
 
 
 def category(name: str, *above: str) -> CategoryInfo:
@@ -76,7 +90,7 @@ def test_a_value_the_category_itself_says_is_left_out_before_choosing():
     left = _without_own_values(unusual, forms, _category_words(shelf, "Trozos d chorizo"))
     assert left == {1: frozenset({22}), 2: frozenset(), 3: None}
     named = _named_values("Trozos d chorizo", left, forms)
-    assert named == {22}
+    assert named == (frozenset({22}),)
     assert _named_choice(left, named) == {1}
 
 
@@ -91,7 +105,7 @@ def test_a_line_refined_from_the_family_repeats_the_family_words():
     unusual = {1: frozenset({31}), 2: frozenset()}
     forms = {31: (words("chocolate"),)}
     left = _without_own_values(unusual, forms, _category_words(nougat, "Turrón de chocolate"))
-    assert _named_values("Turrón de chocolate", left, forms) == {31}
+    assert _named_values("Turrón de chocolate", left, forms) == (frozenset({31}),)
 
 
 def test_the_format_token_of_a_unit_split_is_not_a_variant():
@@ -161,6 +175,21 @@ def test_a_line_word_is_not_matched_inside_the_brand_of_a_product():
     # A word of the description still narrows.
     kept = _with_line_words(yoghurts, (("ecologico",),), _Brands())
     assert [row["product_id"] for row in kept] == [2]
+
+
+def test_a_line_word_finds_the_products_named_with_another_form_of_its_value():
+    chorizo = rows(
+        (1, 10, "Chorizo de León suave PALCARSA - Trozo", None),
+        (2, 11, "Taquitos de chorizo Dia Nuestra Alacena 2 x 50 g", None),
+        (3, 12, "Chorizo extra en lonchas 100 g", None),
+    )
+    piece = (words("trozo"), words("tarugo"))
+    diced = (words("tacos"), words("taquitos"), words("trozos"))
+    kept = _with_line_words(chorizo, (("trozos",),), _Brands(), (piece, diced))
+    assert [row["product_id"] for row in kept] == [1, 2]
+    # Without the values only the name counts.
+    kept = _with_line_words(chorizo, (("trozos",),), _Brands())
+    assert [row["product_id"] for row in kept] == [1]
 
 
 def test_a_line_without_something_never_picks_the_product_that_has_it():

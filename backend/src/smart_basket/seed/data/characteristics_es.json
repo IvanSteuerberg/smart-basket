@@ -3488,7 +3488,9 @@
       {
        "key": "sin_especificar",
        "name": "sin especificar",
-       "forms": [],
+       "forms": [
+        "sin especificar"
+       ],
        "ordinary": true
       }
      ]
@@ -7079,7 +7081,9 @@
       {
        "key": "codigo_tono",
        "name": "Tono por código",
-       "forms": [],
+       "forms": [
+        "tono por código"
+       ],
        "ordinary": false
       },
       {
@@ -7345,673 +7349,897 @@
       {
        "key": "tono_1",
        "name": "tono 1",
-       "forms": [],
+       "forms": [
+        "tono 1"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_2",
        "name": "tono 2",
-       "forms": [],
+       "forms": [
+        "tono 2"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_3",
        "name": "tono 3",
-       "forms": [],
+       "forms": [
+        "tono 3"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_4",
        "name": "tono 4",
-       "forms": [],
+       "forms": [
+        "tono 4"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_5",
        "name": "tono 5",
-       "forms": [],
+       "forms": [
+        "tono 5"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_6",
        "name": "tono 6",
-       "forms": [],
+       "forms": [
+        "tono 6"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_7",
        "name": "tono 7",
-       "forms": [],
+       "forms": [
+        "tono 7"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_8",
        "name": "tono 8",
-       "forms": [],
+       "forms": [
+        "tono 8"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_9",
        "name": "tono 9",
-       "forms": [],
+       "forms": [
+        "tono 9"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_10",
        "name": "tono 10",
-       "forms": [],
+       "forms": [
+        "tono 10"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_11",
        "name": "tono 11",
-       "forms": [],
+       "forms": [
+        "tono 11"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_12",
        "name": "tono 12",
-       "forms": [],
+       "forms": [
+        "tono 12"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_13",
        "name": "tono 13",
-       "forms": [],
+       "forms": [
+        "tono 13"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_14",
        "name": "tono 14",
-       "forms": [],
+       "forms": [
+        "tono 14"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_15",
        "name": "tono 15",
-       "forms": [],
+       "forms": [
+        "tono 15"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_16",
        "name": "tono 16",
-       "forms": [],
+       "forms": [
+        "tono 16"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_17",
        "name": "tono 17",
-       "forms": [],
+       "forms": [
+        "tono 17"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_18",
        "name": "tono 18",
-       "forms": [],
+       "forms": [
+        "tono 18"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_19",
        "name": "tono 19",
-       "forms": [],
+       "forms": [
+        "tono 19"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_20",
        "name": "tono 20",
-       "forms": [],
+       "forms": [
+        "tono 20"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_21",
        "name": "tono 21",
-       "forms": [],
+       "forms": [
+        "tono 21"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_22",
        "name": "tono 22",
-       "forms": [],
+       "forms": [
+        "tono 22"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_23",
        "name": "tono 23",
-       "forms": [],
+       "forms": [
+        "tono 23"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_25",
        "name": "tono 25",
-       "forms": [],
+       "forms": [
+        "tono 25"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_30",
        "name": "tono 30",
-       "forms": [],
+       "forms": [
+        "tono 30"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_31",
        "name": "tono 31",
-       "forms": [],
+       "forms": [
+        "tono 31"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_33",
        "name": "tono 33",
-       "forms": [],
+       "forms": [
+        "tono 33"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_34",
        "name": "tono 34",
-       "forms": [],
+       "forms": [
+        "tono 34"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_35",
        "name": "tono 35",
-       "forms": [],
+       "forms": [
+        "tono 35"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_37",
        "name": "tono 37",
-       "forms": [],
+       "forms": [
+        "tono 37"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_39",
        "name": "tono 39",
-       "forms": [],
+       "forms": [
+        "tono 39"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_40",
        "name": "tono 40",
-       "forms": [],
+       "forms": [
+        "tono 40"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_45",
        "name": "tono 45",
-       "forms": [],
+       "forms": [
+        "tono 45"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_50",
        "name": "tono 50",
-       "forms": [],
+       "forms": [
+        "tono 50"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_55",
        "name": "tono 55",
-       "forms": [],
+       "forms": [
+        "tono 55"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_58",
        "name": "tono 58",
-       "forms": [],
+       "forms": [
+        "tono 58"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_60",
        "name": "tono 60",
-       "forms": [],
+       "forms": [
+        "tono 60"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_61",
        "name": "tono 61",
-       "forms": [],
+       "forms": [
+        "tono 61"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_65",
        "name": "tono 65",
-       "forms": [],
+       "forms": [
+        "tono 65"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_67",
        "name": "tono 67",
-       "forms": [],
+       "forms": [
+        "tono 67"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_70",
        "name": "tono 70",
-       "forms": [],
+       "forms": [
+        "tono 70"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_76",
        "name": "tono 76",
-       "forms": [],
+       "forms": [
+        "tono 76"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_80",
        "name": "tono 80",
-       "forms": [],
+       "forms": [
+        "tono 80"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_90",
        "name": "tono 90",
-       "forms": [],
+       "forms": [
+        "tono 90"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_91",
        "name": "tono 91",
-       "forms": [],
+       "forms": [
+        "tono 91"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_100",
        "name": "tono 100",
-       "forms": [],
+       "forms": [
+        "tono 100"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_101",
        "name": "tono 101",
-       "forms": [],
+       "forms": [
+        "tono 101"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_102",
        "name": "tono 102",
-       "forms": [],
+       "forms": [
+        "tono 102"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_103",
        "name": "tono 103",
-       "forms": [],
+       "forms": [
+        "tono 103"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_104",
        "name": "tono 104",
-       "forms": [],
+       "forms": [
+        "tono 104"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_105",
        "name": "tono 105",
-       "forms": [],
+       "forms": [
+        "tono 105"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_106",
        "name": "tono 106",
-       "forms": [],
+       "forms": [
+        "tono 106"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_107",
        "name": "tono 107",
-       "forms": [],
+       "forms": [
+        "tono 107"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_108",
        "name": "tono 108",
-       "forms": [],
+       "forms": [
+        "tono 108"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_109",
        "name": "tono 109",
-       "forms": [],
+       "forms": [
+        "tono 109"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_110",
        "name": "tono 110",
-       "forms": [],
+       "forms": [
+        "tono 110"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_115",
        "name": "tono 115",
-       "forms": [],
+       "forms": [
+        "tono 115"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_118",
        "name": "tono 118",
-       "forms": [],
+       "forms": [
+        "tono 118"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_120",
        "name": "tono 120",
-       "forms": [],
+       "forms": [
+        "tono 120"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_125",
        "name": "tono 125",
-       "forms": [],
+       "forms": [
+        "tono 125"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_128",
        "name": "tono 128",
-       "forms": [],
+       "forms": [
+        "tono 128"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_130",
        "name": "tono 130",
-       "forms": [],
+       "forms": [
+        "tono 130"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_135",
        "name": "tono 135",
-       "forms": [],
+       "forms": [
+        "tono 135"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_140",
        "name": "tono 140",
-       "forms": [],
+       "forms": [
+        "tono 140"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_150",
        "name": "tono 150",
-       "forms": [],
+       "forms": [
+        "tono 150"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_155",
        "name": "tono 155",
-       "forms": [],
+       "forms": [
+        "tono 155"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_160",
        "name": "tono 160",
-       "forms": [],
+       "forms": [
+        "tono 160"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_161",
        "name": "tono 161",
-       "forms": [],
+       "forms": [
+        "tono 161"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_168",
        "name": "tono 168",
-       "forms": [],
+       "forms": [
+        "tono 168"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_170",
        "name": "tono 170",
-       "forms": [],
+       "forms": [
+        "tono 170"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_180",
        "name": "tono 180",
-       "forms": [],
+       "forms": [
+        "tono 180"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_185",
        "name": "tono 185",
-       "forms": [],
+       "forms": [
+        "tono 185"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_190",
        "name": "tono 190",
-       "forms": [],
+       "forms": [
+        "tono 190"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_200",
        "name": "tono 200",
-       "forms": [],
+       "forms": [
+        "tono 200"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_201",
        "name": "tono 201",
-       "forms": [],
+       "forms": [
+        "tono 201"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_202",
        "name": "tono 202",
-       "forms": [],
+       "forms": [
+        "tono 202"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_203",
        "name": "tono 203",
-       "forms": [],
+       "forms": [
+        "tono 203"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_204",
        "name": "tono 204",
-       "forms": [],
+       "forms": [
+        "tono 204"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_205",
        "name": "tono 205",
-       "forms": [],
+       "forms": [
+        "tono 205"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_206",
        "name": "tono 206",
-       "forms": [],
+       "forms": [
+        "tono 206"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_207",
        "name": "tono 207",
-       "forms": [],
+       "forms": [
+        "tono 207"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_208",
        "name": "tono 208",
-       "forms": [],
+       "forms": [
+        "tono 208"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_210",
        "name": "tono 210",
-       "forms": [],
+       "forms": [
+        "tono 210"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_220",
        "name": "tono 220",
-       "forms": [],
+       "forms": [
+        "tono 220"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_250",
        "name": "tono 250",
-       "forms": [],
+       "forms": [
+        "tono 250"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_260",
        "name": "tono 260",
-       "forms": [],
+       "forms": [
+        "tono 260"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_300",
        "name": "tono 300",
-       "forms": [],
+       "forms": [
+        "tono 300"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_303",
        "name": "tono 303",
-       "forms": [],
+       "forms": [
+        "tono 303"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_310",
        "name": "tono 310",
-       "forms": [],
+       "forms": [
+        "tono 310"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_315",
        "name": "tono 315",
-       "forms": [],
+       "forms": [
+        "tono 315"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_320",
        "name": "tono 320",
-       "forms": [],
+       "forms": [
+        "tono 320"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_335",
        "name": "tono 335",
-       "forms": [],
+       "forms": [
+        "tono 335"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_340",
        "name": "tono 340",
-       "forms": [],
+       "forms": [
+        "tono 340"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_345",
        "name": "tono 345",
-       "forms": [],
+       "forms": [
+        "tono 345"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_400",
        "name": "tono 400",
-       "forms": [],
+       "forms": [
+        "tono 400"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_430",
        "name": "tono 430",
-       "forms": [],
+       "forms": [
+        "tono 430"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_500",
        "name": "tono 500",
-       "forms": [],
+       "forms": [
+        "tono 500"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_542",
        "name": "tono 542",
-       "forms": [],
+       "forms": [
+        "tono 542"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_703",
        "name": "tono 703",
-       "forms": [],
+       "forms": [
+        "tono 703"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_710",
        "name": "tono 710",
-       "forms": [],
+       "forms": [
+        "tono 710"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_720",
        "name": "tono 720",
-       "forms": [],
+       "forms": [
+        "tono 720"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_730",
        "name": "tono 730",
-       "forms": [],
+       "forms": [
+        "tono 730"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_740",
        "name": "tono 740",
-       "forms": [],
+       "forms": [
+        "tono 740"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_817",
        "name": "tono 817",
-       "forms": [],
+       "forms": [
+        "tono 817"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_819",
        "name": "tono 819",
-       "forms": [],
+       "forms": [
+        "tono 819"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_881",
        "name": "tono 881",
-       "forms": [],
+       "forms": [
+        "tono 881"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_882",
        "name": "tono 882",
-       "forms": [],
+       "forms": [
+        "tono 882"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_900",
        "name": "tono 900",
-       "forms": [],
+       "forms": [
+        "tono 900"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_910",
        "name": "tono 910",
-       "forms": [],
+       "forms": [
+        "tono 910"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_911",
        "name": "tono 911",
-       "forms": [],
+       "forms": [
+        "tono 911"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_920",
        "name": "tono 920",
-       "forms": [],
+       "forms": [
+        "tono 920"
+       ],
        "ordinary": false
       },
       {
        "key": "tono_983",
        "name": "tono 983",
-       "forms": [],
+       "forms": [
+        "tono 983"
+       ],
        "ordinary": false
       }
      ],
@@ -9309,7 +9537,6 @@
         "grande",
         "grandes",
         "jumbo",
-        "gigantes",
         "gordo",
         "gorda",
         "gordos",
@@ -9426,7 +9653,8 @@
        "key": "gigante",
        "name": "Gigante",
        "forms": [
-        "gigante"
+        "gigante",
+        "gigantes"
        ],
        "ordinary": false
       }
@@ -11518,7 +11746,9 @@
       {
        "key": "no",
        "name": "no",
-       "forms": [],
+       "forms": [
+        "no"
+       ],
        "ordinary": true
       }
      ]
@@ -26012,8 +26242,6 @@
         "antiencrespamiento",
         "frizz",
         "encrespado",
-        "desenredante",
-        "desenredante",
         "anti frizz",
         "anti encrespamiento"
        ],
@@ -26040,8 +26268,6 @@
         "fortificante",
         "fortalecedor",
         "fortalecedora",
-        "anticaída",
-        "anticaida",
         "crecimiento",
         "fuerza",
         "vitalidad"
@@ -26064,9 +26290,6 @@
         "protector del color",
         "protectora del color",
         "teñido",
-        "matizador",
-        "matizadora",
-        "matizante",
         "canas",
         "blanco y gris",
         "cabello blanco",
@@ -26171,7 +26394,9 @@
        "name": "Anticaída",
        "forms": [
         "anticaidas",
-        "anticaídas"
+        "anticaídas",
+        "anticaída",
+        "anticaida"
        ],
        "ordinary": false
       },
@@ -26204,7 +26429,10 @@
         "matizadores",
         "matizadoras",
         "antiaranjado",
-        "anti-aranjado"
+        "anti-aranjado",
+        "matizador",
+        "matizadora",
+        "matizante"
        ],
        "ordinary": false
       },
@@ -26229,7 +26457,8 @@
        "key": "desenredante",
        "name": "Desenredante",
        "forms": [
-        "desenredantes"
+        "desenredantes",
+        "desenredante"
        ],
        "ordinary": false
       }
@@ -26444,8 +26673,7 @@
        "key": "pasador",
        "name": "Pasador o grapa",
        "forms": [
-        "pasador",
-        "grapa"
+        "pasador"
        ],
        "ordinary": false
       },
@@ -26538,7 +26766,8 @@
        "name": "Grapa",
        "forms": [
         "grapas",
-        "grapa lateral"
+        "grapa lateral",
+        "grapa"
        ],
        "ordinary": false
       }
@@ -33686,13 +33915,10 @@
        "name": "Marisco",
        "forms": [
         "marisco",
-        "carabinero",
         "pulpo",
-        "chipirón",
         "vieira",
         "mejillón",
-        "pulpo",
-        "chipiron"
+        "pulpo"
        ],
        "ordinary": false
       },
@@ -33700,8 +33926,7 @@
        "key": "gambas",
        "name": "Gambas y langostino",
        "forms": [
-        "gambas",
-        "langostino"
+        "gambas"
        ],
        "ordinary": false
       },
@@ -33880,7 +34105,8 @@
        "key": "langostino",
        "name": "Langostino",
        "forms": [
-        "langostinos"
+        "langostinos",
+        "langostino"
        ],
        "ordinary": false
       },
@@ -33957,7 +34183,8 @@
        "key": "carabinero",
        "name": "Carabinero",
        "forms": [
-        "carabineros"
+        "carabineros",
+        "carabinero"
        ],
        "ordinary": false
       },
@@ -33965,7 +34192,9 @@
        "key": "chipiron",
        "name": "Chipirón",
        "forms": [
-        "chipirones"
+        "chipirones",
+        "chipirón",
+        "chipiron"
        ],
        "ordinary": false
       },
@@ -37206,12 +37435,10 @@
         "reparador",
         "regeneradora",
         "regenerador",
-        "revitalizante",
         "revitalizador",
         "energizante",
         "antifatiga",
         "anti-fatiga",
-        "revitalizante",
         "energizante",
         "antifatiga"
        ],
@@ -37291,7 +37518,8 @@
        "name": "Revitalizante",
        "forms": [
         "revitalizantes",
-        "revitalizadora"
+        "revitalizadora",
+        "revitalizante"
        ],
        "ordinary": false
       },
@@ -45409,7 +45637,8 @@
         "dados",
         "daditos",
         "cubos",
-        "cubitos"
+        "cubitos",
+        "trozos"
        ],
        "ordinary": false
       },
@@ -45418,14 +45647,13 @@
        "name": "en trozo",
        "forms": [
         "trozo",
-        "trozos",
-        "taco",
         "tarugo",
         "mitad",
         "mitades",
         "media pieza",
         "cuña",
-        "cuñas"
+        "cuñas",
+        "taco"
        ],
        "ordinary": false
       },
@@ -51057,7 +51285,8 @@
         "sin azucar anadido",
         "sin azúcares",
         "sin azúcar",
-        "sin azucar"
+        "sin azucar",
+        "sin azucares añadidos"
        ],
        "ordinary": false
       },
@@ -51068,14 +51297,6 @@
         "no sin azúcar añadido"
        ],
        "ordinary": true
-      },
-      {
-       "key": "anadido",
-       "name": "Sin azúcares añadidos",
-       "forms": [
-        "sin azucares añadidos"
-       ],
-       "ordinary": false
       }
      ],
      "silent": "no"
