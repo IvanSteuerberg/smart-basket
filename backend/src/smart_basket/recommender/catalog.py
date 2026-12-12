@@ -342,8 +342,10 @@ def _generic_entry(
     terms = _term_by_key()
     canonical_keys = frozenset(key for key in requested if terms[key].canonical)
     groups: dict[int, frozenset[str]] = {}
+    ordinary: dict[int, bool | None] = {}
     for row in item_rows:
         groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
+        ordinary.setdefault(row["canonical_id"], row["ordinary"])
     if canonical_keys:
         chosen_ids = {
             canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
@@ -358,11 +360,13 @@ def _generic_entry(
         chosen_ids = set(groups)
     else:
         # Without a requested variant, the plain canonicals are the ordinary products: one
-        # with no variant at all, or only variants that do not really change it.
+        # with no variant at all, or only variants that do not really change it. The written
+        # criterion is now the characteristics of the family (`canonical.ordinary`); the variant
+        # key only decides while the family has no schema, since a regroup key names nothing.
         chosen_ids = {
             canonical_id
             for canonical_id, keys in groups.items()
-            if all(_is_plain(key) for key in keys)
+            if _plain_canonical(keys, ordinary[canonical_id])
         }
         if not _ordinary_shelf(item_rows, chosen_ids):
             chosen_ids = set(groups)
@@ -542,6 +546,7 @@ def _product_rows(
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
+                           canon.ordinary,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from chain_product cp
@@ -583,8 +588,8 @@ def _product_rows(
                 )
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
-                       m.canonical_id, m.variant_key, m.canonical_name, m.zone_id, m.price,
-                       m.only_store_ids,
+                       m.canonical_id, m.variant_key, m.canonical_name, m.ordinary,
+                       m.zone_id, m.price, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
@@ -925,6 +930,19 @@ def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> froz
             if term.canonical and not term.plain and _contains_any(name_words, term.forms)
         )
     return frozenset(marks)
+
+
+def _plain_canonical(keys: frozenset[str], ordinary: bool | None) -> bool:
+    """Whether a line that requests no variant accepts the canonical.
+
+    The characteristics of the canonical's family are the written criterion of what a bare line
+    takes, so a known verdict decides whatever the variant key says: a canonical keyed as plain
+    that is not ordinary is left out, and so is a `regroup:N:i` one that is. While a family has
+    no schema the verdict is unknown and the variant key decides, as it always did.
+    """
+    if ordinary is not None:
+        return ordinary
+    return all(_is_plain(key) for key in keys)
 
 
 def _is_plain(key: str) -> bool:
