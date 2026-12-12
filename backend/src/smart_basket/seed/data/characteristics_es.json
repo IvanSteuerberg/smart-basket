@@ -10253,8 +10253,6 @@
        "name": "Con trufa o setas",
        "forms": [
         "trufa",
-        "trufa negra",
-        "trufa blanca",
         "boletus",
         "setas"
        ],
@@ -10286,7 +10284,6 @@
         "nueces",
         "avellanas",
         "almendras",
-        "almendra",
         "pistacho",
         "pistachos",
         "anacardos",
@@ -10300,16 +10297,13 @@
        "name": "Con hierbas o especias",
        "forms": [
         "finas hierbas",
-        "tomillo",
         "orégano",
         "oregano",
-        "pimentón",
         "comino",
         "hierbas aromáticas",
         "especias",
         "canela",
-        "pimienta verde",
-        "pimenton"
+        "pimienta verde"
        ],
        "ordinary": false
       },
@@ -10355,8 +10349,7 @@
         "salmón",
         "jamón",
         "embutido",
-        "anchoas",
-        "anchoa"
+        "anchoas"
        ],
        "ordinary": false
       },
@@ -10539,6 +10532,87 @@
         "con palitos de pan"
        ],
        "ordinary": false
+      },
+      {
+       "key": "boletus",
+       "name": "Boletus",
+       "forms": [
+        "boletu"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "trufa_negra",
+       "name": "Trufa negra",
+       "forms": [
+        "trufa negra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "trufa_blanca",
+       "name": "Trufa blanca",
+       "forms": [
+        "trufa blanca"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "finas_hierbas",
+       "name": "Finas hierbas",
+       "forms": [
+        "fina hierba"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pimenton",
+       "name": "Pimentón",
+       "forms": [
+        "pimentón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tomillo",
+       "name": "Tomillo",
+       "forms": [
+        "tomillo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "anacardo",
+       "name": "Anacardo",
+       "forms": [
+        "anacardo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "almendra",
+       "name": "Almendra",
+       "forms": [
+        "almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "anchoa",
+       "name": "Anchoa",
+       "forms": [
+        "anchoa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sabor_pavo",
+       "name": "Sabor a pavo",
+       "forms": [
+        "sabor pavo",
+        "sabor a pavo"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -10641,7 +10715,6 @@
         "light",
         "desnatado",
         "desnatada",
-        "semidesnatado",
         "semidesnatada",
         "bajo en grasa",
         "baja en grasa",
@@ -10652,6 +10725,22 @@
         "ligero",
         "reducido en grasa",
         "bajo en grasa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "semidesnatado",
+       "name": "Semidesnatado",
+       "forms": [
+        "semidesnatado"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "triple_crema",
+       "name": "Triple crema",
+       "forms": [
+        "triple crema"
        ],
        "ordinary": false
       }
@@ -10692,7 +10781,6 @@
        "name": "Bajo en sal",
        "forms": [
         "bajo en sal",
-        "sin sal",
         "reducido en sal",
         "reducida en sal"
        ],
@@ -10719,6 +10807,35 @@
        "forms": [
         "bajo en sal proteico",
         "proteico bajo en sal"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sin_sal",
+       "name": "Sin sal",
+       "forms": [
+        "sin sal"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "con_bifidus",
+       "name": "Con bífidus",
+       "forms": [
+        "con bifidus",
+        "con bífidus",
+        "bifidus",
+        "bífidus",
+        "bifidu"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "con_calcio",
+       "name": "Con calcio",
+       "forms": [
+        "con calcio",
+        "calcio"
        ],
        "ordinary": false
       }
@@ -11103,6 +11220,15 @@
         "en flor"
        ],
        "ordinary": false
+      },
+      {
+       "key": "rosetas",
+       "name": "Rosetas",
+       "forms": [
+        "rosetas",
+        "roseta"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -11184,7 +11310,8 @@
       "queso_untable",
       "queso_vegano",
       "queso_viejo_anejo",
-      "tabla_de_quesos"
+      "tabla_de_quesos",
+      "ricotta_requeson"
      ],
      "values": [
       {
@@ -11550,6 +11677,314 @@
         "de importacion"
        ],
        "ordinary": false
+      },
+      {
+       "key": "camembert",
+       "name": "Camembert",
+       "forms": [
+        "camembert"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "roquefort",
+       "name": "Roquefort",
+       "forms": [
+        "roquefort"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "raclette",
+       "name": "Raclette",
+       "forms": [
+        "raclette"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cabrales",
+       "name": "Cabrales",
+       "forms": [
+        "cabrales"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "grana_padano",
+       "name": "Grana Padano",
+       "forms": [
+        "grana padano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "manchego",
+       "name": "Manchego",
+       "forms": [
+        "manchego",
+        "manchegos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "edam",
+       "name": "Edam",
+       "forms": [
+        "edam",
+        "queso de bola"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pecorino",
+       "name": "Pecorino",
+       "forms": [
+        "pecorino"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "zamorano",
+       "name": "Zamorano",
+       "forms": [
+        "zamorano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "maasdam",
+       "name": "Maasdam",
+       "forms": [
+        "maasdam"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mahon",
+       "name": "Mahón",
+       "forms": [
+        "mahón",
+        "mahon",
+        "mahón-menorca",
+        "mahon-menorca"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "torta_del_casar",
+       "name": "Torta del Casar",
+       "forms": [
+        "torta del casar"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "provolone",
+       "name": "Provolone",
+       "forms": [
+        "provolone"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "comte",
+       "name": "Comté",
+       "forms": [
+        "comté",
+        "comte"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cottage",
+       "name": "Cottage",
+       "forms": [
+        "cottage"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "parmesano",
+       "name": "Parmesano",
+       "forms": [
+        "parmesano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "havarti",
+       "name": "Havarti",
+       "forms": [
+        "havarti"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tetilla",
+       "name": "Tetilla",
+       "forms": [
+        "tetilla"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "idiazabal",
+       "name": "Idiazábal",
+       "forms": [
+        "idiazábal",
+        "idiazabal"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "gruyere",
+       "name": "Gruyère",
+       "forms": [
+        "gruyère",
+        "gruyere"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "halloumi",
+       "name": "Halloumi",
+       "forms": [
+        "halloumi"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "burrata",
+       "name": "Burrata",
+       "forms": [
+        "burrata"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "ricotta",
+       "name": "Ricotta",
+       "forms": [
+        "ricotta"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mascarpone",
+       "name": "Mascarpone",
+       "forms": [
+        "mascarpone"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "quark",
+       "name": "Quark",
+       "forms": [
+        "quark"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "scamorza",
+       "name": "Scamorza",
+       "forms": [
+        "scamorza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tronchon",
+       "name": "Tronchón",
+       "forms": [
+        "tronchón",
+        "tronchon"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "san_simon",
+       "name": "San Simón",
+       "forms": [
+        "san simón",
+        "san simon"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "arzua",
+       "name": "Arzúa-Ulloa",
+       "forms": [
+        "arzúa",
+        "arzua",
+        "arzúa-ulloa",
+        "arzua-ulloa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "villalon",
+       "name": "Villalón",
+       "forms": [
+        "villalon",
+        "villalón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cebreiro",
+       "name": "Cebreiro",
+       "forms": [
+        "cebreiro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "costeno",
+       "name": "Costeño",
+       "forms": [
+        "costeno",
+        "costeño",
+        "costena",
+        "costeña"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "talkase",
+       "name": "Talkäse",
+       "forms": [
+        "talkase",
+        "talkäse"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "burgos",
+       "name": "Burgos",
+       "forms": [
+        "burgos",
+        "de burgos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "requeson",
+       "name": "Requesón",
+       "forms": [
+        "requesón",
+        "requeson"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "queso_blanco",
+       "name": "Queso blanco",
+       "forms": [
+        "queso blanco"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "generica"
@@ -11715,7 +12150,7 @@
     {
      "key": "sin_gluten",
      "name": "sin gluten",
-     "role": "separates",
+     "role": "filter",
      "plain": "listed",
      "leaves": [
       "lonchas_fundido",
@@ -11752,6 +12187,43 @@
        "ordinary": true
       }
      ]
+    },
+    {
+     "key": "calidad_regulada",
+     "name": "Calidad regulada",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "queso_cheddar",
+      "queso_viejo_anejo"
+     ],
+     "values": [
+      {
+       "key": "normal",
+       "name": "Normal",
+       "forms": [
+        "normal"
+       ],
+       "ordinary": true
+      },
+      {
+       "key": "reserva",
+       "name": "Reserva",
+       "forms": [
+        "reserva"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "gran_reserva",
+       "name": "Gran reserva",
+       "forms": [
+        "gran reserva"
+       ],
+       "ordinary": false
+      }
+     ],
+     "silent": "normal"
     }
    ]
   },
@@ -12719,6 +13191,64 @@
         "citricos y curcuma"
        ],
        "ordinary": false
+      },
+      {
+       "key": "melocoton_y_nectarina",
+       "name": "melocotón y nectarina",
+       "forms": [
+        "melocotón y nectarina",
+        "melocoton y nectarina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "muffin_de_arandanos",
+       "name": "muffin de arándanos",
+       "forms": [
+        "muffin de arándanos",
+        "muffin de arandanos",
+        "sabor muffin de arándanos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_negro",
+       "name": "chocolate negro",
+       "forms": [
+        "chocolate negro",
+        "de chocolate negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "higos",
+       "name": "higos",
+       "forms": [
+        "higos",
+        "con higos",
+        "higo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tarta_de_queso_con_limon",
+       "name": "tarta de queso con limón",
+       "forms": [
+        "tarta de queso con limón",
+        "tarta de queso con limon"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cafe_con_caramelo",
+       "name": "café con caramelo",
+       "forms": [
+        "café con caramelo",
+        "cafe con caramelo",
+        "café latte de caramelo",
+        "cafe latte de caramelo"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -13138,6 +13668,14 @@
         "con grageas de chocolate"
        ],
        "ordinary": false
+      },
+      {
+       "key": "con_crunchy",
+       "name": "con crunchy",
+       "forms": [
+        "crunchy"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_inclusiones"
@@ -13438,6 +13976,14 @@
         "kéfir"
        ],
        "ordinary": false
+      },
+      {
+       "key": "skyr",
+       "name": "skyr",
+       "forms": [
+        "skyr"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "yogur"
@@ -13529,6 +14075,16 @@
         "leche a2"
        ],
        "ordinary": false
+      },
+      {
+       "key": "de_pastoreo",
+       "name": "de pastoreo",
+       "forms": [
+        "leche de pastoreo",
+        "de pastoreo",
+        "con leche de pastoreo"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "normal"
@@ -13567,6 +14123,17 @@
         "con azúcar"
        ],
        "ordinary": false
+      },
+      {
+       "key": "azucar_de_cana",
+       "name": "azúcar de caña",
+       "forms": [
+        "azúcar de caña",
+        "azucar de caña",
+        "con azúcar de caña",
+        "con azucar de caña"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "no_indicado"
@@ -13596,6 +14163,44 @@
         "polvo"
        ],
        "ordinary": false
+      }
+     ],
+     "silent": "no"
+    },
+    {
+     "key": "sin_gluten",
+     "name": "sin gluten",
+     "role": "filter",
+     "plain": "any",
+     "leaves": [
+      "bebida_colesterol",
+      "bebida_lactea_proteinas",
+      "bebida_lactobacilos",
+      "bifidus",
+      "kefir",
+      "postre_soja",
+      "yogur_griego",
+      "yogur_infantil",
+      "yogur_liquido",
+      "yogur_sabores"
+     ],
+     "values": [
+      {
+       "key": "si",
+       "name": "sí",
+       "forms": [
+        "sin gluten"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "no",
+       "name": "no",
+       "forms": [
+        "con gluten",
+        "no sin gluten"
+       ],
+       "ordinary": true
       }
      ],
      "silent": "no"
