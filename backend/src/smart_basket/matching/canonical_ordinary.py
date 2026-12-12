@@ -13,6 +13,12 @@ The verdict of one canonical, computed from the values of its active products:
   is a fact the audit fixes with a regroup, not something the recommender should decide;
 * otherwise `true` when every agreed value is ordinary, `not_applicable`, or belongs to a
   characteristic whose `plain` is `any`; `false` when any agreed value is not ordinary.
+
+A line may name a value that is not ordinary itself («nata para cocinar»): such a line wants the
+canonicals whose non-ordinary values are exactly the ones it named. That is why the verdict also
+writes `canonical_product.unusual`, the ids of the agreed values that are not ordinary, of the
+separating characteristics whose `plain` is `listed`. A value of a characteristic whose `plain` is
+`any` never makes a canonical unusual, since a line without variants already accepts it.
 """
 
 from __future__ import annotations
@@ -47,12 +53,14 @@ class OrdinaryReport:
 def refresh_canonical_ordinary(
     session: Session, canonical_ids: Collection[int] | None = None
 ) -> OrdinaryReport:
-    """Write `canonical_product.ordinary` for the canonicals in scope.
+    """Write `canonical_product.ordinary` and `unusual` for the canonicals in scope.
 
     In scope are the canonicals with a leaf, not merged away and with at least one active product,
     all of them or only `canonical_ids`. A full run also clears the verdict of every canonical out
     of scope; a scoped run leaves them as they were. The report counts the canonicals written
-    with each verdict, null included.
+    with each verdict, null included. `unusual` travels with the verdict in the same statement:
+    the ids of its non-ordinary values, empty for an ordinary canonical and null for an unknown
+    one.
     """
     params = {
         "canonical_ids": None if canonical_ids is None else sorted(set(canonical_ids)),
@@ -74,7 +82,9 @@ def refresh_canonical_ordinary(
 #: characteristic say whether every product states it (`known = products`), whether the products
 #: agree on one state (`values_seen + without_value <= 1`) and whether the agreed value is
 #: ordinary. The canonical is null when any characteristic is unknown or mixed, and otherwise
-#: ordinary only when every agreed value is.
+#: ordinary only when every agreed value is. Each characteristic also keeps the id of its agreed
+#: value when that value is not ordinary, and the canonical collects them in `unusual`; a
+#: characteristic whose `plain` is `any` is left out, since a bare line already accepts its values.
 _REFRESH = text(
     """
     with scope as (
@@ -109,7 +119,9 @@ _REFRESH = text(
                    as values_seen,
                coalesce(bool_or(state.status = 'not_applicable'), false) as without_value,
                coalesce(bool_and(value.ordinary) filter (where state.status = 'value'), true)
-                   as all_ordinary
+                   as all_ordinary,
+               min(value.id) filter (where state.status = 'value' and not value.ordinary)
+                   as unusual_id
         from applicable
         join chain_product product
           on product.canonical_id = applicable.canonical_id and product.is_active
@@ -125,21 +137,31 @@ _REFRESH = text(
         select canonical_id,
                bool_and(known = products and values_seen + without_value::int <= 1)
                    as agreed,
-               bool_and(without_value or accepts_any or all_ordinary) as ordinary
+               bool_and(without_value or accepts_any or all_ordinary) as ordinary,
+               coalesce(
+                   array_agg(unusual_id order by unusual_id)
+                       filter (where unusual_id is not null and not accepts_any),
+                   '{}'
+               ) as unusual
         from states
         group by canonical_id
     ),
     verdict as (
+        -- One `verdicts` row per canonical; a canonical with no applicable characteristic gets
+        -- none, so its null `agreed` leaves both columns null.
         select scope.id as canonical_id,
                case
-                   when bool_and(verdicts.agreed) then bool_and(verdicts.ordinary)
-               end as ordinary
+                   when verdicts.agreed then verdicts.ordinary
+               end as ordinary,
+               case
+                   when verdicts.agreed then verdicts.unusual
+               end as unusual
         from scope
         left join verdicts on verdicts.canonical_id = scope.id
-        group by scope.id
     )
     update canonical_product canon
-    set ordinary = verdict.ordinary
+    set ordinary = verdict.ordinary,
+        unusual = verdict.unusual
     from verdict
     where canon.id = verdict.canonical_id
     returning canon.ordinary
@@ -147,12 +169,13 @@ _REFRESH = text(
 )
 
 
-#: The canonicals out of scope of a full run that still hold a verdict.
+#: The canonicals out of scope of a full run that still hold a verdict, `unusual` included.
 _CLEAR = text(
     """
     update canonical_product canon
-    set ordinary = null
-    where canon.ordinary is not null
+    set ordinary = null,
+        unusual = null
+    where (canon.ordinary is not null or canon.unusual is not null)
       and (canon.category_id is null
            or canon.merged_into is not null
            or not exists (

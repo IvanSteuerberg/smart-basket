@@ -67,6 +67,8 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
 * **A characteristic only counts in the leaves where it distinguishes something.** A variety, species or type applies to a leaf only if the leaf's names write at least two of its values. Otherwise it is «no aplica» there: a list of tuna species says nothing in the artichoke leaf, and leaving it unknown would block every artichoke. The leaves are written into the schema, so rules, import and signatures agree.
 * **A canonical is its leaf plus its separating values.** Two canonicals of one leaf with the same values are a duplicate by definition, and a canonical whose products differ in a separating value is mixed by definition. Both are fixed by reversible regroups (`regroup`, `undo-merge`), never by hand. Two free checks back the audit: products with the same EAN in two chains must have the same values, and a canonical whose price per unit spreads more than 3.5 times between its 10th and 90th percentile is looked at as possibly mixed. Leaves whose names already carry a value («Queso en lonchas» beside «Queso») can hold duplicates across siblings; they are reported apart, not merged automatically.
 * **The entry agent places by lookup.** The model chooses the leaf and extracts the item's values; the canonical is the one with those values, or a new one made with them, which cannot duplicate. This extends [0034](/decisions/0034-catalog-entry-agent.md): its record, undo, retries and guards stay. With no judgement of «same article» left, Haiku alone can run it every night through the API (about 0.001 $ per product), without Opus.
+* **The role comes from the rules, not from the model that proposed the schema (2026-12-12).** Reviewing every filter and price characteristic found 24 against the rules (the olive variety, the wine's designation, the size of a nappy, the cocoa percentage, a spirit's age). They separate now with `plain: any`, so a bare list line still accepts every value. A filter is only a calibre or a size.
+* **No merge on a model's word.** Every merge a regroup would make passes the duplicate guard and is read before it is applied; doubtful ones are blocked per family. Two models agreeing that held canonicals are «the same» released nappies of sizes 7 and 8 and Iberian pork with ordinary pork.
 * **A line without a variant takes the family's ordinary values** (natural, with gluten, whole…) instead of word lists, which also covers the canonicals made by regroups.
 * **Providers.** The batch work (schemas, extraction, audits) runs on free models through Go (Muse Ember to propose, SubQ Savant to refute), with DeepSeek through Go key 2 in reserve and Claude through the author's subscription only where none of them serves; the API credit stays for production.
 
@@ -83,12 +85,15 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
 
 Later, possibly in the next iteration: navigation by sections as views over characteristics, with a sketch of cheeses, yoghurts and oils.
 
-# Where the work stands (2026-12-11)
+# Where the work stands (2026-12-12)
 
-* Merges 12037–12044 joined eight duplicated canonicals of the entry agent into the ones that existed (`undo-merge` reverses them).
-* Thirteen products the audit found in the wrong canonical were released; each has a `catalog_entry` row with model `audit`, waiting for this decision.
-* 370 active products have no canonical: 242 of the backlog, 115 the agent left out with their reason and the 13 released. The answers Muse Ember gave for the 242 are kept locally and were not applied: they would enter with the error rate above.
-* The nightly entry is off (`CATALOG_ENTRY_ENABLED=false`).
+* E0–E5 are merged in `feat/i21-catalogo-comparable` (local commits). The 58 schemas are in `seed/data/characteristics_es.json` and seeded in the live database.
+* E2c and E3b ran in all 58 families: values by rules, Muse Ember and Haiku 5.5 (subscription) with SubQ Savant breaking ties, then reversible regroups per family. The local working material is in `data/i21-work/char/` (not versioned).
+* The first blind audit (pilot, 280 cases) confirmed 52 errors, most of them twins left apart because their products lacked values after the schema grew; missing values were filled and the schema gaps closed (shade numbers, stout variety, gluten-free cheese, cold-cut presentation).
+* The second blind audit of the pilot (another seed, 287 cases) confirmed 61 errors. 32 of its 54 twins differ only where one name is silent and the other states a value, which the rule keeps apart; this waits for the author (see below). The audit over all 58 families follows.
+* Bare lines (E5b, migration 0028): a line that names a non-ordinary value takes the canonicals whose non-ordinary values are exactly the named ones; values the category's own name says do not count.
+* About 1,100 extracted values are still pending a tiebreak, so their canonicals are incomplete and never merge.
+* 424 of the 91,973 active products have no canonical (the 370 of 2026-12-11 and the new ones of the nightly crawls). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) until the audit reaches zero.
 
 # Consequences
 
@@ -99,6 +104,7 @@ Later, possibly in the next iteration: navigation by sections as views over char
 # Open for the author
 
 * Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
+* A name that does not state a value (the silent value) never joins one that states it, so «Queso fresco desnatado mini» and «Queso fresco desnatado» stay apart even when every model sees the same article. The options are to keep it, to join the silent side to the only stated value of its leaf, or to ask the models for the product's real value when the name is silent.
 * Decided at night with the prudent option, for the author to confirm: organic («ecológico», «bio», protected terms in the EU) separates in every family; a food that does not name its variety, species or can liquid is «sin especificar» and never joins one that names it (see above).
 
 # Revisit when

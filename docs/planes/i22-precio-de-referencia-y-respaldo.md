@@ -268,7 +268,7 @@ La I21 hizo parte de este plan. Lo comprobado en el código de `feat/i21-catalog
   - **Club Día:** la I21 guarda el precio sin tarjeta como precio de estante y el de socio como oferta `loyalty_price` (`dia.py:561`). El §7.1 decía que el precio guardado no cambiaba.
   - **Ofertas caducadas sin referencia:** el producto deja de estar a la venta en la zona (`expire_offers`). El §3.2 bis decía mantener el precio y marcarlo.
   - **Modelo de los agentes:** la decisión 0026 quedó sustituida por la 0032 (Claude Haiku 5.5).
-  - **Migración:** la `0017` la usó la I20. La I21 llega a la `0027`, así que esta iteración usa la `0028`.
+  - **Migración:** la `0017` la usó la I20. La I21 llega a la `0028` (E5b), así que esta iteración usa la `0029`; se renumeró el 12-12 al traer la I21.
 - **Falta, y es lo que explica los eventos falsos:**
   - Al volver el producto sin oferta, sus filas de oferta se **borran** (`_delete_price_windows`, `store.py:456`, `472`, `1060`). El vigilante pierde justo la prueba de que la oferta acabó.
   - Las ofertas sin fecha de fin (Lupa, Alimerka, El Corte Inglés y parte de Día) no se guardan aunque traigan precio normal.
@@ -280,12 +280,12 @@ La I21 hizo parte de este plan. Lo comprobado en el código de `feat/i21-catalog
 
 | Id | Entrega | depends_on | Quién | Revisión |
 |---|---|---|---|---|
-| **C0** | Ciclo de vida de las ofertas web en `store.py`: cerrar en vez de borrar (`upper(valid)` = fecha de observación) y prolongar si sigue igual; ofertas sin fecha con validez abierta; una ingesta fallida o parcial no cierra nada. Migración `0028` con `price_current.announced_previous_price` y el índice único parcial de ofertas web abiertas. `ProductObservation.announced_previous_price`, que ya rellena Mercadona (`previous_unit_price` con `price_decreased`). `expire_offers` sigue funcionando con filas cerradas | [] | ds | A (Sonnet) |
+| **C0** | Ciclo de vida de las ofertas web en `store.py`: cerrar en vez de borrar (`upper(valid)` = fecha de observación) y prolongar si sigue igual; ofertas sin fecha con validez abierta; una ingesta fallida o parcial no cierra nada. Migración `0029` con `price_current.announced_previous_price` y el índice único parcial de ofertas web abiertas. `ProductObservation.announced_previous_price`, que ya rellena Mercadona (`previous_unit_price` con `price_decreased`). `expire_offers` sigue funcionando con filas cerradas | [] | ds | A (Sonnet) |
 | **E1** | Día (`is_promo_price` → precio tachado como normal) y Gadis (oferta sin referencia, con su fin) | [C0] | ds | B |
 | **E2** | El Corte Inglés: confirmar con las respuestas en bruto si `promotional_id` da precio de referencia. Si no lo da, solo se registra la mecánica | [C0] | ds | B |
 | **E3** | Vigilante: separar `is_critical_observation` (hoy solo lo usan las pruebas) de `forbidden_watcher_actions` sin cambiar los 28 escenarios; fin de oferta con y sin referencia (`promo_ended`, no se emite); `previous_seen_days`; regla de respaldo en las acciones prohibidas y en `validate`; prompt | [C0] | ds | A (Sonnet) |
 | **E4** | `--backfill-promotions` por ejecución y zona, idempotente y sin salir de `DATA_DIR` | [C0, E1, E2] | ds | B |
 | **V2** | `watcher_scenarios_v2/` en borrador, redactados por Opus. **Puerta del autor:** el SHA-256 se congela y los modelos corren sobre ellos solo con su visto bueno | [] | Opus | Autor |
-| **Ola 2** | `0028` en vivo, relleno de las fotos, vigilante real, benchmarks k=3, Metabase, QA de Opus, ADR, evaluación y registro. Los benchmarks gastan crédito de la API: esperan al autor | todo | Opus | — |
+| **Ola 2** | `0029` en vivo, relleno de las fotos, vigilante real, benchmarks k=3, Metabase, QA de Opus, ADR, evaluación y registro. Los benchmarks gastan crédito de la API: esperan al autor | todo | Opus | — |
 
 El antiguo E5 (precio efectivo) queda cubierto por `expire_offers`. Solo se comprueba con los cuatro casos de su §5 en las pruebas de C0.

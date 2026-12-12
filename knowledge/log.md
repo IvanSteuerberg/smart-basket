@@ -2,6 +2,22 @@
 
 ## 2026-12-12
 
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): E5b, the schema clean-up and the second blind audit — Iteration 21, morning of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
+  * The API container dated from the afternoon of 2026-12-11, so the night's R1–R4 replays measured the recommender before E5. Rebuilt, R1–R4 cost the same or less than the base, but two rises are pack choices, not catalog errors.
+  * E5b (migration 0028): `canonical_product.unusual` keeps a canonical's agreed non-ordinary values. A bare line that names some of them (`_named_values`) takes the canonicals whose non-ordinary values are exactly those, else a superset (`_named_choice`). «Nata d cocinar» no longer buys light cooking cream.
+  * A value one of whose forms is made only of the category's own words is left out before choosing (`_without_own_values`): «chorizo» on the chorizo shelf, a chocolate filling on the chocolate shelf. A line that names none of its leaf's words was refined from the category above («Embutido» to «Jamón cocido»), so the words of the names above count as the category's too (`CategoryInfo.ancestor_names`).
+  * 51 yes/no characteristics were named «Sí» (keys such as `sin_lactosa_si`, from splitting the diet characteristic). They are renamed after their «yes» value, in the database first and then in the JSON, because seeding deletes keys it does not find. The duplicated gluten-free one in alimentacion_infantil becomes a filter.
+  * New `origen_nata` in mantequilla_nata (dairy or plant, on the three cream leaves).
+  * Batch 2 is applied (24 families) and batch 3 (27) is being applied family by family; every dry-run merge was read first.
+  * A second blind audit of the pilot, with another seed, confirmed 61 errors. Of its 54 twins, 32 differ only where one side has the silent value and the other states a value; the author decides whether a name that does not state a value may join one that does.
+  * Open: «Trozos d chorizo» now names the `trozo` presentation, which only one product at Alcampo carries, so the line is empty when walking. The I22 branch also has a migration 0028; it must be renumbered to 0029 before it merges this one.
+
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): E2c and E3b in all 58 families — Iteration 21, morning of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
+  * `seed/data/characteristics_es.json` now holds the schemas of the 58 families (672 characteristics, 7,932 values), as seeded in the live database.
+  * Every merge of a dry run is read before it is applied; a doubtful one is blocked per family. Batch 2 blocked 39 of 44, batch 3 blocked 3 of 10.
+  * Two values for one thing split what is equal: carne fresca had both `entero` and `pieza` for a whole cut, and the chicken breasts split into two canonicals (R4 changed store). The run was undone and the two values merged (also in verdura).
+  * The duplicate guard holds a group when two different words name the shared value (gender folded), when one canonical specializes another's word («jamón» and «jamón ibérico»), and when the numbers in the names differ unless they are only calibres in a family with a calibre characteristic.
+  * A schema that grows leaves products without a value for the new characteristics, and their canonicals drop out of duplicate detection as incomplete. The blind audit of the pilot found most of its 52 confirmed errors there. Missing values are filled by rule or with the silent value when no form of the characteristic is in the name; the rest are asked to two models.
 * **Update** [0031](/decisions/0031-canonical-characteristics.md) to stable — Iteration 21, night of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
   * Señal de Tiempo 11 contrasted it (Claude Opus with the project's context; Gemini 4 Neon from its web app, without it and, by its own account, without web search). Adopted: three states besides a value (no aplica, ordinary, unknown), evidence from the name for every value a model gives, unknown values never merge or split, and two free audit checks (same EAN, same values; price spread within a canonical).
   * Open for the author: the calibre of eggs, which Gemini would separate, and the cases no rule covers; all are treated as separating meanwhile.

@@ -9,15 +9,15 @@ lowers one.
 day per product and zone» is enforced in the store; the partial index only speeds up finding a
 product's price windows.
 
-Revision ID: 0028
-Revises: 0027
+Revision ID: 0029
+Revises: 0028
 Create Date: 2026-12-12
 """
 
 from alembic import op
 
-revision = "0028"
-down_revision = "0027"
+revision = "0029"
+down_revision = "0028"
 branch_labels = None
 depends_on = None
 
