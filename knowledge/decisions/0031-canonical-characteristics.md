@@ -59,6 +59,12 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
   * a value has three states besides its key: «no aplica» (the schema says so), the ordinary value and «desconocido». The absence of a claim (sin gluten, sin lactosa, integral) is the ordinary value; the absence of a characteristic that partitions the product (shade, fragrance, the tuna's covering) is unknown;
   * a model gives the words of the name that state each value; a value whose evidence is not in the name counts as unknown;
   * an unknown value never merges or splits a canonical: it stays incomplete until resolved.
+* **What a name's silence means (2026-12-12, first pilot).** Each characteristic stores the value a name that does not mention it gets (`silent`):
+  * a claim («sin lactosa», «ahumado», «mate») gets its ordinary value;
+  * a variety, species, can liquid or type of a food gets `sin_especificar`, its own value: «atún» is a legal name apart from «atún claro». An unspecified article never equals a written value, and the products that do not say it group together. Flavour is a claim here, because a flavoured food must say it in its legal name;
+  * a shade or a fragrance gets none: a name without it was cut by the chain, and the value is unknown.
+  Packaging (can, jar, bag) and packs of equal units are the single unit, by rule 5.
+* **A characteristic only counts in the leaves where it distinguishes something.** A variety, species or type applies to a leaf only if the leaf's names write at least two of its values. Otherwise it is «no aplica» there: a list of tuna species says nothing in the artichoke leaf, and leaving it unknown would block every artichoke. The leaves are written into the schema, so rules, import and signatures agree.
 * **A canonical is its leaf plus its separating values.** Two canonicals of one leaf with the same values are a duplicate by definition, and a canonical whose products differ in a separating value is mixed by definition. Both are fixed by reversible regroups (`regroup`, `undo-merge`), never by hand. Two free checks back the audit: products with the same EAN in two chains must have the same values, and a canonical whose price per unit spreads more than 3.5 times between its 10th and 90th percentile is looked at as possibly mixed. Leaves whose names already carry a value («Queso en lonchas» beside «Queso») can hold duplicates across siblings; they are reported apart, not merged automatically.
 * **The entry agent places by lookup.** The model chooses the leaf and extracts the item's values; the canonical is the one with those values, or a new one made with them, which cannot duplicate. This extends [0034](/decisions/0034-catalog-entry-agent.md): its record, undo, retries and guards stay. With no judgement of «same article» left, Haiku alone can run it every night through the API (about 0.001 $ per product), without Opus.
 * **A line without a variant takes the family's ordinary values** (natural, with gluten, whole…) instead of word lists, which also covers the canonicals made by regroups.
@@ -93,6 +99,7 @@ Later, possibly in the next iteration: navigation by sections as views over char
 # Open for the author
 
 * Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
+* Decided at night with the prudent option, for the author to confirm: organic («ecológico», «bio», protected terms in the EU) separates in every family; a food that does not name its variety, species or can liquid is «sin especificar» and never joins one that names it (see above).
 
 # Revisit when
 

@@ -6,6 +6,9 @@
   * Señal de Tiempo 11 contrasted it (Claude Opus with the project's context; Gemini 4 Neon from its web app, without it and, by its own account, without web search). Adopted: three states besides a value (no aplica, ordinary, unknown), evidence from the name for every value a model gives, unknown values never merge or split, and two free audit checks (same EAN, same values; price spread within a canonical).
   * Open for the author: the calibre of eggs, which Gemini would separate, and the cases no rule covers; all are treated as separating meanwhile.
   * C0 merged: migration 0025 (`characteristic`, `characteristic_value`, `product_characteristic`), the schema file `seed/data/characteristics_es.json` with its parser, validator and seeding (`smart_basket.matching.characteristics`). Applied to the live database.
+  * E2a, E2b, E3a and E5 merged: the rule extractor (`matching/characteristic_rules.py`), the import of what two models agree on with rules winning (`agent/characteristic_import.py`, `agent/characteristics_cli.py`), canonical signatures with the audit and the regroup it writes (`agent/characteristic_audit.py`), and migration 0026 with `canonical_product.ordinary`, which bare list lines read (`matching/canonical_ordinary.py`). The live database is at 0026.
+  * A fix C0 needed: the seed loader imported the characteristics at load time and `smart_basket.matching` reads the seed package while it loads, so importing `smart_basket.seed` first failed; `tests/test_import_order.py` imports each package first in a fresh interpreter.
+* **Update** [0031](/decisions/0031-canonical-characteristics.md) with what the first pilot taught: each characteristic stores the value a silent name gets (a claim its ordinary value; a food's variety, species or can liquid `sin_especificar`; a shade or fragrance none), and a characteristic only applies to the leaves where it distinguishes something. Organic separates everywhere, pending the author.
 
 ## 2026-12-11
 
