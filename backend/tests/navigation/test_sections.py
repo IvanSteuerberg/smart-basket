@@ -321,18 +321,18 @@ def test_section_members_lists_a_canonical_in_every_section_it_falls_in():
     assert members == {"curados": [1, 2], "de_cabra": [1], "untables": [3]}
 
 
-def test_pilot_file_loads_and_fits_the_real_schema():
+def test_the_sections_file_covers_every_family_and_fits_the_real_schema():
     schema = load_schema(DATA_DIR / "characteristics_es.json")
 
     catalog = load_sections(default_sections_path(), schema)
 
-    assert set(catalog.families) == {"quesos", "yogures", "aceite_condimentos"}
+    assert set(catalog.families) == set(schema.families)
     for family in catalog.families.values():
         assert family.sections
         assert family.facets
 
 
-def test_pilot_families_have_between_five_and_fifteen_sections():
+def test_every_family_has_between_five_and_fifteen_sections():
     catalog = load_sections(default_sections_path())
 
     for family in catalog.families.values():
