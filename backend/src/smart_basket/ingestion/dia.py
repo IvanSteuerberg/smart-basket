@@ -9,6 +9,7 @@ are pure and are exercised with synthetic payloads (NFR-07); prices and quantiti
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Iterator, Mapping
@@ -261,8 +262,20 @@ class DiaAdapter:
                 return
             payload = _payload(body)
             if payload is None:
-                yield CrawlError(url=url, error="invalid JSON")
-                return
+                # Now and then Dia answers a listing with the category's web page instead of its
+                # data (12-12: 3 of about 300 listings); asking once more usually brings the data.
+                status, body = self._transport.fetch_json(url)
+                yield RawResponse(url, status, body)
+                payload = _payload(body) if status == 200 else None
+            if payload is None:
+                embedded = _embedded_listing(body)
+                if embedded is None:
+                    yield CrawlError(url=url, error="invalid JSON")
+                    return
+                # The web page carries the first products of the listing: they are read, and the
+                # run stays partial so that nothing missing from it is taken off sale.
+                yield CrawlError(url=url, error="listing read from the web page")
+                payload = embedded
             # Stop on raw rows, not parsed products: a page of out-of-stock items parses empty
             # but a later page can still carry the rest of the listing.
             raw_skus = _raw_skus(payload)
@@ -304,6 +317,25 @@ def _payload(body: bytes) -> Mapping[str, Any] | None:
     except TypeError, ValueError:
         return None
     return payload if isinstance(payload, Mapping) else None
+
+
+_PAGE_CONTEXT = re.compile(
+    rb'<script id="vike_pageContext" type="application/json">(.*?)</script>', re.DOTALL
+)
+
+
+def _embedded_listing(body: bytes) -> Mapping[str, Any] | None:
+    """The listing a category's web page embeds (`INITIAL_STATE.l2.plp_items`), as a payload."""
+    match = _PAGE_CONTEXT.search(body or b"")
+    if match is None:
+        return None
+    context = _payload(match.group(1))
+    state = context.get("INITIAL_STATE") if context else None
+    listing = state.get("l2") if isinstance(state, Mapping) else None
+    items = listing.get("plp_items") if isinstance(listing, Mapping) else None
+    if not isinstance(items, list) or not items:
+        return None
+    return {"plp_items": items}
 
 
 def _menu_entries_with_codes(payload: Mapping[str, Any]) -> list[_MenuEntry]:
