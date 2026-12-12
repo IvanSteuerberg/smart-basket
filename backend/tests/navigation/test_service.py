@@ -321,6 +321,27 @@ def test_a_slow_family_does_not_block_the_cached_rows_of_another(monkeypatch):
     assert read == [[]]
 
 
+def test_the_mosaic_of_a_section_is_read_once_until_the_ttl(monkeypatch):
+    loads: list[int] = []
+    card = service.FamilyCard(key="yogures", name="Yogures", count=3, image_url=None)
+
+    def fake_load(session, section_id):
+        loads.append(section_id)
+        return [card]
+
+    now = [0.0]
+    monkeypatch.setattr(service, "load_section_families", fake_load)
+    section_families = service.SectionFamilies(ttl_seconds=600.0, clock=lambda: now[0])
+
+    assert section_families.cards(None, 7) == [card]
+    assert section_families.cards(None, 7) == [card]
+    assert loads == [7]
+
+    now[0] = 600.0
+    section_families.cards(None, 7)
+    assert loads == [7, 7]
+
+
 def test_a_section_rule_reads_the_folded_name_cached_on_the_row():
     catalog = parse_sections(
         {

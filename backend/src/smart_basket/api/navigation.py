@@ -20,8 +20,8 @@ from smart_basket.navigation.sections import FacetKind
 from smart_basket.navigation.service import (
     characteristic_labels,
     default_family_rows,
+    default_section_families,
     facet_counts,
-    families_of_section,
     family_image,
     family_info,
     family_nav,
@@ -80,30 +80,27 @@ class FamilySummaryOut(BaseModel):
 
 @router.get("/families", response_model=list[FamilySummaryOut])
 def families(session: SessionDep, section: str) -> list[FamilySummaryOut]:
-    """The families of a top-level section with their canonical count and a photo."""
+    """The families of a top-level section with their canonical count and a photo.
+
+    A family without listable canonicals has no card, as an empty section has none. The cards
+    of a section are summed up by one statement and cached, so the mosaic does not read the
+    rows of each family.
+    """
     section_id = session.execute(
         text("select id from category where key = :key and level = 1"),
         {"key": section},
     ).scalar_one_or_none()
     if section_id is None:
         raise HTTPException(status_code=404, detail=SECTION_ERROR)
-    brands = brands_for(session)
-    summaries = []
-    for info in families_of_section(session, section_id):
-        rows = default_family_rows.rows(session, info.id, brands)
-        if not rows:
-            # A family without listable canonicals has no card, as an empty section has none.
-            continue
-        summaries.append(
-            FamilySummaryOut(
-                key=info.key,
-                name=info.name,
-                count=len(rows),
-                image_url=family_image(rows),
-            )
+    return [
+        FamilySummaryOut(
+            key=card.key,
+            name=card.name,
+            count=card.count,
+            image_url=card.image_url,
         )
-    summaries.sort(key=lambda item: (-item.count, item.name))
-    return summaries
+        for card in default_section_families.cards(session, section_id)
+    ]
 
 
 @router.get("/families/{key}", response_model=FamilyNavOut)

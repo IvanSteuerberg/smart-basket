@@ -22,10 +22,14 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 FAMILY = "e2_lacteos"
+EMPTY_FAMILY = "e2_vacio"
 SECTION = "despensa"
 IMAGE_FIRST = "https://cdn.example/e2-yogur-1.jpg"
 IMAGE_SECOND = "https://cdn.example/e2-yogur-2.jpg"
 IMAGE_GRIEGO = "https://cdn.example/e2-griego.jpg"
+IMAGE_UNSIZED = "https://cdn.example/e2-sin-tamano.jpg"
+IMAGE_AGUA = "https://cdn.example/e2-agua.jpg"
+IMAGE_COLA = "https://cdn.example/e2-cola.jpg"
 
 #: The navigation of the family under test: three sections with rows and one empty one.
 SECTIONS = {
@@ -127,15 +131,49 @@ def _characteristic(
         )
 
 
+def _mercadona(session: Session) -> tuple[int, int]:
+    """The Mercadona chain and the zone the store of the fixture makes current."""
+    chain_id = _scalar(session, "select id from chain where code = 'mercadona'")
+    zone_id = _scalar(
+        session,
+        "select z.id from zone z join chain c on c.id = z.chain_id"
+        " where c.code = 'mercadona' and z.kind = 'warehouse' order by z.id limit 1",
+    )
+    return chain_id, zone_id
+
+
+def _chain_category_of(session: Session, chain_id: int, category_key: str) -> int:
+    """The chain category of a leaf, coded after it."""
+    return _scalar(
+        session,
+        "insert into chain_category (chain_id, code, name, category_id)"
+        " select :chain, :code, :code, id from category where key = :key returning id",
+        chain=chain_id,
+        code=f"T-{category_key}",
+        key=category_key,
+    )
+
+
 @pytest.fixture
 def nav_catalog(session: Session) -> NavCatalog:
-    """A family of two leaves with four listable canonicals and two hidden ones."""
+    """A family of two leaves with three listable canonicals and three hidden ones.
+
+    A canonical merged away, one without a priced product and one whose only product has no
+    size are not listable, so they count nowhere; a sibling family lists nothing at all.
+    """
     section_id = _scalar(
         session, "select id from category where key = :key and level = 1", key=SECTION
     )
     family_id = _category(session, FAMILY, "E2 Lácteos", section_id, 2)
     _closure(session, section_id, family_id, 1)
     _closure(session, family_id, family_id, 0)
+    empty_family_id = _category(session, EMPTY_FAMILY, "E2 Vacío", section_id, 2)
+    _closure(session, section_id, empty_family_id, 1)
+    _closure(session, empty_family_id, empty_family_id, 0)
+    empty_leaf_id = _category(session, "e2_vacio_hoja", "E2 Vacío Hoja", empty_family_id, 3)
+    _closure(session, empty_family_id, empty_leaf_id, 1)
+    _closure(session, section_id, empty_leaf_id, 2)
+    _closure(session, empty_leaf_id, empty_leaf_id, 0)
     leaves = {}
     for key, name in (("e2_hoja_a", "E2 Hoja A"), ("e2_hoja_b", "E2 Hoja B")):
         leaves[key] = _category(session, key, name, family_id, 3)
@@ -149,12 +187,7 @@ def nav_catalog(session: Session) -> NavCatalog:
     )
     _characteristic(session, family_id, "sin_lactosa", "Sin lactosa", {"si": "Sí"})
 
-    chain_id = _scalar(session, "select id from chain where code = 'mercadona'")
-    zone_id = _scalar(
-        session,
-        "select z.id from zone z join chain c on c.id = z.chain_id"
-        " where c.code = 'mercadona' and z.kind = 'warehouse' order by z.id limit 1",
-    )
+    chain_id, zone_id = _mercadona(session)
     # The listing reads the products of the chain's chosen zone, which a store decides.
     session.execute(
         text(
@@ -165,20 +198,10 @@ def nav_catalog(session: Session) -> NavCatalog:
         {"chain": chain_id, "zone": zone_id},
     )
 
-    def chain_category(key: str) -> int:
-        return _scalar(
-            session,
-            "insert into chain_category (chain_id, code, name, category_id)"
-            " select :chain, :code, :code, id from category where key = :key returning id",
-            chain=chain_id,
-            code=f"T-{key}",
-            key=key,
-        )
-
     # One chain category per leaf is enough: every product of the fixture uses these two.
     chain_categories = {
-        "e2_hoja_a": chain_category("e2_hoja_a"),
-        "e2_hoja_b": chain_category("e2_hoja_b"),
+        "e2_hoja_a": _chain_category_of(session, chain_id, "e2_hoja_a"),
+        "e2_hoja_b": _chain_category_of(session, chain_id, "e2_hoja_b"),
     }
 
     canonicals = {
@@ -187,6 +210,7 @@ def nav_catalog(session: Session) -> NavCatalog:
         "griego": _canonical(session, "e2_hoja_b", "Yogur griego"),
         "merged": _canonical(session, "e2_hoja_b", "Yogur antiguo"),
         "sin_precio": _canonical(session, "e2_hoja_a", "Yogur sin precio"),
+        "sin_tamano": _canonical(session, "e2_hoja_b", "Yogur griego suelto"),
     }
     _facets(
         session,
@@ -201,6 +225,7 @@ def nav_catalog(session: Session) -> NavCatalog:
     _facets(session, canonicals["griego"], {"tipo": ["griego"], "grasa": ["entera"]})
     _facets(session, canonicals["merged"], {"tipo": ["natural"]})
     _facets(session, canonicals["sin_precio"], {"tipo": ["natural"]})
+    _facets(session, canonicals["sin_tamano"], {"tipo": ["griego"], "grasa": ["entera"]})
     # A canonical merged away and one without a priced product are not listed.
     session.execute(
         text("update canonical_product set merged_into = :target where id = :id"),
@@ -215,7 +240,7 @@ def nav_catalog(session: Session) -> NavCatalog:
         price: str | None,
         *,
         image_url: str | None = None,
-        quantity: str = "1",
+        quantity: str | None = "1",
     ) -> None:
         _product(
             session,
@@ -265,8 +290,72 @@ def nav_catalog(session: Session) -> NavCatalog:
     )
     add("merged", "e2_hoja_b", "e2-antiguo", "Yogur antiguo Hacendado", "1.20")
     add("sin_precio", "e2_hoja_a", "e2-sin-precio", "Yogur sin precio Hacendado", None)
+    # Active and priced, but without a size: the listing cannot show it.
+    add(
+        "sin_tamano",
+        "e2_hoja_b",
+        "e2-sin-tamano",
+        "Yogur griego suelto Hacendado",
+        "3.00",
+        image_url=IMAGE_UNSIZED,
+        quantity=None,
+    )
     session.flush()
     return NavCatalog(family_id=family_id, canonicals=canonicals)
+
+
+@pytest.fixture
+def nav_linked_families(session: Session, nav_catalog: NavCatalog) -> dict[str, int]:
+    """Two more families of the section, one of them reached through a link of decision 0030.
+
+    `e2_bebidas` lists a water of its own leaf and a cola whose canonical lives in
+    `e2_otros` but is linked to its leaf, so both families count that canonical.
+    """
+    chain_id, zone_id = _mercadona(session)
+    section_id = _scalar(session, "select id from category where key = :key", key=SECTION)
+    leaf_by_family = {}
+    for family_key, name in (("e2_bebidas", "E2 Bebidas"), ("e2_otros", "E2 Otros")):
+        family_id = _category(session, family_key, name, section_id, 2)
+        _closure(session, section_id, family_id, 1)
+        _closure(session, family_id, family_id, 0)
+        leaf_key = f"{family_key}_hoja"
+        leaf_by_family[family_key] = _category(session, leaf_key, f"{name} Hoja", family_id, 3)
+        _closure(session, family_id, leaf_by_family[family_key], 1)
+        _closure(session, section_id, leaf_by_family[family_key], 2)
+        _closure(session, leaf_by_family[family_key], leaf_by_family[family_key], 0)
+
+    canonicals = {
+        "agua": _canonical(session, "e2_bebidas_hoja", "Agua mineral"),
+        "cola": _canonical(session, "e2_otros_hoja", "Refresco de cola"),
+    }
+    # The cola is also listed under the drinks family, as decision 0030 allows.
+    session.execute(
+        text(
+            "insert into canonical_category_link (canonical_id, category_id, accepted, source)"
+            " values (:canonical, :category, true, 'author')"
+        ),
+        {"canonical": canonicals["cola"], "category": leaf_by_family["e2_bebidas"]},
+    )
+
+    def add(key: str, leaf: str, sku: str, price: str, image_url: str) -> None:
+        _product(
+            session,
+            chain_id=chain_id,
+            chain_category_id=_chain_category_of(session, chain_id, leaf),
+            zone_id=zone_id,
+            sku=sku,
+            name=f"{sku} Mercadona",
+            price=price,
+            quantity="1.5",
+            unit="l",
+            image_url=image_url,
+            canonical_id=canonicals[key],
+        )
+
+    add("agua", "e2_bebidas_hoja", "e2-agua", "0.60", IMAGE_AGUA)
+    add("cola", "e2_otros_hoja", "e2-cola", "1.20", IMAGE_COLA)
+    session.flush()
+    return canonicals
 
 
 @pytest.fixture
@@ -299,6 +388,94 @@ def test_families_of_an_unknown_section_is_404(client, nav_sections):
     response = client.get("/api/families", params={"section": "no_existe"})
 
     assert response.status_code == 404
+
+
+def test_the_mosaic_of_a_section_agrees_with_the_family_page_and_the_listing(
+    client, nav_catalog, nav_sections
+):
+    mosaic = client.get("/api/families", params={"section": SECTION})
+    family = client.get(f"/api/families/{FAMILY}")
+    listing = client.get("/api/canonicals", params={"family": FAMILY, "size": 1})
+
+    assert mosaic.status_code == 200, mosaic.text
+    # The sibling family lists no canonical, so it has no card and never shows a zero.
+    assert [(card["key"], card["count"], card["image_url"]) for card in mosaic.json()] == [
+        (FAMILY, family.json()["count"], family.json()["image_url"])
+    ]
+    assert mosaic.json()[0]["count"] == listing.json()["total"] == 3
+
+
+def test_every_card_of_the_mosaic_counts_what_its_family_page_counts(
+    client, nav_catalog, nav_linked_families, nav_sections
+):
+    mosaic = client.get("/api/families", params={"section": SECTION})
+
+    assert mosaic.status_code == 200, mosaic.text
+    # Most canonicals first, the empty family nowhere, and the link of 0030 counted for both.
+    assert [(card["key"], card["count"]) for card in mosaic.json()] == [
+        (FAMILY, 3),
+        ("e2_bebidas", 2),
+        ("e2_otros", 1),
+    ]
+    for card in mosaic.json():
+        page = client.get(f"/api/families/{card['key']}").json()
+        listed = client.get("/api/canonicals", params={"family": card["key"], "size": 1}).json()
+        assert card["count"] == page["count"] == listed["total"]
+        assert card["image_url"] == page["image_url"]
+
+
+def test_a_family_lists_the_canonicals_linked_to_its_leaves(
+    client, nav_catalog, nav_linked_families, nav_sections
+):
+    listed = client.get("/api/canonicals", params={"family": "e2_bebidas", "size": 5})
+    others = client.get("/api/canonicals", params={"family": "e2_otros", "size": 5})
+
+    assert listed.status_code == others.status_code == 200
+    assert {item["name"] for item in listed.json()["items"]} == {"Agua mineral", "Refresco de cola"}
+    assert [item["name"] for item in others.json()["items"]] == ["Refresco de cola"]
+
+
+def test_a_priced_product_without_a_size_counts_nowhere(client, nav_catalog, nav_sections):
+    """Only the products the listing shows are counted: one without a size counts nowhere."""
+    data = client.get(f"/api/families/{FAMILY}").json()
+
+    assert data["count"] == 3
+    sections = {section["key"]: section["count"] for section in data["sections"]}
+    assert sections == {"naturales": 2, "griegos": 1, "sin_lactosa": 1}
+
+    facets = {facet["key"]: facet for facet in data["facets"]}
+    assert [(value["key"], value["count"]) for value in facets["tipo"]["values"]] == [
+        ("natural", 2),
+        ("griego", 1),
+    ]
+    assert [(value["key"], value["count"]) for value in facets["grasa"]["values"]] == [
+        ("entera", 2),
+        ("desnatado", 1),
+    ]
+
+    listed = client.get("/api/canonicals", params={"family": FAMILY, "size": 1}).json()
+    assert [(brand["name"], brand["count"]) for brand in listed["brands"]] == [
+        ("Hacendado", 2),
+        ("Pascual", 1),
+    ]
+
+
+def test_family_counts_equal_the_listing_total_with_and_without_nav(
+    client, nav_catalog, nav_sections
+):
+    family = client.get(f"/api/families/{FAMILY}").json()
+    sections = {section["key"]: section["count"] for section in family["sections"]}
+
+    whole = client.get("/api/canonicals", params={"family": FAMILY, "size": 1})
+    natural = client.get(
+        "/api/canonicals", params={"family": FAMILY, "nav": "naturales", "size": 1}
+    )
+    greek = client.get("/api/canonicals", params={"family": FAMILY, "nav": "griegos", "size": 1})
+
+    assert whole.status_code == natural.status_code == greek.status_code == 200
+    assert family["count"] == whole.json()["total"] == 3
+    assert sections["naturales"] == natural.json()["total"] == 2
+    assert sections["griegos"] == greek.json()["total"] == 1
 
 
 def test_family_navigation_with_sections_and_unfiltered_facets(client, nav_catalog, nav_sections):

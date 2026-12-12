@@ -3,10 +3,12 @@
 The API finds here the logic behind the navigation endpoints (iteration 23, decision 0035).
 A family is a level-2 category and its navigation sections are rules over the leaf, the values
 and the name of each canonical (decision 0035, built on 0031). This module reads the listable
-canonicals of a family once, keeps them for a minute, and answers the three questions the
+canonicals of a family once, keeps them for ten minutes, and answers the three questions the
 routes ask: which canonicals fall in a section with the requested values, how many canonicals
 each facet value leaves with the other filters applied, and how many canonicals carry each
-brand. Nothing here knows about FastAPI: the routes translate query parameters into these calls.
+brand. It also sums a whole section of the catalog into the cards of its families, a count and a
+photo each, without reading the rows of any of them. Nothing here knows about FastAPI: the routes
+translate query parameters into these calls.
 """
 
 from __future__ import annotations
@@ -37,8 +39,9 @@ if TYPE_CHECKING:
     # Imported for the annotations only: `api.navigation` imports this module for its routes.
     from smart_basket.api.navigation import BrandCountOut, FacetOut, NavSectionOut
 
-#: How long the listable canonicals of a family are reused, as the cached catalog order.
-FAMILY_ROWS_TTL_SECONDS = 60.0
+#: How long the listable canonicals of a family and the mosaic of a section are reused. The
+#: catalog changes overnight, so a cold load every minute only makes the shopper wait.
+FAMILY_ROWS_TTL_SECONDS = 600.0
 
 #: Values that only say a characteristic is unspecified: a facet never offers them.
 SILENT_VALUES = frozenset(
@@ -150,10 +153,11 @@ def _family_rows_sql() -> str:
         from smart_basket.api.products import _ACTIVE_PRICED_PRODUCT_FROM, _CHAIN_ZONE
 
         # One row per listable canonical of a family. It reads the same active, available and
-        # priced products the listing reads (`_ACTIVE_PRICED_PRODUCT_FROM`), so the counts match
-        # its cards, and it keeps the names of those products to deduce the brands in Python.
-        # A canonical counts when its own leaf is below the family or when it is linked to a
-        # leaf of the family (decision 0030), as the listing shows it under the family.
+        # priced products the listing reads (`_ACTIVE_PRICED_PRODUCT_FROM`) and keeps only those
+        # with a size, as its `listed_products` does, so the counts match its cards; it keeps the
+        # names of those products to deduce the brands in Python. A canonical counts when its own
+        # leaf is below the family or when it is linked to a leaf of the family (decision 0030),
+        # as the listing shows it under the family.
         _family_rows_sql_cache = (
             _CHAIN_ZONE
             + """
@@ -172,6 +176,7 @@ select
 join canonical_product canon on canon.id = cp.canonical_id
 join category ec on ec.id = canon.category_id
 where cp.is_active
+  and cp.base_quantity is not null
   and canon.merged_into is null
   and (
       ec.id in (select descendant_id from category_closure where ancestor_id = :family_id)
@@ -213,12 +218,11 @@ def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[C
     return rows
 
 
-class FamilyRows:
-    """The listable canonicals of each family, reused for `ttl_seconds`.
+class KeyedCache[Value]:
+    """One value per key, reused for `ttl_seconds` and read once per key at a time.
 
-    The rows change with the catalog, so they live no longer than the cached catalog order.
-    Each family has its own lock, so reading a slow family does not hold up the cached rows of
-    the others; the global lock only creates those per-family locks. Tests call `reset` between
+    Each key has its own lock, so reading a slow entry does not hold up the cached values of
+    the others; the global lock only creates those per-key locks. Tests call `reset` between
     databases.
     """
 
@@ -230,34 +234,167 @@ class FamilyRows:
         self.ttl_seconds = ttl_seconds
         self._clock = clock
         self._lock = threading.Lock()
-        self._family_locks: dict[int, threading.Lock] = {}
-        self._entries: dict[int, tuple[float, list[CanonicalRow]]] = {}
+        self._key_locks: dict[int, threading.Lock] = {}
+        self._entries: dict[int, tuple[float, Value]] = {}
 
-    def _lock_for(self, family_id: int) -> threading.Lock:
-        """The lock of a family, created on first use under the global lock."""
+    def _lock_for(self, key: int) -> threading.Lock:
+        """The lock of a key, created on first use under the global lock."""
         with self._lock:
-            lock = self._family_locks.get(family_id)
+            lock = self._key_locks.get(key)
             if lock is None:
                 lock = threading.Lock()
-                self._family_locks[family_id] = lock
+                self._key_locks[key] = lock
             return lock
 
-    def rows(self, session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
-        """The cached rows of a family, read on first use or when the entry is older."""
-        with self._lock_for(family_id):
-            entry = self._entries.get(family_id)
+    def cached(self, key: int, load: Callable[[], Value]) -> Value:
+        """The value of a key, read by `load` on first use or when the entry is older."""
+        with self._lock_for(key):
+            entry = self._entries.get(key)
             if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
-                entry = (self._clock(), load_family_rows(session, family_id, brands))
-                self._entries[family_id] = entry
+                entry = (self._clock(), load())
+                self._entries[key] = entry
         return entry[1]
 
     def reset(self) -> None:
-        """Forget every family; tests call it between databases."""
+        """Forget every entry; tests call it between databases."""
         with self._lock:
             self._entries.clear()
 
 
+class FamilyRows(KeyedCache[list[CanonicalRow]]):
+    """The listable canonicals of each family, reused for `ttl_seconds`.
+
+    The rows change with the catalog, which is loaded overnight: a long TTL saves the shopper
+    a cold read of the whole family without ever showing yesterday's cards.
+    """
+
+    def rows(self, session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
+        """The cached rows of a family, read on first use or when the entry is older."""
+        return self.cached(family_id, lambda: load_family_rows(session, family_id, brands))
+
+
 default_family_rows = FamilyRows()
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyCard:
+    """A family of a section as its mosaic card: how many canonicals it lists and one photo."""
+
+    key: str
+    name: str
+    count: int
+    image_url: str | None
+
+
+_section_families_sql_cache: str | None = None
+
+
+def _section_families_sql() -> str:
+    """The section mosaic statement, built on first use.
+
+    One row per family of the section with how many canonicals it lists and the photo of the
+    one with the most products, read in a single statement: the mosaic needs no row of each
+    family. A canonical counts with the same products and the same leaves as
+    `_family_rows_sql` (active, available, priced and sized, own leaf or accepted link of
+    decision 0030), so a card agrees with the family's own page and with the listing.
+    """
+    global _section_families_sql_cache
+    if _section_families_sql_cache is None:
+        from smart_basket.api.products import (
+            _CHAIN_JOIN,
+            _CHAIN_ZONE,
+            _PRICED_PRODUCT_FROM_TEMPLATE,
+        )
+
+        priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
+            products="chain_product",
+            chain=_CHAIN_JOIN + "\njoin family_canonicals fc on fc.canonical_id = cp.canonical_id",
+        )
+        _section_families_sql_cache = (
+            _CHAIN_ZONE
+            + f""",
+section_families as (
+    select c.id, c.key, c.name
+    from category c
+    where c.parent_id = :section_id and c.level = 2
+),
+family_canonicals as (
+    select fam.id as family_id, canon.id as canonical_id
+    from section_families fam
+    join category_closure closure on closure.ancestor_id = fam.id
+    join canonical_product canon on canon.category_id = closure.descendant_id
+    where canon.merged_into is null
+    union
+    select fam.id, link.canonical_id
+    from section_families fam
+    join category_closure closure on closure.ancestor_id = fam.id
+    join canonical_category_link link
+        on link.category_id = closure.descendant_id and link.accepted
+    join canonical_product canon on canon.id = link.canonical_id
+    where canon.merged_into is null
+),
+canonical_cards as (
+    select
+        fc.family_id,
+        fc.canonical_id,
+        count(*) as product_count,
+        (array_agg(cp.image_url order by pc.price, cp.id)
+            filter (where cp.image_url is not null))[1] as image_url
+    {priced_from}
+    where cp.is_active
+      and cp.base_quantity is not null
+    group by fc.family_id, fc.canonical_id
+),
+best_image as (
+    select distinct on (family_id) family_id, image_url
+    from canonical_cards
+    where image_url is not null
+    order by family_id, product_count desc, canonical_id
+)
+select
+    fam.id,
+    fam.key,
+    fam.name,
+    count(*) as card_count,
+    best.image_url
+from section_families fam
+join canonical_cards card on card.family_id = fam.id
+left join best_image best on best.family_id = fam.id
+group by fam.id, fam.key, fam.name, best.image_url
+order by card_count desc, fam.name, fam.id
+"""
+        )
+    return _section_families_sql_cache
+
+
+def load_section_families(session: Session, section_id: int) -> list[FamilyCard]:
+    """Read the mosaic of a section in one statement: a card per family that lists something."""
+    return [
+        FamilyCard(
+            key=row["key"],
+            name=row["name"],
+            count=row["card_count"],
+            image_url=row["image_url"],
+        )
+        for row in session.execute(
+            text(_section_families_sql()), {"section_id": section_id}
+        ).mappings()
+    ]
+
+
+class SectionFamilies(KeyedCache[list[FamilyCard]]):
+    """The mosaic cards of each section, reused for `ttl_seconds`.
+
+    A card carries only a count and a photo, so the families of a section are read once and
+    without loading the rows of each of them.
+    """
+
+    def cards(self, session: Session, section_id: int) -> list[FamilyCard]:
+        """The cached cards of a section, read on first use or when the entry is older."""
+        return self.cached(section_id, lambda: load_section_families(session, section_id))
+
+
+default_section_families = SectionFamilies()
 
 
 #: A level-2 family with its parent section.
@@ -266,14 +403,6 @@ _FAMILY_INFO_SQL = text(
     " p.name as section_name"
     " from category c join category p on p.id = c.parent_id"
     " where c.key = :key and c.level = 2"
-)
-
-#: The level-2 families of a top-level section, by name.
-_FAMILIES_OF_SECTION_SQL = text(
-    "select c.id, c.key, c.name"
-    " from category c join category p on p.id = c.parent_id"
-    " where p.id = :section_id and p.level = 1 and c.level = 2"
-    " order by c.name, c.id"
 )
 
 
@@ -290,21 +419,6 @@ def family_info(session: Session, key: str) -> FamilyInfo | None:
         section_key=row["section_key"],
         section_name=row["section_name"],
     )
-
-
-def families_of_section(session: Session, section_id: int) -> list[FamilyInfo]:
-    """The families whose level-1 parent is `section_id`."""
-    return [
-        FamilyInfo(
-            id=row["id"],
-            key=row["key"],
-            name=row["name"],
-            section_id=section_id,
-            section_key="",
-            section_name="",
-        )
-        for row in session.execute(_FAMILIES_OF_SECTION_SQL, {"section_id": section_id}).mappings()
-    ]
 
 
 #: The written label of every value of a family's characteristics.
@@ -500,19 +614,23 @@ __all__ = [
     "MAX_BRANDS",
     "SILENT_VALUES",
     "CanonicalRow",
+    "FamilyCard",
     "FamilyInfo",
     "FamilyRows",
+    "KeyedCache",
     "NavCatalogCache",
+    "SectionFamilies",
     "brand_counts",
     "characteristic_labels",
     "default_catalog",
     "default_family_rows",
+    "default_section_families",
     "facet_counts",
-    "families_of_section",
     "family_image",
     "family_info",
     "family_nav",
     "load_family_rows",
+    "load_section_families",
     "section_counts",
     "section_of",
     "select",
