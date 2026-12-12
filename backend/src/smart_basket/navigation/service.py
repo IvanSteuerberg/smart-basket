@@ -264,7 +264,8 @@ class KeyedCache[Value]:
 class FamilyRows(KeyedCache[list[CanonicalRow]]):
     """The listable canonicals of each family, reused for `ttl_seconds`.
 
-    The rows change with the catalog, so they live no longer than the cached catalog order.
+    The rows change with the catalog, which is loaded overnight: a long TTL saves the shopper
+    a cold read of the whole family without ever showing yesterday's cards.
     """
 
     def rows(self, session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
