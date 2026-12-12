@@ -14,7 +14,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import Any, Literal
 
 from sqlalchemy import bindparam, text
@@ -22,6 +22,13 @@ from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
 from smart_basket.ingestion.sizes import sold_by_the_kilo
+from smart_basket.navigation.sections import (
+    NavCatalog,
+    Rule,
+    default_sections_path,
+    load_sections,
+    matches,
+)
 from smart_basket.optimizer.models import (
     UNIT_TO_BASE,
     BaseUnit,
@@ -64,6 +71,11 @@ class Item:
     product_id: int | None = None
     accept: Accept = "equivalent"
     variants: tuple[str, ...] | None = None
+    #: Navigation view (decision 0035): a level-2 family, one of its sections and
+    #: `characteristic:value` pairs, any value within a characteristic and all across.
+    family: str | None = None
+    nav: str | None = None
+    values: tuple[str, ...] | None = None
     quantity: Decimal = Decimal(1)
     unit: Unit = Unit.UD
     brand: str | None = None
@@ -396,6 +408,60 @@ def _entry(
     )
 
 
+@cache
+def navigation_sections() -> NavCatalog:
+    """The packaged navigation sections, read from the seed once per process."""
+    return load_sections(default_sections_path())
+
+
+def _view_values(values: Sequence[str] | None) -> dict[str, set[str]]:
+    """`characteristic:value` pairs grouped by characteristic: any value within, all across."""
+    wanted: dict[str, set[str]] = {}
+    for value in values or ():
+        characteristic, _, name = value.partition(":")
+        wanted.setdefault(characteristic, set()).add(name)
+    return wanted
+
+
+def _view_canonical_ids(
+    rows: Sequence[Mapping[str, Any]],
+    item: Item,
+    sections: NavCatalog | None = None,
+) -> set[int]:
+    """The canonicals of a navigation view: its section rule and its values, over the facets.
+
+    `sections` is the navigation catalog; callers without one load the packaged file only when
+    the line names a section. A section that the family does not have raises `ValueError`.
+    """
+    rule: Rule | None = None
+    if item.nav is not None:
+        family_nav = sections.families.get(item.family or "") if sections is not None else None
+        if family_nav is None:
+            raise ValueError(f"unknown navigation family {item.family!r}")
+        section = next((found for found in family_nav.sections if found.key == item.nav), None)
+        if section is None:
+            raise ValueError(f"unknown navigation section {item.nav!r} of family {item.family!r}")
+        rule = section.rule
+    wanted = _view_values(item.values)
+    chosen: set[int] = set()
+    for row in rows:
+        facets = row.get("canonical_facets") or {}
+        if rule is not None and not matches(
+            rule,
+            leaf=row.get("canonical_leaf") or "",
+            name=row.get("canonical_name") or "",
+            facets=facets,
+        ):
+            continue
+        if wanted and not all(
+            not names.isdisjoint(facets.get(characteristic) or ())
+            for characteristic, names in wanted.items()
+        ):
+            continue
+        chosen.add(row["canonical_id"])
+    return chosen
+
+
 def _generic_entry(
     index: int,
     item: Item,
@@ -421,70 +487,79 @@ def _generic_entry(
         # a brand sold only in flavours ("bombones lindor") would lose to other brands' plain ones.
         brand_terms = brands.terms(item.brand)
         item_rows = [row for row in item_rows if matches_brand(row["name"], brand_terms)]
-    requested = _requested_variants(item)
-    terms = _term_by_key()
-    canonical_keys = frozenset(key for key in requested if terms[key].canonical)
-    groups: dict[int, frozenset[str]] = {}
-    ordinary: dict[int, bool | None] = {}
-    unusual: dict[int, frozenset[int] | None] = {}
-    for row in item_rows:
-        groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
-        ordinary.setdefault(row["canonical_id"], row["ordinary"])
-        unusual.setdefault(
-            row["canonical_id"],
-            None if row.get("unusual") is None else frozenset(row["unusual"]),
-        )
-    # A value the category's own name says («chorizo» on the chorizo shelf) is what every
-    # product there is, not something a line asks for: it is left out before choosing.
-    unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
-    # The line may name a value that is not ordinary itself («nata para cocinar»): such a line
-    # wants the canonicals whose non-ordinary values are the ones it named, not the ordinary ones.
-    named = _named_values(item.text, unusual, forms)
-    if canonical_keys:
-        chosen_ids = {
-            canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
-        }
-        if not chosen_ids:
-            chosen_ids = {
-                canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
-            }
-        if not chosen_ids and named:
-            # A regrouped canonical carries a `regroup:N:i` variant key that no line variant
-            # equals, so its non-ordinary values are the only way the line can ask for it.
-            chosen_ids = _named_choice(unusual, named)
-    elif item.accept == "any":
-        # A general product line ("yogur") accepts every canonical of the category, flavours
-        # and presentations included; explicit variants still narrow it above.
-        chosen_ids = set(groups)
+    if item.family is not None:
+        # A navigation view already names the canonicals: no variants, no ordinary shelf and
+        # no words from the text, which is only a readable label here.
+        sections = navigation_sections() if item.nav is not None else None
+        chosen_ids = _view_canonical_ids(item_rows, item, sections)
+        item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
     else:
-        # A line naming a non-ordinary value takes the canonicals whose non-ordinary values are
-        # exactly the ones it named, and skips the ordinary shelf: it asked for that value, not
-        # for the plain article, and its products are not the minority to leave out.
-        chosen_ids = _named_choice(unusual, named) if named else set()
-        if not chosen_ids:
-            # Without a requested variant, the plain canonicals are the ordinary products: one
-            # with no variant at all, or only variants that do not really change it. The written
-            # criterion is now the characteristics of the family (`canonical.ordinary`); the
-            # variant key only decides while the family has no schema, since a regroup key names
-            # nothing.
-            chosen_ids = {
-                canonical_id
-                for canonical_id, keys in groups.items()
-                if _plain_canonical(keys, ordinary[canonical_id])
-            }
-            if not _ordinary_shelf(item_rows, chosen_ids):
-                chosen_ids = set(groups)
-            item_rows = _without_other_equivalences(
-                [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+        requested = _requested_variants(item)
+        terms = _term_by_key()
+        canonical_keys = frozenset(key for key in requested if terms[key].canonical)
+        groups: dict[int, frozenset[str]] = {}
+        ordinary: dict[int, bool | None] = {}
+        unusual: dict[int, frozenset[int] | None] = {}
+        for row in item_rows:
+            groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
+            ordinary.setdefault(row["canonical_id"], row["ordinary"])
+            unusual.setdefault(
+                row["canonical_id"],
+                None if row.get("unusual") is None else frozenset(row["unusual"]),
             )
-    item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
-    # Variants that do not change the canonical still filter products by name.
-    name_variants = [key for key in requested if not terms[key].canonical]
-    item_rows = _with_variant_names(item_rows, name_variants)
-    # Words beyond the category (and the variants) narrow the canonicals the same way.
-    item_rows = _with_line_words(
-        item_rows, _content_words(item, category, brands), brands, synonyms
-    )
+        # A value the category's own name says («chorizo» on the chorizo shelf) is what every
+        # product there is, not something a line asks for: it is left out before choosing.
+        unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
+        # The line may name a value that is not ordinary itself («nata para cocinar»): such a
+        # line wants the canonicals whose non-ordinary values are the ones it named, not the
+        # ordinary ones.
+        named = _named_values(item.text, unusual, forms)
+        if canonical_keys:
+            chosen_ids = {
+                canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
+            }
+            if not chosen_ids:
+                chosen_ids = {
+                    canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
+                }
+            if not chosen_ids and named:
+                # A regrouped canonical carries a `regroup:N:i` variant key that no line variant
+                # equals, so its non-ordinary values are the only way the line can ask for it.
+                chosen_ids = _named_choice(unusual, named)
+        elif item.accept == "any":
+            # A general product line ("yogur") accepts every canonical of the category, flavours
+            # and presentations included; explicit variants still narrow it above.
+            chosen_ids = set(groups)
+        else:
+            # A line naming a non-ordinary value takes the canonicals whose non-ordinary values
+            # are exactly the ones it named, and skips the ordinary shelf: it asked for that
+            # value, not for the plain article, and its products are not the minority to leave
+            # out.
+            chosen_ids = _named_choice(unusual, named) if named else set()
+            if not chosen_ids:
+                # Without a requested variant, the plain canonicals are the ordinary products:
+                # one with no variant at all, or only variants that do not really change it. The
+                # written criterion is now the characteristics of the family
+                # (`canonical.ordinary`); the variant key only decides while the family has no
+                # schema, since a regroup key names nothing.
+                chosen_ids = {
+                    canonical_id
+                    for canonical_id, keys in groups.items()
+                    if _plain_canonical(keys, ordinary[canonical_id])
+                }
+                if not _ordinary_shelf(item_rows, chosen_ids):
+                    chosen_ids = set(groups)
+                item_rows = _without_other_equivalences(
+                    [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+                )
+        item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
+        # Variants that do not change the canonical still filter products by name.
+        name_variants = [key for key in requested if not terms[key].canonical]
+        item_rows = _with_variant_names(item_rows, name_variants)
+        # Words beyond the category (and the variants) narrow the canonicals the same way.
+        item_rows = _with_line_words(
+            item_rows, _content_words(item, category, brands), brands, synonyms
+        )
     canonical_id = -(index + 1)
     chosen = _candidates(item_rows, item, brands, None, canonical_id)
     measure = _line_measure(item, category.base_unit, chosen)
@@ -652,11 +727,13 @@ def _product_rows(
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
-                           canon.ordinary, canon.unusual,
+                           canon.ordinary, canon.unusual, canon.facets as canonical_facets,
+                           canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from chain_product cp
                     left join canonical_product canon on canon.id = cp.canonical_id
+                    left join category canon_category on canon_category.id = canon.category_id
                     left join chain_category cc on cc.id = cp.chain_category_id
                     left join flyer_product fp on fp.chain_product_id = cp.id
                     join chain_product_zone cpz
@@ -695,6 +772,7 @@ def _product_rows(
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
+                       m.canonical_facets, m.canonical_leaf,
                        m.zone_id, m.price, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,

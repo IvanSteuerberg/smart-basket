@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import pytest
+
+from smart_basket.navigation.sections import FamilyNav, NavCatalog, NavSection
+from smart_basket.navigation.sections import Rule as NavRule
 from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     CategoryInfo,
+    Item,
     _category_words,
     _is_plain,
     _named_choice,
     _named_values,
     _ordinary_shelf,
+    _view_canonical_ids,
     _with_line_words,
     _without_other_equivalences,
     _without_own_values,
@@ -209,3 +215,79 @@ def test_a_line_without_something_never_picks_the_product_that_has_it():
     )
     kept = _with_line_words(bread, (("sin", "corteza"),), _Brands())
     assert [row["product_id"] for row in kept] == [3]
+
+
+# Navigation views (decision 0035): a family, an optional section and `characteristic:value`
+# pairs, resolved over the facets of the canonicals. Pure rules, no database.
+
+#: Canonicals of a cheese family, as the catalog query gives their view fields.
+CHEESES = [
+    {
+        "canonical_id": 1,
+        "canonical_leaf": "queso_vaca",
+        "canonical_name": "Queso de vaca",
+        "canonical_facets": {"leche": ["vaca"], "presentacion": ["lonchas"]},
+    },
+    {
+        "canonical_id": 2,
+        "canonical_leaf": "queso_oveja",
+        "canonical_name": "Queso de oveja",
+        "canonical_facets": {"leche": ["oveja"], "presentacion": ["lonchas"]},
+    },
+    {
+        "canonical_id": 3,
+        "canonical_leaf": "queso_cabra",
+        "canonical_name": "Queso de cabra",
+        "canonical_facets": {"leche": ["cabra"], "presentacion": ["curado"]},
+    },
+]
+
+NAVIGATION = NavCatalog(
+    families={
+        "quesos": FamilyNav(
+            family="quesos",
+            sections=(
+                NavSection(
+                    key="de_vaca",
+                    name="De vaca",
+                    rule=NavRule(op="values", values=(("leche", frozenset({"vaca"})),)),
+                ),
+            ),
+            facets=(),
+        )
+    }
+)
+
+
+def view(**fields) -> Item:
+    return Item(
+        text="Añadir cualquier queso de vaca en lonchas",
+        category_key="quesos",
+        family="quesos",
+        **fields,
+    )
+
+
+def test_view_values_are_alternatives_within_a_characteristic():
+    chosen = _view_canonical_ids(CHEESES, view(values=("leche:vaca", "leche:cabra")))
+    assert chosen == {1, 3}
+
+
+def test_view_values_are_all_required_across_characteristics():
+    chosen = _view_canonical_ids(CHEESES, view(values=("leche:vaca", "presentacion:lonchas")))
+    assert chosen == {1}
+    assert _view_canonical_ids(CHEESES, view(values=("leche:vaca", "presentacion:curado"))) == set()
+
+
+def test_a_view_without_values_takes_every_canonical_of_the_family():
+    assert _view_canonical_ids(CHEESES, view()) == {1, 2, 3}
+
+
+def test_a_section_rule_narrows_the_view():
+    chosen = _view_canonical_ids(CHEESES, view(nav="de_vaca"), NAVIGATION)
+    assert chosen == {1}
+
+
+def test_an_unknown_section_of_the_family_is_an_error():
+    with pytest.raises(ValueError, match="unknown navigation section"):
+        _view_canonical_ids(CHEESES, view(nav="no-existe"), NAVIGATION)
