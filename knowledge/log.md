@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): cheeses and yoghurts read again by two models over whole canonicals (1,119 values on 832 canonicals), 34 cheese types and other missing values added, and both families regrouped (226 canonicals fewer) with R1–R4 and the 132-line battery unchanged; repeated names now say what tells them apart.
+
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): the author's answers to the night's rule doubts, and an ingestion fix — Iteration 21, local commits on `feat/i21-catalogo-comparable`.
   * A line word that is a form of a characteristic value also finds the products named with the other forms of that value (`load_value_synonyms`, `_with_synonyms`): «trozos» finds «taquitos». «trozos» is now a form of diced cured meat as well. Values that one word of the line names together are alternatives (`_named_values` returns groups). No R1–R4 line is empty any more.
   * The author keeps the night's prudent choices (egg size, organic, labels, sizes, shades and the rest separate), accepts whole milk for a bare «Leche», and chooses option (c) for the silent value: two models say the real value of a product whose name does not say it.
