@@ -1031,12 +1031,18 @@ def _record_web_price_window(
 
     The same offer (same promo and reference price) keeps its row and only moves its end, so
     the original start survives; a different offer ends the previous window the day before the
-    observation instead of deleting it. An offer without an end is stored open.
+    observation instead of deleting it. An offer without an end is stored open; one whose end
+    is already past when it was first read is not stored at all.
     """
     today = observation_time.date()
-    first_day = _flyer_date(product.valid_from) or today
+    announced_from = _flyer_date(product.valid_from)
+    first_day = announced_from or today
     last_day = _flyer_date(product.valid_until)
     if last_day is not None and last_day < first_day:
+        if announced_from is None:
+            # The chain is still listing an offer that already ended: recording it would turn
+            # its stale end date into a week-long offer starting today. It is already over.
+            return
         # An end before the start is the chain's typo: the offer lasts a week, as it always did.
         last_day = first_day + timedelta(days=7)
     if _has_web_window(
@@ -1356,9 +1362,12 @@ def expire_offers(
 
     A shelf price that carried a dated offer (`applied_in_price` with a validity) goes back to
     its regular price from midnight after the offer's last day, closing the offer interval in
-    `price_history`; without a regular price the product leaves the zone, and the chain when
-    no zone sells it. A price that changed since (a later run saw another price) is left as it
-    is, so running it twice changes nothing.
+    `price_history`. A flyer offer without a regular price takes the product off sale in the
+    zone, and the chain when no zone sells it: a flyer product is only sold while its flyer
+    lasts. A web offer without a regular price is left as history, because the next crawl
+    brings the chain's real price and the product is still on the shelf. A price that changed
+    since (a later run saw another price) is left as it is, so running it twice changes
+    nothing.
 
     Only a window the calendar ended expires: one the store closed because a later run saw
     another offer, or saw the same price without the offer, was already dealt with by that run,
@@ -1370,7 +1379,7 @@ def expire_offers(
     with session_scope(database_url) as session:
         rows = session.execute(
             text(
-                "select pt.chain_product_id, pz.zone_id, p.reference_price, "
+                "select pt.chain_product_id, pz.zone_id, p.reference_price, p.source, "
                 "upper(p.valid) as ended, "
                 "pc.price, pc.price_per_unit, pc.last_seen_run "
                 "from promotion p "
@@ -1399,9 +1408,15 @@ def expire_offers(
             ),
             {"today": today, "tz": timezone},
         ).all()
-        for product_id, zone_id, reference, ended, price, ppu, run in rows:
+        for product_id, zone_id, reference, source, ended, price, ppu, run in rows:
             ended_at = datetime.combine(ended, datetime.min.time(), tzinfo=zone)
             if reference is None:
+                if source != "flyer":
+                    # A web window without a reference is only history: the offer in the shelf
+                    # price ended, but the product is still sold at the price last seen, and
+                    # the next crawl brings the chain's real price. Only a flyer product is
+                    # sold just while its flyer lasts, so only that one leaves the zone.
+                    continue
                 session.execute(
                     text(
                         "update chain_product_zone set is_available = false "

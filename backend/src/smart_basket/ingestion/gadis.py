@@ -14,6 +14,7 @@ import json
 import re
 import time
 from collections.abc import Iterator, Mapping
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -32,6 +33,11 @@ from smart_basket.ingestion.offers import multibuy_offer
 
 # A checkout discount names its icon by the fraction off: «0,25» is the «25 % de descuento» badge.
 _FRACTION_OFF_RE = re.compile(r"^0[,.](\d{2})$")
+
+# The icons that name a price reduction already in the shelf price, with the day it ends.
+# Multi-buys («2x1», «2da unidad…») and the fraction badges do not lower the shelf price, and
+# any other icon is unknown, so none of them marks the price as an offer.
+PRICE_REDUCTION_ICONS = frozenset({"TBO ROJO (tienes buen ojo)", "Oportunigadis", "MAXI AHORRO"})
 
 BASE_WEB_URL = "https://www.gadisline.com"
 STORE_API_URL = "https://store.gadisline.com/api/v3/stores/postal-codes/delivery"
@@ -262,6 +268,7 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
 
     slug = raw.get("slug")
     url = f"{BASE_WEB_URL}{slug}" if isinstance(slug, str) and slug.startswith("/") else None
+    reduced_until = _price_reduction_end(raw.get("offers"))
     image_obj = raw.get("image")
     image_url = None
     if isinstance(image_obj, Mapping):
@@ -281,8 +288,36 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
         price=price,
         price_per_unit=ppu,
         image_url=image_url,
+        is_temporary=reduced_until is not None,
+        valid_until=reduced_until,
         offers=gadis_offers(raw.get("offers"), price),
     )
+
+
+def _price_reduction_end(value: object) -> str | None:
+    """The last day of the price reductions a Gadis product carries, or None.
+
+    Those badges («TBO ROJO», «Oportunigadis», «MAXI AHORRO») leave the reduced price in
+    `price` and name their `end_date`; with two of them the offer lasts until the latest end.
+    """
+    if not isinstance(value, list):
+        return None
+    ends: list[str] = []
+    for raw in value:
+        if not isinstance(raw, Mapping) or raw.get("is_offer_coupon") or raw.get("is_gift"):
+            continue
+        icon = raw.get("icon")
+        name = icon.get("name") if isinstance(icon, Mapping) else None
+        if str(name or "").strip() not in PRICE_REDUCTION_ICONS:
+            continue
+        end = raw.get("end_date")
+        if not end:
+            continue
+        try:
+            ends.append(date.fromisoformat(str(end)[:10]).isoformat())
+        except ValueError:
+            continue
+    return max(ends) if ends else None
 
 
 def gadis_offers(value: object, price: Decimal) -> tuple[OfferObservation, ...]:
@@ -290,8 +325,10 @@ def gadis_offers(value: object, price: Decimal) -> tuple[OfferObservation, ...]:
 
     Each offer names its mechanic in its icon («2da unidad al 70%», «2da unidad mitad precio»,
     «2x1») and carries `end_date`. An icon named by a fraction («0,25») is a checkout discount
-    («25 % de descuento»): the shelf price keeps the price from before the offer. The others
-    («TBO ROJO», «MAXI AHORRO», «Oportunigadis») are already in the price, and none needs a card.
+    («25 % de descuento»): the shelf price keeps the price from before the offer. The price
+    reductions of `PRICE_REDUCTION_ICONS` («TBO ROJO», «MAXI AHORRO», «Oportunigadis») are
+    already in the price, so they are not an offer apart: the product marks its price as one
+    until their end (see `_price_reduction_end`). None of them needs a card.
     """
     if not isinstance(value, list):
         return ()

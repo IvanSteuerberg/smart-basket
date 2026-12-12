@@ -337,6 +337,7 @@ def test_a_club_dia_price_is_kept_apart_from_the_price_everyone_pays():
     (product,) = parse_dia_products(payload, category_code="congelados")
 
     assert (product.price, product.price_per_unit) == (D("5.24"), D("8.0615"))
+    assert product.regular_price is None
     (offer,) = product.offers
     assert (offer.kind, offer.promo_price, offer.requires_loyalty, offer.label) == (
         "loyalty_price",
@@ -346,20 +347,45 @@ def test_a_club_dia_price_is_kept_apart_from_the_price_everyone_pays():
     )
 
 
-def test_an_offer_already_in_the_price_adds_nothing():
+def test_a_promo_price_keeps_the_struck_through_price_as_its_regular_one():
     payload = _plp_item(
         {
-            "price": 6.49,
-            "strikethrough_price": 7.99,
-            "is_club_price": False,
+            "discount_percentage": 10,
             "is_promo_price": True,
+            "is_club_price": False,
+            "price": 2.99,
+            "strikethrough_price": 3.35,
         },
-        {"description": "Ahora a 6,49 €"},
+        {"description": "Ahora a 2,99 €"},
     )
 
     (product,) = parse_dia_products(payload, category_code="congelados")
 
-    assert (product.price, product.offers) == (D("6.49"), ())
+    assert (product.price, product.regular_price, product.offers) == (D("2.99"), D("3.35"), ())
+
+
+@pytest.mark.parametrize("strikethrough", [2.99, 2.50, None])
+def test_a_promo_price_without_a_higher_struck_through_price_has_no_regular_one(strikethrough):
+    prices = {"is_promo_price": True, "is_club_price": False, "price": 2.99}
+    if strikethrough is not None:
+        prices["strikethrough_price"] = strikethrough
+
+    (product,) = parse_dia_products(_plp_item(prices), category_code="congelados")
+
+    assert (product.price, product.regular_price) == (D("2.99"), None)
+
+
+def test_a_product_that_is_not_on_offer_has_no_regular_price():
+    prices = {
+        "price": 1.15,
+        "strikethrough_price": 1.15,
+        "is_club_price": False,
+        "is_promo_price": False,
+    }
+
+    (product,) = parse_dia_products(_plp_item(prices), category_code="bebidas")
+
+    assert (product.price, product.regular_price, product.offers) == (D("1.15"), None, ())
 
 
 @pytest.mark.parametrize(
