@@ -66,6 +66,30 @@ export const exactOnlyLine = (text: string) =>
 export const CATALOG_BY_PRODUCT = "Por producto";
 export const CATALOG_BY_CHAIN = "Por supermercado";
 
+// Navigation by families and sections (decision 0035)
+export const FAMILIES_TITLE = "Familias";
+export const FAMILY_ALL_SECTIONS = "Todo";
+export const FAMILY_BRANDS = "Marcas";
+export const FAMILY_OTHER_FILTERS = "Más filtros";
+export const FAMILY_SEE_MORE = "Ver más";
+export const FAMILY_SEE_LESS = "Ver menos";
+export const FAMILY_SEE_MORE_VALUES = "Ver más valores de";
+export const FAMILY_LOADING = "Cargando…";
+export const FAMILY_RETRY = "Reintentar";
+export const FAMILY_EMPTY = "No hay productos con estos filtros.";
+export const FAMILY_CLEAR_FILTERS = "Quitar filtros";
+export const FAMILY_ACTIVE_FILTERS = "Filtros activos";
+export const FAMILY_CLEAR_ALL = "Quitar todo";
+export const FAMILY_MORE = "Ver más";
+export const FAMILY_SEARCH = (family: string) => `Buscar en ${family}`;
+export const FAMILY_BREADCRUMB = "Catálogo";
+export const FAMILY_BREADCRUMB_LABEL = "Migas de pan";
+export const FAMILY_SECTIONS_LABEL = "Secciones de la familia";
+export const FAMILY_COUNT = (count: number) =>
+  `${new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(count)} ${
+    count === 1 ? "producto" : "productos"
+  }`;
+
 export const CART_SAVE = "Guardar lista";
 export const CART_CALCULATE = "Calcular cesta";
 export const CART_TITLE = "Tu cesta";

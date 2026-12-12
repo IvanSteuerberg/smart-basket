@@ -1,0 +1,773 @@
+import { useEffect, useState } from "react";
+import {
+  describeError,
+  getCanonicals,
+  getFamilyNav,
+  type ActiveChain,
+  type BrandCount,
+  type CanonicalCard as CanonicalCardData,
+  type CatalogSection,
+  type Facet,
+  type FamilyNav,
+  type NavSection,
+  type TravelMode,
+} from "../api";
+import { PAGE_SIZE, filterQuery } from "../catalogQuery";
+import type { UnifiedLine } from "../listStore";
+import {
+  catalogHash,
+  replaceHash,
+  type CatalogFilters as Filters,
+  type CatalogView,
+} from "../router";
+import type { StoredOrigin } from "../storage";
+import {
+  CANONICAL_SORT_OPTIONS,
+  FAMILY_ACTIVE_FILTERS,
+  FAMILY_ALL_SECTIONS,
+  FAMILY_BRANDS,
+  FAMILY_BREADCRUMB,
+  FAMILY_BREADCRUMB_LABEL,
+  FAMILY_CLEAR_ALL,
+  FAMILY_CLEAR_FILTERS,
+  FAMILY_COUNT,
+  FAMILY_EMPTY,
+  FAMILY_LOADING,
+  FAMILY_MORE,
+  FAMILY_OTHER_FILTERS,
+  FAMILY_RETRY,
+  FAMILY_SEARCH,
+  FAMILY_SECTIONS_LABEL,
+  FAMILY_SEE_LESS,
+  FAMILY_SEE_MORE,
+} from "../texts";
+import { CanonicalCard } from "./CanonicalCard";
+import {
+  activeFilterChips,
+  CatalogFilters,
+  clearedFilters,
+  type FilterPatch,
+} from "./CatalogFilters";
+import { ProductImage } from "./ProductImage";
+import { changeLineQuantity, findCanonicalLine, lineQuantity } from "./ProductCard";
+
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
+const SKELETON =
+  "animate-pulse rounded-xl bg-[var(--surface-elevated)] motion-reduce:animate-none";
+const CHIP =
+  "inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 " +
+  "text-[0.9375rem] font-semibold " +
+  FOCUS;
+const CHIP_ON =
+  "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-primary)]";
+const CHIP_OFF =
+  "border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] " +
+  "hover:border-[var(--accent-primary)]";
+const LINK = `min-h-11 inline-flex items-center rounded-xl px-1 text-[0.8125rem] font-semibold text-[var(--accent-primary)] underline ${FOCUS}`;
+const SECONDARY =
+  "inline-flex min-h-11 items-center rounded-xl border border-[var(--border-subtle)] " +
+  "bg-[var(--surface-card)] px-4 text-[0.9375rem] font-semibold text-[var(--accent-primary)] " +
+  "hover:border-[var(--accent-primary)] " +
+  FOCUS;
+
+/** Values shown before «Ver más» in a row of chips. */
+export const VISIBLE_VALUES = 12;
+/** Keystrokes pause before the search inside the family is written to the URL. */
+export const SEARCH_DELAY_MS = 300;
+
+export interface FamilyPageProps {
+  section: string | null;
+  family: string;
+  /** Open navigation section of the family; null shows all of them. */
+  nav: string | null;
+  /** Facet values in force, each one "característica:valor". */
+  values: string[];
+  /** Search inside the family, from the `q` of the URL. */
+  query: string;
+  view: CatalogView;
+  filters: Filters;
+  sections: CatalogSection[];
+  activeChains: ActiveChain[];
+  origin: StoredOrigin | null;
+  mode: TravelMode;
+  lines: UnifiedLine[];
+  onAddCanonical: (card: CanonicalCardData) => void;
+  onUpdateLineQuantity: (id: string, quantity: string) => void;
+  onRemoveLine: (id: string) => void;
+}
+
+/** Everything the URLs of a family screen are built from. */
+export interface FamilyLocation {
+  section: string | null;
+  family: string;
+  nav: string | null;
+  values: string[];
+  view: CatalogView;
+  filters: Filters;
+}
+
+function locationHash(
+  location: FamilyLocation,
+  filters: Filters,
+  nav: string | null,
+  values: string[],
+): string {
+  return catalogHash(
+    location.section,
+    location.view,
+    { ...filters, page: 1 },
+    { family: location.family, nav, values },
+  );
+}
+
+/** «Todo» or any section of the family strip. */
+export function sectionHash(location: FamilyLocation, nav: string | null): string {
+  return locationHash(location, location.filters, nav, location.values);
+}
+
+/** A tap on a value: it enters the filters in force, or leaves them. */
+export function valueHash(location: FamilyLocation, value: string): string {
+  return locationHash(
+    location,
+    location.filters,
+    location.nav,
+    toggleValue(location.values, value),
+  );
+}
+
+/** A tap on a brand: it replaces the brand filter, or clears it when it was the same one. */
+export function brandHash(location: FamilyLocation, brand: string): string {
+  const current = location.filters.brand.trim();
+  const filters = { ...location.filters, brand: current === brand ? "" : brand };
+  return locationHash(location, filters, location.nav, location.values);
+}
+
+/** A change in the filters shared by every catalog screen (sorting, chains, diet…). */
+export function filtersHash(location: FamilyLocation, patch: FilterPatch): string {
+  return locationHash(location, { ...location.filters, ...patch }, location.nav, location.values);
+}
+
+/** The search inside the family; the caller waits for the typing to pause. */
+export function searchHash(location: FamilyLocation, query: string): string {
+  return locationHash(location, { ...location.filters, q: query }, location.nav, location.values);
+}
+
+/** «Quitar todo»: no values and no filters, keeping the search and the sorting. */
+export function clearedFamilyHash(location: FamilyLocation): string {
+  return locationHash(location, clearedFilters(location.filters), location.nav, []);
+}
+
+/** A value of the URL, "característica:valor", split in its two halves. */
+export function splitValue(value: string): { key: string; value: string } {
+  const at = value.indexOf(":");
+  if (at < 0) return { key: value, value };
+  return { key: value.slice(0, at), value: value.slice(at + 1) };
+}
+
+/** Adds a value, or takes it out when it was already in force. */
+export function toggleValue(values: string[], value: string): string[] {
+  return values.includes(value)
+    ? values.filter((candidate) => candidate !== value)
+    : [...values, value];
+}
+
+export interface ValueChip {
+  /** "característica:valor", as it travels in the URL. */
+  key: string;
+  label: string;
+}
+
+/** The values in force, labelled with the facet and the value they name. */
+export function activeValueChips(facets: Facet[], values: string[]): ValueChip[] {
+  return values.map((value) => {
+    const parts = splitValue(value);
+    const facet = facets.find((candidate) => candidate.key === parts.key);
+    const label = facet?.values.find((candidate) => candidate.key === parts.value)?.label;
+    return {
+      key: value,
+      label: facet === undefined || label === undefined ? value : `${facet.label}: ${label}`,
+    };
+  });
+}
+
+interface Chip {
+  key: string;
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}
+
+function chipClass(active: boolean): string {
+  return `${CHIP} ${active ? CHIP_ON : CHIP_OFF}`;
+}
+
+/** One row of one-tap chips: scrolls on a phone and is cut after `VISIBLE_VALUES`. */
+function ChipRow({ label, chips }: { label: string; chips: Chip[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (chips.length === 0) return null;
+  const visible = expanded ? chips : chips.slice(0, VISIBLE_VALUES);
+  return (
+    <div className="min-w-0">
+      <p className="text-[0.8125rem] font-semibold text-[var(--ink-secondary)]">{label}</p>
+      <div role="group" aria-label={label} className="mt-1 flex gap-2 overflow-x-auto pb-1">
+        {visible.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            aria-pressed={chip.active}
+            onClick={chip.onClick}
+            className={chipClass(chip.active)}
+          >
+            <span>{chip.label}</span>
+            {chip.count !== undefined && (
+              <span className="tabular-nums text-[0.8125rem] opacity-80">({chip.count})</span>
+            )}
+            {chip.active && <span aria-hidden="true">✕</span>}
+          </button>
+        ))}
+        {chips.length > VISIBLE_VALUES && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className={SECONDARY + " shrink-0"}
+          >
+            {expanded ? FAMILY_SEE_LESS : FAMILY_SEE_MORE}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface FamilyViewProps {
+  section: string | null;
+  family: string;
+  /** Name of the family, once the server has said it. */
+  name: string;
+  sectionName: string | null;
+  nav: string | null;
+  values: string[];
+  query: string;
+  view: CatalogView;
+  filters: Filters;
+  activeChains: ActiveChain[];
+  hasOrigin: boolean;
+  lines: UnifiedLine[];
+  sections: NavSection[];
+  /** Canonicals of the whole family, for the «Todo» of the strip. */
+  familyCount: number;
+  total: number;
+  facets: Facet[];
+  brands: BrandCount[];
+  cards: CanonicalCardData[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  navError: string | null;
+  onToggleValue: (value: string) => void;
+  onToggleBrand: (brand: string) => void;
+  onFiltersChange: (patch: FilterPatch) => void;
+  onSearch: (query: string) => void;
+  onClearAll: () => void;
+  onRetry: () => void;
+  onLoadMore: () => void;
+  onAddCanonical: (card: CanonicalCardData) => void;
+  onUpdateLineQuantity: (id: string, quantity: string) => void;
+  onRemoveLine: (id: string) => void;
+}
+
+/** The family screen, mobile first: strip of sections, chips, search and cards. */
+export function FamilyView({
+  section,
+  family,
+  name,
+  sectionName,
+  nav,
+  values,
+  query,
+  view,
+  filters,
+  activeChains,
+  hasOrigin,
+  lines,
+  sections,
+  familyCount,
+  total,
+  facets,
+  brands,
+  cards,
+  loading,
+  loadingMore,
+  error,
+  navError,
+  onToggleValue,
+  onToggleBrand,
+  onFiltersChange,
+  onSearch,
+  onClearAll,
+  onRetry,
+  onLoadMore,
+  onAddCanonical,
+  onUpdateLineQuantity,
+  onRemoveLine,
+}: FamilyViewProps) {
+  const location: FamilyLocation = { section, family, nav, values, view, filters };
+  const [search, setSearch] = useState(query);
+  // The URL is the source of truth: follow it when a chip, a section or «Quitar todo» changes it.
+  useEffect(() => setSearch(query), [query]);
+  useEffect(() => {
+    if (search.trim() === query.trim()) return;
+    const timer = window.setTimeout(() => onSearch(search.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, query, onSearch]);
+
+  const picks = facets.filter((facet) => facet.kind === "pick");
+  const flags = facets.filter((facet) => facet.kind === "flag");
+
+  const valueChips = (facet: Facet): Chip[] =>
+    facet.values.map((value) => {
+      const key = `${facet.key}:${value.key}`;
+      return {
+        key,
+        label: value.label,
+        count: value.count,
+        active: values.includes(key),
+        onClick: () => onToggleValue(key),
+      };
+    });
+
+  const flagChips: Chip[] = flags.flatMap((facet) =>
+    facet.values.map((value) => {
+      const key = `${facet.key}:${value.key}`;
+      return {
+        key,
+        label: facet.label,
+        count: value.count,
+        active: values.includes(key),
+        onClick: () => onToggleValue(key),
+      };
+    }),
+  );
+
+  const brandChips: Chip[] = brands.map((brand) => ({
+    key: brand.name,
+    label: brand.name,
+    count: brand.count,
+    active: filters.brand.trim() === brand.name,
+    onClick: () => onToggleBrand(brand.name),
+  }));
+
+  const removals: { key: string; label: string; remove: () => void }[] = [
+    ...activeValueChips(facets, values).map((chip) => ({
+      key: `value-${chip.key}`,
+      label: chip.label,
+      remove: () => onToggleValue(chip.key),
+    })),
+    ...activeFilterChips(filters, [], activeChains).map((chip) => ({
+      key: chip.key,
+      label: chip.label,
+      remove: () => onFiltersChange(chip.patch),
+    })),
+  ];
+
+  const empty = !loading && error === null && cards.length === 0;
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <nav aria-label={FAMILY_BREADCRUMB_LABEL} className="mb-2">
+        <ol className="flex flex-wrap items-center gap-1 text-[0.8125rem] text-[var(--ink-secondary)]">
+          <li>
+            <a href={catalogHash(null, view)} className={LINK}>
+              {FAMILY_BREADCRUMB}
+            </a>
+          </li>
+          {section !== null && (
+            <>
+              <li aria-hidden="true">›</li>
+              <li>
+                <a href={catalogHash(section, view)} className={LINK}>
+                  {sectionName ?? section}
+                </a>
+              </li>
+            </>
+          )}
+          <li aria-hidden="true">›</li>
+          <li>
+            <span aria-current="page" className="font-semibold text-[var(--ink-primary)]">
+              {name}
+            </span>
+          </li>
+        </ol>
+      </nav>
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[1.375rem] font-extrabold text-[var(--ink-primary)]">{name}</h1>
+          <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
+            {loading ? FAMILY_LOADING : FAMILY_COUNT(total)}
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-[0.9375rem] text-[var(--ink-secondary)]">
+          <span>Ordenar por</span>
+          <select
+            value={filters.sort}
+            onChange={(event) => onFiltersChange({ sort: event.target.value as Filters["sort"] })}
+            className={`min-h-11 w-auto min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[0.9375rem] text-[var(--ink-primary)] ${FOCUS}`}
+          >
+            {CANONICAL_SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {navError && (
+        <p role="alert" className="mt-3 text-[0.9375rem] font-semibold text-[var(--danger-fg)]">
+          {navError}
+        </p>
+      )}
+
+      {sections.length > 0 && (
+        <nav aria-label={FAMILY_SECTIONS_LABEL} className="mt-3 min-w-0">
+          <div className="flex gap-2 overflow-x-auto pb-2">
+            <a
+              href={sectionHash(location, null)}
+              aria-current={nav === null ? "true" : undefined}
+              className={chipClass(nav === null)}
+            >
+              <span>{FAMILY_ALL_SECTIONS}</span>
+              <span className="tabular-nums text-[0.8125rem] opacity-80">({familyCount})</span>
+            </a>
+            {sections.map((candidate) => (
+              <a
+                key={candidate.key}
+                href={sectionHash(location, candidate.key)}
+                aria-current={nav === candidate.key ? "true" : undefined}
+                className={chipClass(nav === candidate.key)}
+              >
+                <ProductImage
+                  src={candidate.image_url}
+                  alt=""
+                  className="h-8 w-8 shrink-0 rounded-lg"
+                />
+                <span>{candidate.name}</span>
+                <span className="tabular-nums text-[0.8125rem] opacity-80">
+                  ({candidate.count})
+                </span>
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      <div className="mt-3">
+        <label htmlFor="family-search" className="sr-only">
+          {FAMILY_SEARCH(name)}
+        </label>
+        <input
+          id="family-search"
+          type="search"
+          value={search}
+          placeholder={FAMILY_SEARCH(name)}
+          autoComplete="off"
+          enterKeyHint="search"
+          onChange={(event) => setSearch(event.target.value)}
+          className={`min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[0.9375rem] text-[var(--ink-primary)] placeholder:text-[var(--ink-secondary)] ${FOCUS}`}
+        />
+      </div>
+
+      <div className="mt-4 lg:flex lg:gap-6">
+        <div className="min-w-0 lg:w-64 lg:shrink-0">
+          <CatalogFilters
+            section={section}
+            filters={filters}
+            categories={[]}
+            chains={activeChains}
+            hasOrigin={hasOrigin}
+            showSubcategory={false}
+            onChange={onFiltersChange}
+            onClear={onClearAll}
+          />
+        </div>
+
+        <div className="mt-4 min-w-0 flex-1 lg:mt-0">
+          <div className="flex flex-col gap-3">
+            {picks.map((facet) => (
+              <ChipRow key={facet.key} label={facet.label} chips={valueChips(facet)} />
+            ))}
+            {flagChips.length > 0 && <ChipRow label={FAMILY_OTHER_FILTERS} chips={flagChips} />}
+            {brandChips.length > 0 && <ChipRow label={FAMILY_BRANDS} chips={brandChips} />}
+          </div>
+
+          {removals.length > 0 && (
+            <ul
+              aria-label={FAMILY_ACTIVE_FILTERS}
+              className="mt-3 flex flex-wrap items-center gap-2"
+            >
+              {removals.map((chip) => (
+                <li key={chip.key}>
+                  <button
+                    type="button"
+                    onClick={chip.remove}
+                    aria-label={`Quitar filtro: ${chip.label}`}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent-soft)] px-3 text-[0.9375rem] font-semibold text-[var(--accent-primary)] ${FOCUS}`}
+                  >
+                    <span className="min-w-0 truncate">{chip.label}</span>
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button type="button" onClick={onClearAll} className={LINK}>
+                  {FAMILY_CLEAR_ALL}
+                </button>
+              </li>
+            </ul>
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-4 flex flex-col items-start gap-3 rounded-2xl border border-[var(--danger-fg)] bg-[var(--danger-bg)] p-4 text-[var(--danger-fg)]"
+            >
+              <p className="text-[0.9375rem] font-semibold">{error}</p>
+              <button type="button" onClick={onRetry} className={SECONDARY}>
+                {FAMILY_RETRY}
+              </button>
+            </div>
+          )}
+
+          {empty && (
+            <div className="mt-6 flex flex-col items-start gap-3">
+              <p className="text-[0.9375rem] text-[var(--ink-secondary)]">{FAMILY_EMPTY}</p>
+              <button type="button" onClick={onClearAll} className={SECONDARY}>
+                {FAMILY_CLEAR_FILTERS}
+              </button>
+            </div>
+          )}
+
+          {loading && cards.length === 0 ? (
+            <div
+              data-testid="family-skeleton"
+              aria-busy="true"
+              aria-label={FAMILY_LOADING}
+              className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"
+            >
+              {Array.from({ length: 8 }, (_, index) => (
+                <div key={index} className={SKELETON + " h-64"} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              {cards.map((card) => (
+                <CanonicalCard
+                  key={card.id}
+                  card={card}
+                  onAdd={onAddCanonical}
+                  quantityInList={lineQuantity(findCanonicalLine(lines, card.category_key))}
+                  onQuantityChange={(target, quantity) => {
+                    const line = findCanonicalLine(lines, target.category_key);
+                    if (line) changeLineQuantity(line, quantity, onUpdateLineQuantity, onRemoveLine);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {cards.length > 0 && cards.length < total && (
+            <div className="mt-6 flex justify-center">
+              <button
+                type="button"
+                onClick={onLoadMore}
+                disabled={loadingMore}
+                className={SECONDARY}
+              >
+                {loadingMore ? FAMILY_LOADING : FAMILY_MORE}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A family of the catalog: loads its navigation and its canonicals and hands both to the view.
+ * Every tap rewrites the URL, which is the single source of truth of the screen.
+ */
+export function FamilyPage({
+  section,
+  family,
+  nav: navKey,
+  values,
+  query,
+  view,
+  filters,
+  sections,
+  activeChains,
+  origin,
+  mode,
+  lines,
+  onAddCanonical,
+  onUpdateLineQuantity,
+  onRemoveLine,
+}: FamilyPageProps) {
+  const [nav, setNav] = useState<FamilyNav | null>(null);
+  const [navError, setNavError] = useState<string | null>(null);
+  const [cards, setCards] = useState<CanonicalCardData[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The filters come from the last answer of the listing and, until it arrives, from the family.
+  const [listingFacets, setListingFacets] = useState<Facet[] | null>(null);
+  const [listingBrands, setListingBrands] = useState<BrandCount[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const trimmedQuery = query.trim();
+  const apiFilters = filterQuery(filters, origin, mode);
+  const requestKey = JSON.stringify([
+    section,
+    family,
+    navKey,
+    values,
+    trimmedQuery,
+    filters.sort,
+    apiFilters,
+    attempt,
+  ]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setNavError(null);
+    getFamilyNav(family, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setNav(result);
+      })
+      .catch((cause: unknown) => {
+        // Without the sections the family still lists, searches and filters.
+        if (!controller.signal.aborted) setNavError(describeError(cause));
+      });
+    return () => controller.abort();
+  }, [family, attempt]);
+
+  // Another family starts its filters from scratch: the previous ones say nothing of it.
+  useEffect(() => {
+    setListingFacets(null);
+    setListingBrands(null);
+  }, [family]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    getCanonicals(
+      {
+        section,
+        family,
+        nav: navKey,
+        values,
+        q: trimmedQuery,
+        sort: filters.sort,
+        size: PAGE_SIZE,
+        page: 1,
+        ...apiFilters,
+      },
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setCards(result.items);
+        setTotal(result.total);
+        setPage(result.page);
+        if (result.facets !== undefined) setListingFacets(result.facets);
+        if (result.brands !== undefined) setListingBrands(result.brands);
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(describeError(cause));
+        setCards([]);
+        setTotal(0);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+    // `requestKey` stands for every request input, so the effect runs once per real change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const location: FamilyLocation = { section, family, nav: navKey, values, view, filters };
+
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const result = await getCanonicals({
+        section,
+        family,
+        nav: navKey,
+        values,
+        q: trimmedQuery,
+        sort: filters.sort,
+        size: PAGE_SIZE,
+        page: page + 1,
+        ...apiFilters,
+      });
+      setCards((current) => [...current, ...result.items]);
+      setTotal(result.total);
+      setPage(result.page);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <FamilyView
+      section={section}
+      family={family}
+      name={nav?.name ?? family}
+      sectionName={
+        nav?.section_name ?? sections.find((candidate) => candidate.key === section)?.name ?? null
+      }
+      nav={navKey}
+      values={values}
+      query={query}
+      view={view}
+      filters={filters}
+      activeChains={activeChains}
+      hasOrigin={origin !== null}
+      lines={lines}
+      sections={nav?.sections ?? []}
+      familyCount={nav?.count ?? total}
+      total={total}
+      facets={listingFacets ?? nav?.facets ?? []}
+      brands={listingBrands ?? []}
+      cards={cards}
+      loading={loading}
+      loadingMore={loadingMore}
+      error={error}
+      navError={navError}
+      onToggleValue={(value) => replaceHash(valueHash(location, value))}
+      onToggleBrand={(brand) => replaceHash(brandHash(location, brand))}
+      onFiltersChange={(patch) => replaceHash(filtersHash(location, patch))}
+      onSearch={(text) => replaceHash(searchHash(location, text))}
+      onClearAll={() => replaceHash(clearedFamilyHash(location))}
+      onRetry={() => setAttempt((current) => current + 1)}
+      onLoadMore={() => {
+        void loadMore();
+      }}
+      onAddCanonical={onAddCanonical}
+      onUpdateLineQuantity={onUpdateLineQuantity}
+      onRemoveLine={onRemoveLine}
+    />
+  );
+}

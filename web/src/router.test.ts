@@ -8,12 +8,22 @@ import {
   productHash,
 } from "./router";
 
-function catalogRoute(section: string | null, view: "product" | "super", filters = {}) {
+function catalogRoute(
+  section: string | null,
+  view: "product" | "super",
+  filters = {},
+  nav: { family?: string | null; nav?: string | null; values?: string[] } = {},
+) {
+  const merged = { ...DEFAULT_CATALOG_FILTERS, ...filters };
   return {
     name: "catalog",
     section,
+    family: nav.family ?? null,
+    nav: nav.nav ?? null,
+    values: nav.values ?? [],
+    q: merged.q,
     view,
-    filters: { ...DEFAULT_CATALOG_FILTERS, ...filters },
+    filters: merged,
   };
 }
 
@@ -70,6 +80,35 @@ describe("parseRoute", () => {
     expect(route).toEqual(catalogRoute(null, "product"));
   });
 
+  it("parses a family and its navigation section", () => {
+    expect(parseRoute("#/catalogo/lacteos/quesos")).toEqual(
+      catalogRoute("lacteos", "product", {}, { family: "quesos" }),
+    );
+    expect(parseRoute("#/catalogo/lacteos/quesos/curados")).toEqual(
+      catalogRoute("lacteos", "product", {}, { family: "quesos", nav: "curados" }),
+    );
+  });
+
+  it("reads the repeated values and the search of a family", () => {
+    expect(
+      parseRoute(
+        "#/catalogo/lacteos/quesos/curados?v=tipo:curado&v=leche:vaca&q=manchego" +
+          "&cadena=lidl&marca=Entrepinares&orden=price&pag=2",
+      ),
+    ).toEqual(
+      catalogRoute(
+        "lacteos",
+        "product",
+        { q: "manchego", chains: ["lidl"], brand: "Entrepinares", sort: "price", page: 2 },
+        {
+          family: "quesos",
+          nav: "curados",
+          values: ["tipo:curado", "leche:vaca"],
+        },
+      ),
+    );
+  });
+
   it("parses a canonical product id", () => {
     expect(parseRoute("#/generico/12")).toEqual({ name: "canonical", id: 12 });
   });
@@ -95,7 +134,7 @@ describe("parseRoute", () => {
     expect(parseRoute("#/producto/abc")).toEqual({ name: "home" });
     expect(parseRoute("#/generico/abc")).toEqual({ name: "home" });
     expect(parseRoute("#/producto/1/extra")).toEqual({ name: "home" });
-    expect(parseRoute("#/catalogo/lacteos/extra")).toEqual({ name: "home" });
+    expect(parseRoute("#/catalogo/lacteos/quesos/curados/extra")).toEqual({ name: "home" });
     expect(parseRoute("#/cesta/extra")).toEqual({ name: "home" });
   });
 });
@@ -127,6 +166,49 @@ describe("route hashes", () => {
 
   it("round-trips the supermarket view", () => {
     expect(parseRoute(catalogHash("lacteos", "super"))).toEqual(catalogRoute("lacteos", "super"));
+  });
+
+  it("builds the family route as path segments and the values as v", () => {
+    expect(catalogHash("lacteos", "product", {}, { family: "quesos" })).toBe(
+      "#/catalogo/lacteos/quesos",
+    );
+    expect(catalogHash("lacteos", "product", {}, { family: "quesos", nav: "curados" })).toBe(
+      "#/catalogo/lacteos/quesos/curados",
+    );
+    expect(
+      catalogHash(
+        "lacteos",
+        "product",
+        { brand: "Entrepinares", onPromo: true, page: 2 },
+        { family: "quesos", nav: "curados", values: ["tipo:curado", "leche:vaca"] },
+      ),
+    ).toBe(
+      "#/catalogo/lacteos/quesos/curados?v=tipo%3Acurado&v=leche%3Avaca&marca=Entrepinares&oferta=1&pag=2",
+    );
+  });
+
+  it("ignores a navigation section without a family", () => {
+    expect(catalogHash("lacteos", "product", {}, { nav: "curados" })).toBe("#/catalogo/lacteos");
+  });
+
+  it("round-trips a family with its open section, values, search and filters", () => {
+    const filters = {
+      q: "manchego",
+      chains: ["dia", "lidl"],
+      brand: "Entrepinares",
+      privateLabel: true,
+      dietary: ["sin_gluten"],
+      onPromo: true,
+      minPrice: 1,
+      maxPrice: 9,
+      near: true,
+      sort: "popular" as const,
+      page: 2,
+    };
+    const nav = { family: "quesos", nav: "curados", values: ["tipo:curado", "leche:vaca"] };
+    expect(parseRoute(catalogHash("lacteos", "super", filters, nav))).toEqual(
+      catalogRoute("lacteos", "super", filters, nav),
+    );
   });
 
   it("round-trips every filter", () => {

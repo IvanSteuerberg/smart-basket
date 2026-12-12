@@ -137,6 +137,15 @@ describe("catalog URL", () => {
       sort: "popular" as const,
     };
     const route = parseRoute(catalogHash("lacteos", "super", filters));
-    expect(route).toEqual({ name: "catalog", section: "lacteos", view: "super", filters });
+    expect(route).toEqual({
+      name: "catalog",
+      section: "lacteos",
+      family: null,
+      nav: null,
+      values: [],
+      q: "",
+      view: "super",
+      filters,
+    });
   });
 });

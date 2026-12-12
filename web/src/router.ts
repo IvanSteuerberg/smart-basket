@@ -41,9 +41,29 @@ export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
 
 const CANONICAL_SORTS: CanonicalSort[] = ["relevance", "popular", "unit_price", "price", "name"];
 
+/** Where a family route sits inside the catalog: the family, its open section and its values. */
+export interface CatalogNav {
+  /** Family key (level-2 category); null on the plain catalog. */
+  family?: string | null;
+  /** Open navigation section of the family, a path segment. */
+  nav?: string | null;
+  /** Facet values in force, each one "característica:valor". */
+  values?: string[];
+}
+
 export type Route =
   | { name: "home" }
-  | { name: "catalog"; section: string | null; view: CatalogView; filters: CatalogFilters }
+  | {
+      name: "catalog";
+      section: string | null;
+      family: string | null;
+      nav: string | null;
+      values: string[];
+      /** Search inside the family; the filters carry it too, since both read the same `q`. */
+      q: string;
+      view: CatalogView;
+      filters: CatalogFilters;
+    }
   | { name: "canonical"; id: number }
   | { name: "product"; id: number }
   | { name: "list" }
@@ -54,17 +74,27 @@ export const CATALOG_HASH = "#/catalogo";
 export const LIST_HASH = "#/lista";
 export const BASKET_HASH = "#/cesta";
 
-/** Only the filters that differ from the defaults are written, so plain URLs stay clean. */
+/**
+ * URL of the catalog, of a family or of one of its navigation sections. Only the filters that
+ * differ from the defaults are written, so plain URLs stay clean.
+ */
 export function catalogHash(
   section: string | null,
   view: CatalogView = "product",
   filters: Partial<CatalogFilters> = {},
+  nav: CatalogNav = {},
 ): string {
   const base = section === null ? CATALOG_HASH : `${CATALOG_HASH}/${encodeURIComponent(section)}`;
+  const family = nav.family ?? null;
+  const navSection = family === null ? null : (nav.nav ?? null);
+  let path = base;
+  if (family !== null) path += `/${encodeURIComponent(family)}`;
+  if (navSection !== null) path += `/${encodeURIComponent(navSection)}`;
   const f = { ...DEFAULT_CATALOG_FILTERS, ...filters };
   const params = new URLSearchParams();
   if (view === "super") params.set("vista", "super");
   if (f.q.trim() !== "") params.set("q", f.q.trim());
+  for (const value of nav.values ?? []) params.append("v", value);
   if (f.sub) params.set("sub", f.sub);
   if (f.chains.length > 0) params.set("cadena", f.chains.join(","));
   if (f.brand.trim() !== "") params.set("marca", f.brand.trim());
@@ -77,7 +107,7 @@ export function catalogHash(
   if (f.sort !== DEFAULT_CATALOG_FILTERS.sort) params.set("orden", f.sort);
   if (f.page > 1) params.set("pag", String(f.page));
   const query = params.toString();
-  return query === "" ? base : `${base}?${query}`;
+  return query === "" ? path : `${path}?${query}`;
 }
 
 export function canonicalHash(id: number): string {
@@ -136,10 +166,21 @@ export function parseRoute(hash: string): Route {
   const parts = clean.split("/").filter((part) => part !== "").map(decode);
 
   if (parts.length === 0) return { name: "home" };
-  if (parts[0] === "catalogo" && parts.length <= 2) {
+  // #/catalogo[/<sección>[/<familia>[/<sección de la familia>]]]
+  if (parts[0] === "catalogo" && parts.length <= 4) {
     const params = new URLSearchParams(query);
     const view: CatalogView = params.get("vista") === "super" ? "super" : "product";
-    return { name: "catalog", section: parts[1] ?? null, view, filters: parseFilters(params) };
+    const filters = parseFilters(params);
+    return {
+      name: "catalog",
+      section: parts[1] ?? null,
+      family: parts[2] ?? null,
+      nav: parts[3] ?? null,
+      values: params.getAll("v").filter((value) => value.trim() !== ""),
+      q: filters.q,
+      view,
+      filters,
+    };
   }
   if (parts[0] === "generico" && parts.length === 2 && /^\d+$/.test(parts[1])) {
     return { name: "canonical", id: Number(parts[1]) };
