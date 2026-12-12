@@ -7,15 +7,21 @@ import type {
   NavSection,
 } from "../api";
 import { getCanonicals, getFamilyNav } from "../api";
+import { filterQuery } from "../catalogQuery";
 import { DEFAULT_CATALOG_FILTERS, parseRoute } from "../router";
 import {
   activeValueChips,
   addView,
+  ADDED_MS,
   AddViewButton,
   brandHash,
   clearedFamilyHash,
+  familyListingQuery,
+  familySectionHash,
   FamilyPage,
   FamilyView,
+  FilterGroups,
+  filterGroupClass,
   filtersHash,
   searchHash,
   sectionHash,
@@ -27,6 +33,7 @@ import {
   type FamilyLocation,
   type FamilyPageProps,
   type FamilyViewProps,
+  type FilterGroup,
 } from "./FamilyPage";
 
 // No test touches the network: the API is simulated, as in the other catalog tests.
@@ -305,24 +312,94 @@ describe("adding the whole view to the list", () => {
 
   it("shows the button with the cards of the view and confirms the add", () => {
     const idle = renderToStaticMarkup(
-      <AddViewButton total={320} added={false} onAdd={() => undefined} />,
+      <AddViewButton total={320} added={null} onAdd={() => undefined} />,
     );
     expect(idle).toContain("Añadir cualquiera a la lista");
-    expect(idle).toContain("320 fichas");
+    expect(idle).toContain("320 productos");
+    expect(idle).not.toContain("ficha");
     expect(idle).toContain('role="status"');
+    // The status is announced, not drawn, until something is added.
+    expect(idle).toContain("sr-only");
 
     const done = renderToStaticMarkup(
-      <AddViewButton total={320} added onAdd={() => undefined} />,
+      <AddViewButton total={320} added="Quesos · Curados" onAdd={() => undefined} />,
     );
     expect(done).toContain("Añadido ✓");
-    expect(done).toContain("Añadido a la lista");
+    expect(done).toContain("Añadido a la lista: Quesos · Curados");
+    expect(done).toContain('role="status"');
+    expect(done).not.toContain("sr-only");
+  });
+
+  it("keeps the notice visible for about two and a half seconds", () => {
+    expect(ADDED_MS).toBe(2500);
   });
 
   it("puts the button on the family screen, with the cards it would add", () => {
     const html = render({ nav: "curados", values: ["tipo:curado", "sin_lactosa:si"] });
     expect(html).toContain("Añadir cualquiera a la lista");
-    expect(html).toContain("320 fichas");
+    expect(html).toContain("320 productos");
+    expect(html).not.toContain("ficha");
     expect(html).toContain('role="status"');
+  });
+});
+
+describe("filter groups on a phone", () => {
+  function group(key: string, active = false): FilterGroup {
+    return {
+      key,
+      label: `Grupo ${key}`,
+      active,
+      chips: [{ key: `${key}:v`, label: `Valor ${key}`, active, onClick: () => undefined }],
+    };
+  }
+
+  const five = ["a", "b", "c", "d", "e"].map((key) => group(key));
+
+  /** The class React gives the wrapper of one group in the static markup. */
+  function groupClass(html: string, key: string): string {
+    return new RegExp(`data-filter-group="${key}"[^>]*class="([^"]*)"`).exec(html)?.[1] ?? "";
+  }
+
+  function renderGroups(expanded: boolean, groups: FilterGroup[] = five): string {
+    return renderToStaticMarkup(
+      <FilterGroups groups={groups} expanded={expanded} onToggle={() => undefined} />,
+    );
+  }
+
+  it("shows two groups and offers the other three behind «Más filtros (3)»", () => {
+    const html = renderGroups(false);
+    expect(html).toContain("Más filtros (3)");
+    expect(html).toContain('aria-expanded="false"');
+    expect(groupClass(html, "a")).not.toContain("hidden");
+    expect(groupClass(html, "b")).not.toContain("hidden");
+    for (const key of ["c", "d", "e"]) {
+      expect(groupClass(html, key)).toContain("hidden md:block");
+    }
+  });
+
+  it("opens the rest and offers to close them again", () => {
+    const html = renderGroups(true);
+    expect(html).toContain("Menos filtros");
+    expect(html).toContain('aria-expanded="true"');
+    for (const key of ["a", "b", "c", "d", "e"]) {
+      expect(groupClass(html, key)).not.toContain("hidden");
+    }
+  });
+
+  it("always shows a group with a chosen value, and does not count it as hidden", () => {
+    const withActive = five.map((candidate) =>
+      candidate.key === "d" ? group("d", true) : candidate,
+    );
+    const html = renderGroups(false, withActive);
+    expect(groupClass(html, "d")).not.toContain("hidden");
+    expect(html).toContain("Más filtros (2)");
+  });
+
+  it("collapses only after the second group", () => {
+    expect(filterGroupClass(1, false, false)).toBe("");
+    expect(filterGroupClass(2, false, false)).toBe("hidden md:block");
+    expect(filterGroupClass(2, true, false)).toBe("");
+    expect(filterGroupClass(2, false, true)).toBe("");
   });
 });
 
@@ -428,6 +505,36 @@ describe("family hashes", () => {
       }),
     );
     expect(hash).toBe("#/catalogo/lacteos/quesos/curados?q=manchego&orden=price");
+  });
+});
+
+describe("a family with a section in the address", () => {
+  it("asks for the family alone, never for the section of the address", () => {
+    const query = familyListingQuery(
+      "yogures",
+      "naturales",
+      ["tipo:natural"],
+      "",
+      "relevance",
+      filterQuery(DEFAULT_CATALOG_FILTERS, null, "walk"),
+    );
+    expect(query.section).toBeUndefined();
+    expect(query.family).toBe("yogures");
+    expect(query.nav).toBe("naturales");
+    expect(query.values).toEqual(["tipo:natural"]);
+  });
+
+  it("moves a wrong section to the one the family names, keeping the rest of the URL", () => {
+    const wrong = location({
+      section: "alimentacion",
+      family: "yogures",
+      nav: "naturales",
+      values: ["tipo:natural"],
+    });
+    expect(familySectionHash(wrong, "lacteos")).toBe(
+      "#/catalogo/lacteos/yogures/naturales?v=tipo%3Anatural",
+    );
+    expect(familySectionHash({ ...wrong, section: "lacteos" }, "lacteos")).toBeNull();
   });
 });
 
