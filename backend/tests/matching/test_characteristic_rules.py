@@ -36,7 +36,7 @@ def _family(*characteristics: Characteristic) -> FamilySchema:
 def test_calibre_reads_the_range_of_the_name_when_the_value_exists():
     family = _family(_characteristic("calibre", _value("18_20"), _value("20_22"), role=Role.FILTER))
 
-    read = extract_by_rules("Sardinillas en aceite de oliva 20-22 piezas", "sardina", family)
+    read = extract_by_rules("Sardinillas en aceite de oliva 20-22", "sardina", family)
 
     assert read == {"calibre": RuleValue("calibre", "20_22", "20-22")}
 
@@ -51,7 +51,7 @@ def test_calibre_outside_the_closed_list_of_values_is_not_read():
 def test_calibre_takes_either_separator(written):
     family = _family(_characteristic("calibre", _value("20_22"), role=Role.FILTER))
 
-    read = extract_by_rules(f"Sardinillas {written} piezas", "sardina", family)
+    read = extract_by_rules(f"Sardinillas {written}", "sardina", family)
 
     assert read["calibre"].value == "20_22"
 
@@ -79,6 +79,45 @@ def test_a_size_or_a_pack_is_never_a_calibre(name):
     )
 
     assert extract_by_rules(name, "arroz", family) == {}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Patatas 2-3 kilos",
+        "Agua mineral 1-2 litros",
+        "Arroz redondo 250-300 gr",
+        "Levadura 2-3 gramos",
+    ],
+)
+def test_a_written_out_unit_is_never_a_calibre(name):
+    family = _family(
+        _characteristic(
+            "calibre", _value("2_3"), _value("1_2"), _value("250_300"), role=Role.FILTER
+        )
+    )
+
+    assert extract_by_rules(name, "arroz", family) == {}
+
+
+def test_pieces_are_a_count_not_a_calibre():
+    family = _family(_characteristic("calibre", _value("20_22"), role=Role.FILTER))
+
+    assert extract_by_rules("Sardinillas 20-22 piezas", "sardina", family) == {}
+
+
+def test_two_valid_ranges_leave_the_calibre_in_doubt():
+    family = _family(_characteristic("calibre", _value("18_20"), _value("20_22"), role=Role.FILTER))
+
+    assert extract_by_rules("Sardinillas 18-20 y 20-22", "sardina", family) == {}
+
+
+def test_the_same_range_read_twice_is_still_one_calibre():
+    family = _family(_characteristic("calibre", _value("20_22"), role=Role.FILTER))
+
+    read = extract_by_rules("Lote 20-22 y 20-22", "sardina", family)
+
+    assert read == {"calibre": RuleValue("calibre", "20_22", "20-22")}
 
 
 def test_forms_read_one_value_per_characteristic():
@@ -149,8 +188,8 @@ def test_a_characteristic_restricted_by_leaves_is_not_read_for_another_leaf():
         _characteristic("calibre", _value("20_22"), leaves=("sardina",), role=Role.FILTER)
     )
 
-    assert extract_by_rules("Sardinillas 20-22 piezas", "atun", family) == {}
-    assert extract_by_rules("Sardinillas 20-22 piezas", "sardina", family) == {
+    assert extract_by_rules("Sardinillas 20-22", "atun", family) == {}
+    assert extract_by_rules("Sardinillas 20-22", "sardina", family) == {
         "calibre": RuleValue("calibre", "20_22", "20-22")
     }
 

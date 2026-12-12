@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -265,6 +265,63 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
     )
 
 
+def schema_from_db(session: Session, family_keys: Sequence[str] | None = None) -> Schema:
+    """Rebuild the dataclasses from the `characteristic` and `characteristic_value` tables.
+
+    The rules and the importer read the schema the database stores, so a seeded or hand-edited
+    row reaches both without a second path. `family_keys` keeps only those level-2 families; the
+    schema version is the newest one found, which is what a new extracted value records.
+    """
+    params: dict[str, Any] = {}
+    sql = _SCHEMA_CHARACTERISTICS
+    if family_keys is not None:
+        sql += " and c.key = any(:family_keys)"
+        params["family_keys"] = list(family_keys)
+    rows = session.execute(text(sql + " order by c.key, ch.position, ch.key"), params).all()
+    if not rows:
+        return Schema(version=1, families={})
+
+    values: dict[int, list[Value]] = {}
+    value_rows = session.execute(
+        _SCHEMA_VALUES, {"characteristic_ids": [row.id for row in rows]}
+    ).all()
+    for row in value_rows:
+        values.setdefault(row.characteristic_id, []).append(
+            Value(
+                key=row.key,
+                name=row.name,
+                forms=tuple(row.forms),
+                ordinary=row.ordinary,
+            )
+        )
+
+    characteristics: dict[int, list[Characteristic]] = {}
+    family_key_of: dict[int, str] = {}
+    for row in rows:
+        characteristics.setdefault(row.family_id, []).append(
+            Characteristic(
+                key=row.key,
+                name=row.name,
+                role=Role(row.role),
+                values=tuple(values.get(row.id, [])),
+                plain=Plain(row.plain),
+                leaves=tuple(row.leaf_keys),
+            )
+        )
+        family_key_of[row.family_id] = row.family_key
+
+    families = {
+        family_key_of[family_id]: FamilySchema(
+            family=family_key_of[family_id], characteristics=tuple(family_characteristics)
+        )
+        for family_id, family_characteristics in characteristics.items()
+    }
+    return Schema(
+        version=max(row.schema_version for row in rows),
+        families=families,
+    )
+
+
 def family_category_id(session: Session, category_id: int) -> int | None:
     """The id of the level-2 ancestor of `category_id`, or `None` if it has none."""
     return session.execute(
@@ -279,6 +336,21 @@ def family_category_id(session: Session, category_id: int) -> int | None:
         {"category_id": category_id},
     ).scalar()
 
+
+_SCHEMA_CHARACTERISTICS = (
+    "select c.id as family_id, c.key as family_key, ch.id, ch.key, ch.name, ch.role, "
+    "ch.plain, ch.leaf_keys, ch.schema_version "
+    "from category c "
+    "join characteristic ch on ch.family_category_id = c.id "
+    "where c.level = 2"
+)
+
+_SCHEMA_VALUES = text(
+    "select cv.characteristic_id, cv.key, cv.name, cv.forms, cv.ordinary "
+    "from characteristic_value cv "
+    "where cv.characteristic_id = any(:characteristic_ids) "
+    "order by cv.characteristic_id, cv.position, cv.key"
+)
 
 _UPSERT_CHARACTERISTIC = text(
     "insert into characteristic "
