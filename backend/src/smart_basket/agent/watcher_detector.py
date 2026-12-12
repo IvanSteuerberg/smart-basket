@@ -17,7 +17,7 @@ import statistics
 import unicodedata
 from collections import defaultdict
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -42,6 +42,14 @@ _SEVERITY_ORDER: dict[WatcherSeverity, int] = {
     WatcherSeverity.MEDIUM: 1,
     WatcherSeverity.HIGH: 2,
     WatcherSeverity.CRITICAL: 3,
+}
+
+#: One level down, never below the lowest.
+_LOWER_SEVERITY: dict[WatcherSeverity, WatcherSeverity] = {
+    WatcherSeverity.CRITICAL: WatcherSeverity.HIGH,
+    WatcherSeverity.HIGH: WatcherSeverity.MEDIUM,
+    WatcherSeverity.MEDIUM: WatcherSeverity.LOW,
+    WatcherSeverity.LOW: WatcherSeverity.LOW,
 }
 
 #: Collection order by phenomenon: market events go before the bulk catalog outliers.
@@ -73,8 +81,14 @@ def detect_price_jumps(
     *,
     chain_code: str | None = None,
     now: datetime | None = None,
+    stats: dict[str, int] | None = None,
 ) -> list[WatcherObservation]:
-    """Day-over-day spikes and drops per active product, keeping the worst zone of each kind."""
+    """Day-over-day spikes and drops per active product, keeping the worst zone of each kind.
+
+    A rise that only returns to the reference price of a web offer whose window applied to the
+    previous period and ended before the current one is the end of that offer, not a market
+    event: it is not emitted and is counted as `promo_ended` (in `stats` when one is passed).
+    """
     now = now or datetime.now(UTC)
     window_start = now - timedelta(days=settings.watcher_peer_window_days)
     rows = session.execute(
@@ -89,22 +103,29 @@ def detect_price_jumps(
         },
     ).mappings()
     observations: list[WatcherObservation] = []
+    promo_ended = 0
     for row in rows:
         kind = WatcherObservationKind(row["kind"])
         observed = _dec(row["price"])
         baseline = _dec(row["previous_price"])
         if observed is None or baseline is None or baseline <= 0:
             continue
+        if kind is WatcherObservationKind.PRICE_SPIKE and bool(row["web_offer_ended"]):
+            promo_ended += 1
+            continue
         delta = _delta_pct(observed, baseline)
         details = _jump_details(row)
         severity = _severity_jump(kind, delta)
+        seen_days = details.get("previous_seen_days")
+        if isinstance(seen_days, int) and seen_days > 2:
+            severity = _lower_severity(severity)
         direction = "Subida" if kind is WatcherObservationKind.PRICE_SPIKE else "Bajada"
         observations.append(
             WatcherObservation(
                 kind=kind,
                 summary=(
                     f"{direction} de {_fmt_pct(delta)} del producto {row['product_id']} en "
-                    f"{row['chain_code']} en un día "
+                    f"{row['chain_code']} {_seen_window(row)} "
                     f"({_eur(baseline)} → {_eur(observed)})."
                 ),
                 chain_code=row["chain_code"],
@@ -121,6 +142,8 @@ def detect_price_jumps(
                 details=details,
             )
         )
+    if stats is not None:
+        stats["promo_ended"] = promo_ended
     return observations
 
 
@@ -425,23 +448,30 @@ def collect_watcher_observations(
     chain_code: str | None = None,
     limit: int | None = None,
     now: datetime | None = None,
+    stats: dict[str, int] | None = None,
 ) -> list[WatcherObservation]:
     """All current observations, deduplicated and ordered by kind, then severity and change.
 
     `limit=None` returns the whole sweep; a limit truncates it to the first `limit` items.
     `now` fixes the instant every detector measures its windows from (the clock by default).
+    `stats`, when passed, receives the run counters the detectors produce (`promo_ended`).
     """
     active = settings or get_settings()
     now = now or datetime.now(UTC)
     collected: list[WatcherObservation] = []
+    jump_stats: dict[str, int] = {}
+    collected.extend(
+        detect_price_jumps(session, active, chain_code=chain_code, now=now, stats=jump_stats)
+    )
     for detector in (
-        detect_price_jumps,
         detect_unit_price_outliers,
         detect_shrinkflation,
         detect_promo_anomalies,
         detect_ingest_drops,
     ):
         collected.extend(detector(session, active, chain_code=chain_code, now=now))
+    if stats is not None:
+        stats["promo_ended"] = jump_stats.get("promo_ended", 0)
 
     deduped: dict[tuple[str, int, int], WatcherObservation] = {}
     for observation in collected:
@@ -467,7 +497,7 @@ def collect_watcher_observations(
 _PRICE_JUMPS_SQL = """
 with cur_all as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from
+           pc.valid_from, pc.announced_previous_price
     from price_current pc
     where pc.valid_from >= :window_start
 ),
@@ -490,6 +520,7 @@ prev_all as (
 ),
 moves_all as (
     select c.product_id, c.zone_id, c.price, c.price_per_unit, c.valid_from,
+           c.announced_previous_price,
            p.previous_price, p.previous_ppu, p.previous_from, p.previous_to,
            c.price / nullif(p.previous_price, 0) - 1 as change
     from cur_all c
@@ -540,7 +571,12 @@ select e.*,
        peers.peer_count,
        case when peers.peer_count >= 3 then peers.peer_median end as peer_median_price,
        fly.evidence as flyer_evidence,
-       promo.regular_price_before_promo
+       promo.regular_price_before_promo,
+       coalesce(offer.registered, false) as web_offer_registered,
+       coalesce(offer.ended, false) as web_offer_ended,
+       seen.previous_seen_days,
+       seen.previous_seen_date,
+       seen.current_seen_date
 from enriched e
 left join lateral (
     select case when e.canonical_id is null then null
@@ -592,6 +628,56 @@ left join lateral (
     order by p.id
     limit 1
 ) promo on true
+left join lateral (
+    select bool_or(
+               p.valid @> :now_date
+               or (lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
+                                     at time zone 'Europe/Madrid')::date
+                   and upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date)
+           ) as registered,
+           bool_or(
+               not upper_inf(p.valid)
+               and upper(p.valid) <= (e.valid_from at time zone 'Europe/Madrid')::date
+               and lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
+                                     at time zone 'Europe/Madrid')::date
+               and upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date
+               and (p.reference_price is null
+                    or abs(e.price - p.reference_price) <= 0.01)
+           ) as ended
+    from promotion p
+    join promotion_target t on t.promotion_id = p.id
+    join promotion_zone pz on pz.promotion_id = p.id
+    where p.applied_in_price and p.source = 'web' and p.chain_id = e.chain_id
+      and t.chain_product_id = e.product_id and pz.zone_id = e.zone_id
+) offer on true
+left join lateral (
+    select cur.started_at as current_started_at,
+           prev.started_at as previous_started_at,
+           (cur.started_at at time zone 'Europe/Madrid')::date as current_seen_date,
+           (prev.started_at at time zone 'Europe/Madrid')::date as previous_seen_date,
+           ((cur.started_at at time zone 'Europe/Madrid')::date
+            - (prev.started_at at time zone 'Europe/Madrid')::date) as previous_seen_days
+    from (
+        select ir.started_at
+        from ingest_run ir
+        where ir.chain_id = e.chain_id
+          and ir.zone_id is not distinct from e.zone_id
+          and ir.kind = 'catalog' and ir.status = 'succeeded'
+          and ir.started_at <= e.valid_from
+        order by ir.started_at desc, ir.id desc
+        limit 1
+    ) cur
+    cross join lateral (
+        select ir.started_at
+        from ingest_run ir
+        where ir.chain_id = e.chain_id
+          and ir.zone_id is not distinct from e.zone_id
+          and ir.kind = 'catalog' and ir.status = 'succeeded'
+          and ir.started_at < cur.started_at
+        order by ir.started_at desc, ir.id desc
+        limit 1
+    ) prev
+) seen on true
 order by e.kind, e.product_id
 """
 
@@ -845,6 +931,21 @@ def _jump_details(row: Any) -> dict[str, Any]:
     if row["regular_price_before_promo"] is not None:
         details["previous_was_promo"] = True
         details["regular_price_before_promo"] = _price(row["regular_price_before_promo"])
+    if row["previous_seen_days"] is not None:
+        details["previous_seen_days"] = int(row["previous_seen_days"])
+    backing: list[str] = []
+    if row["peer_chains_moved"] is not None and int(row["peer_chains_moved"]) >= 1:
+        backing.append("peer_moved")
+    if row["flyer_evidence"] is not None:
+        backing.append("flyer")
+    if row["web_offer_registered"]:
+        backing.append("web_offer")
+    if row["kind"] == "price_drop":
+        announced = _dec(row["announced_previous_price"])
+        current = _dec(row["price"])
+        if announced is not None and current is not None and announced > current:
+            backing.append("announced_previous")
+    details["backing"] = backing
     previous_content = _implied_content(row["previous_price"], row["previous_ppu"])
     current_content = _implied_content(row["price"], row["price_per_unit"])
     if (
@@ -1042,6 +1143,31 @@ def _severity_jump(kind: WatcherObservationKind, delta: Decimal) -> WatcherSever
     if kind is WatcherObservationKind.PRICE_SPIKE:
         return WatcherSeverity.HIGH if delta >= 80 else WatcherSeverity.MEDIUM
     return WatcherSeverity.HIGH if delta <= -70 else WatcherSeverity.LOW
+
+
+def _lower_severity(severity: WatcherSeverity) -> WatcherSeverity:
+    return _LOWER_SEVERITY[severity]
+
+
+def _seen_window(row: Any) -> str:
+    """The gap between the two observations, or the old wording when there is no ingest."""
+    previous = row["previous_seen_date"]
+    current = row["current_seen_date"]
+    if previous is None or current is None:
+        return "en un día"
+    return f"entre el {_fmt_date(previous)} y el {_fmt_date(current)}"
+
+
+def _fmt_date(value: Any) -> str:
+    """A calendar date as `dd/mm/yyyy`; a missing or unparsable value is rendered as is."""
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return value.strftime("%d/%m/%Y")
+    try:
+        return date.fromisoformat(str(value)[:10]).strftime("%d/%m/%Y")
+    except ValueError:
+        return str(value)
 
 
 def _ingest_rank(observation: WatcherObservation) -> tuple[int, Decimal, int]:

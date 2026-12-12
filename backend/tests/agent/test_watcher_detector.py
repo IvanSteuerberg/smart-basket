@@ -172,15 +172,18 @@ def price(
     price_per_unit: str | None = None,
     *,
     valid_from: datetime = NOW - timedelta(hours=1),
+    announced_previous_price: str | None = None,
 ) -> None:
     run(
         session,
         "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
-        "valid_from, last_seen_at) values (:product, :zone, :price, :ppu, :valid_from, :now)",
+        "announced_previous_price, valid_from, last_seen_at) values "
+        "(:product, :zone, :price, :ppu, :previous, :valid_from, :now)",
         product=product_id,
         zone=zone_id,
         price=Decimal(value),
         ppu=Decimal(price_per_unit if price_per_unit is not None else value),
+        previous=None if announced_previous_price is None else Decimal(announced_previous_price),
         valid_from=valid_from,
         now=NOW,
     )
@@ -206,6 +209,46 @@ def history(
         valid_from=valid_from,
         valid_to=valid_to,
     )
+
+
+def web_offer(
+    session: Session,
+    chain_id: int,
+    product_id: int,
+    zone_id: int,
+    *,
+    promo_price: str,
+    reference_price: str | None,
+    first: datetime,
+    last: datetime | None,
+) -> int:
+    """A web offer window of the product in the zone, closed or open, with or without reference."""
+    bounds = "[]" if last is not None else "[)"
+    promotion_id = scalar(
+        session,
+        "insert into promotion (chain_id, kind, promo_price, reference_price, "
+        "applied_in_price, source, valid) values (:chain, 'promo_price', :promo, :reference, "
+        "true, 'web', daterange(:first, :last, cast(:bounds as text))) returning id",
+        chain=chain_id,
+        promo=Decimal(promo_price),
+        reference=None if reference_price is None else Decimal(reference_price),
+        first=first.date(),
+        last=None if last is None else last.date(),
+        bounds=bounds,
+    )
+    run(
+        session,
+        "insert into promotion_target (promotion_id, chain_product_id) values (:promo, :product)",
+        promo=promotion_id,
+        product=product_id,
+    )
+    run(
+        session,
+        "insert into promotion_zone (promotion_id, zone_id) values (:promo, :zone)",
+        promo=promotion_id,
+        zone=zone_id,
+    )
+    return promotion_id
 
 
 def ingest(
@@ -245,6 +288,9 @@ def _rank(severity: WatcherSeverity) -> int:
 def assert_decimal_details(details: dict) -> None:
     """No float may travel in `details`; amounts are decimal strings, counts int, flags bool."""
     for value in details.values():
+        if isinstance(value, list):
+            assert all(isinstance(item, str) for item in value), f"bad list item: {value!r}"
+            continue
         assert not isinstance(value, float), f"float leaked into details: {value!r}"
         assert isinstance(value, (str, int, bool)), f"unexpected detail type: {value!r}"
         assert value is not None
@@ -314,6 +360,7 @@ def test_price_jumps_flag_spike_and_drop_and_ignore_the_product_below_threshold(
         "peer_chains_checked",
         "peer_chains_moved",
         "peer_count",
+        "backing",
     }
     assert spike_observation.details == {
         "previous_price": "8.00",
@@ -321,6 +368,7 @@ def test_price_jumps_flag_spike_and_drop_and_ignore_the_product_below_threshold(
         "peer_chains_checked": 0,
         "peer_chains_moved": 0,
         "peer_count": 2,
+        "backing": [],
     }
     assert_decimal_details(spike_observation.details)
 
@@ -423,7 +471,208 @@ def test_price_jump_keeps_the_worst_zone_and_carries_peer_flyer_and_previous_pro
     assert details["flyer_evidence"] == "Folleto semanal: café a 11,60 €"
     assert details["previous_was_promo"] is True
     assert details["regular_price_before_promo"] == "9.99"
+    assert details["backing"] == ["peer_moved", "flyer"]
     assert_decimal_details(details)
+
+
+# -- offer end, backing and age of the previous price -------------------------------------
+
+
+def _jump_world(session: Session, *, previous: str, current: str, sku: str = "target"):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    cat = category(session, f"jump_{sku}", "Café")
+    can = canonical(session, cat, "Café molido", "kg")
+    product_id = product(session, dia, can, sku, "Café molido 1 kg", "1", "kg")
+    history(
+        session,
+        product_id,
+        z,
+        previous,
+        f"{Decimal(previous):.4f}",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, product_id, z, current, f"{Decimal(current):.4f}")
+    return dia, z, can, product_id
+
+
+def test_a_closed_web_offer_that_returns_to_its_reference_is_a_promo_end(session):
+    dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    web_offer(
+        session,
+        dia,
+        target,
+        z,
+        promo_price="1.00",
+        reference_price="2.00",
+        first=NOW - timedelta(days=4),
+        last=NOW - timedelta(days=1),
+    )
+
+    stats: dict[str, int] = {}
+    observations = detect_price_jumps(session, settings(), now=NOW, stats=stats)
+
+    assert observations == []
+    assert stats["promo_ended"] == 1
+
+
+def test_a_closed_web_offer_without_reference_is_also_a_promo_end(session):
+    dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    web_offer(
+        session,
+        dia,
+        target,
+        z,
+        promo_price="1.00",
+        reference_price=None,
+        first=NOW - timedelta(days=4),
+        last=NOW - timedelta(days=1),
+    )
+
+    stats: dict[str, int] = {}
+    observations = detect_price_jumps(session, settings(), now=NOW, stats=stats)
+
+    assert observations == []
+    assert stats["promo_ended"] == 1
+
+
+def test_collect_watcher_observations_aggregates_promo_ended(session):
+    dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    web_offer(
+        session,
+        dia,
+        target,
+        z,
+        promo_price="1.00",
+        reference_price="2.00",
+        first=NOW - timedelta(days=4),
+        last=NOW - timedelta(days=1),
+    )
+
+    stats: dict[str, int] = {}
+    observations = collect_watcher_observations(session, settings(), now=NOW, stats=stats)
+
+    assert observations == []
+    assert stats["promo_ended"] == 1
+
+
+def test_a_rise_without_any_evidence_is_emitted_with_empty_backing(session):
+    _dia, _z, _can, target = _jump_world(session, previous="8.00", current="11.60")
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+
+    assert [observation.product_id for observation in observations] == [target]
+    assert observations[0].details["backing"] == []
+
+
+def test_a_rise_backed_by_a_moving_peer_carries_peer_moved(session):
+    dia = chain(session, "dia")
+    carrefour = chain(session, "carrefour")
+    z_dia = zone(session, dia)
+    z_carrefour = zone(session, carrefour)
+    cat = category(session, "backing_peer", "Café")
+    can = canonical(session, cat, "Café en grano", "kg")
+    target = product(session, dia, can, "target", "Café en grano 1 kg", "1", "kg")
+    history(
+        session,
+        target,
+        z_dia,
+        "8.00",
+        "8.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, target, z_dia, "11.60", "11.6000")
+    peer = product(session, carrefour, can, "peer", "Café en grano 1 kg", "1", "kg")
+    history(
+        session,
+        peer,
+        z_carrefour,
+        "10.00",
+        "10.0000",
+        NOW - timedelta(days=3),
+        NOW - timedelta(hours=1),
+    )
+    price(session, peer, z_carrefour, "12.00", "12.0000")
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+    by_product = {observation.product_id: observation for observation in observations}
+
+    assert by_product[target].details["backing"] == ["peer_moved"]
+
+
+def test_a_drop_backed_by_the_announced_previous_price_carries_it(session):
+    _dia, z, _can, target = _jump_world(session, previous="2.00", current="0.50")
+    run(
+        session,
+        "update price_current set announced_previous_price = 1.20 "
+        "where chain_product_id = :product and zone_id = :zone",
+        product=target,
+        zone=z,
+    )
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+    by_product = {observation.product_id: observation for observation in observations}
+
+    assert by_product[target].kind is WatcherObservationKind.PRICE_DROP
+    assert by_product[target].details["backing"] == ["announced_previous"]
+
+
+def test_an_ended_offer_that_does_not_match_its_reference_is_still_a_rise_with_web_offer(
+    session,
+):
+    dia, z, _can, target = _jump_world(session, previous="1.00", current="2.50")
+    web_offer(
+        session,
+        dia,
+        target,
+        z,
+        promo_price="1.00",
+        reference_price="2.00",
+        first=NOW - timedelta(days=4),
+        last=NOW - timedelta(days=1),
+    )
+
+    stats: dict[str, int] = {}
+    observations = detect_price_jumps(session, settings(), now=NOW, stats=stats)
+
+    assert [observation.product_id for observation in observations] == [target]
+    assert observations[0].details["backing"] == ["web_offer"]
+    assert stats["promo_ended"] == 0
+
+
+def test_previous_seen_days_dates_and_lowered_severity(session):
+    dia, z, _can, target = _jump_world(session, previous="8.00", current="11.60")
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(days=10),
+        products_seen=100,
+        finished=NOW - timedelta(days=10) + timedelta(minutes=5),
+    )
+    ingest(
+        session,
+        dia,
+        z,
+        started=NOW - timedelta(hours=2),
+        products_seen=100,
+        finished=NOW - timedelta(hours=1),
+    )
+
+    observations = detect_price_jumps(session, settings(), now=NOW)
+
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.details["previous_seen_days"] == 10
+    assert observation.severity is WatcherSeverity.LOW
+    previous_date = (NOW - timedelta(days=10)).strftime("%d/%m/%Y")
+    current_date = (NOW - timedelta(hours=2)).strftime("%d/%m/%Y")
+    assert observation.summary == (
+        f"Subida de +45,00 % del producto {target} en dia entre el {previous_date} "
+        f"y el {current_date} (8,00 € → 11,60 €)."
+    )
 
 
 # -- unit price outliers ------------------------------------------------------------------
