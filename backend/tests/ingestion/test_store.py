@@ -30,6 +30,8 @@ from smart_basket.ingestion import (
     store,
 )
 from smart_basket.ingestion.base import OfferObservation
+from smart_basket.ingestion.dia import parse_dia_products
+from smart_basket.ingestion.gadis import parse_gadis_products
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -183,6 +185,44 @@ def web_offer(
         valid_from=valid_from,
         valid_until=valid_until,
     )
+
+
+def dia_product(sku: str, *, price: float, struck: float, promo: bool) -> ProductObservation:
+    """A Dia product as its listing returns it: the price and the struck-through one."""
+    payload = {
+        "plp_items": [
+            {
+                "object_id": sku,
+                "display_name": f"Producto {sku} 1 l",
+                "prices": {
+                    "price": price,
+                    "strikethrough_price": struck,
+                    "is_club_price": False,
+                    "is_promo_price": promo,
+                },
+            }
+        ]
+    }
+    (observation,) = parse_dia_products(payload, category_code="420")
+    return observation
+
+
+def gadis_product(sku: str, *, price: float, icon: str, end: str) -> ProductObservation:
+    """A Gadis product whose shelf price carries one of the price-reduction icons."""
+    payload = {
+        "elements": [
+            {
+                "product_code": sku,
+                "commercial_description": [{"language": "ES", "value": f"Producto {sku} 1 l"}],
+                "price": price,
+                "offers": [
+                    {"icon": {"name": icon}, "type": "DIPTYCH", "end_date": end, "is_gift": False}
+                ],
+            }
+        ]
+    }
+    (observation,) = parse_gadis_products(payload, category_code="420")
+    return observation
 
 
 def web_windows(db: Db):
@@ -1086,8 +1126,8 @@ def test_an_offer_end_years_out_is_read_as_no_end(db, tmp_path):
 
 
 def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
-    # Two shelf prices with an offer until 5 January: one with its regular price, one only on
-    # sale while the offer lasts.
+    # Two shelf prices with an offer until 5 January: one with its regular price, one without
+    # it. The web price without a reference is left to the next crawl.
     with_regular = replace(
         product("100", "2.00", base_quantity="1", base_unit="l"),
         regular_price=D("3.00"),
@@ -1106,7 +1146,7 @@ def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
     assert store.expire_offers(db.url, today=date(2026, 1, 5)).reverted == 0
 
     summary = store.expire_offers(db.url, today=date(2026, 1, 6))
-    assert (summary.reverted, summary.withdrawn) == (1, 1)
+    assert (summary.reverted, summary.withdrawn) == (1, 0)
     prices = dict(
         rows(
             db,
@@ -1128,11 +1168,120 @@ def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
             "join chain_product_zone z on z.chain_product_id = p.id",
         )
     )
-    assert available == {"100": True, "200": False, "300": True, "400": True}
+    assert available == {"100": True, "200": True, "300": True, "400": True}
 
     # A second pass finds nothing left to end.
     again = store.expire_offers(db.url, today=date(2026, 1, 7))
     assert (again.reverted, again.withdrawn) == (0, 0)
+
+
+def test_a_web_window_without_reference_that_ends_leaves_the_product_on_sale(db, tmp_path):
+    # A Gadis-style price reduction: the shelf price is the offer, with no reference and an
+    # end. The calendar ends the window, but the product is still sold and keeps its price
+    # until a crawl reads the chain again.
+    seen = replace(product("300", "1.20"), is_temporary=True, valid_until="2026-01-05")
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+
+    assert (summary.reverted, summary.withdrawn) == (0, 0)
+    assert scalar(db, "select price from price_current") == D("1.20")
+    assert scalar(db, "select is_available from chain_product_zone") is True
+    assert scalar(db, "select count(*) from price_history") == 0
+    [window] = web_windows(db)
+    assert (window.first_day, window.last_day) == (T1.date(), date(2026, 1, 5))
+
+
+def test_a_flyer_window_without_reference_that_ends_takes_the_product_off_sale(db, tmp_path):
+    class FlyerAdapter(FakeAdapter):
+        retention_policy = "controlled_staples"
+
+    # A temporary flyer product is only sold while its flyer lasts: without a reference price
+    # there is nothing to go back to, so the expiry takes it off sale in the zone and chain.
+    seen = replace(
+        flyer_product("200", "Turrón Deluxe", price="3.99"),
+        is_temporary=True,
+        valid_until="2026-01-05",
+    )
+    ingested = ingest_catalog(
+        FlyerAdapter((*CATEGORIES, seen)), "W1", data_dir=tmp_path, now=T1, database_url=db.url
+    )
+    assert ingested.status == "succeeded"
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+
+    assert (summary.reverted, summary.withdrawn) == (0, 1)
+    assert scalar(db, "select price from price_current") == D("3.99")
+    assert rows(
+        db,
+        "select z.is_available, p.is_active from chain_product p "
+        "join chain_product_zone z on z.chain_product_id = p.id",
+    ) == [(False, False)]
+
+
+def test_a_dia_offer_in_the_price_leaves_its_window_and_ends_when_the_price_rises(db, tmp_path):
+    reduced = dia_product("100", price=2.99, struck=3.35, promo=True)
+    assert (reduced.price, reduced.regular_price, reduced.offers) == (D("2.99"), D("3.35"), ())
+
+    run(db, (*CATEGORIES, reduced), T1, tmp_path)
+
+    [window] = web_windows(db)
+    assert (window.promo_price, window.reference_price) == (D("2.99"), D("3.35"))
+    assert (window.first_day, window.last_day) == (T1.date(), None)
+    assert scalar(db, "select price from price_current") == D("2.99")
+
+    # The offer is gone and the shelf price is back up: its window stays, ended, as history.
+    full_price = dia_product("100", price=3.35, struck=3.35, promo=False)
+    assert run(db, (*CATEGORIES, full_price), T2, tmp_path).status == "succeeded"
+
+    [ended] = web_windows(db)
+    assert ended.id == window.id
+    assert (ended.promo_price, ended.reference_price, ended.last_day) == (
+        D("2.99"),
+        D("3.35"),
+        T1.date(),
+    )
+    assert scalar(db, "select price from price_current") == D("3.35")
+
+
+def test_a_gadis_price_reduction_is_stored_as_a_window_ending_on_its_last_day(db, tmp_path):
+    icon = "TBO ROJO (tienes buen ojo)"
+    reduced = gadis_product("100", price=1.99, icon=icon, end="2026-12-16")
+    assert (reduced.price, reduced.regular_price, reduced.valid_until) == (
+        D("1.99"),
+        None,
+        "2026-12-16",
+    )
+
+    run(db, (*CATEGORIES, reduced), T1, tmp_path)
+
+    [window] = web_windows(db)
+    assert (window.promo_price, window.reference_price) == (D("1.99"), None)
+    assert (window.first_day, window.last_day) == (T1.date(), date(2026, 12, 16))
+
+    # The same offer on the next run keeps its row instead of adding a second one.
+    run(db, (*CATEGORIES, reduced), T2, tmp_path)
+
+    [again] = web_windows(db)
+    assert again.id == window.id
+    assert (again.first_day, again.last_day) == (T1.date(), date(2026, 12, 16))
+
+
+def test_a_gadis_offer_whose_end_has_already_passed_records_no_window(db, tmp_path):
+    # The chain still lists yesterday's TBO ROJO: the offer is over, so its stale end date
+    # must not become a week-long offer starting today. The observed price stands.
+    stale = gadis_product("100", price=1.99, icon="TBO ROJO (tienes buen ojo)", end="2025-12-31")
+    assert (stale.price, stale.regular_price, stale.valid_until) == (
+        D("1.99"),
+        None,
+        "2025-12-31",
+    )
+
+    assert run(db, (*CATEGORIES, stale), T1, tmp_path).status == "succeeded"
+
+    assert web_windows(db) == []
+    assert scalar(db, "select price from price_current") == D("1.99")
+    assert scalar(db, "select is_available from chain_product_zone") is True
 
 
 def test_an_undated_web_offer_is_stored_open_and_kept_across_runs(db, tmp_path):
@@ -1279,9 +1428,10 @@ def test_the_effective_price_of_a_web_offer_in_its_four_cases(db, tmp_path):
     assert store.expire_offers(db.url, today=date(2026, 1, 5)).reverted == 0
     assert prices() == {"100": D("2.00"), "200": D("1.50"), "300": D("1.20"), "400": D("2.00")}
 
-    # Past its end: one with a reference returns to it, one without leaves the zone.
+    # Past its end: one with a reference returns to it; one without keeps its price and stays
+    # on sale, since only the next crawl can bring the chain's real price.
     summary = store.expire_offers(db.url, today=date(2026, 1, 6))
-    assert (summary.reverted, summary.withdrawn) == (2, 1)
+    assert (summary.reverted, summary.withdrawn) == (2, 0)
     assert prices() == {"100": D("3.00"), "200": D("2.50"), "300": D("1.20"), "400": D("2.00")}
     available = dict(
         rows(
@@ -1290,7 +1440,7 @@ def test_the_effective_price_of_a_web_offer_in_its_four_cases(db, tmp_path):
             "join chain_product_zone z on z.chain_product_id = p.id",
         )
     )
-    assert available["300"] is False
+    assert available["300"] is True
     assert available["400"] is True
 
     # An offer without an end keeps its price until a run sees it gone.
