@@ -83,6 +83,9 @@ class CategoryInfo:
     #: Categories a vague node offers as refinements ("leche" -> leche de vaca, de cabra...): a
     #: general line on it accepts their products too, since a vague leaf holds none itself.
     option_ids: tuple[int, ...] = ()
+    #: Names of the categories above it, from the family down («Fiambres y embutidos»): a line
+    #: written at that level («Embutido») and refined to this leaf repeats their words.
+    ancestor_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +133,11 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "select c.key, c.id, c.parent_id, c.name, c.default_quantity, c.base_unit, "
             "c.is_vague, c.exact_only, "
             "array(select o.id from category o where o.key = any(c.options) order by o.id) "
-            "  as option_ids "
+            "  as option_ids, "
+            "array(select a.name from category_closure cl join category a "
+            "      on a.id = cl.ancestor_id "
+            "      where cl.descendant_id = c.id and a.id <> c.id and a.level >= 2 "
+            "      order by a.level) as ancestor_names "
             "from category c where c.key in :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
@@ -148,6 +155,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         is_vague=row["is_vague"],
         exact_only=row["exact_only"],
         option_ids=tuple(row.get("option_ids") or ()),
+        ancestor_names=tuple(row.get("ancestor_names") or ()),
     )
 
 
@@ -377,6 +385,9 @@ def _generic_entry(
             row["canonical_id"],
             None if row.get("unusual") is None else frozenset(row["unusual"]),
         )
+    # A value the category's own name says («chorizo» on the chorizo shelf) is what every
+    # product there is, not something a line asks for: it is left out before choosing.
+    unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
     # The line may name a value that is not ordinary itself («nata para cocinar»): such a line
     # wants the canonicals whose non-ordinary values are the ones it named, not the ordinary ones.
     named = _named_values(item.text, unusual, forms)
@@ -832,7 +843,7 @@ def _content_words(
     name, the variant filter or the brand filter cannot narrow the products of the category.
     A word after «sin» is kept with it ("sin corteza"): alone it would also pick «con corteza».
     """
-    excluded = set(words(category.name))
+    excluded = set(_category_words(category, item.text))
     excluded.update(R.CONNECTORS)
     excluded.update(R.NUMBER_WORDS)
     excluded.update(R.FRACTION_WORDS)
@@ -976,6 +987,21 @@ def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> froz
     return frozenset(marks)
 
 
+def _category_words(category: CategoryInfo, text: str) -> tuple[str, ...]:
+    """The words of the category's name that a line repeats instead of asking for something.
+
+    A line that names none of its category's words was written for a category above it and
+    refined to this one («Embutido» to «Jamón cocido»): the words of the names above repeat
+    that category too. A line naming the category itself keeps them as its own: «Turrón de
+    chocolate» asks for chocolate, though its family is «Azúcar, chocolate y dulces».
+    """
+    own = words(category.name)
+    line_words = words(text)
+    if any(same_word(word, category_word) for word in line_words for category_word in own):
+        return tuple(own)
+    return tuple(own) + tuple(word for name in category.ancestor_names for word in words(name))
+
+
 def _named_values(
     text: str,
     unusual_by_canonical: Mapping[int, frozenset[int] | None],
@@ -994,6 +1020,35 @@ def _named_values(
         for value_id in unusual or ()
         if _contains_any(line_words, forms.get(value_id, ()))
     )
+
+
+def _without_own_values(
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    category_words: Sequence[str],
+) -> dict[int, frozenset[int] | None]:
+    """Each canonical's non-ordinary values, less those the category's own name says.
+
+    A value with a form made only of the words of the category or of the categories above it
+    («chorizo» on the chorizo shelf, «chocolate» filling on the chocolate shelf) is what the
+    shelf sells, so a line repeating the category neither names it nor has to match it.
+    """
+
+    def own(form: tuple[str, ...]) -> bool:
+        return bool(form) and all(
+            any(same_word(word, category_word) for category_word in category_words) for word in form
+        )
+
+    own_ids = {
+        value_id
+        for unusual in unusual_by_canonical.values()
+        for value_id in unusual or ()
+        if any(own(form) for form in forms.get(value_id, ()))
+    }
+    return {
+        canonical_id: None if unusual is None else unusual - own_ids
+        for canonical_id, unusual in unusual_by_canonical.items()
+    }
 
 
 def _named_choice(

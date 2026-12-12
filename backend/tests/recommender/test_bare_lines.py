@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
+    CategoryInfo,
+    _category_words,
     _is_plain,
     _named_choice,
     _named_values,
     _ordinary_shelf,
     _with_line_words,
     _without_other_equivalences,
+    _without_own_values,
 )
 
 
@@ -59,6 +62,36 @@ def test_a_named_value_no_canonical_carries_alone_falls_back_to_the_superset():
 def test_a_line_naming_no_value_names_none():
     assert _named_values("Nata", UNUSUAL, FORMS) == frozenset()
     assert _named_choice(UNUSUAL, frozenset()) == set()
+
+
+def category(name: str, *above: str) -> CategoryInfo:
+    return CategoryInfo(1, None, name, None, None, False, ancestor_names=above)
+
+
+def test_a_value_the_category_itself_says_is_left_out_before_choosing():
+    # On the chorizo shelf every product is «chorizo»: «Trozos d chorizo» names only the piece.
+    unusual = {1: frozenset({21, 22}), 2: frozenset({21}), 3: None}
+    forms = {21: (words("chorizo"),), 22: (words("trozo"), words("trozos"))}
+    shelf = category("Chorizo", "Fiambres y embutidos")
+    left = _without_own_values(unusual, forms, _category_words(shelf, "Trozos d chorizo"))
+    assert left == {1: frozenset({22}), 2: frozenset(), 3: None}
+    named = _named_values("Trozos d chorizo", left, forms)
+    assert named == {22}
+    assert _named_choice(left, named) == {1}
+
+
+def test_a_line_refined_from_the_family_repeats_the_family_words():
+    # «Embutido» refined to cooked ham names nothing of its own; «Turrón de chocolate» names
+    # its own shelf, so «chocolate» is what it asks for, though the family is «..., chocolate y
+    # dulces».
+    ham = category("Jamón cocido", "Fiambres y embutidos")
+    assert "embutidos" in _category_words(ham, "Embutido")
+    nougat = category("Turrón", "Azúcar, chocolate y dulces")
+    assert "chocolate" not in _category_words(nougat, "Turrón de chocolate")
+    unusual = {1: frozenset({31}), 2: frozenset()}
+    forms = {31: (words("chocolate"),)}
+    left = _without_own_values(unusual, forms, _category_words(nougat, "Turrón de chocolate"))
+    assert _named_values("Turrón de chocolate", left, forms) == {31}
 
 
 def test_the_format_token_of_a_unit_split_is_not_a_variant():
