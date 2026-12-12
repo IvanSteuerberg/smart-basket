@@ -5,17 +5,15 @@ from scratch and categories or brands that disappear from the file are kept and 
 stale.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.matching.characteristics import (
-    SchemaSeedReport,
-    load_schema,
-    seed_schema,
-)
 from smart_basket.seed.models import (
     BrandsFile,
     ChainCategoriesFile,
@@ -25,6 +23,9 @@ from smart_basket.seed.models import (
     ZoneKind,
     validate_seed,
 )
+
+if TYPE_CHECKING:
+    from smart_basket.matching.characteristics import SchemaSeedReport
 
 TAXONOMY_FILE = "taxonomy_es.json"
 CHAINS_FILE = "chains_es.json"
@@ -124,6 +125,10 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
         FormAliasesFile.model_validate_json(_read(aliases_path)) if aliases_path.is_file() else None
     )
     validate_seed(taxonomy, chains, mappings, brands, aliases)
+    # Imported here, not at the top: `smart_basket.matching` reads `smart_basket.seed` while
+    # it loads, so a top-level import makes a cycle whenever `smart_basket.seed` loads first.
+    from smart_basket.matching.characteristics import load_schema, seed_schema
+
     characteristics_path = data_dir / CHARACTERISTICS_FILE
     characteristics = load_schema(characteristics_path) if characteristics_path.is_file() else None
 
