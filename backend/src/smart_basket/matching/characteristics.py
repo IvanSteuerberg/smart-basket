@@ -72,6 +72,9 @@ class Characteristic:
     plain: Plain = Plain.LISTED
     #: Leaf category keys it applies to; empty means every leaf of the family.
     leaves: tuple[str, ...] = ()
+    #: The value a name that does not mention the characteristic gets; `None` means silence is
+    #: unknown (a shade or a fragrance, where the chain may have cut the name).
+    silent: str | None = None
 
     def value(self, key: str) -> Value | None:
         return next((value for value in self.values if value.key == key), None)
@@ -207,6 +210,7 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
                     "role": characteristic.role.value,
                     "plain": characteristic.plain.value,
                     "leaf_keys": list(characteristic.leaves),
+                    "silent": characteristic.silent,
                     "position": position,
                     "schema_version": schema.version,
                 },
@@ -306,6 +310,7 @@ def schema_from_db(session: Session, family_keys: Sequence[str] | None = None) -
                 values=tuple(values.get(row.id, [])),
                 plain=Plain(row.plain),
                 leaves=tuple(row.leaf_keys),
+                silent=row.silent,
             )
         )
         family_key_of[row.family_id] = row.family_key
@@ -339,7 +344,7 @@ def family_category_id(session: Session, category_id: int) -> int | None:
 
 _SCHEMA_CHARACTERISTICS = (
     "select c.id as family_id, c.key as family_key, ch.id, ch.key, ch.name, ch.role, "
-    "ch.plain, ch.leaf_keys, ch.schema_version "
+    "ch.plain, ch.leaf_keys, ch.silent, ch.schema_version "
     "from category c "
     "join characteristic ch on ch.family_category_id = c.id "
     "where c.level = 2"
@@ -354,12 +359,12 @@ _SCHEMA_VALUES = text(
 
 _UPSERT_CHARACTERISTIC = text(
     "insert into characteristic "
-    "(family_category_id, key, name, role, plain, leaf_keys, position, schema_version) "
-    "values (:family_category_id, :key, :name, :role, :plain, :leaf_keys, :position, "
+    "(family_category_id, key, name, role, plain, leaf_keys, silent, position, schema_version) "
+    "values (:family_category_id, :key, :name, :role, :plain, :leaf_keys, :silent, :position, "
     ":schema_version) "
     "on conflict (family_category_id, key) do update set "
     "name = excluded.name, role = excluded.role, plain = excluded.plain, "
-    "leaf_keys = excluded.leaf_keys, position = excluded.position, "
+    "leaf_keys = excluded.leaf_keys, silent = excluded.silent, position = excluded.position, "
     "schema_version = excluded.schema_version "
     "returning id, (xmax = 0) as inserted"
 )
@@ -457,6 +462,13 @@ def _parse_characteristic(family: str, data: Any) -> Characteristic:
             form_owners[form] = value.key
         values.append(value)
 
+    silent = data.get("silent")
+    if silent is not None:
+        if not isinstance(silent, str) or not silent:
+            raise SchemaError(f"{where}: silent must be a non-empty string, got {silent!r}")
+        if silent not in seen_values:
+            raise SchemaError(f"{where}: silent {silent!r} is not a value of the characteristic")
+
     characteristic = Characteristic(
         key=key,
         name=name,
@@ -464,6 +476,7 @@ def _parse_characteristic(family: str, data: Any) -> Characteristic:
         values=tuple(values),
         plain=plain,
         leaves=tuple(leaves),
+        silent=silent,
     )
     if role is Role.SEPARATES and plain is Plain.LISTED and not characteristic.ordinary_keys:
         raise SchemaError(
