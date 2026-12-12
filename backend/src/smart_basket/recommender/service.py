@@ -527,7 +527,8 @@ def _reference_savings(
 def _reject_vague_lines(query: RecommendationQuery, categories: Mapping[str, CategoryInfo]) -> None:
     """A vague or exact-only category must be narrowed by the shopper before any calculation."""
     for index, item in enumerate(query.items):
-        if item.category_key is None:
+        # A navigation view already names the canonicals: the shopper is not asked to narrow it.
+        if item.category_key is None or item.family is not None:
             continue
         category = categories.get(item.category_key)
         if category is None:

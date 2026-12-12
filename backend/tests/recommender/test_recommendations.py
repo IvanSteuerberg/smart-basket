@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -12,13 +13,23 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.recommendations import get_routing_engine
 from smart_basket.config import Settings, get_settings
+from smart_basket.navigation.sections import load_sections
 from smart_basket.optimizer import ENGINE_VERSION, PriorityMode, Unit
-from smart_basket.recommender import RecommendationQuery, recommend
+from smart_basket.recommender import RecommendationQuery, catalog, recommend
 from smart_basket.recommender.candidates import candidate_stores
 from smart_basket.recommender.catalog import Item
 from smart_basket.routing import GeoPoint, TravelMode
 
-from .conftest import ORIGIN, FakeRouting, _chain_category, _chain_product, _store
+from .conftest import (
+    ORIGIN,
+    FakeRouting,
+    _canonical,
+    _category,
+    _chain_category,
+    _chain_product,
+    _closure,
+    _store,
+)
 
 pytestmark = pytest.mark.db
 
@@ -632,6 +643,151 @@ def test_a_generic_line_that_accepts_any_canonical_buys_from_the_whole_category(
     # The cheapest canonical of the category is a variant ("griego"), not the plain one.
     assert line["product_name"] == "Yogur griego Hacendado"
     assert body["total_cost"] == "3.00"
+
+
+def _add_cheese_family(world) -> None:
+    """A vague cheese family with two canonicals whose facets name a different milk.
+
+    The sheep cheese is cheaper, so a view that does not ask for cow milk buys it.
+    """
+    connection = world.connection
+    ids = world.ids
+    family = _category(connection, "quesos", "Quesos", 2, ids["lacteos"], "kg", is_vague=True)
+    _closure(connection, ids["lacteos"], family, 1)
+    _closure(connection, family, family, 0)
+    for key, name, milk, price in (
+        ("queso_vaca", "Queso de vaca", "vaca", "2.00"),
+        ("queso_oveja", "Queso de oveja", "oveja", "1.00"),
+    ):
+        leaf = _category(connection, key, name, 3, family, "kg")
+        _closure(connection, leaf, leaf, 0)
+        _closure(connection, family, leaf, 1)
+        _closure(connection, ids["lacteos"], leaf, 2)
+        canonical = _canonical(connection, leaf, name, "", "kg")
+        connection.execute(
+            text("update canonical_product set facets = cast(:facets as jsonb) where id = :id"),
+            {"facets": json.dumps({"leche": [milk]}), "id": canonical},
+        )
+        chain_category = _chain_category(connection, ids["chain"], key, name, leaf)
+        _chain_product(
+            connection,
+            ids,
+            leaf,
+            key,
+            f"{name} Hacendado",
+            "1",
+            "kg",
+            1,
+            price,
+            price,
+            canonical_id=canonical,
+            chain_category=chain_category,
+        )
+
+
+def _write_sections(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "sections_es.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "families": [
+                    {
+                        "family": "quesos",
+                        "sections": [
+                            {
+                                "key": "de_vaca",
+                                "name": "De vaca",
+                                "rule": {"values": {"leche": ["vaca"]}},
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(catalog, "navigation_sections", lambda: load_sections(path))
+
+
+def test_a_view_line_buys_the_cheapest_cheese_with_the_requested_value(world):
+    _add_cheese_family(world)
+    response = world.client.post(
+        "/api/recommendations",
+        json=payload(
+            [
+                item(
+                    "Añadir cualquier queso de vaca en lonchas",
+                    "quesos",
+                    "1",
+                    "kg",
+                    family="quesos",
+                    values=["leche:vaca"],
+                )
+            ]
+        ),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["missing"] == []
+    # The sheep cheese is cheaper, but the view asks for cow milk.
+    assert body["stores"][0]["lines"][0]["product_name"] == "Queso de vaca Hacendado"
+
+
+def test_a_view_line_without_values_buys_the_cheapest_cheese_of_the_family(world):
+    _add_cheese_family(world)
+    response = world.client.post(
+        "/api/recommendations",
+        json=payload([item("Añadir cualquier queso", "quesos", "1", "kg", family="quesos")]),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Queso de oveja Hacendado"
+
+
+def test_a_view_line_honours_the_section_of_its_family(world, tmp_path, monkeypatch):
+    _add_cheese_family(world)
+    _write_sections(tmp_path, monkeypatch)
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload(
+            [
+                item(
+                    "Añadir cualquier queso de vaca",
+                    "quesos",
+                    "1",
+                    "kg",
+                    family="quesos",
+                    nav="de_vaca",
+                )
+            ]
+        ),
+    ).json()
+    assert body["missing"] == []
+    assert body["stores"][0]["lines"][0]["product_name"] == "Queso de vaca Hacendado"
+
+
+def test_a_view_line_with_an_unknown_section_is_rejected(world, tmp_path, monkeypatch):
+    _add_cheese_family(world)
+    _write_sections(tmp_path, monkeypatch)
+    response = world.client.post(
+        "/api/recommendations",
+        json=payload(
+            [
+                item(
+                    "Añadir cualquier queso de vaca",
+                    "quesos",
+                    "1",
+                    "kg",
+                    family="quesos",
+                    nav="no-existe",
+                )
+            ]
+        ),
+    )
+    assert response.status_code == 422
+    assert "unknown navigation section" in response.json()["detail"]
 
 
 def test_accepting_any_product_on_a_concrete_line_is_rejected(world):
