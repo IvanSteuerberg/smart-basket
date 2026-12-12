@@ -1600,7 +1600,7 @@
     {
      "key": "variedad_oliva",
      "name": "Variedad de oliva",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "aceite_de_oliva_aromatizado",
@@ -2515,7 +2515,8 @@
        "key": "stout",
        "name": "Stout",
        "forms": [
-        "stout"
+        "stout",
+        "guinness"
        ],
        "ordinary": false
       },
@@ -2925,7 +2926,7 @@
     {
      "key": "gama",
      "name": "Gama",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "cerveza_alcohol",
@@ -3080,7 +3081,7 @@
     {
      "key": "origen",
      "name": "Origen",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "cerveza_alcohol",
@@ -3448,6 +3449,49 @@
       }
      ],
      "silent": "sin_especificar"
+    },
+    {
+     "key": "variedad_stout",
+     "name": "variedad de stout",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "cerveza_negra"
+     ],
+     "silent": "sin_especificar",
+     "values": [
+      {
+       "key": "draught",
+       "name": "draught",
+       "forms": [
+        "draught"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "extra_stout",
+       "name": "extra stout u original",
+       "forms": [
+        "extra stout",
+        "original"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "special_export",
+       "name": "special export",
+       "forms": [
+        "special export"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sin_especificar",
+       "name": "sin especificar",
+       "forms": [],
+       "ordinary": true
+      }
+     ]
     }
    ]
   },
@@ -6029,7 +6073,7 @@
     {
      "key": "origen",
      "name": "Origen o denominación",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "alcachofa_conserva",
@@ -7035,34 +7079,7 @@
       {
        "key": "codigo_tono",
        "name": "Tono por código",
-       "forms": [
-        "tono 01",
-        "tono 02",
-        "tono 03",
-        "tono 04",
-        "tono 05",
-        "tono 06",
-        "tono 07",
-        "tono 08",
-        "tono 10",
-        "tono 12",
-        "tono 14",
-        "tono 16",
-        "tono 18",
-        "tono 20",
-        "tono 21",
-        "tono 23",
-        "tono 25",
-        "tono 30",
-        "tono 31",
-        "tono 33",
-        "tono 34",
-        "tono 37",
-        "tono 40",
-        "tono 45",
-        "tono 06",
-        "tono 05"
-       ],
+       "forms": [],
        "ordinary": false
       },
       {
@@ -7323,6 +7340,678 @@
        "forms": [
         "rosa media"
        ],
+       "ordinary": false
+      },
+      {
+       "key": "tono_1",
+       "name": "tono 1",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_2",
+       "name": "tono 2",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_3",
+       "name": "tono 3",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_4",
+       "name": "tono 4",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_5",
+       "name": "tono 5",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_6",
+       "name": "tono 6",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_7",
+       "name": "tono 7",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_8",
+       "name": "tono 8",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_9",
+       "name": "tono 9",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_10",
+       "name": "tono 10",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_11",
+       "name": "tono 11",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_12",
+       "name": "tono 12",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_13",
+       "name": "tono 13",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_14",
+       "name": "tono 14",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_15",
+       "name": "tono 15",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_16",
+       "name": "tono 16",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_17",
+       "name": "tono 17",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_18",
+       "name": "tono 18",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_19",
+       "name": "tono 19",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_20",
+       "name": "tono 20",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_21",
+       "name": "tono 21",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_22",
+       "name": "tono 22",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_23",
+       "name": "tono 23",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_25",
+       "name": "tono 25",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_30",
+       "name": "tono 30",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_31",
+       "name": "tono 31",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_33",
+       "name": "tono 33",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_34",
+       "name": "tono 34",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_35",
+       "name": "tono 35",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_37",
+       "name": "tono 37",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_39",
+       "name": "tono 39",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_40",
+       "name": "tono 40",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_45",
+       "name": "tono 45",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_50",
+       "name": "tono 50",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_55",
+       "name": "tono 55",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_58",
+       "name": "tono 58",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_60",
+       "name": "tono 60",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_61",
+       "name": "tono 61",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_65",
+       "name": "tono 65",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_67",
+       "name": "tono 67",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_70",
+       "name": "tono 70",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_76",
+       "name": "tono 76",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_80",
+       "name": "tono 80",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_90",
+       "name": "tono 90",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_91",
+       "name": "tono 91",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_100",
+       "name": "tono 100",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_101",
+       "name": "tono 101",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_102",
+       "name": "tono 102",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_103",
+       "name": "tono 103",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_104",
+       "name": "tono 104",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_105",
+       "name": "tono 105",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_106",
+       "name": "tono 106",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_107",
+       "name": "tono 107",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_108",
+       "name": "tono 108",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_109",
+       "name": "tono 109",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_110",
+       "name": "tono 110",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_115",
+       "name": "tono 115",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_118",
+       "name": "tono 118",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_120",
+       "name": "tono 120",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_125",
+       "name": "tono 125",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_128",
+       "name": "tono 128",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_130",
+       "name": "tono 130",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_135",
+       "name": "tono 135",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_140",
+       "name": "tono 140",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_150",
+       "name": "tono 150",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_155",
+       "name": "tono 155",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_160",
+       "name": "tono 160",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_161",
+       "name": "tono 161",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_168",
+       "name": "tono 168",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_170",
+       "name": "tono 170",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_180",
+       "name": "tono 180",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_185",
+       "name": "tono 185",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_190",
+       "name": "tono 190",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_200",
+       "name": "tono 200",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_201",
+       "name": "tono 201",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_202",
+       "name": "tono 202",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_203",
+       "name": "tono 203",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_204",
+       "name": "tono 204",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_205",
+       "name": "tono 205",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_206",
+       "name": "tono 206",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_207",
+       "name": "tono 207",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_208",
+       "name": "tono 208",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_210",
+       "name": "tono 210",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_220",
+       "name": "tono 220",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_250",
+       "name": "tono 250",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_260",
+       "name": "tono 260",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_300",
+       "name": "tono 300",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_303",
+       "name": "tono 303",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_310",
+       "name": "tono 310",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_315",
+       "name": "tono 315",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_320",
+       "name": "tono 320",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_335",
+       "name": "tono 335",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_340",
+       "name": "tono 340",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_345",
+       "name": "tono 345",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_400",
+       "name": "tono 400",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_430",
+       "name": "tono 430",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_500",
+       "name": "tono 500",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_542",
+       "name": "tono 542",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_703",
+       "name": "tono 703",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_710",
+       "name": "tono 710",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_720",
+       "name": "tono 720",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_730",
+       "name": "tono 730",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_740",
+       "name": "tono 740",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_817",
+       "name": "tono 817",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_819",
+       "name": "tono 819",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_881",
+       "name": "tono 881",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_882",
+       "name": "tono 882",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_900",
+       "name": "tono 900",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_910",
+       "name": "tono 910",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_911",
+       "name": "tono 911",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_920",
+       "name": "tono 920",
+       "forms": [],
+       "ordinary": false
+      },
+      {
+       "key": "tono_983",
+       "name": "tono 983",
+       "forms": [],
        "ordinary": false
       }
      ],
@@ -10794,6 +11483,45 @@
       }
      ],
      "silent": "ninguno"
+    },
+    {
+     "key": "sin_gluten",
+     "name": "sin gluten",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "lonchas_fundido",
+      "lonchas_vegetales",
+      "queso_curado",
+      "queso_de_oveja",
+      "queso_en_polvo",
+      "queso_fresco_batido",
+      "queso_gouda",
+      "queso_lonchas",
+      "queso_porciones",
+      "queso_rallado",
+      "queso_semicurado",
+      "queso_untable",
+      "queso_vegano",
+      "rulo_cabra"
+     ],
+     "silent": "no",
+     "values": [
+      {
+       "key": "si",
+       "name": "sí",
+       "forms": [
+        "sin gluten"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "no",
+       "name": "no",
+       "forms": [],
+       "ordinary": true
+      }
+     ]
     }
    ]
   },
@@ -14332,7 +15060,7 @@
     {
      "key": "formato",
      "name": "Formato",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "leche_bebe",
@@ -29819,7 +30547,7 @@
     {
      "key": "gama",
      "name": "Gama y origen",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "arreglos",
@@ -35640,7 +36368,7 @@
     {
      "key": "talla_panal",
      "name": "Talla o edad del pañal",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "panales",
@@ -35880,7 +36608,7 @@
     {
      "key": "gama",
      "name": "Gama",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "panales",
@@ -36202,8 +36930,8 @@
     {
      "key": "edad_chupete",
      "name": "Edad del chupete",
-     "role": "filter",
-     "plain": "listed",
+     "role": "separates",
+     "plain": "any",
      "leaves": [
       "biberon_chupete"
      ],
@@ -36887,7 +37615,7 @@
     {
      "key": "activo_principal",
      "name": "Activo principal",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "aceite_facial",
@@ -41666,8 +42394,8 @@
     {
      "key": "porcentaje_cacao",
      "name": "Porcentaje de cacao",
-     "role": "filter",
-     "plain": "listed",
+     "role": "separates",
+     "plain": "any",
      "leaves": [
       "chocolate",
       "chocolate_fundir",
@@ -44637,6 +45365,140 @@
       }
      ],
      "silent": "no"
+    },
+    {
+     "key": "presentacion",
+     "name": "presentación",
+     "role": "separates",
+     "plain": "any",
+     "leaves": [],
+     "silent": "sin_especificar",
+     "values": [
+      {
+       "key": "lonchas",
+       "name": "en lonchas",
+       "forms": [
+        "lonchas",
+        "loncha",
+        "loncheado",
+        "loncheada",
+        "lonchitas",
+        "lonchado",
+        "lonchada",
+        "laminado",
+        "laminada"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cortado_a_cuchillo",
+       "name": "cortado a cuchillo",
+       "forms": [
+        "a cuchillo",
+        "cortado a mano",
+        "corte a cuchillo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tacos",
+       "name": "en tacos o dados",
+       "forms": [
+        "tacos",
+        "taquitos",
+        "dados",
+        "daditos",
+        "cubos",
+        "cubitos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "trozo",
+       "name": "en trozo",
+       "forms": [
+        "trozo",
+        "trozos",
+        "taco",
+        "tarugo",
+        "mitad",
+        "mitades",
+        "media pieza",
+        "cuña",
+        "cuñas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pieza_entera",
+       "name": "pieza entera",
+       "forms": [
+        "pieza",
+        "pieza entera",
+        "entero",
+        "entera"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "deshuesado",
+       "name": "deshuesado",
+       "forms": [
+        "deshuesado",
+        "deshuesada"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sarta",
+       "name": "sarta o herradura",
+       "forms": [
+        "sarta",
+        "herradura"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "vela",
+       "name": "vela",
+       "forms": [
+        "vela"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "ristra",
+       "name": "ristra",
+       "forms": [
+        "ristra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cular",
+       "name": "cular",
+       "forms": [
+        "cular"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "virutas",
+       "name": "virutas o tiras",
+       "forms": [
+        "virutas",
+        "tiras",
+        "tiritas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sin_especificar",
+       "name": "sin especificar",
+       "forms": [],
+       "ordinary": true
+      }
+     ]
     }
    ]
   },
@@ -51687,7 +52549,7 @@
     {
      "key": "beneficio",
      "name": "Beneficio",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "pasta_dientes",
@@ -53767,7 +54629,7 @@
     {
      "key": "talla",
      "name": "Talla",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "plantillas_para_calzado"
@@ -55096,7 +55958,7 @@
     {
      "key": "grosor",
      "name": "Grosor",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "compresa_incontinencia",
@@ -55268,7 +56130,7 @@
     {
      "key": "tamano",
      "name": "Talla o tamaño",
-     "role": "price",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "braga_menstrual",
@@ -57640,7 +58502,7 @@
     {
      "key": "edad",
      "name": "Edad declarada",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "brandy",
@@ -58908,8 +59770,8 @@
     {
      "key": "destino",
      "name": "Destino o uso",
-     "role": "filter",
-     "plain": "listed",
+     "role": "separates",
+     "plain": "any",
      "leaves": [
       "abrillantador_lavavajillas",
       "abrillantador_suelos",
@@ -59092,8 +59954,8 @@
     {
      "key": "formato_venta",
      "name": "Formato de venta",
-     "role": "price",
-     "plain": "listed",
+     "role": "separates",
+     "plain": "any",
      "leaves": [
       "colgador_wc",
       "escobilla_wc",
@@ -59516,7 +60378,10 @@
        "key": "para_cocinar",
        "name": "Para cocinar",
        "forms": [
-        "para cocinar"
+        "para cocinar",
+        "de cocinar",
+        "cocinar",
+        "cocina"
        ],
        "ordinary": false
       },
@@ -59592,6 +60457,51 @@
       }
      ],
      "silent": "no"
+    },
+    {
+     "key": "origen_nata",
+     "name": "Origen (láctea o vegetal)",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "nata",
+      "nata_montar",
+      "nata_para_cocinar"
+     ],
+     "silent": "lactea",
+     "values": [
+      {
+       "key": "lactea",
+       "name": "Láctea",
+       "forms": [
+        "láctea",
+        "de leche de vaca"
+       ],
+       "ordinary": true
+      },
+      {
+       "key": "vegetal",
+       "name": "Vegetal",
+       "forms": [
+        "vegetal",
+        "100% vegetal",
+        "soja",
+        "avena",
+        "almendra",
+        "arroz",
+        "coco",
+        "lenteja",
+        "alternativa a la nata",
+        "plant based",
+        "preparado",
+        "alpro",
+        "tulipán",
+        "tulipan",
+        "sojasun"
+       ],
+       "ordinary": false
+      }
+     ]
     }
    ]
   },
@@ -60033,7 +60943,7 @@
     {
      "key": "medida",
      "name": "Medida o talla",
-     "role": "price",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "calcetines",
@@ -61741,7 +62651,7 @@
     {
      "key": "capas",
      "name": "capas",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "papel_higienico",
@@ -68747,7 +69657,7 @@
     {
      "key": "arte_y_procedencia",
      "name": "Arte y procedencia",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "bacalao",
@@ -71583,7 +72493,7 @@
     {
      "key": "conservacion",
      "name": "Conservación",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "albondigas_preparadas",
@@ -76589,7 +77499,7 @@
     {
      "key": "concentrado",
      "name": "Concentración",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "suavizante",
@@ -79719,7 +80629,7 @@
     {
      "key": "talla",
      "name": "Talla",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "guantes",
@@ -82527,7 +83437,7 @@
     {
      "key": "origen",
      "name": "Origen o denominación",
-     "role": "filter",
+     "role": "separates",
      "plain": "any",
      "leaves": [
       "cava_semiseco",
