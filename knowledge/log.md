@@ -5,7 +5,7 @@
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): the author's answers to the night's rule doubts, and an ingestion fix — Iteration 21, local commits on `feat/i21-catalogo-comparable`.
   * A line word that is a form of a characteristic value also finds the products named with the other forms of that value (`load_value_synonyms`, `_with_synonyms`): «trozos» finds «taquitos». «trozos» is now a form of diced cured meat as well. Values that one word of the line names together are alternatives (`_named_values` returns groups). No R1–R4 line is empty any more.
   * The author keeps the night's prudent choices (egg size, organic, labels, sizes, shades and the rest separate), accepts whole milk for a bare «Leche», and chooses option (c) for the silent value: two models say the real value of a product whose name does not say it.
-  * A clickable sketch of navigation by sections (cheeses, yoghurts, oils) with the live catalog waits for the author's review; see 0031.
+  * A clickable sketch of navigation by sections (cheeses, yoghurts, oils) with the live catalog waits for the author's review; see 0031. It has a cheese-type filter the schema cannot feed yet, and it shows 30 % repeated names in cheeses and yoghurts.
   * Migration 0029: `recommendation_item.promotion_id` is set to null when its offer is deleted. A saved recommendation had blocked the replacement of a Dia offer, and the night's Dia run was lost. I22's migration becomes 0030.
 
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): E5b, the schema clean-up and the second blind audit — Iteration 21, morning of 2026-12-12, local commits on `feat/i21-catalogo-comparable`.
