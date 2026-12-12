@@ -1,0 +1,538 @@
+{
+  "version": 1,
+  "families": [
+    {
+      "family": "quesos",
+      "sections": [
+        {
+          "key": "curados_semicurados_y_tiernos",
+          "name": "Curados, semicurados y tiernos",
+          "rule": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "values": {
+                      "maduracion": [
+                        "curado",
+                        "semicurado",
+                        "tierno",
+                        "viejo_anejo",
+                        "6_meses",
+                        "12_meses",
+                        "18_meses",
+                        "24_meses",
+                        "30_meses",
+                        "viejoven"
+                      ]
+                    }
+                  },
+                  {
+                    "leaves": [
+                      "queso_curado",
+                      "queso_especialidades",
+                      "queso_mezcla_curado",
+                      "queso_en_barra",
+                      "queso_manchego",
+                      "queso_idiazabal",
+                      "queso_tradicional",
+                      "queso_artesano",
+                      "queso_de_oveja",
+                      "queso_de_vaca",
+                      "queso_tronchon",
+                      "queso_madurado",
+                      "queso_de_leche_cruda",
+                      "queso_bola"
+                    ]
+                  }
+                ]
+              },
+              {
+                "not": {
+                  "values": {
+                    "presentacion": [
+                      "lonchas",
+                      "rallado_hebras",
+                      "polvo",
+                      "escamas_laminas",
+                      "crema",
+                      "porciones",
+                      "mini",
+                      "dados_tiras_troceado",
+                      "tapeo",
+                      "surtido_tabla_lote"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "en_lonchas",
+          "name": "En lonchas",
+          "rule": { "values": { "presentacion": ["lonchas"] } }
+        },
+        {
+          "key": "rallados",
+          "name": "Rallados",
+          "rule": { "values": { "presentacion": ["rallado_hebras", "polvo", "escamas_laminas"] } }
+        },
+        {
+          "key": "frescos_burrata_y_mozzarella",
+          "name": "Frescos, burrata y mozzarella",
+          "rule": {
+            "all": [
+              {
+                "any": [
+                  { "values": { "maduracion": ["fresco"] } },
+                  { "leaves": ["queso_mozzarella", "queso_feta", "queso_para_ensalada"] }
+                ]
+              },
+              {
+                "not": {
+                  "values": { "presentacion": ["crema", "lonchas", "rallado_hebras"] }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "untables",
+          "name": "Untables",
+          "rule": { "values": { "presentacion": ["crema"] } }
+        },
+        {
+          "key": "porciones_dados_y_snacks",
+          "name": "Porciones, dados y snacks",
+          "rule": {
+            "any": [
+              {
+                "values": {
+                  "presentacion": [
+                    "porciones",
+                    "mini",
+                    "tapeo",
+                    "dados_tiras_troceado",
+                    "rulo_medallones_perlas",
+                    "bola"
+                  ]
+                }
+              },
+              { "name": "\\b(snack|medallon|perlas)\\b" }
+            ]
+          }
+        },
+        {
+          "key": "de_cabra",
+          "name": "De cabra",
+          "rule": {
+            "any": [
+              { "values": { "leche": ["cabra"] } },
+              { "leaves": ["queso_de_cabra_y_oveja"] }
+            ]
+          }
+        },
+        {
+          "key": "de_oveja",
+          "name": "De oveja",
+          "rule": {
+            "any": [
+              { "values": { "leche": ["oveja"] } },
+              { "leaves": ["queso_de_cabra_y_oveja"] }
+            ]
+          }
+        },
+        {
+          "key": "con_frutas_trufa_y_especias",
+          "name": "Con frutas, trufa y especias",
+          "rule": {
+            "any": [
+              { "not": { "values": { "ingrediente": ["natural"] } } },
+              {
+                "leaves": [
+                  "queso_con_frutas",
+                  "queso_con_arandanos",
+                  "queso_con_frutos_secos",
+                  "queso_con_trufa"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "azules",
+          "name": "Azules",
+          "rule": {
+            "any": [
+              { "leaves": ["queso_azul", "queso_mascarpone_gorgonzola"] },
+              {
+                "name": "\\b(azul|gorgonzola|roquefort|cabrales|valdeon|picon|danablu|stilton|bleu|cambozola)\\b"
+              }
+            ]
+          }
+        },
+        {
+          "key": "del_mundo",
+          "name": "Del mundo",
+          "rule": {
+            "leaves": [
+              "queso_brie_camembert",
+              "queso_cheddar",
+              "queso_comte",
+              "queso_coulommiers",
+              "queso_edam",
+              "queso_emmental",
+              "queso_feta",
+              "queso_gouda",
+              "queso_gouda_de_cabra",
+              "queso_gruyere",
+              "queso_halloumi",
+              "queso_havarti",
+              "queso_maasdam",
+              "queso_parmesano",
+              "grana_padano",
+              "queso_pecorino",
+              "queso_provolone",
+              "queso_raclette",
+              "queso_reblochon",
+              "queso_suizo",
+              "queso_wensleydale",
+              "queso_appenzeller",
+              "scamorza",
+              "queso_importado",
+              "queso_de_pasta_blanda",
+              "queso_de_pasta_lavada",
+              "fondue_de_queso",
+              "burrata",
+              "mozzarella_fresca",
+              "queso_mozzarella",
+              "mascarpone"
+            ]
+          }
+        },
+        {
+          "key": "de_aqui_con_denominacion",
+          "name": "De aquí, con denominación",
+          "rule": {
+            "any": [
+              { "values": { "denominacion_origen": ["dop", "dop_campana"] } },
+              {
+                "leaves": [
+                  "queso_manchego",
+                  "queso_idiazabal",
+                  "queso_gallego",
+                  "queso_asturiano",
+                  "queso_tronchon"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "para_cocinar",
+          "name": "Para cocinar",
+          "rule": {
+            "any": [
+              {
+                "values": {
+                  "preparacion": ["para_gratinar", "al_horno_plancha", "rebozado", "fundido"]
+                }
+              },
+              {
+                "leaves": [
+                  "fondue_de_queso",
+                  "queso_raclette",
+                  "queso_para_freir_o_plancha",
+                  "queso_halloumi",
+                  "queso_cremoso_al_horno",
+                  "queso_de_cabra_empanado"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "tablas_y_lotes",
+          "name": "Tablas y lotes",
+          "rule": {
+            "any": [
+              { "values": { "presentacion": ["surtido_tabla_lote"] } },
+              { "name": "\\blotes?\\b" },
+              { "leaves": ["tabla_de_quesos"] }
+            ]
+          }
+        },
+        {
+          "key": "sin_lactosa_ligeros_y_vegetales",
+          "name": "Sin lactosa, ligeros y vegetales",
+          "rule": {
+            "any": [
+              { "values": { "sin_lactosa": ["si"] } },
+              { "values": { "grasa": ["light_desnatado"] } },
+              { "values": { "leche": ["vegetal"] } },
+              {
+                "values": {
+                  "perfil_especial": ["proteico", "bajo_en_sal", "bajo_en_sal_y_proteico"]
+                }
+              },
+              { "leaves": ["queso_proteico"] }
+            ]
+          }
+        }
+      ],
+      "facets": [
+        { "characteristic": "variedad", "label": "Tipo de queso", "kind": "pick" },
+        { "characteristic": "leche", "label": "Tipo de leche", "kind": "pick" },
+        { "characteristic": "maduracion", "label": "Maduración", "kind": "pick" },
+        { "characteristic": "presentacion", "label": "Presentación y corte", "kind": "pick" },
+        {
+          "characteristic": "sin_lactosa",
+          "label": "Sin lactosa",
+          "kind": "flag",
+          "value": "si"
+        },
+        {
+          "characteristic": "grasa",
+          "label": "Ligero",
+          "kind": "flag",
+          "value": "light_desnatado"
+        },
+        { "characteristic": "ecologico", "label": "Ecológico", "kind": "flag", "value": "si" },
+        {
+          "characteristic": "denominacion_origen",
+          "label": "Con DOP",
+          "kind": "flag",
+          "value": "dop"
+        },
+        { "characteristic": "ingrediente", "label": "Ingrediente añadido", "kind": "pick" }
+      ]
+    },
+    {
+      "family": "yogures",
+      "sections": [
+        {
+          "key": "naturales",
+          "name": "Naturales",
+          "rule": {
+            "all": [
+              { "values": { "sabor": ["natural"] } },
+              { "values": { "tipo_producto": ["yogur"] } },
+              { "not": { "values": { "es_griego": ["si"] } } },
+              { "not": { "values": { "textura": ["liquido"] } } },
+              {
+                "not": {
+                  "values": {
+                    "origen": ["soja", "almendra", "cabra", "oveja", "cabra_y_oveja"]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "de_sabores_y_con_fruta",
+          "name": "De sabores y con fruta",
+          "rule": {
+            "all": [
+              {
+                "any": [
+                  { "not": { "values": { "sabor": ["natural"] } } },
+                  { "leaves": ["yogur_sabores"] }
+                ]
+              },
+              { "values": { "tipo_producto": ["yogur"] } },
+              { "not": { "values": { "es_griego": ["si"] } } },
+              { "not": { "values": { "textura": ["liquido"] } } },
+              { "not": { "values": { "origen": ["soja", "almendra"] } } }
+            ]
+          }
+        },
+        {
+          "key": "griegos_y_skyr",
+          "name": "Griegos y skyr",
+          "rule": { "values": { "es_griego": ["si"] } }
+        },
+        {
+          "key": "desnatados",
+          "name": "Desnatados",
+          "rule": { "values": { "contenido_en_grasa": ["desnatado"] } }
+        },
+        {
+          "key": "bifidus",
+          "name": "Bífidus",
+          "rule": { "values": { "tipo_producto": ["leche_fermentada"] } }
+        },
+        {
+          "key": "kefir",
+          "name": "Kéfir",
+          "rule": { "values": { "tipo_producto": ["kefir"] } }
+        },
+        {
+          "key": "para_beber",
+          "name": "Para beber",
+          "rule": {
+            "any": [
+              { "values": { "textura": ["liquido", "batido"] } },
+              { "values": { "tipo_producto": ["bebida_lactea"] } },
+              { "leaves": ["mazada"] }
+            ]
+          }
+        },
+        {
+          "key": "con_proteinas",
+          "name": "Con proteínas",
+          "rule": { "values": { "enriquecimiento": ["proteico"] } }
+        },
+        {
+          "key": "vegetales",
+          "name": "Vegetales",
+          "rule": {
+            "any": [
+              { "values": { "origen": ["soja", "almendra"] } },
+              { "leaves": ["postre_soja", "yogur_de_coco", "meal_to_go_especialidad"] }
+            ]
+          }
+        },
+        {
+          "key": "de_cabra_y_oveja",
+          "name": "De cabra y oveja",
+          "rule": { "values": { "origen": ["cabra", "oveja", "cabra_y_oveja"] } }
+        },
+        {
+          "key": "infantiles_y_petit_suisse",
+          "name": "Infantiles y petit suisse",
+          "rule": {
+            "any": [
+              { "values": { "infantil": ["si"] } },
+              { "values": { "tipo_producto": ["petit_suisse"] } }
+            ]
+          }
+        },
+        {
+          "key": "postres",
+          "name": "Postres",
+          "rule": { "values": { "tipo_producto": ["postre"] } }
+        },
+        {
+          "key": "con_cereales_y_toppings",
+          "name": "Con cereales y toppings",
+          "rule": { "not": { "values": { "inclusiones": ["sin_inclusiones"] } } }
+        }
+      ],
+      "facets": [
+        { "characteristic": "sabor", "label": "Sabor", "kind": "pick" },
+        { "characteristic": "contenido_en_grasa", "label": "Contenido en grasa", "kind": "pick" },
+        {
+          "characteristic": "sin_lactosa",
+          "label": "Sin lactosa",
+          "kind": "flag",
+          "value": "si"
+        },
+        { "characteristic": "sin_azucar", "label": "Sin azúcar", "kind": "flag", "value": "si" },
+        { "characteristic": "ecologico", "label": "Ecológico", "kind": "flag", "value": "si" },
+        { "characteristic": "origen", "label": "Origen / base", "kind": "pick" }
+      ]
+    },
+    {
+      "family": "aceite_condimentos",
+      "sections": [
+        {
+          "key": "oliva_virgen_extra",
+          "name": "Oliva virgen extra",
+          "rule": {
+            "all": [
+              {
+                "any": [
+                  { "values": { "calidad_regulada": ["virgen_extra"] } },
+                  { "leaves": ["aceite_oliva_virgen_extra"] }
+                ]
+              },
+              {
+                "leaves": [
+                  "aceite_oliva_virgen_extra",
+                  "aceite_oliva",
+                  "aceite_oliva_virgen",
+                  "aceite_de_oliva_suave"
+                ]
+              },
+              { "not": { "leaves": ["aceite_de_oliva_aromatizado"] } },
+              { "not": { "name": "\\b(ahumad[oa]|humo)\\b" } },
+              { "not": { "name": "\\bspray\\b" } }
+            ]
+          }
+        },
+        {
+          "key": "oliva_suave_e_intenso",
+          "name": "Oliva suave e intenso",
+          "rule": { "leaves": ["aceite_oliva", "aceite_de_oliva_suave"] }
+        },
+        {
+          "key": "oliva_virgen",
+          "name": "Oliva virgen",
+          "rule": {
+            "all": [
+              { "values": { "calidad_regulada": ["virgen"] } },
+              { "not": { "name": "\\b(ahumad[oa]|humo)\\b" } }
+            ]
+          }
+        },
+        {
+          "key": "girasol_y_semillas",
+          "name": "Girasol y semillas",
+          "rule": {
+            "leaves": [
+              "aceite_girasol",
+              "aceite_otros",
+              "aceite_de_semillas",
+              "aceite_de_germen_de_maiz"
+            ]
+          }
+        },
+        {
+          "key": "aromatizados",
+          "name": "Aromatizados",
+          "rule": {
+            "any": [
+              { "leaves": ["aceite_aromatizado", "aceite_de_oliva_aromatizado"] },
+              { "name": "\\b(ahumad[oa]|humo)\\b" }
+            ]
+          }
+        },
+        {
+          "key": "coco_sesamo_y_otros",
+          "name": "Coco, sésamo y otros",
+          "rule": {
+            "any": [
+              {
+                "leaves": [
+                  "aceite_de_coco",
+                  "aceite_de_sesamo",
+                  "aceite_de_orujo",
+                  "aceite_de_orujo_de_oliva",
+                  "aceite_en_spray"
+                ]
+              },
+              { "name": "\\bspray\\b" }
+            ]
+          }
+        }
+      ],
+      "facets": [
+        { "characteristic": "variedad_oliva", "label": "Variedad de oliva", "kind": "pick" },
+        { "characteristic": "ecologico", "label": "Ecológico", "kind": "flag", "value": "si" },
+        {
+          "characteristic": "denominacion_origen",
+          "label": "Denominación de origen",
+          "kind": "pick"
+        },
+        {
+          "characteristic": "recoleccion",
+          "label": "Cosecha temprana",
+          "kind": "flag",
+          "value": "temprana"
+        }
+      ]
+    }
+  ]
+}

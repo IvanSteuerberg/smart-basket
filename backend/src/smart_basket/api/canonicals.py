@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
+from smart_basket.api.navigation import BrandCountOut, FacetOut
 from smart_basket.api.products import (
     _ACTIVE_PRICED_PRODUCT_FROM,
     _CHAIN_JOIN,
@@ -102,6 +103,10 @@ class CanonicalsResponse(BaseModel):
     total: int
     page: int
     size: int
+    #: Buttons of the family being navigated; absent until the listing is opened by navigation.
+    facets: list[FacetOut] | None = None
+    #: Brands of the listed canonicals, most common first.
+    brands: list[BrandCountOut] | None = None
 
 
 class CanonicalDetail(CanonicalSummary):

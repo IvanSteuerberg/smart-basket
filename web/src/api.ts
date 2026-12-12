@@ -204,11 +204,54 @@ export interface CanonicalDetail extends CanonicalCard {
   products: Product[];
 }
 
+/** A navigation section of a family: a view over its leaves, values and names. */
+export interface NavSection {
+  key: string;
+  name: string;
+  count: number;
+  image_url: string | null;
+}
+
+export interface FacetValue {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** A characteristic shown as one-tap buttons: "pick" lists its values, "flag" is one of them. */
+export interface Facet {
+  key: string;
+  label: string;
+  kind: "pick" | "flag";
+  values: FacetValue[];
+}
+
+export interface BrandCount {
+  name: string;
+  count: number;
+}
+
+/** The navigation of a family: the open section and the sections and facets around it. */
+export interface FamilyNav {
+  key: string;
+  name: string;
+  section_key: string;
+  section_name: string;
+  count: number;
+  image_url: string | null;
+  sections: NavSection[];
+  facets: Facet[];
+}
+
 export interface CanonicalsPage {
   items: CanonicalCard[];
   total: number;
   page: number;
   size: number;
+  /** Buttons of the family being navigated; absent until the listing is opened by navigation. */
+  facets?: Facet[];
+  /** Brands of the listed canonicals, most common first. */
+  brands?: BrandCount[];
 }
 
 export interface CanonicalsQuery extends CatalogFilterQuery {
@@ -219,6 +262,10 @@ export interface CanonicalsQuery extends CatalogFilterQuery {
   sort?: ProductSort | CanonicalSort;
   page?: number;
   size?: number;
+  family?: string;
+  nav?: string;
+  /** Facet values the shopper tapped, each one "característica:valor". */
+  values?: string[];
 }
 
 export interface GeocodeResult {
