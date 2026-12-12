@@ -89,7 +89,10 @@ Later, possibly in the next iteration: navigation by sections as views over char
 
 * E0–E5 are merged in `feat/i21-catalogo-comparable` (local commits). The 58 schemas are in `seed/data/characteristics_es.json` and seeded in the live database.
 * E2c and E3b ran in all 58 families: values by rules, Muse Ember and Haiku 5.5 (subscription) with SubQ Savant breaking ties, then reversible regroups per family. The local working material is in `data/i21-work/char/` (not versioned).
-* The first blind audit (pilot, 280 cases) confirmed 52 errors, most of them twins left apart because their products lacked values after the schema grew; missing values were filled and the schema gaps closed (shade numbers, stout variety, gluten-free cheese, cold-cut presentation). A second audit over the 58 families follows.
+* The first blind audit (pilot, 280 cases) confirmed 52 errors, most of them twins left apart because their products lacked values after the schema grew; missing values were filled and the schema gaps closed (shade numbers, stout variety, gluten-free cheese, cold-cut presentation).
+* The second blind audit of the pilot (another seed, 287 cases) confirmed 61 errors. 32 of its 54 twins differ only where one name is silent and the other states a value, which the rule keeps apart; this waits for the author (see below). The audit over all 58 families follows.
+* Bare lines (E5b, migration 0028): a line that names a non-ordinary value takes the canonicals whose non-ordinary values are exactly the named ones; values the category's own name says do not count.
+* About 1,100 extracted values are still pending a tiebreak, so their canonicals are incomplete and never merge.
 * 424 of the 91,973 active products have no canonical (the 370 of 2026-12-11 and the new ones of the nightly crawls). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) until the audit reaches zero.
 
 # Consequences
@@ -101,6 +104,7 @@ Later, possibly in the next iteration: navigation by sections as views over char
 # Open for the author
 
 * Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
+* A name that does not state a value (the silent value) never joins one that states it, so «Queso fresco desnatado mini» and «Queso fresco desnatado» stay apart even when every model sees the same article. The options are to keep it, to join the silent side to the only stated value of its leaf, or to ask the models for the product's real value when the name is silent.
 * Decided at night with the prudent option, for the author to confirm: organic («ecológico», «bio», protected terms in the EU) separates in every family; a food that does not name its variety, species or can liquid is «sin especificar» and never joins one that names it (see above).
 
 # Revisit when
