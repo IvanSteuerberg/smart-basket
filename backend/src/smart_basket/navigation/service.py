@@ -1,0 +1,491 @@
+"""Navigation of a family: its listed canonicals, sections, facet counts and brands.
+
+The API finds here the logic behind the navigation endpoints (iteration 23, decision 0035).
+A family is a level-2 category and its navigation sections are rules over the leaf, the values
+and the name of each canonical (decision 0035, built on 0031). This module reads the listable
+canonicals of a family once, keeps them for a minute, and answers the three questions the
+routes ask: which canonicals fall in a section with the requested values, how many canonicals
+each facet value leaves with the other filters applied, and how many canonicals carry each
+brand. Nothing here knows about FastAPI: the routes translate query parameters into these calls.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from smart_basket.brands import Brands
+from smart_basket.navigation.sections import (
+    FamilyNav,
+    NavCatalog,
+    NavSection,
+    default_sections_path,
+    load_sections,
+    matches,
+)
+
+if TYPE_CHECKING:
+    # Imported for the annotations only: `api.navigation` imports this module for its routes.
+    from smart_basket.api.navigation import BrandCountOut, FacetOut, NavSectionOut
+
+#: How long the listable canonicals of a family are reused, as the cached catalog order.
+FAMILY_ROWS_TTL_SECONDS = 60.0
+
+#: Values that only say a characteristic is unspecified: a facet never offers them.
+SILENT_VALUES = frozenset(
+    {
+        "sin_especificar",
+        "sin_variedad",
+        "generica",
+        "ninguna",
+        "ninguno",
+        "sin_preparacion",
+        "sin_denominacion",
+        "dop_sin_especificar",
+        "normal",
+        "no",
+        "sin_inclusiones",
+        "sin_indicar",
+    }
+)
+
+#: The most brands a listing offers at once.
+MAX_BRANDS = 30
+
+
+class NavCatalogCache:
+    """The navigation sections file, parsed once per process and keyed by family.
+
+    The file is data: the code does not assume which families or sections it carries, so a
+    family missing from it simply has no navigation. Tests inject another path with `path`.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._catalog: NavCatalog | None = None
+
+    @property
+    def path(self) -> Path:
+        """The file that will be parsed, `seed/data/sections_es.json` unless one was given."""
+        return self._path if self._path is not None else default_sections_path()
+
+    def catalog(self) -> NavCatalog:
+        """The parsed file, read on first use."""
+        with self._lock:
+            if self._catalog is None:
+                self._catalog = load_sections(self.path)
+            return self._catalog
+
+    def family(self, key: str) -> FamilyNav | None:
+        """The navigation of a family, or None when the file does not describe it."""
+        return self.catalog().families.get(key)
+
+    def reset(self) -> None:
+        """Forget the parsed file; tests that inject another path call it."""
+        with self._lock:
+            self._catalog = None
+
+
+default_catalog = NavCatalogCache()
+
+
+def family_nav(key: str) -> FamilyNav | None:
+    """The navigation of a family from the process-wide file, or None without one."""
+    return default_catalog.family(key)
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyInfo:
+    """A level-2 family with the top-level section it hangs from."""
+
+    id: int
+    key: str
+    name: str
+    section_id: int
+    section_key: str
+    section_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class CanonicalRow:
+    """A listable canonical of a family as the navigation sees it.
+
+    `facets` maps each characteristic to the values of its active priced products, `brands` is
+    the set of brands those products name, and `product_count` how many of them are listed.
+    """
+
+    id: int
+    leaf: str
+    name: str
+    facets: Mapping[str, Sequence[str]]
+    image_url: str | None
+    product_count: int
+    brands: frozenset[str]
+
+
+_family_rows_sql_cache: str | None = None
+
+
+def _family_rows_sql() -> str:
+    """The family rows statement, built on first use.
+
+    `smart_basket.api` loads the FastAPI app when imported, and that app imports this module,
+    so the SQL shared with the listing is imported here, at call time, not at module load.
+    """
+    global _family_rows_sql_cache
+    if _family_rows_sql_cache is None:
+        from smart_basket.api.products import _ACTIVE_PRICED_PRODUCT_FROM, _CHAIN_ZONE
+
+        # One row per listable canonical of a family. It reads the same active, available and
+        # priced products the listing reads (`_ACTIVE_PRICED_PRODUCT_FROM`), so the counts match
+        # its cards, and it keeps the names of those products to deduce the brands in Python.
+        # A canonical counts when its own leaf is below the family or when it is linked to a
+        # leaf of the family (decision 0030), as the listing shows it under the family.
+        _family_rows_sql_cache = (
+            _CHAIN_ZONE
+            + """
+select
+    canon.id,
+    ec.key as leaf,
+    canon.name,
+    canon.facets,
+    count(*) as product_count,
+    array_agg(cp.name) as product_names,
+    (array_agg(cp.image_url order by pc.price, cp.id)
+        filter (where cp.image_url is not null))[1] as image_url
+"""
+            + _ACTIVE_PRICED_PRODUCT_FROM
+            + """
+join canonical_product canon on canon.id = cp.canonical_id
+join category ec on ec.id = canon.category_id
+where cp.is_active
+  and canon.merged_into is null
+  and (
+      ec.id in (select descendant_id from category_closure where ancestor_id = :family_id)
+      or canon.id in (
+          select link.canonical_id
+          from canonical_category_link link
+          where link.accepted
+            and link.category_id in (
+                select descendant_id from category_closure where ancestor_id = :family_id
+            )
+      )
+  )
+group by canon.id, ec.key, canon.name, canon.facets
+order by canon.name, canon.id
+"""
+        )
+    return _family_rows_sql_cache
+
+
+def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
+    """Read the listable canonicals of a family in one statement."""
+    rows: list[CanonicalRow] = []
+    for row in session.execute(text(_family_rows_sql()), {"family_id": family_id}).mappings():
+        facets = {key: tuple(values) for key, values in (row["facets"] or {}).items()}
+        names = row["product_names"] or ()
+        found = {brand for name in names if (brand := brands.brand_for(name)) is not None}
+        rows.append(
+            CanonicalRow(
+                id=row["id"],
+                leaf=row["leaf"],
+                name=row["name"],
+                facets=facets,
+                image_url=row["image_url"],
+                product_count=row["product_count"],
+                brands=frozenset(found),
+            )
+        )
+    return rows
+
+
+class FamilyRows:
+    """The listable canonicals of each family, reused for `ttl_seconds`.
+
+    The rows change with the catalog, so they live no longer than the cached catalog order.
+    Tests call `reset` between databases.
+    """
+
+    def __init__(
+        self,
+        ttl_seconds: float = FAMILY_ROWS_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._entries: dict[int, tuple[float, list[CanonicalRow]]] = {}
+
+    def rows(self, session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
+        """The cached rows of a family, read on first use or when the entry is older."""
+        with self._lock:
+            entry = self._entries.get(family_id)
+            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+                entry = (self._clock(), load_family_rows(session, family_id, brands))
+                self._entries[family_id] = entry
+        return entry[1]
+
+    def reset(self) -> None:
+        """Forget every family; tests call it between databases."""
+        with self._lock:
+            self._entries.clear()
+
+
+default_family_rows = FamilyRows()
+
+
+#: A level-2 family with its parent section.
+_FAMILY_INFO_SQL = text(
+    "select c.id, c.key, c.name, p.id as section_id, p.key as section_key,"
+    " p.name as section_name"
+    " from category c join category p on p.id = c.parent_id"
+    " where c.key = :key and c.level = 2"
+)
+
+#: The level-2 families of a top-level section, by name.
+_FAMILIES_OF_SECTION_SQL = text(
+    "select c.id, c.key, c.name"
+    " from category c join category p on p.id = c.parent_id"
+    " where p.id = :section_id and p.level = 1 and c.level = 2"
+    " order by c.name, c.id"
+)
+
+
+def family_info(session: Session, key: str) -> FamilyInfo | None:
+    """The family named `key`, or None when no level-2 category has that key."""
+    row = session.execute(_FAMILY_INFO_SQL, {"key": key}).mappings().first()
+    if row is None:
+        return None
+    return FamilyInfo(
+        id=row["id"],
+        key=row["key"],
+        name=row["name"],
+        section_id=row["section_id"],
+        section_key=row["section_key"],
+        section_name=row["section_name"],
+    )
+
+
+def families_of_section(session: Session, section_id: int) -> list[FamilyInfo]:
+    """The families whose level-1 parent is `section_id`."""
+    return [
+        FamilyInfo(
+            id=row["id"],
+            key=row["key"],
+            name=row["name"],
+            section_id=section_id,
+            section_key="",
+            section_name="",
+        )
+        for row in session.execute(_FAMILIES_OF_SECTION_SQL, {"section_id": section_id}).mappings()
+    ]
+
+
+#: The written label of every value of a family's characteristics.
+_LABELS_SQL = text(
+    "select characteristic.key as characteristic, value.key as value, value.name as label"
+    " from characteristic"
+    " join characteristic_value value on value.characteristic_id = characteristic.id"
+    " where characteristic.family_category_id = :family_id"
+)
+
+
+def characteristic_labels(session: Session, family_id: int) -> dict[str, dict[str, str]]:
+    """Characteristic key → value key → written label, from `characteristic_value`."""
+    labels: dict[str, dict[str, str]] = {}
+    for row in session.execute(_LABELS_SQL, {"family_id": family_id}).mappings():
+        labels.setdefault(row["characteristic"], {})[row["value"]] = row["label"]
+    return labels
+
+
+def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
+    """The section named `key`, or ValueError when the family has no such section."""
+    if family_nav is not None:
+        for section in family_nav.sections:
+            if section.key == key:
+                return section
+    raise ValueError(f"unknown navigation section {key!r}")
+
+
+def _in_section(row: CanonicalRow, section: NavSection) -> bool:
+    return matches(section.rule, leaf=row.leaf, name=row.name, facets=row.facets)
+
+
+def _keeps(row: CanonicalRow, values: Mapping[str, set[str]]) -> bool:
+    """Whether the row has one of the requested values of every requested characteristic."""
+    return all(
+        not wanted.isdisjoint(row.facets.get(characteristic) or ())
+        for characteristic, wanted in values.items()
+    )
+
+
+def _wanted(values: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:
+    return {key: set(found) for key, found in values.items() if found}
+
+
+def select(
+    rows: Iterable[CanonicalRow],
+    family_nav: FamilyNav | None,
+    nav: str | None,
+    values: Mapping[str, set[str]],
+) -> list[CanonicalRow]:
+    """The rows of a section that meet every requested characteristic.
+
+    `nav` must name a section of `family_nav`; a missing one raises ValueError. With `nav` None
+    the whole family is considered. `values` maps a characteristic to the values any of which
+    the row may have: characteristics combine with and, their values with or, and a requested
+    characteristic the row does not carry leaves the row out.
+    """
+    section = section_of(family_nav, nav) if nav is not None else None
+    wanted = _wanted(values)
+    return [
+        row
+        for row in rows
+        if (section is None or _in_section(row, section)) and _keeps(row, wanted)
+    ]
+
+
+def facet_counts(
+    rows: Sequence[CanonicalRow],
+    family_nav: FamilyNav | None,
+    nav: str | None,
+    values: Mapping[str, set[str]],
+    labels: Mapping[str, Mapping[str, str]],
+) -> list[FacetOut]:
+    """The filters of a family with the canonicals each value leaves.
+
+    A characteristic is counted with the section and with every other requested value applied,
+    but not with its own one, so a pick keeps offering the sibling values. A value that leaves
+    no canonical is hidden, as is a whole filter without values. With `nav` None the counts are
+    taken over the whole family, which is what the family's own page shows.
+    """
+    from smart_basket.api.navigation import FacetOut, FacetValueOut
+
+    if family_nav is None:
+        return []
+    section = section_of(family_nav, nav) if nav is not None else None
+    members = [row for row in rows if section is None or _in_section(row, section)]
+    wanted = _wanted(values)
+    facets: list[FacetOut] = []
+    for spec in family_nav.facets:
+        others = {key: found for key, found in wanted.items() if key != spec.characteristic}
+        kept = [row for row in members if _keeps(row, others)]
+        known = labels.get(spec.characteristic, {})
+        if spec.kind == "flag":
+            assert spec.value is not None
+            count = sum(
+                1 for row in kept if spec.value in (row.facets.get(spec.characteristic) or ())
+            )
+            if count:
+                facets.append(
+                    FacetOut(
+                        key=spec.characteristic,
+                        label=spec.label,
+                        kind=spec.kind,
+                        values=[
+                            FacetValueOut(
+                                key=spec.value,
+                                label=known.get(spec.value, spec.value),
+                                count=count,
+                            )
+                        ],
+                    )
+                )
+            continue
+        counts = Counter(
+            value
+            for row in kept
+            for value in set(row.facets.get(spec.characteristic) or ())
+            if value not in SILENT_VALUES
+        )
+        if not counts:
+            continue
+        facets.append(
+            FacetOut(
+                key=spec.characteristic,
+                label=spec.label,
+                kind=spec.kind,
+                values=[
+                    FacetValueOut(key=value, label=known.get(value, value), count=count)
+                    for value, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+                ],
+            )
+        )
+    return facets
+
+
+def brand_counts(rows: Iterable[CanonicalRow], limit: int = MAX_BRANDS) -> list[BrandCountOut]:
+    """How many canonicals have a product of each brand, most common first."""
+    from smart_basket.api.navigation import BrandCountOut
+
+    counts = Counter(brand for row in rows for brand in row.brands)
+    return [
+        BrandCountOut(name=name, count=count)
+        for name, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    ]
+
+
+def family_image(rows: Iterable[CanonicalRow]) -> str | None:
+    """The photo of the canonical with the most listed products that has one."""
+    rows = list(rows)
+    with_image = [row for row in rows if row.image_url is not None]
+    if not with_image:
+        return None
+    return max(with_image, key=lambda row: (row.product_count, -row.id)).image_url
+
+
+def section_counts(
+    rows: Sequence[CanonicalRow], family_nav: FamilyNav | None
+) -> list[NavSectionOut]:
+    """Each non-empty section with its count and the photo of its fullest canonical."""
+    from smart_basket.api.navigation import NavSectionOut
+
+    if family_nav is None:
+        return []
+    counts: list[NavSectionOut] = []
+    for section in family_nav.sections:
+        members = [row for row in rows if _in_section(row, section)]
+        if not members:
+            continue
+        counts.append(
+            NavSectionOut(
+                key=section.key,
+                name=section.name,
+                count=len(members),
+                image_url=family_image(members),
+            )
+        )
+    return counts
+
+
+__all__ = [
+    "FAMILY_ROWS_TTL_SECONDS",
+    "MAX_BRANDS",
+    "SILENT_VALUES",
+    "CanonicalRow",
+    "FamilyInfo",
+    "FamilyRows",
+    "NavCatalogCache",
+    "brand_counts",
+    "characteristic_labels",
+    "default_catalog",
+    "default_family_rows",
+    "facet_counts",
+    "families_of_section",
+    "family_image",
+    "family_info",
+    "family_nav",
+    "load_family_rows",
+    "section_counts",
+    "section_of",
+    "select",
+]

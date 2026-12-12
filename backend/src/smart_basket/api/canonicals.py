@@ -10,7 +10,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -56,6 +56,15 @@ from smart_basket.api.products import (
 )
 from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
+from smart_basket.navigation.service import (
+    brand_counts,
+    characteristic_labels,
+    default_family_rows,
+    facet_counts,
+    family_info,
+    family_nav,
+)
+from smart_basket.navigation.service import select as select_nav_rows
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -63,6 +72,9 @@ router = APIRouter(tags=["catalog"])
 SessionDep = Annotated[Session, Depends(get_session)]
 
 CANONICAL_ERROR = "Producto no encontrado."
+FAMILY_CATEGORY_ERROR = "No se pueden combinar family y category."
+NAV_FAMILY_ERROR = "El parámetro nav requiere una familia."
+NAV_VALUE_ERROR = "Cada valor debe tener la forma característica:valor."
 
 #: Order by chain coverage first (how many chains sell it), then by product count.
 _COVERAGE_ORDER = "chain_count desc, product_count desc, length(name), name, id"
@@ -407,11 +419,27 @@ _LINKED_CANONICALS_SQL = text(
 )
 
 
+def _nav_values(raw: list[str] | None) -> dict[str, set[str]]:
+    """Parse repeated `característica:valor` filters; a malformed one is a 422."""
+    values: dict[str, set[str]] = {}
+    for item in raw or ():
+        characteristic, separator, value = item.partition(":")
+        characteristic = characteristic.strip()
+        value = value.strip()
+        if not separator or not characteristic or not value:
+            raise HTTPException(status_code=422, detail=NAV_VALUE_ERROR)
+        values.setdefault(characteristic, set()).add(value)
+    return values
+
+
 @router.get("/canonicals", response_model=CanonicalsResponse)
 def canonicals(
     session: SessionDep,
     section: str | None = None,
     category: str | None = None,
+    family: str | None = None,
+    nav: str | None = None,
+    v: Annotated[list[str] | None, Query()] = None,
     q: str = "",
     chain: str | None = None,
     chains: str | None = None,
@@ -437,9 +465,26 @@ def canonicals(
         raise HTTPException(status_code=422, detail=SORT_ERROR)
     _validate_price_bounds(min_price, max_price)
     radius = _near_radius(near_lat, near_lon, mode)
+    if category and family:
+        raise HTTPException(status_code=422, detail=FAMILY_CATEGORY_ERROR)
+    if nav is not None and family is None:
+        raise HTTPException(status_code=422, detail=NAV_FAMILY_ERROR)
+    if v and family is None:
+        raise HTTPException(status_code=422, detail=NAV_VALUE_ERROR)
+    nav_values = _nav_values(v)
 
     section_id = _category_id(session, section, SECTION_ERROR) if section else None
-    category_id = _category_id(session, category, CATEGORY_ERROR) if category else None
+    family_row = family_info(session, family) if family else None
+    if family and family_row is None:
+        raise HTTPException(status_code=422, detail=CATEGORY_ERROR)
+    # A family narrows the listing exactly as `category=<family>` does.
+    category_id = (
+        family_row.id
+        if family_row is not None
+        else _category_id(session, category, CATEGORY_ERROR)
+        if category
+        else None
+    )
 
     chains_set = _chains_filter(chain, chains)
     if radius is not None:
@@ -454,6 +499,29 @@ def canonicals(
     # A canonical is listed under its own leaf and under the leaves it is linked to (0030).
     narrowed = taxonomy_with_links(taxonomy, "canon.id") if taxonomy else ""
     where_parts = [narrowed] if narrowed else []
+
+    nav_facets = nav_brands = None
+    if family_row is not None:
+        family_rows = default_family_rows.rows(session, family_row.id, brands)
+        nav_family = family_nav(family_row.key)
+        try:
+            chosen_rows = select_nav_rows(family_rows, nav_family, nav, nav_values)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=SECTION_ERROR) from error
+        # The family listing is always the set the navigation selected, so a canonical merged
+        # away or without a priced product never comes back through the plain taxonomy.
+        where_parts.append("canon.id = any(:nav_ids)")
+        params["nav_ids"] = [row.id for row in chosen_rows]
+        # The counts are answered over the family rows with `nav` and `v` applied only: a
+        # search or a product filter does not change which values and brands are on offer.
+        nav_facets = facet_counts(
+            family_rows,
+            nav_family,
+            nav,
+            nav_values,
+            characteristic_labels(session, family_row.id),
+        )
+        nav_brands = brand_counts(chosen_rows)
 
     query, category_ids = search_params(q, search_forms_for(session), params)
     search = rank = ""
@@ -491,8 +559,10 @@ def canonicals(
         params,
     )
     offset = (page - 1) * size
-    if not query and not product_conditions:
+    if family_row is None and not query and not product_conditions:
         # Nothing but the section narrows the listing: a slice of the cached catalog order.
+        # A navigation listing always goes through `ranked_page`: its ids are a condition the
+        # cached order does not know.
         categories = _taxonomy_categories(session, taxonomy, params)
         ids, total = default_catalog_order_cache.page(
             sort,
@@ -567,6 +637,8 @@ def canonicals(
         total=total,
         page=page,
         size=size,
+        facets=nav_facets,
+        brands=nav_brands,
     )
 
 
