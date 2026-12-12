@@ -559,7 +559,7 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
     sku = str(sku)
     name = str(name)
     base_quantity, base_unit, pack_count = parse_dia_size(name)
-    price, offers = dia_price_and_offers(raw, price)
+    price, regular_price, offers = dia_price_and_offers(raw, price)
     return ProductObservation(
         sku=sku,
         name=name,
@@ -572,27 +572,30 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
         price=price,
         price_per_unit=_price_per_unit(price, base_quantity, base_unit, pack_count),
         image_url=IMAGE_URL.format(sku=sku),
+        regular_price=regular_price,
         offers=offers,
     )
 
 
 def dia_price_and_offers(
     raw: Mapping[str, Any], price: Decimal
-) -> tuple[Decimal, tuple[OfferObservation, ...]]:
-    """The price everyone pays and the offers it leaves out (decision 0007, point 6).
+) -> tuple[Decimal, Decimal | None, tuple[OfferObservation, ...]]:
+    """The price everyone pays, its regular price when it is an offer, and the offers apart.
 
     With `is_club_price` the listed price is the Club Dia one and `strikethrough_price` the
-    price without the card. With `is_promo_price` the promotion is already in the price.
-    Without either flag a promotion is not in the price and needs several units: «2ª UD AL 50%
-    DTO.», «3X2», «2 UD A 3 EURO»; `only_club_dia` says whether it needs the card. Any other
-    text («3 EUR DTO COMPRANDO 12 EUR», a basket threshold) is left out rather than guessed.
+    price without the card. With `is_promo_price` the promotion is already in the price, and
+    the struck-through price above it is the regular one the shelf price came down from (the
+    store records it as the reference of an undated offer). Without either flag a promotion
+    is not in the price and needs several units: «2ª UD AL 50% DTO.», «3X2», «2 UD A 3 EURO»;
+    `only_club_dia` says whether it needs the card. Any other text («3 EUR DTO COMPRANDO 12
+    EUR», a basket threshold) is left out rather than guessed.
     """
     prices = raw.get("prices")
     if not isinstance(prices, Mapping):
-        return price, ()
+        return price, None, ()
+    struck = _decimal(prices.get("strikethrough_price"), PRICE_STEP)
     if prices.get("is_club_price") is True:
-        everyone = _decimal(prices.get("strikethrough_price"), PRICE_STEP)
-        if everyone is not None and everyone > price:
+        if struck is not None and struck > price:
             offer = OfferObservation(
                 kind="loyalty_price",
                 source="web",
@@ -600,10 +603,11 @@ def dia_price_and_offers(
                 requires_loyalty=True,
                 label=LOYALTY_PROGRAM,
             )
-            return everyone, (offer,)
-        return price, ()
+            return struck, None, (offer,)
+        return price, None, ()
     if prices.get("is_promo_price") is True:
-        return price, ()
+        regular = struck if struck is not None and struck > price else None
+        return price, regular, ()
     offers = []
     for promotion in raw.get("promotions") or []:
         if not isinstance(promotion, Mapping):
@@ -615,7 +619,7 @@ def dia_price_and_offers(
         )
         if offer is not None:
             offers.append(offer)
-    return price, tuple(offers)
+    return price, None, tuple(offers)
 
 
 def dia_multibuy_offer(text: str, price: Decimal, *, loyalty: bool) -> OfferObservation | None:

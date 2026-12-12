@@ -7,15 +7,15 @@ the active products of the canonical, of every role (`separates`, `filter`, `pri
 
 The column is written by `smart_basket.matching.canonical_facets`.
 
-Revision ID: 0030
-Revises: 0029
+Revision ID: 0031
+Revises: 0030
 Create Date: 2026-12-12
 """
 
 from alembic import op
 
-revision = "0030"
-down_revision = "0029"
+revision = "0031"
+down_revision = "0030"
 branch_labels = None
 depends_on = None
 
