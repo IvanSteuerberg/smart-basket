@@ -26,6 +26,8 @@ def make_product(
     total_units: object = None,
     published: bool = True,
     thumbnail: object = None,
+    price_decreased: object = None,
+    previous_unit_price: object = None,
 ) -> dict[str, object]:
     return {
         "id": sku,
@@ -43,6 +45,8 @@ def make_product(
             "is_pack": is_pack,
             "pack_size": total_units,
             "total_units": total_units,
+            "price_decreased": price_decreased,
+            "previous_unit_price": previous_unit_price,
         },
     }
 
@@ -211,3 +215,43 @@ def test_parse_section_reads_the_first_section_price(load_fixture):
         if isinstance(o, ProductObservation) and o.sku == "4241"
     ]
     assert [product.price for product in products] == [D("5.10"), D("5.50")]
+
+
+def test_a_price_decrease_carries_the_announced_previous_price():
+    observation = parse_product(
+        make_product(
+            unit_price="4.50",
+            price_decreased=True,
+            previous_unit_price="5.00",
+        ),
+        "420",
+    )
+    assert observation is not None
+    assert observation.announced_previous_price == D("5.00")
+
+
+def test_a_previous_price_without_the_decrease_flag_is_ignored():
+    observation = parse_product(
+        make_product(
+            unit_price="4.50",
+            price_decreased=False,
+            previous_unit_price="5.00",
+        ),
+        "420",
+    )
+    assert observation is not None
+    assert observation.announced_previous_price is None
+
+
+@pytest.mark.parametrize("previous", ["4.50", "4.00"])
+def test_a_previous_price_that_is_not_above_the_price_is_ignored(previous):
+    observation = parse_product(
+        make_product(
+            unit_price="4.50",
+            price_decreased=True,
+            previous_unit_price=previous,
+        ),
+        "420",
+    )
+    assert observation is not None
+    assert observation.announced_previous_price is None

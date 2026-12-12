@@ -61,6 +61,10 @@ class ProductObservation:
     `price_is_current` is false when the source shows the price only as the last one known
     (RadarSuper: «Último precio conocido, a 1 dic»): the product stays in the catalog but is
     not on sale in the zone, and its recorded price is left as it was.
+
+    `announced_previous_price` is the previous price the chain itself announces when it lowers
+    a price (Mercadona: «antes 5,00 €»). It is not an offer: the price is the regular one, so it
+    never travels with `regular_price` or a promotion row.
     """
 
     sku: str
@@ -81,6 +85,7 @@ class ProductObservation:
     dietary_tags: tuple[str, ...] = ()
     offers: tuple[OfferObservation, ...] = ()
     price_is_current: bool = True
+    announced_previous_price: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)

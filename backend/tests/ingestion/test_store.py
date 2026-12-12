@@ -168,6 +168,36 @@ def flyer_product(
     )
 
 
+def web_offer(
+    sku: str,
+    price: str,
+    *,
+    regular_price: str,
+    valid_from: str | None = None,
+    valid_until: str | None = None,
+) -> ProductObservation:
+    """A lasting web product whose shelf price carries an offer with its regular price."""
+    return replace(
+        product(sku, price),
+        regular_price=D(regular_price),
+        valid_from=valid_from,
+        valid_until=valid_until,
+    )
+
+
+def web_windows(db: Db):
+    """The web price windows of the zone with their inclusive first and last day."""
+    return rows(
+        db,
+        "select p.id, p.source_ref as sku, p.promo_price, p.reference_price, "
+        "lower(p.valid) as first_day, "
+        "case when upper_inf(p.valid) then null else upper(p.valid) - 1 end as last_day "
+        "from promotion p join promotion_target pt on pt.promotion_id = p.id "
+        "join promotion_zone pz on pz.promotion_id = p.id "
+        "where p.applied_in_price and p.source = 'web' order by p.id",
+    )
+
+
 def photo(db: Db, sku: str = "100") -> str | None:
     return scalar(db, "select image_url from chain_product where chain_sku = :sku", sku=sku)
 
@@ -1103,3 +1133,285 @@ def test_a_dated_offer_ends_on_its_last_day_without_a_crawl(db, tmp_path):
     # A second pass finds nothing left to end.
     again = store.expire_offers(db.url, today=date(2026, 1, 7))
     assert (again.reverted, again.withdrawn) == (0, 0)
+
+
+def test_an_undated_web_offer_is_stored_open_and_kept_across_runs(db, tmp_path):
+    seen = web_offer("100", "2.00", regular_price="3.00")
+
+    assert run(db, (*CATEGORIES, seen), T1, tmp_path).status == "succeeded"
+
+    [first] = web_windows(db)
+    assert (first.promo_price, first.reference_price) == (D("2.00"), D("3.00"))
+    assert (first.first_day, first.last_day) == (T1.date(), None)
+
+    assert run(db, (*CATEGORIES, seen), T2, tmp_path).status == "succeeded"
+
+    [again] = web_windows(db)
+    assert again.id == first.id
+    assert (again.first_day, again.last_day) == (T1.date(), None)
+
+
+def test_a_dated_web_offer_seen_again_with_a_later_end_keeps_its_row(db, tmp_path):
+    seen = replace(
+        web_offer("100", "2.00", regular_price="3.00"),
+        valid_from="2026-01-01",
+        valid_until="2026-01-05",
+    )
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+    [first] = web_windows(db)
+
+    longer = replace(seen, valid_until="2026-01-10")
+    run(db, (*CATEGORIES, longer), T2, tmp_path)
+
+    [again] = web_windows(db)
+    assert again.id == first.id
+    assert (again.first_day, again.last_day) == (date(2026, 1, 1), date(2026, 1, 10))
+
+
+def test_a_web_offer_that_changes_price_ends_the_old_window_and_starts_a_new_one(db, tmp_path):
+    seen = replace(
+        web_offer("100", "2.00", regular_price="3.00"),
+        valid_from="2026-01-01",
+        valid_until="2026-01-05",
+    )
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+
+    changed = replace(seen, price=D("1.80"), valid_from="2026-01-02")
+    run(db, (*CATEGORIES, changed), T2, tmp_path)
+
+    assert [
+        (window.promo_price, window.first_day, window.last_day) for window in web_windows(db)
+    ] == [
+        (D("2.00"), date(2026, 1, 1), date(2026, 1, 1)),
+        (D("1.80"), date(2026, 1, 2), date(2026, 1, 5)),
+    ]
+
+
+def test_a_product_seen_without_its_offer_ends_the_window_instead_of_deleting_it(db, tmp_path):
+    run(db, (*CATEGORIES, web_offer("100", "2.00", regular_price="3.00")), T1, tmp_path)
+    [window] = web_windows(db)
+
+    assert run(db, (*CATEGORIES, product("100", "3.00")), T2, tmp_path).status == "succeeded"
+
+    [ended] = web_windows(db)
+    assert ended.id == window.id
+    assert ended.last_day == date(2026, 1, 1)
+
+
+def test_a_partial_run_does_not_end_the_web_windows_it_stops_seeing(db, tmp_path):
+    fillers = [product(f"20{i}", "1.00") for i in range(3)]
+    run(
+        db,
+        (*CATEGORIES, web_offer("100", "2.00", regular_price="3.00"), *fillers),
+        T1,
+        tmp_path,
+    )
+
+    # Too few products seen: the catalog is not trusted, so the absence proves nothing.
+    second = run(db, (*CATEGORIES, product("100", "3.00")), T2, tmp_path)
+
+    assert second.status == "partial"
+    [window] = web_windows(db)
+    assert window.last_day is None
+
+
+def test_a_window_that_starts_on_the_observation_day_is_deleted_when_the_offer_is_gone(
+    db, tmp_path
+):
+    run(db, (*CATEGORIES, web_offer("100", "2.00", regular_price="3.00")), T1, tmp_path)
+    assert len(web_windows(db)) == 1
+
+    # Ending this window the day before would leave an empty range.
+    run(db, (*CATEGORIES, product("100", "3.00")), T1, tmp_path)
+
+    assert web_windows(db) == []
+
+
+def test_an_open_web_offer_never_expires(db, tmp_path):
+    run(db, (*CATEGORIES, web_offer("100", "2.00", regular_price="3.00")), T1, tmp_path)
+
+    summary = store.expire_offers(db.url, today=date(2027, 1, 1))
+
+    assert (summary.reverted, summary.withdrawn) == (0, 0)
+    assert scalar(db, "select price from price_current") == D("2.00")
+    assert scalar(db, "select is_available from chain_product_zone") is True
+
+
+def test_an_ended_web_offer_is_not_expired_again_when_the_regular_price_is_back(db, tmp_path):
+    seen = replace(
+        web_offer("100", "2.00", regular_price="3.00"),
+        valid_from="2026-01-01",
+        valid_until="2026-01-05",
+    )
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+    run(db, (*CATEGORIES, product("100", "3.00")), T2, tmp_path)
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 10))
+
+    assert (summary.reverted, summary.withdrawn) == (0, 0)
+    assert scalar(db, "select price from price_current") == D("3.00")
+    assert scalar(db, "select count(*) from price_history") == 1
+
+
+def test_the_effective_price_of_a_web_offer_in_its_four_cases(db, tmp_path):
+    until = "2026-01-05"
+    still_on = web_offer("100", "2.00", regular_price="3.00", valid_until=until)
+    with_reference = web_offer("200", "1.50", regular_price="2.50", valid_until=until)
+    without_reference = replace(product("300", "1.20"), is_temporary=True, valid_until=until)
+    open_offer = web_offer("400", "2.00", regular_price="3.00")
+    run(
+        db,
+        (*CATEGORIES, still_on, with_reference, without_reference, open_offer),
+        T1,
+        tmp_path,
+    )
+
+    def prices():
+        return dict(
+            rows(
+                db,
+                "select p.chain_sku, c.price from price_current c "
+                "join chain_product p on p.id = c.chain_product_id",
+            )
+        )
+
+    # Still on: its last day keeps the observed price.
+    assert store.expire_offers(db.url, today=date(2026, 1, 5)).reverted == 0
+    assert prices() == {"100": D("2.00"), "200": D("1.50"), "300": D("1.20"), "400": D("2.00")}
+
+    # Past its end: one with a reference returns to it, one without leaves the zone.
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+    assert (summary.reverted, summary.withdrawn) == (2, 1)
+    assert prices() == {"100": D("3.00"), "200": D("2.50"), "300": D("1.20"), "400": D("2.00")}
+    available = dict(
+        rows(
+            db,
+            "select p.chain_sku, z.is_available from chain_product p "
+            "join chain_product_zone z on z.chain_product_id = p.id",
+        )
+    )
+    assert available["300"] is False
+    assert available["400"] is True
+
+    # An offer without an end keeps its price until a run sees it gone.
+    assert store.expire_offers(db.url, today=date(2026, 12, 31)).reverted == 0
+    assert prices()["400"] == D("2.00")
+    run(db, (*CATEGORIES, product("100", "3.00"), product("400", "3.00")), T1_7, tmp_path)
+    assert prices()["400"] == D("3.00")
+    [window] = [w for w in web_windows(db) if w.sku == "400"]
+    assert window.last_day == date(2026, 1, 7)
+
+
+def test_the_announced_previous_price_is_stored_and_cleared(db, tmp_path):
+    announced = replace(product("100", "4.50"), announced_previous_price=D("5.00"))
+    run(db, (*CATEGORIES, announced), T1, tmp_path)
+    assert scalar(db, "select announced_previous_price from price_current") == D("5.00")
+
+    # A later observation without it clears the column even when the price is the same.
+    run(db, (*CATEGORIES, product("100", "4.50")), T2, tmp_path)
+    assert scalar(db, "select announced_previous_price from price_current") is None
+
+    # A new announcement on the same price is stored without a price change.
+    again = replace(product("100", "4.50"), announced_previous_price=D("6.00"))
+    run(db, (*CATEGORIES, again), T3, tmp_path)
+    assert scalar(db, "select announced_previous_price from price_current") == D("6.00")
+    assert scalar(db, "select count(*) from price_history") == 0
+
+
+def test_an_offer_replaced_at_the_same_price_is_not_expired_with_its_old_reference(db, tmp_path):
+    # Given an offer whose window the store closed itself, the promo price unchanged but a new
+    # regular price: the old window ends the day before and a new one starts.
+    seen = web_offer("100", "2.00", regular_price="3.00", valid_until="2026-01-05")
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+    replaced = web_offer("100", "2.00", regular_price="3.50", valid_until="2026-01-05")
+    run(db, (*CATEGORIES, replaced), T2, tmp_path)
+    assert [
+        (window.reference_price, window.first_day, window.last_day) for window in web_windows(db)
+    ] == [
+        (D("3.00"), date(2026, 1, 1), date(2026, 1, 1)),
+        (D("3.50"), date(2026, 1, 2), date(2026, 1, 5)),
+    ]
+
+    # When the expiry runs while the new window is on, the closed old one is not the offer
+    # that ended: its reference must not come back and no history row may be invented.
+    still_on = store.expire_offers(db.url, today=date(2026, 1, 3))
+    assert (still_on.reverted, still_on.withdrawn) == (0, 0)
+    assert scalar(db, "select price from price_current") == D("2.00")
+    assert scalar(db, "select count(*) from price_history") == 0
+
+    # Then the new window's own last day passes, and only that window is reverted, to its own
+    # reference: one revert, one history row.
+    past_its_end = store.expire_offers(db.url, today=date(2026, 1, 6))
+    assert (past_its_end.reverted, past_its_end.withdrawn) == (1, 0)
+    assert scalar(db, "select price from price_current") == D("3.50")
+    assert rows(db, "select price from price_history") == [(D("2.00"),)]
+
+
+def test_a_price_the_chain_stops_calling_an_offer_is_not_reverted_or_withdrawn(db, tmp_path):
+    # Given a dated offer, when a succeeded run sees the same price without the "before" price
+    # and closes the window itself.
+    seen = web_offer("100", "2.00", regular_price="3.00", valid_until="2026-01-05")
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+    assert run(db, (*CATEGORIES, product("100", "2.00")), T2, tmp_path).status == "succeeded"
+    [window] = web_windows(db)
+    assert (window.first_day, window.last_day) == (date(2026, 1, 1), date(2026, 1, 1))
+
+    # Then the expiry does not read that closed window as the offer coming to an end: the
+    # price stays the one the chain shows and the product stays on sale.
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+
+    assert (summary.reverted, summary.withdrawn) == (0, 0)
+    assert scalar(db, "select price from price_current") == D("2.00")
+    assert scalar(db, "select is_available from chain_product_zone") is True
+    assert scalar(db, "select count(*) from price_history") == 0
+
+
+def test_the_date_expiry_clears_the_announced_previous_price_of_the_offer(db, tmp_path):
+    # Given a dated offer that announces a previous price, when its last day passes.
+    seen = replace(
+        web_offer("100", "2.00", regular_price="3.00", valid_until="2026-01-05"),
+        announced_previous_price=D("2.50"),
+    )
+    run(db, (*CATEGORIES, seen), T1, tmp_path)
+    assert scalar(db, "select announced_previous_price from price_current") == D("2.50")
+
+    summary = store.expire_offers(db.url, today=date(2026, 1, 6))
+
+    # Then the price goes back to the reference and the announcement goes with the offer.
+    assert (summary.reverted, summary.withdrawn) == (1, 0)
+    current = rows(db, "select price, announced_previous_price from price_current")[0]
+    assert (current.price, current.announced_previous_price) == (D("3.00"), None)
+    assert rows(db, "select price from price_history") == [(D("2.00"),)]
+
+
+def test_an_offer_whose_end_had_passed_is_recorded_once_however_many_runs_see_it(db, tmp_path):
+    # Given a chain that still lists an offer that ended before the run: the window matches no
+    # window of the product, so it must not be inserted again by every run.
+    stale = replace(
+        web_offer("100", "2.00", regular_price="3.00"),
+        valid_from="2025-12-20",
+        valid_until="2025-12-24",
+    )
+
+    assert run(db, (*CATEGORIES, stale), T1, tmp_path).status == "succeeded"
+    assert run(db, (*CATEGORIES, stale), T2, tmp_path).status == "succeeded"
+
+    assert [
+        (window.promo_price, window.reference_price, window.first_day, window.last_day)
+        for window in web_windows(db)
+    ] == [(D("2.00"), D("3.00"), date(2025, 12, 20), date(2025, 12, 24))]
+
+
+def test_an_offer_that_ends_before_it_starts_lasts_a_week(db, tmp_path):
+    # Given an end before the start, which is a typo in the chain's page, the offer lasts the
+    # week it always lasted instead of being read as one without an end.
+    typo = replace(
+        web_offer("100", "2.00", regular_price="3.00"),
+        valid_from="2026-01-01",
+        valid_until="2025-12-30",
+    )
+
+    run(db, (*CATEGORIES, typo), T1, tmp_path)
+
+    [window] = web_windows(db)
+    assert (window.first_day, window.last_day) == (date(2026, 1, 1), date(2026, 1, 8))
