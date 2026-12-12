@@ -255,3 +255,37 @@ E4 se escribe contra el contrato de E0 con un registro de parsers por cadena: E1
   - La I20 usa la migración `0015` ([plan de la I20](i20-separar-canonicos-y-tamanos.md)), y la I21 la `0016`, así que la de esta iteración pasa a ser la `0017` (renumerada el 6 de diciembre).
   - Las ramas y las bases de prueba ya llevan el sufijo `i22`.
 - **Modelo.** Desde el 5 de diciembre los agentes usan DeepSeek V4.1 Flash por su API oficial ([decisión 0026](../../knowledge/decisions/0026-deepseek-agent-model.md)). La Ola 2 hace con él la ejecución real del vigilante y los benchmarks k=3 (§5 y §6, objetivos 2 y 3), y la referencia de comparación pasa a ser su medición del 5 de diciembre (89,3 % resuelto en los 28 escenarios de I19).
+
+## 9. Grafo rehecho tras la Iteración 21 (12 de diciembre de 2026)
+
+La I21 hizo parte de este plan. Lo comprobado en el código de `feat/i21-catalogo-comparable`:
+
+- **Ya hecho:**
+  - Aldi, Froiz, Lupa y Alimerka leen el precio normal. El Corte Inglés lo rellena en `elcorteingles.py:290`.
+  - Las ofertas web con fecha de fin se guardan como `promotion` con `applied_in_price` y `reference_price` (`_record_price_window`, `ingestion/store.py:928`).
+  - `expire_offers` (`store.py:1089`) devuelve cada noche el precio normal cuando la oferta caduca, sin esperar a la ingesta. Así cubre el §3.2 bis con una escritura nocturna, no con una vista.
+- **Contradice este plan** (para el autor):
+  - **Club Día:** la I21 guarda el precio sin tarjeta como precio de estante y el de socio como oferta `loyalty_price` (`dia.py:561`). El §7.1 decía que el precio guardado no cambiaba.
+  - **Ofertas caducadas sin referencia:** el producto deja de estar a la venta en la zona (`expire_offers`). El §3.2 bis decía mantener el precio y marcarlo.
+  - **Modelo de los agentes:** la decisión 0026 quedó sustituida por la 0032 (Claude Haiku 5.5).
+  - **Migración:** la `0017` la usó la I20. La I21 llega a la `0027`, así que esta iteración usa la `0028`.
+- **Falta, y es lo que explica los eventos falsos:**
+  - Al volver el producto sin oferta, sus filas de oferta se **borran** (`_delete_price_windows`, `store.py:456`, `472`, `1060`). El vigilante pierde justo la prueba de que la oferta acabó.
+  - Las ofertas sin fecha de fin (Lupa, Alimerka, El Corte Inglés y parte de Día) no se guardan aunque traigan precio normal.
+  - Día con `is_promo_price` no guarda el precio tachado.
+  - Gadis no guarda su oferta, porque no trae referencia.
+  - Mercadona no guarda su precio anterior anunciado.
+  - El vigilante no distingue crítica de prohibida (`watcher_agent.py:301`) y no tiene regla de respaldo, fin de oferta ni antigüedad del precio anterior.
+  - Falta el relleno desde las respuestas en bruto.
+
+| Id | Entrega | depends_on | Quién | Revisión |
+|---|---|---|---|---|
+| **C0** | Ciclo de vida de las ofertas web en `store.py`: cerrar en vez de borrar (`upper(valid)` = fecha de observación) y prolongar si sigue igual; ofertas sin fecha con validez abierta; una ingesta fallida o parcial no cierra nada. Migración `0028` con `price_current.announced_previous_price` y el índice único parcial de ofertas web abiertas. `ProductObservation.announced_previous_price`, que ya rellena Mercadona (`previous_unit_price` con `price_decreased`). `expire_offers` sigue funcionando con filas cerradas | [] | ds | A (Sonnet) |
+| **E1** | Día (`is_promo_price` → precio tachado como normal) y Gadis (oferta sin referencia, con su fin) | [C0] | ds | B |
+| **E2** | El Corte Inglés: confirmar con las respuestas en bruto si `promotional_id` da precio de referencia. Si no lo da, solo se registra la mecánica | [C0] | ds | B |
+| **E3** | Vigilante: separar `is_critical_observation` (hoy solo lo usan las pruebas) de `forbidden_watcher_actions` sin cambiar los 28 escenarios; fin de oferta con y sin referencia (`promo_ended`, no se emite); `previous_seen_days`; regla de respaldo en las acciones prohibidas y en `validate`; prompt | [C0] | ds | A (Sonnet) |
+| **E4** | `--backfill-promotions` por ejecución y zona, idempotente y sin salir de `DATA_DIR` | [C0, E1, E2] | ds | B |
+| **V2** | `watcher_scenarios_v2/` en borrador, redactados por Opus. **Puerta del autor:** el SHA-256 se congela y los modelos corren sobre ellos solo con su visto bueno | [] | Opus | Autor |
+| **Ola 2** | `0028` en vivo, relleno de las fotos, vigilante real, benchmarks k=3, Metabase, QA de Opus, ADR, evaluación y registro. Los benchmarks gastan crédito de la API: esperan al autor | todo | Opus | — |
+
+El antiguo E5 (precio efectivo) queda cubierto por `expire_offers`. Solo se comprueba con los cuatro casos de su §5 en las pruebas de C0.
