@@ -56,6 +56,7 @@ from smart_basket.api.products import (
 )
 from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
+from smart_basket.navigation.sections import parse_view_values
 from smart_basket.navigation.service import (
     brand_counts,
     characteristic_labels,
@@ -421,15 +422,10 @@ _LINKED_CANONICALS_SQL = text(
 
 def _nav_values(raw: list[str] | None) -> dict[str, set[str]]:
     """Parse repeated `característica:valor` filters; a malformed one is a 422."""
-    values: dict[str, set[str]] = {}
-    for item in raw or ():
-        characteristic, separator, value = item.partition(":")
-        characteristic = characteristic.strip()
-        value = value.strip()
-        if not separator or not characteristic or not value:
-            raise HTTPException(status_code=422, detail=NAV_VALUE_ERROR)
-        values.setdefault(characteristic, set()).add(value)
-    return values
+    try:
+        return parse_view_values(raw or ())
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=NAV_VALUE_ERROR) from error
 
 
 @router.get("/canonicals", response_model=CanonicalsResponse)

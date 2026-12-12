@@ -1,7 +1,7 @@
 """The worker's catalog job and the ingestion settings, without network or database."""
 
 import logging
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -439,6 +439,37 @@ def test_attribute_classification_failure_does_not_stop_the_agent(monkeypatch, c
     assert any(
         message.startswith("variant attribute classification skipped") for message in messages
     )
+
+
+def test_a_failing_facets_refresh_keeps_the_ordinary_verdicts(monkeypatch, caplog):
+    committed = []
+
+    @contextmanager
+    def scope():
+        session = object()
+        yield session
+        committed.append(session)
+
+    ordinary_sessions = []
+
+    def refresh_ordinary(session):
+        ordinary_sessions.append(session)
+        return SimpleNamespace(message=lambda: "canonical ordinary: 3")
+
+    def fail_facets(session):
+        raise RuntimeError("facets boom")
+
+    monkeypatch.setattr(jobs, "session_scope", scope)
+    monkeypatch.setattr(jobs, "refresh_canonical_ordinary", refresh_ordinary)
+    monkeypatch.setattr(jobs, "refresh_canonical_facets", fail_facets)
+
+    with caplog.at_level(logging.ERROR, logger=jobs.log.name):
+        jobs.refresh_catalog_views()
+
+    # The first transaction committed before the second one failed.
+    assert committed == ordinary_sessions
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("characteristic values failed" in message for message in messages)
 
 
 def test_the_watcher_job_runs_the_agent_with_the_settings(monkeypatch):

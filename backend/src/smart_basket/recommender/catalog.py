@@ -25,9 +25,11 @@ from smart_basket.ingestion.sizes import sold_by_the_kilo
 from smart_basket.navigation.sections import (
     NavCatalog,
     Rule,
+    UnknownNavSection,
     default_sections_path,
     load_sections,
     matches,
+    parse_view_values,
 )
 from smart_basket.optimizer.models import (
     UNIT_TO_BASE,
@@ -414,15 +416,6 @@ def navigation_sections() -> NavCatalog:
     return load_sections(default_sections_path())
 
 
-def _view_values(values: Sequence[str] | None) -> dict[str, set[str]]:
-    """`characteristic:value` pairs grouped by characteristic: any value within, all across."""
-    wanted: dict[str, set[str]] = {}
-    for value in values or ():
-        characteristic, _, name = value.partition(":")
-        wanted.setdefault(characteristic, set()).add(name)
-    return wanted
-
-
 def _view_canonical_ids(
     rows: Sequence[Mapping[str, Any]],
     item: Item,
@@ -431,18 +424,21 @@ def _view_canonical_ids(
     """The canonicals of a navigation view: its section rule and its values, over the facets.
 
     `sections` is the navigation catalog; callers without one load the packaged file only when
-    the line names a section. A section that the family does not have raises `ValueError`.
+    the line names a section. A family or section the catalog does not have raises
+    `UnknownNavSection`.
     """
     rule: Rule | None = None
     if item.nav is not None:
         family_nav = sections.families.get(item.family or "") if sections is not None else None
         if family_nav is None:
-            raise ValueError(f"unknown navigation family {item.family!r}")
+            raise UnknownNavSection(f"unknown navigation family {item.family!r}")
         section = next((found for found in family_nav.sections if found.key == item.nav), None)
         if section is None:
-            raise ValueError(f"unknown navigation section {item.nav!r} of family {item.family!r}")
+            raise UnknownNavSection(
+                f"unknown navigation section {item.nav!r} of family {item.family!r}"
+            )
         rule = section.rule
-    wanted = _view_values(item.values)
+    wanted = parse_view_values(item.values or ())
     chosen: set[int] = set()
     for row in rows:
         facets = row.get("canonical_facets") or {}

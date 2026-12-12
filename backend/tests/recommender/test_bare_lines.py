@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from smart_basket.navigation.sections import FamilyNav, NavCatalog, NavSection
+from smart_basket.navigation.sections import (
+    FamilyNav,
+    NavCatalog,
+    NavSection,
+    UnknownNavSection,
+)
 from smart_basket.navigation.sections import Rule as NavRule
 from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
@@ -279,6 +284,11 @@ def test_view_values_are_all_required_across_characteristics():
     assert _view_canonical_ids(CHEESES, view(values=("leche:vaca", "presentacion:curado"))) == set()
 
 
+def test_view_values_are_stripped_around_the_colon():
+    spaced = _view_canonical_ids(CHEESES, view(values=(" leche : vaca ",)))
+    assert spaced == _view_canonical_ids(CHEESES, view(values=("leche:vaca",))) == {1}
+
+
 def test_a_view_without_values_takes_every_canonical_of_the_family():
     assert _view_canonical_ids(CHEESES, view()) == {1, 2, 3}
 
@@ -289,5 +299,10 @@ def test_a_section_rule_narrows_the_view():
 
 
 def test_an_unknown_section_of_the_family_is_an_error():
-    with pytest.raises(ValueError, match="unknown navigation section"):
+    with pytest.raises(UnknownNavSection, match="unknown navigation section"):
         _view_canonical_ids(CHEESES, view(nav="no-existe"), NAVIGATION)
+
+
+def test_an_unknown_family_of_the_view_is_an_error():
+    with pytest.raises(UnknownNavSection, match="unknown navigation family"):
+        _view_canonical_ids(CHEESES, view(nav="de_vaca"), NavCatalog(families={}))

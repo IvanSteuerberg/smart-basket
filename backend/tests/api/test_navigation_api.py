@@ -389,6 +389,15 @@ def test_canonicals_or_within_a_characteristic(client, nav_catalog, nav_sections
     assert response.json()["total"] == 3
 
 
+def test_view_values_are_stripped_around_the_colon(client, nav_catalog, nav_sections):
+    plain = client.get("/api/canonicals", params={"family": FAMILY, "v": ["tipo:natural"]})
+    spaced = client.get("/api/canonicals", params={"family": FAMILY, "v": [" tipo : natural "]})
+
+    assert spaced.status_code == 200, spaced.text
+    assert spaced.json()["items"] == plain.json()["items"]
+    assert spaced.json()["total"] == 2
+
+
 def test_canonicals_combine_navigation_with_search_and_brand(client, nav_catalog, nav_sections):
     searched = client.get("/api/canonicals", params={"family": FAMILY, "q": "desnatado"})
     assert searched.status_code == 200, searched.text

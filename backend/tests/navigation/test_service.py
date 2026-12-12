@@ -6,9 +6,12 @@ with the listable canonicals of a family once the repository has read them.
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
-from smart_basket.navigation.sections import FamilyNav, parse_sections
+from smart_basket.navigation import service
+from smart_basket.navigation.sections import FamilyNav, fold_name, parse_sections
 from smart_basket.navigation.service import (
     CanonicalRow,
     brand_counts,
@@ -85,6 +88,7 @@ def _row(
         id=row_id,
         leaf=leaf,
         name=name,
+        folded_name=fold_name(name),
         facets=facets or {},
         image_url=image,
         product_count=count,
@@ -250,3 +254,68 @@ def test_an_empty_section_is_not_listed_and_photos_come_from_the_fullest_card():
     assert sections["naturales"].count == 4
     assert sections["griegos"].count == 1
     assert sections["griegos"].image_url == "https://cdn.example/yogur-3.jpg"
+
+
+def test_a_requested_pick_value_stays_in_its_facet_with_zero_count():
+    # No canonical is both Greek and skimmed, so each requested value is left at zero.
+    facets = {
+        facet.key: {value.key: value.count for value in facet.values}
+        for facet in facet_counts(
+            _rows(),
+            _nav(),
+            None,
+            {"tipo": {"griego"}, "grasa": {"desnatado"}},
+            {},
+        )
+    }
+
+    assert facets["tipo"]["griego"] == 0
+    assert facets["grasa"]["desnatado"] == 0
+
+
+def test_a_requested_flag_stays_in_its_facet_with_zero_count():
+    # Every lactose-free canonical is either skimmed or Greek, so the flag is left at zero.
+    facets = {
+        facet.key: facet
+        for facet in facet_counts(
+            _rows(),
+            _nav(),
+            None,
+            {"tipo": {"natural"}, "grasa": {"entera"}, "sin_lactosa": {"si"}},
+            {},
+        )
+    }
+
+    assert [(value.key, value.count) for value in facets["sin_lactosa"].values] == [("si", 0)]
+
+
+def test_a_slow_family_does_not_block_the_cached_rows_of_another(monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_load(session, family_id, brands):
+        if family_id == 1:
+            started.set()
+            assert release.wait(5)
+        return []
+
+    monkeypatch.setattr(service, "load_family_rows", fake_load)
+    family_rows = service.FamilyRows()
+    family_rows.rows(None, 2, None)  # family 2 is cached before family 1 starts loading
+
+    loader = threading.Thread(target=family_rows.rows, args=(None, 1, None))
+    loader.start()
+    assert started.wait(5)
+
+    read: list[list[CanonicalRow]] = []
+    reader = threading.Thread(target=lambda: read.append(family_rows.rows(None, 2, None)))
+    reader.start()
+    reader.join(2)
+    blocked = reader.is_alive()
+
+    release.set()
+    loader.join(5)
+    reader.join(5)
+
+    assert not blocked
+    assert read == [[]]
