@@ -1,5 +1,7 @@
 """The manual ingestion CLI: argument validation, the adapter registry and per-zone failures."""
 
+from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -8,6 +10,7 @@ from smart_basket.config import Settings
 from smart_basket.ingestion import ImageBackfillSummary, IngestSetupError
 from smart_basket.ingestion import __main__ as cli
 from smart_basket.ingestion.__main__ import ChainEntry
+from smart_basket.ingestion.backfill import PromotionBackfillSummary, RunPromotionBackfill
 from smart_basket.ingestion.resize import ResizeSummary
 
 
@@ -213,6 +216,79 @@ def test_resize_dry_run_passes_the_flag_without_creating_an_adapter(monkeypatch,
     assert cli.main(["--resize-dry-run"]) == 0
     assert calls == [("postgresql://test/db", True)] * 5
     assert capsys.readouterr().out == (summary.message() + "\n") * 5
+
+
+@pytest.mark.parametrize(
+    "conflict", [["--max-categories", "2"], ["--dry-run"], ["--backfill-images"]]
+)
+def test_backfill_promotions_is_exclusive_with_the_other_modes(monkeypatch, conflict):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["mercadona", "--backfill-promotions", *conflict])
+
+    assert exit_info.value.code == 2
+
+
+@pytest.mark.parametrize("chain", ["mercadona", "carrefour"])
+def test_backfill_promotions_refuses_a_chain_without_an_archived_parser(monkeypatch, capsys, chain):
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(_env_file=None, data_dir="data"))
+
+    assert cli.main([chain, "--backfill-promotions"]) == 2
+    assert (
+        capsys.readouterr()
+        .err.strip()
+        .startswith(f"error: no archived offer parser for chain '{chain}'")
+    )
+
+
+@pytest.mark.parametrize("chain", ["lupa", "alimerka", "elcorteingles"])
+def test_backfill_promotions_accepts_the_html_chains(monkeypatch, capsys, chain):
+    calls = []
+
+    def fake_backfill(chain, *, data_dir, zone_code=None):
+        calls.append((chain, data_dir, zone_code))
+        return PromotionBackfillSummary(runs=(), skipped_runs=0)
+
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(_env_file=None, data_dir="data"))
+    monkeypatch.setattr(cli, "backfill_promotions", fake_backfill)
+
+    assert cli.main([chain, "--backfill-promotions"]) == 0
+    assert calls == [(chain, Path("data"), None)]
+    assert "promotions: 0 runs" in capsys.readouterr().out
+
+
+def test_backfill_promotions_prints_a_line_per_run_and_the_total(monkeypatch, capsys):
+    summary = PromotionBackfillSummary(
+        runs=(
+            RunPromotionBackfill(
+                run_id=7,
+                zone_code="24001",
+                day=date(2026, 11, 20),
+                status="succeeded",
+                files=2,
+                inserted=1,
+            ),
+        ),
+        skipped_runs=1,
+    )
+    calls = []
+
+    def fake_backfill(chain, *, data_dir, zone_code=None):
+        calls.append((chain, data_dir, zone_code))
+        return summary
+
+    def no_adapter(**kwargs):
+        raise AssertionError("the backfill must not build a network adapter")
+
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(_env_file=None, data_dir="data"))
+    monkeypatch.setattr(cli, "backfill_promotions", fake_backfill)
+    monkeypatch.setattr(cli, "ADAPTERS", {"dia": ChainEntry(no_adapter, lambda s: [])})
+
+    assert cli.main(["dia", "--backfill-promotions", "--zone", "24001"]) == 0
+    assert calls == [("dia", Path("data"), "24001")]
+    printed = capsys.readouterr().out.splitlines()
+    assert printed == [summary.runs[0].message(), summary.message()]
+    assert "1 windows inserted" in printed[-1]
+    assert "1 runs skipped" in printed[-1]
 
 
 def test_dry_run_prints_each_zone_without_persisting(monkeypatch, capsys):

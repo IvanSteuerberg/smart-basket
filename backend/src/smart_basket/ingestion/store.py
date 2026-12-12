@@ -12,13 +12,14 @@ import gzip
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
 from smart_basket.db import session_scope
@@ -426,11 +427,7 @@ def _persist(
             run_id=run_id,
             observation_time=observation_time,
         )
-        regular = (
-            product.regular_price
-            if product.regular_price is not None and product.regular_price > product.price
-            else None
-        )
+        regular = web_offer_decision(product).reference_price
         if retention_policy == "controlled_staples":
             # A private-label staple keeps its regular price as the reference the retention and
             # the expiry go back to; any other flyer product only sells while its flyer lasts.
@@ -456,22 +453,25 @@ def _persist(
                 )
             else:
                 _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
-        elif regular is not None or (product.is_temporary and product.valid_until is not None):
-            # A web offer keeps its history: the same offer prolongs its window and a different
-            # one ends the old window instead of deleting it, so the watcher sees an ended offer
-            # rather than a spike. A temporary product without an end gets no window.
-            _record_web_price_window(
-                session,
-                chain_id=chain_id,
-                zone_id=zone_id,
-                product_id=product_id,
-                product=product,
-                reference_price=regular,
-                run_id=run_id,
-                observation_time=observation_time,
-            )
         else:
-            windows_to_end.append((product_id, observation_time.date()))
+            offer = web_offer_decision(product)
+            if offer.is_offer:
+                # A web offer keeps its history: the same offer prolongs its window and a
+                # different one ends the old window instead of deleting it, so the watcher sees
+                # an ended offer rather than a spike. A temporary product without an end gets
+                # no window.
+                _record_web_price_window(
+                    session,
+                    chain_id=chain_id,
+                    zone_id=zone_id,
+                    product_id=product_id,
+                    product=product,
+                    reference_price=offer.reference_price,
+                    run_id=run_id,
+                    observation_time=observation_time,
+                )
+            else:
+                windows_to_end.append((product_id, observation_time.date()))
         _replace_offers(
             session,
             chain_id=chain_id,
@@ -1016,6 +1016,30 @@ class _PriceWindow:
     last_day: date | None
 
 
+@dataclass(frozen=True, slots=True)
+class WebOfferDecision:
+    """Whether an observation carries a web offer, and the regular price it goes back to."""
+
+    is_offer: bool
+    reference_price: Decimal | None = None
+
+
+def web_offer_decision(product: ProductObservation) -> WebOfferDecision:
+    """Read the web offer out of one observation, the way the live store and the backfill must.
+
+    A struck-through regular price above the observed one is an offer that goes back to it.
+    A temporary item with an end date is one too, even with no regular price (Gadis): it says
+    «on offer until then» and is closed when a run no longer sees it.
+    """
+    regular = (
+        product.regular_price
+        if product.regular_price is not None and product.regular_price > product.price
+        else None
+    )
+    offer = regular is not None or (product.is_temporary and product.valid_until is not None)
+    return WebOfferDecision(is_offer=offer, reference_price=regular)
+
+
 def _record_web_price_window(
     session: Session,
     *,
@@ -1199,6 +1223,210 @@ def _end_open_web_windows(
         session, product_id=product_id, zone_id=zone_id, today=observed_on
     ):
         _end_price_window(session, window=window, day=observed_on - timedelta(days=1))
+
+
+@dataclass(frozen=True, slots=True)
+class WebWindowWrite:
+    """What the as-of writer did with one offer seen in an archived run."""
+
+    inserted: bool = False
+    covered: bool = False
+    capped: bool = False
+    conflict: bool = False
+    closed: int = 0
+
+
+def record_web_offer_as_of(
+    session: Session,
+    *,
+    chain_id: int,
+    zone_id: int,
+    product_id: int,
+    product: ProductObservation,
+    reference_price: Decimal | None,
+    run_id: int,
+    observed_on: date,
+) -> WebWindowWrite:
+    """Write a web offer for the day it was observed, touching only what is not in the future.
+
+    The rules of the live writer hold (an offer whose dates had already passed when it was read
+    is not stored, and an end before the start is a week-long typo), but every decision is
+    taken as of `observed_on`, so replaying an archive in any order lands on the same table:
+
+    - the same offer (same promo and reference price) on that day is already recorded: nothing
+      is written, which is what makes a second backfill a no-op;
+    - the same window (same promo and reference price, first and last day, ended or not) is
+      already in the table: the stale offer an archive still lists is not inserted again;
+    - another offer on that day is ended the day before, unless it started that very day, in
+      which case the two conflict and neither wins: the backfill never rewrites a live run;
+    - a window that starts after `observed_on` is never touched, so the new one is capped the
+      day before the earliest of them and dropped, leaving everything as it was, when nothing
+      is left of it.
+
+    Nothing is ever deleted here: the history of the offers is the point of the backfill.
+    """
+    announced_from = _flyer_date(product.valid_from)
+    first_day = announced_from or observed_on
+    last_day = _flyer_date(product.valid_until)
+    if last_day is not None and last_day < first_day:
+        if announced_from is None:
+            # The chain was still listing an offer that had already ended on that day.
+            return WebWindowWrite()
+        # An end before the start is the chain's typo: the offer lasts a week, as it always did.
+        last_day = first_day + timedelta(days=7)
+
+    # The cap comes first: a window that starts later is never touched, and when no day is left
+    # between the observation and the next known window nothing changes, not even the offer
+    # that covered the day.
+    capped = False
+    later = _web_windows_starting_after(
+        session, product_id=product_id, zone_id=zone_id, day=observed_on
+    )
+    if later:
+        cap = min(window.first_day for window in later) - timedelta(days=1)
+        if last_day is None or last_day > cap:
+            last_day, capped = cap, True
+        if last_day is not None and last_day < first_day:
+            # The window has no day left between the observation and the next known one.
+            return WebWindowWrite(capped=True)
+
+    if _has_web_window(
+        session,
+        product_id=product_id,
+        zone_id=zone_id,
+        sku=product.sku,
+        promo_price=product.price,
+        reference_price=reference_price,
+        first_day=first_day,
+        last_day=last_day,
+    ):
+        # The same window is already in the table, ended or not: an offer whose dates had
+        # already passed when it was read would otherwise be inserted again on every run.
+        return WebWindowWrite(covered=True)
+
+    covering = _web_windows_covering(
+        session, product_id=product_id, zone_id=zone_id, day=observed_on
+    )
+    if any(
+        window.promo_price == product.price and window.reference_price == reference_price
+        for window in covering
+    ):
+        return WebWindowWrite(covered=True)
+    if any(window.first_day >= observed_on for window in covering):
+        # A window of that same day is another offer already written there; two cannot share
+        # the day and the backfill leaves the one the table has.
+        return WebWindowWrite(conflict=True)
+
+    closed = 0
+    for window in covering:
+        _end_price_window_as_of(session, window=window, day=observed_on - timedelta(days=1))
+        closed += 1
+
+    _insert_price_window(
+        session,
+        chain_id=chain_id,
+        zone_id=zone_id,
+        product_id=product_id,
+        product=product,
+        reference_price=reference_price,
+        source="web",
+        run_id=run_id,
+        first_day=first_day,
+        last_day=last_day,
+    )
+    return WebWindowWrite(inserted=True, capped=capped, closed=closed)
+
+
+def close_web_offers_as_of(
+    session: Session, *, product_id: int, zone_id: int, observed_on: date
+) -> int:
+    """End, the day before, the web windows a successful run no longer saw as offers that day.
+
+    Only a window that started before `observed_on` and still covers it is closed: one that
+    starts on or after that day belongs to a later run (or to an offer the chain announced
+    ahead) and is none of this run's business. Returns how many windows were closed.
+    """
+    closed = 0
+    for window in _web_windows_started_before_covering(
+        session, product_id=product_id, zone_id=zone_id, day=observed_on
+    ):
+        _end_price_window_as_of(session, window=window, day=observed_on - timedelta(days=1))
+        closed += 1
+    return closed
+
+
+def _end_price_window_as_of(session: Session, *, window: _PriceWindow, day: date) -> None:
+    """End a window on `day`, never deleting it: the backfill only ever adds or shortens."""
+    if day < window.first_day:
+        # An empty range would make `_end_price_window` drop the row; the backfill keeps it.
+        return
+    _end_price_window(session, window=window, day=day)
+
+
+#: The web windows of a product in a zone, with the inclusive days of their range.
+_WEB_WINDOW_COLUMNS = (
+    "select p.id, p.promo_price, p.reference_price, lower(p.valid) as first_day, "
+    "case when upper_inf(p.valid) then null else upper(p.valid) - 1 end as last_day "
+    "from promotion p "
+    "join promotion_target pt on pt.promotion_id = p.id "
+    "join promotion_zone pz on pz.promotion_id = p.id "
+    "where pt.chain_product_id = :product and pz.zone_id = :zone "
+    "and p.applied_in_price and p.source = 'web' "
+)
+
+
+def _as_price_windows(rows: Sequence[Row]) -> list[_PriceWindow]:
+    return [
+        _PriceWindow(
+            id=row.id,
+            promo_price=row.promo_price,
+            reference_price=row.reference_price,
+            first_day=row.first_day,
+            last_day=row.last_day,
+        )
+        for row in rows
+    ]
+
+
+def _web_windows_covering(
+    session: Session, *, product_id: int, zone_id: int, day: date
+) -> list[_PriceWindow]:
+    """The web windows of a product in a zone whose range contains `day`."""
+    rows = session.execute(
+        text(
+            _WEB_WINDOW_COLUMNS
+            + "and lower(p.valid) <= :day and (upper_inf(p.valid) or upper(p.valid) > :day) "
+            "order by lower(p.valid)"
+        ),
+        {"product": product_id, "zone": zone_id, "day": day},
+    ).all()
+    return _as_price_windows(rows)
+
+
+def _web_windows_starting_after(
+    session: Session, *, product_id: int, zone_id: int, day: date
+) -> list[_PriceWindow]:
+    """The web windows of a product in a zone that start after `day`, earliest first."""
+    rows = session.execute(
+        text(_WEB_WINDOW_COLUMNS + "and lower(p.valid) > :day order by lower(p.valid)"),
+        {"product": product_id, "zone": zone_id, "day": day},
+    ).all()
+    return _as_price_windows(rows)
+
+
+def _web_windows_started_before_covering(
+    session: Session, *, product_id: int, zone_id: int, day: date
+) -> list[_PriceWindow]:
+    """The web windows of a product in a zone that started before `day` and still cover it."""
+    rows = session.execute(
+        text(
+            _WEB_WINDOW_COLUMNS
+            + "and lower(p.valid) < :day and (upper_inf(p.valid) or upper(p.valid) > :day) "
+            "order by lower(p.valid)"
+        ),
+        {"product": product_id, "zone": zone_id, "day": day},
+    ).all()
+    return _as_price_windows(rows)
 
 
 def _insert_price_window(
