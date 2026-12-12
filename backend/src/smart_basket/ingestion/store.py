@@ -393,6 +393,8 @@ def _persist(
         ).all()
     )
     prices_changed = 0
+    # An absence cannot close an offer until the run's status says the catalog was read whole.
+    windows_to_end: list[tuple[int, date]] = []
     for observed in result.products:
         product = _quality_checked(observed)
         product_id, converted = _upsert_product(
@@ -454,22 +456,22 @@ def _persist(
                 )
             else:
                 _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
-        elif product.valid_until is not None and (regular is not None or product.is_temporary):
-            # With the regular price the expiry puts it back; a temporary product leaves the
-            # shelf on its last day. A lasting product without one keeps its price.
-            _record_price_window(
+        elif regular is not None or (product.is_temporary and product.valid_until is not None):
+            # A web offer keeps its history: the same offer prolongs its window and a different
+            # one ends the old window instead of deleting it, so the watcher sees an ended offer
+            # rather than a spike. A temporary product without an end gets no window.
+            _record_web_price_window(
                 session,
                 chain_id=chain_id,
                 zone_id=zone_id,
                 product_id=product_id,
                 product=product,
                 reference_price=regular,
-                source="web",
                 run_id=run_id,
                 observation_time=observation_time,
             )
         else:
-            _delete_price_windows(session, product_id=product_id, zone_id=zone_id)
+            windows_to_end.append((product_id, observation_time.date()))
         _replace_offers(
             session,
             chain_id=chain_id,
@@ -530,6 +532,11 @@ def _persist(
                 }
             )
             status = "partial"
+    if status == "succeeded":
+        for product_id, observed_on in windows_to_end:
+            _end_open_web_windows(
+                session, product_id=product_id, zone_id=zone_id, observed_on=observed_on
+            )
     return prices_changed, errors, status
 
 
@@ -746,14 +753,15 @@ def _update_price(
         session.execute(
             text(
                 "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
-                "valid_from, last_seen_run, last_seen_at) "
-                "values (:product, :zone, :price, :unit_price, :now, :run, :now)"
+                "announced_previous_price, valid_from, last_seen_run, last_seen_at) "
+                "values (:product, :zone, :price, :unit_price, :previous, :now, :run, :now)"
             ),
             {
                 "product": product_id,
                 "zone": zone_id,
                 "price": product.price,
                 "unit_price": product.price_per_unit,
+                "previous": product.announced_previous_price,
                 "now": observation_time,
                 "run": run_id,
             },
@@ -764,10 +772,17 @@ def _update_price(
     if old_price == product.price and old_unit_price == product.price_per_unit:
         session.execute(
             text(
-                "update price_current set last_seen_run = :run, last_seen_at = :now "
+                "update price_current set last_seen_run = :run, last_seen_at = :now, "
+                "announced_previous_price = :previous "
                 "where chain_product_id = :product and zone_id = :zone"
             ),
-            {"run": run_id, "now": observation_time, "product": product_id, "zone": zone_id},
+            {
+                "run": run_id,
+                "now": observation_time,
+                "product": product_id,
+                "zone": zone_id,
+                "previous": product.announced_previous_price,
+            },
         )
         return 0
 
@@ -777,10 +792,17 @@ def _update_price(
         # time. Only the sighting is refreshed.
         session.execute(
             text(
-                "update price_current set last_seen_run = :run, last_seen_at = :now "
+                "update price_current set last_seen_run = :run, last_seen_at = :now, "
+                "announced_previous_price = :previous "
                 "where chain_product_id = :product and zone_id = :zone"
             ),
-            {"run": run_id, "now": observation_time, "product": product_id, "zone": zone_id},
+            {
+                "run": run_id,
+                "now": observation_time,
+                "product": product_id,
+                "zone": zone_id,
+                "previous": product.announced_previous_price,
+            },
         )
         return 0
 
@@ -803,6 +825,7 @@ def _update_price(
     session.execute(
         text(
             "update price_current set price = :price, price_per_unit = :unit_price, "
+            "announced_previous_price = :previous, "
             "valid_from = :now, last_seen_run = :run, last_seen_at = :now "
             "where chain_product_id = :product and zone_id = :zone"
         ),
@@ -811,6 +834,7 @@ def _update_price(
             "zone": zone_id,
             "price": product.price,
             "unit_price": product.price_per_unit,
+            "previous": product.announced_previous_price,
             "now": observation_time,
             "run": run_id,
         },
@@ -981,6 +1005,245 @@ def _record_price_window(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PriceWindow:
+    """A web offer window, with its inclusive first and last day (`last_day` None if open)."""
+
+    id: int
+    promo_price: Decimal | None
+    reference_price: Decimal | None
+    first_day: date
+    last_day: date | None
+
+
+def _record_web_price_window(
+    session: Session,
+    *,
+    chain_id: int,
+    zone_id: int,
+    product_id: int,
+    product: ProductObservation,
+    reference_price: Decimal | None,
+    run_id: int,
+    observation_time: datetime,
+) -> None:
+    """Store a web offer in the shelf price without losing the windows seen before.
+
+    The same offer (same promo and reference price) keeps its row and only moves its end, so
+    the original start survives; a different offer ends the previous window the day before the
+    observation instead of deleting it. An offer without an end is stored open.
+    """
+    today = observation_time.date()
+    first_day = _flyer_date(product.valid_from) or today
+    last_day = _flyer_date(product.valid_until)
+    if last_day is not None and last_day < first_day:
+        # An end before the start is the chain's typo: the offer lasts a week, as it always did.
+        last_day = first_day + timedelta(days=7)
+    if _has_web_window(
+        session,
+        product_id=product_id,
+        zone_id=zone_id,
+        sku=product.sku,
+        promo_price=product.price,
+        reference_price=reference_price,
+        first_day=first_day,
+        last_day=last_day,
+    ):
+        # Already recorded, ended or not: an offer whose dates had passed when it was first
+        # seen would otherwise gain a duplicate of the same closed window on every run.
+        return
+    windows = _web_price_windows(session, product_id=product_id, zone_id=zone_id, today=today)
+    same = next(
+        (
+            window
+            for window in windows
+            if window.promo_price == product.price and window.reference_price == reference_price
+        ),
+        None,
+    )
+    if same is not None:
+        # The offer is still on: never delete it, so its original start stays in history.
+        for window in windows:
+            if window.id != same.id:
+                _end_price_window(session, window=window, day=today - timedelta(days=1))
+        _prolong_price_window(session, window=same, last_day=last_day)
+        return
+    for window in windows:
+        _end_price_window(session, window=window, day=today - timedelta(days=1))
+    _insert_price_window(
+        session,
+        chain_id=chain_id,
+        zone_id=zone_id,
+        product_id=product_id,
+        product=product,
+        reference_price=reference_price,
+        source="web",
+        run_id=run_id,
+        first_day=first_day,
+        last_day=last_day,
+    )
+
+
+def _web_price_windows(
+    session: Session, *, product_id: int, zone_id: int, today: date
+) -> list[_PriceWindow]:
+    """The web windows of a product in a zone that still cover `today` or start later."""
+    rows = session.execute(
+        text(
+            "select p.id, p.promo_price, p.reference_price, lower(p.valid) as first_day, "
+            "case when upper_inf(p.valid) then null else upper(p.valid) - 1 end as last_day "
+            "from promotion p "
+            "join promotion_target pt on pt.promotion_id = p.id "
+            "join promotion_zone pz on pz.promotion_id = p.id "
+            "where pt.chain_product_id = :product and pz.zone_id = :zone "
+            "and p.applied_in_price and p.source = 'web' "
+            "and (upper_inf(p.valid) or upper(p.valid) > :today) "
+            "order by lower(p.valid) desc"
+        ),
+        {"product": product_id, "zone": zone_id, "today": today},
+    ).all()
+    return [
+        _PriceWindow(
+            id=row.id,
+            promo_price=row.promo_price,
+            reference_price=row.reference_price,
+            first_day=row.first_day,
+            last_day=row.last_day,
+        )
+        for row in rows
+    ]
+
+
+def _has_web_window(
+    session: Session,
+    *,
+    product_id: int,
+    zone_id: int,
+    sku: str,
+    promo_price: Decimal,
+    reference_price: Decimal | None,
+    first_day: date,
+    last_day: date | None,
+) -> bool:
+    """Whether the product already has this exact web window, ended or not.
+
+    The lookup of windows still covering today cannot see an offer whose dates had already
+    passed when it was read, so the insert asks for the whole history of the product.
+    """
+    return (
+        session.execute(
+            text(
+                "select 1 from promotion p "
+                "join promotion_target pt on pt.promotion_id = p.id "
+                "join promotion_zone pz on pz.promotion_id = p.id "
+                "where pt.chain_product_id = :product and pz.zone_id = :zone "
+                "and p.applied_in_price and p.source = 'web' and p.source_ref = :sku "
+                "and p.promo_price = :promo_price "
+                "and p.reference_price is not distinct from :reference_price "
+                "and lower(p.valid) = :first_day "
+                "and (case when upper_inf(p.valid) then null else upper(p.valid) - 1 end) "
+                "is not distinct from :last_day"
+            ),
+            {
+                "product": product_id,
+                "zone": zone_id,
+                "sku": sku,
+                "promo_price": promo_price,
+                "reference_price": reference_price,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).first()
+        is not None
+    )
+
+
+def _prolong_price_window(session: Session, *, window: _PriceWindow, last_day: date | None) -> None:
+    """Move a window's end only forward: a later end, or no end at all."""
+    if last_day is None:
+        if window.last_day is None:
+            return
+        session.execute(
+            text("update promotion set valid = daterange(lower(valid), null, '[)') where id = :id"),
+            {"id": window.id},
+        )
+    elif window.last_day is not None and last_day > window.last_day:
+        session.execute(
+            text("update promotion set valid = daterange(lower(valid), :day, '[]') where id = :id"),
+            {"day": last_day, "id": window.id},
+        )
+
+
+def _end_price_window(session: Session, *, window: _PriceWindow, day: date) -> None:
+    """End a window on `day`, dropping it when that would leave an empty range."""
+    if day < window.first_day:
+        session.execute(text("delete from promotion where id = :id"), {"id": window.id})
+        return
+    session.execute(
+        text("update promotion set valid = daterange(lower(valid), :day, '[]') where id = :id"),
+        {"day": day, "id": window.id},
+    )
+
+
+def _end_open_web_windows(
+    session: Session, *, product_id: int, zone_id: int, observed_on: date
+) -> None:
+    """Close the web windows a successful run no longer sees as offers, the day before."""
+    for window in _web_price_windows(
+        session, product_id=product_id, zone_id=zone_id, today=observed_on
+    ):
+        _end_price_window(session, window=window, day=observed_on - timedelta(days=1))
+
+
+def _insert_price_window(
+    session: Session,
+    *,
+    chain_id: int,
+    zone_id: int,
+    product_id: int,
+    product: ProductObservation,
+    reference_price: Decimal | None,
+    source: str,
+    run_id: int,
+    first_day: date,
+    last_day: date | None,
+) -> None:
+    """Insert a price window, open when it has no end."""
+    # An inclusive end keeps the chain's last day; an open window is half-open by convention.
+    bounds = "[]" if last_day is not None else "[)"
+    promotion_id = session.execute(
+        text(
+            "insert into promotion (chain_id, kind, promo_price, reference_price, "
+            "applied_in_price, valid, source, source_ref, run_id) "
+            "values (:chain, 'promo_price', :promo_price, :reference_price, true, "
+            "daterange(:first_day, :last_day, cast(:bounds as text)), :source, :source_ref, "
+            ":run) returning id"
+        ),
+        {
+            "chain": chain_id,
+            "promo_price": product.price,
+            "reference_price": reference_price,
+            "first_day": first_day,
+            "last_day": last_day,
+            "bounds": bounds,
+            "source": source,
+            "source_ref": product.sku,
+            "run": run_id,
+        },
+    ).scalar_one()
+    session.execute(
+        text(
+            "insert into promotion_target (promotion_id, chain_product_id) "
+            "values (:promotion, :product)"
+        ),
+        {"promotion": promotion_id, "product": product_id},
+    )
+    session.execute(
+        text("insert into promotion_zone (promotion_id, zone_id) values (:promotion, :zone)"),
+        {"promotion": promotion_id, "zone": zone_id},
+    )
+
+
 def _replace_offers(
     session: Session,
     *,
@@ -1096,6 +1359,10 @@ def expire_offers(
     `price_history`; without a regular price the product leaves the zone, and the chain when
     no zone sells it. A price that changed since (a later run saw another price) is left as it
     is, so running it twice changes nothing.
+
+    Only a window the calendar ended expires: one the store closed because a later run saw
+    another offer, or saw the same price without the offer, was already dealt with by that run,
+    and reverting it would invent a price rise or take a product off sale that is still sold.
     """
     zone = ZoneInfo(timezone)
     today = today or datetime.now(zone).date()
@@ -1115,7 +1382,20 @@ def expire_offers(
                 "and z.zone_id = pz.zone_id "
                 "where p.applied_in_price and upper(p.valid) <= :today "
                 "and pc.price = p.promo_price and z.is_available "
-                "and pc.valid_from < (upper(p.valid)::timestamp at time zone :tz)"
+                "and pc.valid_from < (upper(p.valid)::timestamp at time zone :tz) "
+                # A run that saw the product on or after the window's end closed it itself:
+                # the offer did not expire, it was replaced or the chain dropped its reference.
+                "and pc.last_seen_at < (upper(p.valid)::timestamp at time zone :tz) "
+                # Nor does an offer expire while another one of the product in the zone
+                # covers today: the old window was superseded, not left to end by date.
+                "and not exists ("
+                "select 1 from promotion newer "
+                "join promotion_target nt on nt.promotion_id = newer.id "
+                "join promotion_zone nz on nz.promotion_id = newer.id "
+                "where newer.applied_in_price and newer.id <> p.id "
+                "and nt.chain_product_id = pt.chain_product_id "
+                "and nz.zone_id = pz.zone_id "
+                "and newer.valid @> :today)"
             ),
             {"today": today, "tz": timezone},
         ).all()
@@ -1149,6 +1429,8 @@ def expire_offers(
             session.execute(
                 text(
                     "update price_current set price = :price, price_per_unit = :ppu, "
+                    # The previous price the chain announced belonged to the ended offer.
+                    "announced_previous_price = null, "
                     "valid_from = :ended where chain_product_id = :product and zone_id = :zone"
                 ),
                 {
