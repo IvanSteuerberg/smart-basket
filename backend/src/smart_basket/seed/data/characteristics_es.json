@@ -45637,7 +45637,8 @@
         "dados",
         "daditos",
         "cubos",
-        "cubitos"
+        "cubitos",
+        "trozos"
        ],
        "ordinary": false
       },
@@ -45646,7 +45647,6 @@
        "name": "en trozo",
        "forms": [
         "trozo",
-        "trozos",
         "tarugo",
         "mitad",
         "mitades",
