@@ -30,6 +30,9 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }

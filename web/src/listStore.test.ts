@@ -28,6 +28,9 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }
@@ -46,6 +49,9 @@ function cartLine(overrides: Partial<CartLine> = {}): CartLine {
     accept: "exact",
     locked: false,
     exact_only: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }

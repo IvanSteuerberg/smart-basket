@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   describeError,
   getCanonicals,
@@ -12,6 +12,7 @@ import {
   type NavSection,
   type TravelMode,
 } from "../api";
+import { viewLine, type CartLine, type ViewLineInput } from "../cart";
 import { PAGE_SIZE, filterQuery } from "../catalogQuery";
 import type { UnifiedLine } from "../listStore";
 import {
@@ -24,6 +25,9 @@ import type { StoredOrigin } from "../storage";
 import {
   CANONICAL_SORT_OPTIONS,
   FAMILY_ACTIVE_FILTERS,
+  FAMILY_ADDED,
+  FAMILY_ADDED_NOTICE,
+  FAMILY_ADD_ANY,
   FAMILY_ALL_SECTIONS,
   FAMILY_BRANDS,
   FAMILY_BREADCRUMB,
@@ -42,6 +46,7 @@ import {
   FAMILY_SEE_LESS_VALUES,
   FAMILY_SEE_MORE,
   FAMILY_SEE_MORE_VALUES,
+  FAMILY_VIEW_COUNT,
 } from "../texts";
 import { CanonicalCard } from "./CanonicalCard";
 import {
@@ -72,11 +77,18 @@ const SECONDARY =
   "bg-[var(--surface-card)] px-4 text-[0.9375rem] font-semibold text-[var(--accent-primary)] " +
   "hover:border-[var(--accent-primary)] " +
   FOCUS;
+const PRIMARY =
+  "inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--accent-primary)] px-4 " +
+  "text-[0.9375rem] font-bold text-[var(--accent-on-primary)] " +
+  "transition-colors hover:bg-[var(--accent-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50 " +
+  FOCUS;
 
 /** Values shown before «Ver más» in a row of chips. */
 export const VISIBLE_VALUES = 12;
 /** Keystrokes pause before the search inside the family is written to the URL. */
 export const SEARCH_DELAY_MS = 300;
+/** How long the button confirms the view was added before it goes back to its label. */
+export const ADDED_MS = 2000;
 
 export interface FamilyPageProps {
   section: string | null;
@@ -95,6 +107,8 @@ export interface FamilyPageProps {
   mode: TravelMode;
   lines: UnifiedLine[];
   onAddCanonical: (card: CanonicalCardData) => void;
+  /** Adds the view on screen as a line: any product of it, the cheapest per kilo. */
+  onAddView: (line: CartLine) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
 }
@@ -193,6 +207,53 @@ export function activeValueChips(facets: Facet[], values: string[]): ValueChip[]
   });
 }
 
+/** The values in force with the label of the value itself, as the view line reads them. */
+export function viewValueChips(facets: Facet[], values: string[]): ValueChip[] {
+  return values.map((value) => {
+    const parts = splitValue(value);
+    const facet = facets.find((candidate) => candidate.key === parts.key);
+    const label = facet?.values.find((candidate) => candidate.key === parts.value)?.label;
+    return { key: value, label: label ?? parts.value };
+  });
+}
+
+/** Adds the view on screen to the list through `onAddView`; returns the line it added. */
+export function addView(input: ViewLineInput, onAddView: (line: CartLine) => void): CartLine {
+  const line = viewLine(input);
+  onAddView(line);
+  return line;
+}
+
+export interface AddViewButtonProps {
+  /** Cards of the view: what the button would add. */
+  total: number;
+  /** The view was just added: the label confirms it for a moment. */
+  added: boolean;
+  onAdd: () => void;
+}
+
+/** «Añadir cualquiera a la lista (320 fichas)», with its brief confirmation. */
+export function AddViewButton({ total, added, onAdd }: AddViewButtonProps) {
+  return (
+    <>
+      <button type="button" onClick={onAdd} disabled={total === 0} className={PRIMARY}>
+        {added ? FAMILY_ADDED : `${FAMILY_ADD_ANY} (${FAMILY_VIEW_COUNT(total)})`}
+      </button>
+      <p
+        role="status"
+        aria-live="polite"
+        className={
+          added
+            ? "mt-1 text-center text-[0.8125rem] font-semibold text-[var(--accent-primary)]"
+            : "sr-only"
+        }
+      >
+        {added ? FAMILY_ADDED_NOTICE : ""}
+      </p>
+    </>
+  );
+}
+
 interface Chip {
   key: string;
   label: string;
@@ -278,6 +339,7 @@ export interface FamilyViewProps {
   onRetry: () => void;
   onLoadMore: () => void;
   onAddCanonical: (card: CanonicalCardData) => void;
+  onAddView: (line: CartLine) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
 }
@@ -314,11 +376,20 @@ export function FamilyView({
   onRetry,
   onLoadMore,
   onAddCanonical,
+  onAddView,
   onUpdateLineQuantity,
   onRemoveLine,
 }: FamilyViewProps) {
   const location: FamilyLocation = { section, family, nav, values, view, filters };
   const [search, setSearch] = useState(query);
+  const [added, setAdded] = useState(false);
+  const addedTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (addedTimer.current !== null) window.clearTimeout(addedTimer.current);
+    },
+    [],
+  );
   // The URL is the source of truth: follow it when a chip, a section or «Quitar todo» changes it.
   useEffect(() => setSearch(query), [query]);
   useEffect(() => {
@@ -326,6 +397,26 @@ export function FamilyView({
     const timer = window.setTimeout(() => onSearch(search.trim()), SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [search, query, onSearch]);
+
+  // The open section, once the server has named it; the key stands in until then.
+  const navSection = sections.find((candidate) => candidate.key === nav) ?? null;
+
+  function handleAddView() {
+    addView(
+      {
+        family,
+        familyName: name,
+        nav,
+        navName: nav === null ? null : (navSection?.name ?? nav),
+        values: viewValueChips(facets, values),
+        imageUrl: navSection?.image_url ?? null,
+      },
+      onAddView,
+    );
+    setAdded(true);
+    if (addedTimer.current !== null) window.clearTimeout(addedTimer.current);
+    addedTimer.current = window.setTimeout(() => setAdded(false), ADDED_MS);
+  }
 
   const picks = facets.filter((facet) => facet.kind === "pick");
   const flags = facets.filter((facet) => facet.kind === "flag");
@@ -379,7 +470,7 @@ export function FamilyView({
   const empty = !loading && error === null && cards.length === 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
+    <div className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:pb-6">
       <nav aria-label={FAMILY_BREADCRUMB_LABEL} className="mb-2">
         <ol className="flex flex-wrap items-center gap-1 text-[0.8125rem] text-[var(--ink-secondary)]">
           <li>
@@ -407,11 +498,17 @@ export function FamilyView({
       </nav>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[1.375rem] font-extrabold text-[var(--ink-primary)]">{name}</h1>
-          <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
-            {loading ? FAMILY_LOADING : FAMILY_COUNT(total)}
-          </p>
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[1.375rem] font-extrabold text-[var(--ink-primary)]">{name}</h1>
+            <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
+              {loading ? FAMILY_LOADING : FAMILY_COUNT(total)}
+            </p>
+          </div>
+          {/* Next to the title on a desktop; a fixed bar at the bottom of a phone. */}
+          <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:border-[var(--border-subtle)] max-lg:bg-[var(--surface-card)] max-lg:px-4 max-lg:py-3">
+            <AddViewButton total={total} added={added} onAdd={handleAddView} />
+          </div>
         </div>
         <label className="flex items-center gap-2 text-[0.9375rem] text-[var(--ink-secondary)]">
           <span>Ordenar por</span>
@@ -618,6 +715,7 @@ export function FamilyPage({
   mode,
   lines,
   onAddCanonical,
+  onAddView,
   onUpdateLineQuantity,
   onRemoveLine,
 }: FamilyPageProps) {
@@ -774,6 +872,7 @@ export function FamilyPage({
         void loadMore();
       }}
       onAddCanonical={onAddCanonical}
+      onAddView={onAddView}
       onUpdateLineQuantity={onUpdateLineQuantity}
       onRemoveLine={onRemoveLine}
     />

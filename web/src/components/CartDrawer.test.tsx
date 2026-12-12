@@ -31,6 +31,9 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }
@@ -160,6 +163,29 @@ describe("line helpers", () => {
     expect(lineTitle(line({ productId: null, text: "leche", categoryName: "Leche entera" }))).toBe(
       "Leche entera",
     );
+  });
+
+  it("shows a view line by its name, with the cheapest-per-kilo label and no brand control", () => {
+    const view = line({
+      id: "view",
+      text: "Quesos · Curados · Curado",
+      categoryKey: "quesos",
+      categoryName: "Quesos",
+      productId: null,
+      brand: "",
+      pinBrand: false,
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+    const html = render({ lines: [view] });
+
+    expect(lineTitle(view)).toBe("Quesos · Curados · Curado");
+    expect(lineSubline(view)).toBe("Cualquiera (el más barato)");
+    expect(html).toContain("Cualquiera (el más barato)");
+    // No brand selector: a view line never names a product.
+    expect(html).not.toContain("Solo este producto");
+    expect(html).not.toContain("Cualquier marca de");
   });
 
   it("explains the brand rule without repeating the noun", () => {

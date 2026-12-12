@@ -321,6 +321,12 @@ export interface RecommendationItemRequest {
   unit: Unit;
   brand: string | null;
   private_label_ok: boolean;
+  /** Family of a view line: it accepts any product of the view; absent for other lines. */
+  family?: string;
+  /** Open navigation section of that family; null shows all of them. */
+  nav?: string | null;
+  /** Facet values in force, each "característica:valor". */
+  values?: string[];
 }
 
 export interface RecommendationRequest {

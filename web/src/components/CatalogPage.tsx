@@ -14,6 +14,7 @@ import {
   type SectionCategory,
   type TravelMode,
 } from "../api";
+import type { CartLine } from "../cart";
 import type { UnifiedLine } from "../listStore";
 import {
   CATALOG_HASH,
@@ -78,6 +79,8 @@ export interface CatalogPageProps {
   onQueryChange: (query: string) => void;
   onAdd: (product: Product) => void;
   onAddCanonical: (card: CanonicalCardData) => void;
+  /** Adds the view of a family as a line: any product of it, the cheapest per kilo. */
+  onAddView: (line: CartLine) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
 }
@@ -100,6 +103,7 @@ export function CatalogPage(props: CatalogPageProps) {
         mode={props.mode}
         lines={props.lines}
         onAddCanonical={props.onAddCanonical}
+        onAddView={props.onAddView}
         onUpdateLineQuantity={props.onUpdateLineQuantity}
         onRemoveLine={props.onRemoveLine}
       />

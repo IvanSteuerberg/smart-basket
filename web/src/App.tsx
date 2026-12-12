@@ -1308,6 +1308,7 @@ export default function App() {
               onQueryChange={handleCatalogQueryChange}
               onAdd={handleAddSpecific}
               onAddCanonical={handleAddCanonical}
+              onAddView={addCatalogLine}
               onUpdateLineQuantity={handleSetLineQuantity}
               onRemoveLine={handleRemoveLine}
             />

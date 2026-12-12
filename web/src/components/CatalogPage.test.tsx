@@ -20,6 +20,7 @@ function props(overrides: Partial<CatalogPageProps> = {}): CatalogPageProps {
     onQueryChange: () => undefined,
     onAdd: () => undefined,
     onAddCanonical: () => undefined,
+    onAddView: () => undefined,
     onUpdateLineQuantity: () => undefined,
     onRemoveLine: () => undefined,
     ...overrides,

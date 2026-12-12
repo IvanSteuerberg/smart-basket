@@ -82,6 +82,14 @@ export const FAMILY_CLEAR_FILTERS = "Quitar filtros";
 export const FAMILY_ACTIVE_FILTERS = "Filtros activos";
 export const FAMILY_CLEAR_ALL = "Quitar todo";
 export const FAMILY_MORE = "Ver más";
+export const FAMILY_ADD_ANY = "Añadir cualquiera a la lista";
+export const FAMILY_ADDED = "Añadido ✓";
+export const FAMILY_ADDED_NOTICE = "Añadido a la lista";
+/** «320 fichas»: what the view on screen holds, shown next to the button. */
+export const FAMILY_VIEW_COUNT = (count: number) =>
+  `${new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(count)} ${
+    count === 1 ? "ficha" : "fichas"
+  }`;
 export const FAMILY_SEARCH = (family: string) => `Buscar en ${family}`;
 export const FAMILY_BREADCRUMB = "Catálogo";
 export const FAMILY_BREADCRUMB_LABEL = "Migas de pan";
@@ -154,6 +162,8 @@ export const LIST_ORIGIN_REQUIRED = "Indica desde dónde sales para calcular tu 
 export const LIST_DEGRADED =
   "Hemos interpretado la lista sin el modelo de lenguaje: revisa las líneas marcadas.";
 export const LIST_UNCLASSIFIED_LINE = "Falta elegir el producto antes de calcular.";
+/** Second line of a view line: the recommender picks the cheapest product per kilo. */
+export const LIST_VIEW_ANY = "Cualquiera (el más barato)";
 
 export const BRAND_ANY = "Cualquier marca";
 export const BRAND_ONLY_PRODUCT = "Solo este producto";

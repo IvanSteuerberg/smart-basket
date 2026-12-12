@@ -10,6 +10,8 @@ import { getCanonicals, getFamilyNav } from "../api";
 import { DEFAULT_CATALOG_FILTERS, parseRoute } from "../router";
 import {
   activeValueChips,
+  addView,
+  AddViewButton,
   brandHash,
   clearedFamilyHash,
   FamilyPage,
@@ -20,6 +22,7 @@ import {
   splitValue,
   toggleValue,
   valueHash,
+  viewValueChips,
   VISIBLE_VALUES,
   type FamilyLocation,
   type FamilyPageProps,
@@ -110,6 +113,7 @@ function props(overrides: Partial<FamilyViewProps> = {}): FamilyViewProps {
     onRetry: () => undefined,
     onLoadMore: () => undefined,
     onAddCanonical: () => undefined,
+    onAddView: () => undefined,
     onUpdateLineQuantity: () => undefined,
     onRemoveLine: () => undefined,
     ...overrides,
@@ -262,6 +266,66 @@ describe("FamilyView", () => {
   });
 });
 
+describe("adding the whole view to the list", () => {
+  const source = {
+    family: "quesos",
+    familyName: "Quesos",
+    nav: "curados",
+    navName: "Curados",
+    values: viewValueChips(facets, ["tipo:curado", "sin_lactosa:si"]),
+    imageUrl: "https://cdn.test/frescos.jpg",
+  };
+
+  it("hands the active view, with its section and both values, to onAddView", () => {
+    const onAddView = vi.fn();
+
+    addView(source, onAddView);
+
+    expect(onAddView).toHaveBeenCalledTimes(1);
+    expect(onAddView.mock.calls[0][0]).toMatchObject({
+      product_id: null,
+      category_key: "quesos",
+      category_name: "Quesos",
+      accept: "equivalent",
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado", "sin_lactosa:si"],
+      name: "Quesos · Curados · Curado · Sin lactosa",
+      image_url: "https://cdn.test/frescos.jpg",
+    });
+  });
+
+  it("labels the values with the value alone, not with its facet", () => {
+    expect(viewValueChips(facets, ["tipo:curado", "sin_lactosa:si", "otra:x"])).toEqual([
+      { key: "tipo:curado", label: "Curado" },
+      { key: "sin_lactosa:si", label: "Sin lactosa" },
+      { key: "otra:x", label: "x" },
+    ]);
+  });
+
+  it("shows the button with the cards of the view and confirms the add", () => {
+    const idle = renderToStaticMarkup(
+      <AddViewButton total={320} added={false} onAdd={() => undefined} />,
+    );
+    expect(idle).toContain("Añadir cualquiera a la lista");
+    expect(idle).toContain("320 fichas");
+    expect(idle).toContain('role="status"');
+
+    const done = renderToStaticMarkup(
+      <AddViewButton total={320} added onAdd={() => undefined} />,
+    );
+    expect(done).toContain("Añadido ✓");
+    expect(done).toContain("Añadido a la lista");
+  });
+
+  it("puts the button on the family screen, with the cards it would add", () => {
+    const html = render({ nav: "curados", values: ["tipo:curado", "sin_lactosa:si"] });
+    expect(html).toContain("Añadir cualquiera a la lista");
+    expect(html).toContain("320 fichas");
+    expect(html).toContain('role="status"');
+  });
+});
+
 describe("FamilyPage", () => {
   function pageProps(overrides: Partial<FamilyPageProps> = {}): FamilyPageProps {
     return {
@@ -278,6 +342,7 @@ describe("FamilyPage", () => {
       mode: "walk",
       lines: [],
       onAddCanonical: () => undefined,
+      onAddView: () => undefined,
       onUpdateLineQuantity: () => undefined,
       onRemoveLine: () => undefined,
       ...overrides,
