@@ -14438,8 +14438,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -14465,7 +14465,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -14473,8 +14473,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_anadido_si",
-     "name": "Sí",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -14511,7 +14511,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       }
@@ -14519,8 +14519,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -14542,7 +14542,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -15492,7 +15492,7 @@
     {
      "key": "sin_gluten_si",
      "name": "Sin gluten",
-     "role": "separates",
+     "role": "filter",
      "plain": "listed",
      "leaves": [
       "papilla_fruta",
@@ -15523,7 +15523,7 @@
      "silent": "no"
     },
     {
-     "key": "integral_si",
+     "key": "integral",
      "name": "Integral",
      "role": "separates",
      "plain": "listed",
@@ -15553,7 +15553,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_leche_si",
+     "key": "sin_leche",
      "name": "Sin leche",
      "role": "separates",
      "plain": "listed",
@@ -19244,8 +19244,8 @@
      "silent": "con_sal"
     },
     {
-     "key": "si",
-     "name": "Sí, sin gluten",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -19305,7 +19305,7 @@
        "key": "no",
        "name": "no Sí, sin gluten",
        "forms": [
-        "no sí, sin gluten"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -19313,8 +19313,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_anadido_si",
-     "name": "Sí, sin azúcar añadido",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -19338,7 +19338,7 @@
        "key": "no",
        "name": "no Sí, sin azúcar añadido",
        "forms": [
-        "no sí, sin azúcar añadido"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       }
@@ -22230,8 +22230,8 @@
      "silent": "no"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -22255,7 +22255,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -22298,8 +22298,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_si",
-     "name": "Sí",
+     "key": "sin_azucar",
+     "name": "Sin azúcar",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -22319,7 +22319,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar"
        ],
        "ordinary": true
       }
@@ -23981,8 +23981,8 @@
      "silent": "individual"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -24023,7 +24023,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -24031,8 +24031,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -24063,7 +24063,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -24071,8 +24071,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucares_si",
-     "name": "Sí",
+     "key": "sin_azucares_anadidos",
+     "name": "Sin azúcares añadidos",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -24110,7 +24110,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcares añadidos"
        ],
        "ordinary": true
       },
@@ -28872,7 +28872,7 @@
      "silent": "no"
     },
     {
-     "key": "si",
+     "key": "sin_azucares_anadidos",
      "name": "Sin azúcares añadidos",
      "role": "separates",
      "plain": "listed",
@@ -28910,7 +28910,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_gluten_si",
+     "key": "sin_gluten",
      "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
@@ -32320,8 +32320,8 @@
    "family": "congelados",
    "characteristics": [
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -32353,7 +32353,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -32361,8 +32361,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -32383,7 +32383,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -38826,8 +38826,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -38861,7 +38861,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -38869,8 +38869,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -38894,7 +38894,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -38902,8 +38902,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_anadido_si",
-     "name": "Sí",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -38940,7 +38940,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       }
@@ -39511,7 +39511,7 @@
      "silent": "ninguno"
     },
     {
-     "key": "sin_sal_si",
+     "key": "sin_sal",
      "name": "Sin sal",
      "role": "separates",
      "plain": "listed",
@@ -42570,7 +42570,7 @@
      "silent": "normal"
     },
     {
-     "key": "si",
+     "key": "sin_gluten",
      "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
@@ -42664,7 +42664,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
+     "key": "sin_lactosa",
      "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
@@ -50102,8 +50102,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -50132,7 +50132,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -50140,8 +50140,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -50164,7 +50164,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -50172,8 +50172,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_si",
-     "name": "Sí",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -50203,7 +50203,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       },
@@ -50493,7 +50493,7 @@
      "silent": "normal"
     },
     {
-     "key": "bajo_en_calorias_si",
+     "key": "bajo_en_calorias",
      "name": "Bajo en calorías",
      "role": "separates",
      "plain": "listed",
@@ -50523,7 +50523,7 @@
      "silent": "no"
     },
     {
-     "key": "con_creatina_si",
+     "key": "con_creatina",
      "name": "Con creatina",
      "role": "separates",
      "plain": "listed",
@@ -51340,8 +51340,8 @@
      "silent": "no"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -51362,7 +51362,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -56282,8 +56282,8 @@
      "silent": "natural"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -56321,7 +56321,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -56329,7 +56329,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_si",
+     "key": "sin_azucar",
      "name": "Sin azúcar",
      "role": "separates",
      "plain": "listed",
@@ -56409,8 +56409,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_gluten_si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -56444,7 +56444,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -59254,7 +59254,7 @@
      "silent": "con_sal"
     },
     {
-     "key": "si",
+     "key": "sin_lactosa",
      "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
@@ -61494,8 +61494,8 @@
      "silent": "no"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -61536,7 +61536,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -61544,8 +61544,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -61582,7 +61582,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -63022,8 +63022,8 @@
      "silent": "adulto"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -63069,7 +63069,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -63077,8 +63077,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -63113,7 +63113,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -63121,8 +63121,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_azucar_si",
-     "name": "Sí",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -63155,7 +63155,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       }
@@ -64411,7 +64411,7 @@
      "silent": "no"
     },
     {
-     "key": "si",
+     "key": "sin_gluten",
      "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
@@ -64452,7 +64452,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
+     "key": "sin_lactosa",
      "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
@@ -66407,8 +66407,8 @@
      "silent": "no"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -66429,7 +66429,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -72268,8 +72268,8 @@
      "silent": "no"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_azucar_anadido",
+     "name": "Sin azúcar añadido",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -72305,7 +72305,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcar añadido"
        ],
        "ordinary": true
       }
@@ -72313,8 +72313,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -72339,7 +72339,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -72347,8 +72347,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_gluten_si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -72383,7 +72383,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -74518,7 +74518,7 @@
    "family": "reposteria",
    "characteristics": [
     {
-     "key": "si",
+     "key": "sin_gluten",
      "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
@@ -74557,7 +74557,7 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
+     "key": "sin_lactosa",
      "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
@@ -77545,8 +77545,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_azucares_anadidos",
+     "name": "Sin azúcares añadidos",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -77568,7 +77568,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin azúcares añadidos"
        ],
        "ordinary": true
       }
@@ -77607,8 +77607,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_gluten_si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -77629,7 +77629,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -77750,8 +77750,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -77801,7 +77801,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -77809,8 +77809,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -77839,7 +77839,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
@@ -78806,8 +78806,8 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "si",
-     "name": "Sí",
+     "key": "sin_gluten",
+     "name": "Sin gluten",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -78835,7 +78835,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin gluten"
        ],
        "ordinary": true
       }
@@ -78843,8 +78843,8 @@
      "silent": "no"
     },
     {
-     "key": "sin_lactosa_si",
-     "name": "Sí",
+     "key": "sin_lactosa",
+     "name": "Sin lactosa",
      "role": "separates",
      "plain": "listed",
      "leaves": [
@@ -78868,7 +78868,7 @@
        "key": "no",
        "name": "no Sí",
        "forms": [
-        "no sí"
+        "no sin lactosa"
        ],
        "ordinary": true
       }
