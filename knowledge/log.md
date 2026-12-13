@@ -2,6 +2,11 @@
 
 ## 2026-12-13
 
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): repeated names resolved by three blind models, brands out of the values, and the bare-line verdict made robust to ordinary mixes — Iteration 21, live catalog.
+  * Canonicals of one leaf with one name and different values (1,327 groups): Muse Ember and Claude Haiku answered each group without seeing each other, SubQ Savant broke ties; 681 groups were one article, 554 distinct, 92 open. 602 canonicals were merged in 40 families (`data/i21-work/char/named_assign.py`, run ids in `named-13-12/applied.txt`); repeated names fell from 1,613 to 1,073 groups.
+  * The 196 values both models asked for in the same words were added (`nuevos_add.py`: a combination is one value whatever the order of its parts).
+  * Brands left the values: Steinburg in beer (235 products) and ten cheese brands, which now take the general variety; the brand stays a filter of its own.
+  * A rules-only run of the 132-line battery (`battery_rules.py`, no model and so no production credit) against the pre-accident copy found lines that lost most of their products; fixed by marking confitura and both olive-oil acidity grades ordinary, by letting all-ordinary mixes and `plain: any` characteristics agree in `canonical_ordinary`, and by reading the 485 active products that had no values. R1–R4 cost the same.
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): a start of the stack undid part of the characteristic data, and it was recovered — Iteration 21, live catalog.
   * `docker compose up` recreated the `migrate` service with the previous day's image, whose `smart-basket-seed` synchronised `characteristic` and `characteristic_value` with its older `characteristics_es.json`: 75 characteristics and 701 values were removed, and the `ON DELETE CASCADE` foreign keys of `product_characteristic` deleted about 50,000 product rows.
   * Recovered by seeding the current schema again, restoring the missing rows from the QA copy of the afternoon (`smart_basket_i23qa`), and replaying every later write in order (`data/i21-work/char/recover/replay.sh`); the held-group values were written again to the products each canonical held at the time, read back from `canonical_regroup_move`. Dry-run regroups of families already regrouped proposed almost nothing new.

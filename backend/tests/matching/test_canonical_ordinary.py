@@ -44,6 +44,7 @@ SCHEMA = {
                         {"key": "natural", "forms": ["natural"], "ordinary": True},
                         {"key": "fresa", "forms": ["fresa"]},
                         {"key": "chocolate", "forms": ["chocolate"]},
+                        {"key": "griego", "forms": ["griego"], "ordinary": True},
                     ],
                 },
                 {
@@ -273,14 +274,28 @@ def test_products_that_disagree_leave_it_unknown(db: World) -> None:
     mixed = add_canonical(db, "yogur", "Yogur mezclado")
     natural(db, mixed, "p1")
     state(db, add_product(db, "p2", mixed), "sabor", "fresa")
+    # Natural and `not_applicable` are both ordinary: the verdict is known.
     partly = add_canonical(db, "yogur", "Yogur a medias")
     natural(db, partly, "p3")
     state(db, add_product(db, "p4", partly), "sabor", status="not_applicable")
 
     report = refresh_canonical_ordinary(db.session)
 
-    assert report == OrdinaryReport(unknown=2)
-    assert verdicts(db) == {mixed: None, partly: None}
+    assert report == OrdinaryReport(ordinary=1, unknown=1)
+    assert verdicts(db) == {mixed: None, partly: True}
+
+
+def test_products_that_carry_only_ordinary_values_agree_on_an_ordinary_canonical(
+    db: World,
+) -> None:
+    # Natural or griego, both are what a bare line means: the mix does not hide the verdict.
+    both = add_canonical(db, "yogur", "Yogur natural o griego")
+    natural(db, both, "p1")
+    state(db, add_product(db, "p2", both), "sabor", "griego")
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(ordinary=1)
+    assert verdicts(db) == {both: True}
+    assert unusual_values(db) == {both: []}
 
 
 def test_products_that_all_carry_unusual_values_make_it_not_ordinary(db: World) -> None:
@@ -430,6 +445,19 @@ def test_a_mixed_or_incomplete_canonical_has_no_unusual_value(db: World) -> None
     assert refresh_canonical_ordinary(db.session) == OrdinaryReport(unknown=2)
     assert verdicts(db) == {mixed: None, without_row: None}
     assert unusual_values(db) == {mixed: None, without_row: None}
+
+
+def test_a_characteristic_that_accepts_any_does_not_block_the_agreement(db: World) -> None:
+    # Tierno and curado under one canonical: a bare line takes either, the flavour decides.
+    both = add_canonical(db, "queso", "Queso de fresa")
+    for sku, ripening in (("q1", "tierno"), ("q2", "curado")):
+        product = add_product(db, sku, both)
+        state(db, product, "sabor", "fresa")
+        state(db, product, "grasa", "entera")
+        state(db, product, "curacion", ripening)
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(not_ordinary=1)
+    assert unusual_values(db) == {both: [value_id(db, "sabor", "fresa")]}
 
 
 def test_a_value_of_a_characteristic_that_accepts_any_is_never_unusual(db: World) -> None:

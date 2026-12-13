@@ -11,6 +11,10 @@ The verdict of one canonical, computed from the values of its active products:
 * a product has no value or an `unknown` one → null, since an unknown never merges or splits;
 * the products disagree (two values, or a value and `not_applicable`) → null: a mixed canonical
   is a fact the audit fixes with a regroup, not something the recommender should decide;
+* except that values which are all ordinary (`not_applicable` counts as one) agree for the
+  verdict: «mermelada» and «confitura» are both what a bare line means, so the mix leaves the
+  canonical plain; and a characteristic whose `plain` is `any` never blocks the agreement, since a
+  bare line accepts every value of it;
 * except that a characteristic every product states with a value that is not ordinary makes it
   `false` whatever the others say: agreed or mixed, none of those values is the plain article
   («lonchas» and «lonchas extrafinas»), and a null verdict would let a bare line take it;
@@ -142,8 +146,10 @@ _REFRESH = text(
     ),
     verdicts as (
         select canonical_id,
-               bool_and(known = products and values_seen + without_value::int <= 1)
-                   as agreed,
+               bool_and(
+                   accepts_any
+                   or (known = products and (values_seen + without_value::int <= 1 or all_ordinary))
+               ) as agreed,
                bool_and(without_value or accepts_any or all_ordinary) as ordinary,
                bool_or(
                    not accepts_any and known = products and not without_value
