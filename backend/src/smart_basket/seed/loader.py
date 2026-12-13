@@ -84,11 +84,13 @@ class SeedReport:
             lines.append(
                 f"characteristic: {seeded.characteristics_inserted} inserted, "
                 f"{seeded.characteristics_updated} updated, "
-                f"{seeded.characteristics_removed} removed"
+                f"{seeded.characteristics_removed} removed, "
+                f"{seeded.characteristics_kept} kept (products hold them)"
             )
             lines.append(
                 f"characteristic_value: {seeded.values_inserted} inserted, "
-                f"{seeded.values_updated} updated, {seeded.values_removed} removed"
+                f"{seeded.values_updated} updated, {seeded.values_removed} removed, "
+                f"{seeded.values_kept} kept (products hold them)"
             )
         return "\n".join(lines)
 

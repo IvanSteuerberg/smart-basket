@@ -1,5 +1,21 @@
 # Log
 
+## 2026-12-13
+
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): a start of the stack undid part of the characteristic data, and it was recovered — Iteration 21, live catalog.
+  * `docker compose up` recreated the `migrate` service with the previous day's image, whose `smart-basket-seed` synchronised `characteristic` and `characteristic_value` with its older `characteristics_es.json`: 75 characteristics and 701 values were removed, and the `ON DELETE CASCADE` foreign keys of `product_characteristic` deleted about 50,000 product rows.
+  * Recovered by seeding the current schema again, restoring the missing rows from the QA copy of the afternoon (`smart_basket_i23qa`), and replaying every later write in order (`data/i21-work/char/recover/replay.sh`); the held-group values were written again to the products each canonical held at the time, read back from `canonical_regroup_move`. Dry-run regroups of families already regrouped proposed almost nothing new.
+  * `seed_schema` no longer removes a characteristic or a value that a product still holds: it keeps it and reports it as kept, so a seed from an older file cannot erase stored values; to remove a value on purpose, move its products first. The backend image was rebuilt with this and the current schema.
+  * Start the stack with `docker compose start`; before an `up`, rebuild the backend image with the live schema exported.
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): second round of the held groups finished in the remaining 28 families, and the last reread families regrouped — Iteration 21, live catalog.
+  * The round adds characteristics group by group, so the same idea came back under two keys (`vegano` and `apto_vegano`) and a new characteristic could list no leaves, which means the whole family. `data/i21-work/char/held_tidy.py` folds duplicates and gives a leafless characteristic the leaves of the canonicals it was assigned to; `form_clash.py` keeps a shared form with the value that already had it, because the seed refuses two values of a characteristic with one form.
+  * Every merge was read before it was applied, and doubtful ones were blocked; the splits the round proposed were nearly all noise and stay held, except perfumery, where the fragrance separates (the author's rule).
+* **Update** [0031](/decisions/0031-canonical-characteristics.md): bare lines get their ordinary shelf back after the reread by canonical — Iteration 21, live catalog.
+  * The reread (option c) moved values a leaf takes for granted to non-ordinary ones, and ordinary canonicals fell from 7,450 to 5,278, so bare lines widened to the whole shelf ("Cocacola" bought Coca-Cola Zero Zero). Fixed in the schema: `refrescos.gas` is `si` by default and silent, `cabello.tono` gains an ordinary, silent `sin_tono`, `dulces.tipo_de_chocolate.negro` and about twenty generic values (`todo_tipo`, `cuidado_clasico`, `tradicional`…) are ordinary, and `dulces.presentacion.bolsa` folds into the silent value. In the products: the gas rows follow the leaf, and the chocolate flavour and filling on plain chocolate bars go back to silent.
+  * `canonical_product.ordinary` is now `false`, instead of null, when a characteristic is stated by every product with values that are all non-ordinary, agreed or mixed: such a canonical is never the plain article, and a null verdict let a bare line take it through its variant key.
+  * R1–R4 cost what they did before the reread; R2 on foot only buys the chicken in a larger pack at the same price per kilo.
+  * Stripping labels from names had left 444 groups of canonicals with one name in one leaf; their 560 renames were undone. Repeated names fell from 1,885 to 1,613 groups, and 27 twin groups were merged after reading them.
+
 ## 2026-12-12
 
 * **Update** [0031](/decisions/0031-canonical-characteristics.md): regrouping after the rereads and a second round of held groups — Iteration 21, late evening, live catalog.

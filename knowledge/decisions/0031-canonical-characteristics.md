@@ -92,6 +92,7 @@ Later, possibly in the next iteration: navigation by sections as views over char
 * The first blind audit (pilot, 280 cases) confirmed 52 errors, most of them twins left apart because their products lacked values after the schema grew; missing values were filled and the schema gaps closed (shade numbers, stout variety, gluten-free cheese, cold-cut presentation).
 * The second blind audit of the pilot (another seed, 287 cases) confirmed 61 errors. 32 of its 54 twins differ only where one name is silent and the other states a value, which the rule keeps apart; this waits for the author (see below). The audit over all 58 families follows.
 * Bare lines (E5b, migration 0028): a line that names a non-ordinary value takes the canonicals whose non-ordinary values are exactly the named ones; values the category's own name says do not count.
+* A canonical whose products all state non-ordinary values of one characteristic is not ordinary even when those values differ (2026-12-13): a null verdict would let a bare line take it through its variant key.
 * About 1,100 extracted values are still pending a tiebreak, so their canonicals are incomplete and never merge.
 * 424 of the 91,973 active products have no canonical (the 370 of 2026-12-11 and the new ones of the nightly crawls). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) until the audit reaches zero.
 
