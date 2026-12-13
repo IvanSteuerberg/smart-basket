@@ -85,7 +85,7 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
 
 Later, possibly in the next iteration: navigation by sections as views over characteristics. A clickable sketch with the live catalog of 2026-12-12 (cheeses, yoghurts and oils) is waiting for the author's review: 15, 13 and 6 sections in place of 89, 20 and 12 leaves; every canonical falls in at least one section, a section is a rule over values with the leaf filling a value the name does not say, and filters are one-tap chips with counts. Its rules live in `data/i21-work/nav/build.py` (local, as the catalog data is the chains'). The sketch showed two gaps to close before building it: 30 % of the cheese and yoghurt canonicals repeat another's name (the silent value, misread values, overlapping values and claims such as «sin gluten» on a processed cheese), and the cheese `variedad` lacks the common types (edam, manchego, havarti, feta…) because each has its own leaf; with sections as views the type has to be a value, so the sketch takes it from the leaf or the name.
 
-# Where the work stands (2026-12-12)
+# Where the work stands (2026-12-13)
 
 * E0–E5 are merged in `feat/i21-catalogo-comparable` (local commits). The 58 schemas are in `seed/data/characteristics_es.json` and seeded in the live database.
 * E2c and E3b ran in all 58 families: values by rules, Muse Ember and Haiku 5.5 (subscription) with SubQ Savant breaking ties, then reversible regroups per family. The local working material is in `data/i21-work/char/` (not versioned).
@@ -95,7 +95,8 @@ Later, possibly in the next iteration: navigation by sections as views over char
 * A canonical whose products all state non-ordinary values of one characteristic is not ordinary even when those values differ (2026-12-13): a null verdict would let a bare line take it through its variant key.
 * Values that are all ordinary agree for the verdict even when they differ (`not_applicable` counts as ordinary), and a characteristic whose `plain` is `any` never blocks the agreement (2026-12-13): «mermelada» and «confitura» are both what a bare line means, and a null verdict kept «Mermelada de fresa» out of the line that names it.
 * A brand is never a value, a type included (author, 2026-12-13): a cheese sold under a brand name (La Cava Barus, Caprice des Dieux) takes its general type, and «cocacola» is a cola drink. A shopper who wants the brand filters by it (the navigation of Iteration 23 offers brands as a filter) or pins it on the list line.
-* About 1,100 extracted values are still pending a tiebreak, so their canonicals are incomplete and never merge.
+* 93 product–characteristic pairs stay without agreement after the tiebreak and the resolver that reads the product name (2026-12-13), so their canonicals are incomplete and never merge.
+* When two models judge whether canonicals are one article, they see the product names only, never the stored values (2026-12-13): shown the values, they confirmed misreadings, and a blind round found 451 of 1,072 repeated-name groups to be one article. Repeated names in one leaf stand at 797 groups (681 judged distinct articles or still open, 101 with incomplete values).
 * 424 of the 91,973 active products have no canonical (the 370 of 2026-12-11 and the new ones of the nightly crawls). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) until the audit reaches zero.
 
 # Consequences
@@ -109,6 +110,7 @@ Later, possibly in the next iteration: navigation by sections as views over char
 * Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
 * A name that does not state a value (the silent value) never joins one that states it, so «Queso fresco desnatado mini» and «Queso fresco desnatado» stay apart even when every model sees the same article. The options are to keep it, to join the silent side to the only stated value of its leaf, or to ask the models for the product's real value when the name is silent.
 * Decided at night with the prudent option, for the author to confirm: organic («ecológico», «bio», protected terms in the EU) separates in every family; a food that does not name its variety, species or can liquid is «sin especificar» and never joins one that names it (see above).
+* Colognes whose brand is also the name of their scent (Heno de Pravia, Don Algodón, Agua Brava, Alma; 26 products) keep it as their fragrance value for now, because the brand rule would otherwise join different scents into one canonical. The author decides whether they take a generic fragrance instead.
 
 # Revisit when
 
