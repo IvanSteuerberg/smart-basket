@@ -11,6 +11,13 @@ The verdict of one canonical, computed from the values of its active products:
 * a product has no value or an `unknown` one → null, since an unknown never merges or splits;
 * the products disagree (two values, or a value and `not_applicable`) → null: a mixed canonical
   is a fact the audit fixes with a regroup, not something the recommender should decide;
+* except that values which are all ordinary (`not_applicable` counts as one) agree for the
+  verdict: «mermelada» and «confitura» are both what a bare line means, so the mix leaves the
+  canonical plain; and a characteristic whose `plain` is `any` never blocks the agreement, since a
+  bare line accepts every value of it;
+* except that a characteristic every product states with a value that is not ordinary makes it
+  `false` whatever the others say: agreed or mixed, none of those values is the plain article
+  («lonchas» and «lonchas extrafinas»), and a null verdict would let a bare line take it;
 * otherwise `true` when every agreed value is ordinary, `not_applicable`, or belongs to a
   characteristic whose `plain` is `any`; `false` when any agreed value is not ordinary.
 
@@ -82,8 +89,10 @@ def refresh_canonical_ordinary(
 #: characteristic say whether every product states it (`known = products`), whether the products
 #: agree on one state (`values_seen + without_value <= 1`) and whether the agreed value is
 #: ordinary. The canonical is null when any characteristic is unknown or mixed, and otherwise
-#: ordinary only when every agreed value is. Each characteristic also keeps the id of its agreed
-#: value when that value is not ordinary, and the canonical collects them in `unusual`; a
+#: ordinary only when every agreed value is. A characteristic that every product states with a
+#: value that is not ordinary (`surely_unusual`) settles it as not ordinary even then. Each
+#: characteristic also keeps the id of its agreed value when that value is not ordinary, and the
+#: canonical collects them in `unusual`; a
 #: characteristic whose `plain` is `any` is left out, since a bare line already accepts its values.
 _REFRESH = text(
     """
@@ -120,6 +129,8 @@ _REFRESH = text(
                coalesce(bool_or(state.status = 'not_applicable'), false) as without_value,
                coalesce(bool_and(value.ordinary) filter (where state.status = 'value'), true)
                    as all_ordinary,
+               coalesce(bool_or(value.ordinary) filter (where state.status = 'value'), false)
+                   as any_ordinary,
                min(value.id) filter (where state.status = 'value' and not value.ordinary)
                    as unusual_id
         from applicable
@@ -135,9 +146,15 @@ _REFRESH = text(
     ),
     verdicts as (
         select canonical_id,
-               bool_and(known = products and values_seen + without_value::int <= 1)
-                   as agreed,
+               bool_and(
+                   accepts_any
+                   or (known = products and (values_seen + without_value::int <= 1 or all_ordinary))
+               ) as agreed,
                bool_and(without_value or accepts_any or all_ordinary) as ordinary,
+               bool_or(
+                   not accepts_any and known = products and not without_value
+                   and values_seen >= 1 and not any_ordinary
+               ) as surely_unusual,
                coalesce(
                    array_agg(unusual_id order by unusual_id)
                        filter (where unusual_id is not null and not accepts_any),
@@ -152,6 +169,7 @@ _REFRESH = text(
         select scope.id as canonical_id,
                case
                    when verdicts.agreed then verdicts.ordinary
+                   when verdicts.surely_unusual then false
                end as ordinary,
                case
                    when verdicts.agreed then verdicts.unusual

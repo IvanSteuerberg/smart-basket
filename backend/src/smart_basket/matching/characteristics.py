@@ -123,7 +123,8 @@ class Schema:
 
 @dataclass(frozen=True, slots=True)
 class SchemaSeedReport:
-    """How many rows `seed_schema` inserted, updated or removed."""
+    """How many rows `seed_schema` inserted, updated or removed, and how many it kept although
+    the file no longer has them, because products still hold them."""
 
     characteristics_inserted: int = 0
     characteristics_updated: int = 0
@@ -131,6 +132,8 @@ class SchemaSeedReport:
     values_inserted: int = 0
     values_updated: int = 0
     values_removed: int = 0
+    characteristics_kept: int = 0
+    values_kept: int = 0
 
 
 def parse_schema(data: Mapping[str, Any]) -> Schema:
@@ -164,8 +167,11 @@ def load_schema(path: Path) -> Schema:
 def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
     """Insert or update the schema by key, keeping the product values already stored.
 
-    Characteristics and values missing from the file are removed for the families it covers;
-    families absent from the file are left alone.
+    Characteristics and values missing from the file are removed for the families it covers,
+    unless a product still holds them: those are kept and counted, because removing them would
+    delete the product values with them (the foreign keys cascade). A seed run from an older file
+    must never erase what was stored since; to remove a value on purpose, move its products to
+    another value first. Families absent from the file are left alone.
     """
     characteristics_inserted = 0
     characteristics_updated = 0
@@ -173,6 +179,8 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
     values_inserted = 0
     values_updated = 0
     values_removed = 0
+    characteristics_kept = 0
+    values_kept = 0
 
     for family_key, family in schema.families.items():
         family_id = session.execute(
@@ -193,12 +201,15 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
         if removed:
             result = session.execute(
                 text(
-                    "delete from characteristic "
-                    "where family_category_id = :family_id and key = any(:keys)"
+                    "delete from characteristic c "
+                    "where c.family_category_id = :family_id and c.key = any(:keys) "
+                    "and not exists (select 1 from product_characteristic pc "
+                    "where pc.characteristic_id = c.id)"
                 ),
                 {"family_id": family_id, "keys": removed},
             )
             characteristics_removed += result.rowcount or 0
+            characteristics_kept += len(removed) - (result.rowcount or 0)
 
         for position, characteristic in enumerate(family.characteristics):
             row = session.execute(
@@ -235,12 +246,16 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
             if removed_values:
                 result = session.execute(
                     text(
-                        "delete from characteristic_value "
-                        "where characteristic_id = :characteristic_id and key = any(:keys)"
+                        "delete from characteristic_value v "
+                        "where v.characteristic_id = :characteristic_id and v.key = any(:keys) "
+                        "and not exists (select 1 from product_characteristic pc "
+                        "where pc.characteristic_id = v.characteristic_id "
+                        "and pc.value_key = v.key)"
                     ),
                     {"characteristic_id": characteristic_id, "keys": removed_values},
                 )
                 values_removed += result.rowcount or 0
+                values_kept += len(removed_values) - (result.rowcount or 0)
 
             for value_position, value in enumerate(characteristic.values):
                 value_row = session.execute(
@@ -266,6 +281,8 @@ def seed_schema(session: Session, schema: Schema) -> SchemaSeedReport:
         values_inserted=values_inserted,
         values_updated=values_updated,
         values_removed=values_removed,
+        characteristics_kept=characteristics_kept,
+        values_kept=values_kept,
     )
 
 
