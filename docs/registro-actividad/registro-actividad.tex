@@ -344,7 +344,7 @@
 
 	% ======================= SEMANA 14 =======================
 	\section*{Semana 14: 7 -- 13 de diciembre}
-	\textit{Resumen:} Semana en curso.
+	\textit{Resumen:} Reconstrucción del catálogo comparable desde productos (decisión~0028), medidas múltiples (0029), enlaces a hojas hermanas (0030), ofertas de folleto y tarjetas (0033), paso de los agentes a Claude~Haiku~5.5 (0032), agente de entrada (0034), características de ficha en las 58 familias (0031, entregas E0--E5), Iteración~22 y navegación por secciones de la Iteración~23 (0035).
 
 	\subsection*{Lunes 7 de diciembre}
 	\begin{description}[leftmargin=0pt, itemsep=6pt]
@@ -485,15 +485,23 @@
 		\actividad{Análisis}{Batería de 132 líneas y listas reales R1--R4 tras las uniones.}{«Queso en lonchas» bajaba de 111 a 89 productos porque 20 lonchas corrientes llevaban «para sándwich» sin decirlo su nombre; se les quitó y vuelve a 111. «Gazpacho alvalle» toma dos productos menos porque el de temporada es fresco y se unió a su ficha, que no es la corriente. R1--R4 cuestan lo mismo y sin líneas vacías. Una primera comparación de la batería no comparaba nada (leía una clave que no existe) y se dio por buena; se repitió bien.}
 	\end{description}
 
+	% ======================= SEMANA 15 =======================
+	\section*{Semana 15: 14 -- 20 de diciembre}
+	\textit{Resumen:} Semana en curso.
+
+	\subsection*{Lunes 14 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Decisión}{Cierre de las últimas dudas de reglas de la decisión~0031: las colonias cuya marca es su propia fórmula olfativa (Heno de Pravia, Don Algodón, Agua Brava, Alma; 26 productos) mantienen su nombre como valor de \texttt{fragancia} como excepción explícita de perfumería a la regla de marcas, para no mezclar aromas distintos y comparar cada colonia entre cadenas; quedan cerradas también las elecciones prudentes ya confirmadas el sábado (calibre de huevos, ecológico y opción~c para el valor silencioso).}{\texttt{knowledge/decisions/0031-canonical-characteristics.md} sin preguntas abiertas para el autor.}
+		\actividad{Análisis}{Diagnóstico completo sin tocar la base de datos de los 681 grupos \texttt{named} con nombre repetido (\texttt{same-names-13-12i}) y de los 93 pares sin acuerdo (\texttt{left.jsonl}), para acortar el cierre de la Iteración~21.}{Los 681 grupos se explican por tres causas mecánicas: 203 bloqueados por un fallo en \texttt{says()} de \texttt{readable\_names.py} (cualquier coincidencia del 50\,\% cuenta como «ya dicho», con 115 falsos positivos solo por «sin»/«con» y ~88 frases de dos palabras como «jazmín blanco»); 150 bloqueados por el filtro de etiquetas con «~o~» o «,~» sin frase en \texttt{PHRASE} (concentrados en unas 15 etiquetas, encabezadas por \texttt{fiambres.formato\_venta.lote} con 52); y 327 donde una ficha partida heredó en su nombre base el adjetivo de su hermana, más un pequeño conjunto de sinónimos reales. En \texttt{left.jsonl}, 28 son \texttt{fragancia} (dos grafías de \texttt{nuevo:}), 16 \texttt{sabor}, 8 \texttt{relleno}, 7 \texttt{ingrediente\_destacado} y 6 \texttt{tamano} (volúmenes en ml); 21 ya tienen acuerdo 2 de 3. \texttt{knowledge/log.md} actualizado.}
+		\actividad{Tarea}{Recuperación de características borradas al arrancar el contenedor antiguo \texttt{migrate} (\texttt{pre-20261213}) y reconstrucción definitiva de \texttt{migrate} y \texttt{api}.}{Recuperado el estado completo del 13/12 desde \texttt{smart\_basket\_i23qa} y los guiones de repetición; imagen \texttt{smart-basket-backend:dev} actualizada y contenedores recreados (\texttt{0 removed, 0 kept} en la siembra). Lección nueva en \texttt{docs/lecciones-aprendidas}.}
+		\actividad{Tarea}{Cierre de los 93 pares abiertos de \texttt{left.jsonl}, refundido de 10 pares de sinónimos reales del esquema, limpieza de sabores redundantes en su hoja (\texttt{aceituna} en aceitunas, \texttt{whisky} en whiskys), fusiones E3b en 8 familias y corrección de \texttt{readable\_names.py}.}{42 valores nuevos sin marcas añadidos al esquema (0 referencias rotas en \texttt{sections\_es.json} de I23), 36 fusiones limpias aplicadas (3 pares dudosos bloqueados: Don Algodón, Kalamata DOP y Suave/Clásica) y 1.034 renombres aplicados: los grupos con nombre repetido bajan de 797 a 285 (\texttt{named}: 681 a 205) en 17~s y sin llamadas a modelos.}
+		\actividad{Análisis}{Auditoría a ciegas de tres modelos sobre las 58 familias (\texttt{blind\_audit.py}, 580 casos, semilla \texttt{20261214}): DeepSeek~V4.1~Flash juzga 74/74 peticiones por Go clave~2 (cuota mensual sin cambios en el 41\,\%) y Savant~1.4 más Ember~1.1 confirman gratis los 166 avisos. Comprobación completa con batería de reglas, listas reales R1--R4 y pruebas.}{Pureza confirmada del 93,8\,\% (18/290) y 62/290 gemelas, de las que 12 eran falsos avisos en \texttt{huevos} porque el prompt del auditor no recogía aún el calibre de huevos (corregido); quedan 50/278 gemelas reales (18,0\,\%, 30 por valor silencioso frente a escrito en el nombre y 9 ya retenidas por la salvaguarda). Batería de 116 líneas sin regresiones, R1--R4 con 0 líneas vacías (R2 en coche baja 0,27~€; R3 en coche solo pierde la oferta de Lidl caducada el 13/12), 306 pruebas en verde e instantánea \texttt{catalog/catalog-snapshot.json} exportada.}
+	\end{description}
+
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Características de ficha (decisión~0031), en cinco entregas: E0, la Señal de Tiempo de la decisión, con las cinco reglas ya fijadas por el autor; E1, las características de cada una de las 58 familias; E2, las características de cada producto, extraídas por reglas y por dos modelos gratuitos que deben coincidir; E3, fichas sin duplicados ni mezclas por construcción, con reagrupaciones reversibles; E4, el agente de entrada coloca por características y la entrada nocturna se enciende; E5, la regla de las líneas sin variante sale de las características.
-		\item Medición de R5 y R6 (emparejado autónomo) con la auditoría a ciegas de tres modelos, que debe dar cero errores confirmados.
-		\item Revisión del autor de las listas reales tras los cambios de tamaños.
-		\item Hojas que faltan en la taxonomía (guantes, bolsa de red para lavadora) y piezas enteras de las que la cadena solo declara el peso.
-		\item QA en navegador de las hojas tocadas y cierre de la Iteración~21 (commit y fusión con el visto bueno del autor).
-		\item Navegación por secciones como vistas sobre características, con boceto de quesos, yogures y aceites.
-		\item Iteración~22 (precio de referencia y caducidad de las ofertas, respaldo de los eventos de mercado).
+		\item Integrar la Iteración~21 en la rama \texttt{feat/i23-navegacion}, pasar las pruebas completas de la Iteración~23 y ejecutar la QA en navegador sobre una copia nueva de la base de datos.
+		\item Decidir con el autor si colocar los 406 productos activos sin ficha con el agente de entrada (modelos gratuitos) y dar el visto bueno para subir a GitHub, fusionar en \texttt{main} y publicar en OSF.
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
 	
