@@ -5,8 +5,8 @@ description: A canonical becomes its leaf plus the values of the characteristics
 tags: [decision, catalog, matching, agents, taxonomy]
 status: stable
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-12T00:50:00+01:00
+  by: antigravity/gemini-4-neon
+  at: 2026-12-14T18:35:00+01:00
 sources:
   - id: adr0028
     resource: /decisions/0028-comparable-catalog-and-reversible-regroup.md
@@ -85,19 +85,21 @@ Planned with the author on 2026-12-11 and approved by them, with the five rules 
 
 Later, possibly in the next iteration: navigation by sections as views over characteristics. A clickable sketch with the live catalog of 2026-12-12 (cheeses, yoghurts and oils) is waiting for the author's review: 15, 13 and 6 sections in place of 89, 20 and 12 leaves; every canonical falls in at least one section, a section is a rule over values with the leaf filling a value the name does not say, and filters are one-tap chips with counts. Its rules live in `data/i21-work/nav/build.py` (local, as the catalog data is the chains'). The sketch showed two gaps to close before building it: 30 % of the cheese and yoghurt canonicals repeat another's name (the silent value, misread values, overlapping values and claims such as «sin gluten» on a processed cheese), and the cheese `variedad` lacks the common types (edam, manchego, havarti, feta…) because each has its own leaf; with sections as views the type has to be a value, so the sketch takes it from the leaf or the name.
 
-# Where the work stands (2026-12-13)
+# Where the work stands (2026-12-14)
 
 * E0–E5 are merged in `feat/i21-catalogo-comparable` (local commits). The 58 schemas are in `seed/data/characteristics_es.json` and seeded in the live database.
 * E2c and E3b ran in all 58 families: values by rules, Muse Ember and Haiku 5.5 (subscription) with SubQ Savant breaking ties, then reversible regroups per family. The local working material is in `data/i21-work/char/` (not versioned).
 * The first blind audit (pilot, 280 cases) confirmed 52 errors, most of them twins left apart because their products lacked values after the schema grew; missing values were filled and the schema gaps closed (shade numbers, stout variety, gluten-free cheese, cold-cut presentation).
-* The second blind audit of the pilot (another seed, 287 cases) confirmed 61 errors. 32 of its 54 twins differ only where one name is silent and the other states a value, which the rule keeps apart; this waits for the author (see below). The audit over all 58 families follows.
+* The second blind audit of the pilot (another seed, 287 cases) confirmed 61 errors. 32 of its 54 twins differ only where one name is silent and the other states a value; the author chose option (c) on 2026-12-12 (models state the real value when the name is silent). The audit over all 58 families follows.
 * Bare lines (E5b, migration 0028): a line that names a non-ordinary value takes the canonicals whose non-ordinary values are exactly the named ones; values the category's own name says do not count.
 * A canonical whose products all state non-ordinary values of one characteristic is not ordinary even when those values differ (2026-12-13): a null verdict would let a bare line take it through its variant key.
 * Values that are all ordinary agree for the verdict even when they differ (`not_applicable` counts as ordinary), and a characteristic whose `plain` is `any` never blocks the agreement (2026-12-13): «mermelada» and «confitura» are both what a bare line means, and a null verdict kept «Mermelada de fresa» out of the line that names it.
-* A brand is never a value, a type included (author, 2026-12-13): a cheese sold under a brand name (La Cava Barus, Caprice des Dieux) takes its general type, and «cocacola» is a cola drink. A shopper who wants the brand filters by it (the navigation of Iteration 23 offers brands as a filter) or pins it on the list line.
-* 93 product–characteristic pairs stay without agreement after the tiebreak and the resolver that reads the product name (2026-12-13), so their canonicals are incomplete and never merge.
-* When two models judge whether canonicals are one article, they see the product names only, never the stored values (2026-12-13): shown the values, they confirmed misreadings, and a blind round found 451 of 1,072 repeated-name groups to be one article. Repeated names in one leaf stand at 797 groups (681 judged distinct articles or still open, 101 with incomplete values).
-* 424 of the 91,973 active products have no canonical (the 370 of 2026-12-11 and the new ones of the nightly crawls). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) until the audit reaches zero.
+* A brand is never a value, a type included (author, 2026-12-13): a cheese sold under a brand name (La Cava Barus, Caprice des Dieux) takes its general type, and «cocacola» is a cola drink. A shopper who wants the brand filters by it (the navigation of Iteration 23 offers brands as a filter) or pins it on the list line. **Perfumery exception (author, 2026-12-14):** signature colognes whose commercial name *is* their scent formula (Heno de Pravia, Don Algodón, Agua Brava, Alma; 26 products) keep it as their fragrance value, because buyers do not treat different colognes as interchangeable and compare each one across chains.
+* **93 unresolved pairs closed (2026-12-14):** all 93 pairs from `char/resolve-13-12/left.jsonl` were settled (`char/resolve_left93.py`), adding 42 genuine non-brand values to the schema (58 written, 35 already present).
+* **Near-synonyms, E3b merges and readable names (2026-12-14):** 10 verified synonym pairs were folded (size labels `talla_grande`/`talla_mediana` → `talla_l`/`talla_m`, `vino.origen.sin_denominacion` → `sin_especificar`, `cinta_lomo` → `lomo`, `boletus_edulis` → `boletus`, and 5 air-freshener scent synonyms; 0 broken references in I23 `sections_es.json`), category-redundant flavours (`aceituna` on olive leaves, `whisky` on whisky leaves) were reset to silent, and 36 verified E3b merges were applied across 8 families (3 doubtful pairs blocked: Don Algodón, Kalamata DOP, Suave vs Clásica). Fixing `readable_names.py` (`says()` requiring all content words and guarding `sin`/`no`/`con`, `PHRASE` / first-clause fallback for ` o `/`, ` labels, and stripping foreign split modifiers) applied 1,034 renames and cut repeated-name groups from **797 → 285** (`named`: 681 → 205, `incomplete`: 101 → 50, `ordinary`: 4 → 2, `twins`: 28) in 17 s with zero LLM calls.
+* **Full-catalog 3-model blind audit (2026-12-14, `char/blind-full-14-12`, seed `20261214`):** 580 cases (5 purity + 5 twins per family across all 58 families; DeepSeek V4.1 Flash on Go key 2 judged 74/74 requests at 0 % net monthly quota bump, SubQ Savant 1.4 and Muse Ember 1.1 confirmed all 166 flags free). Results: **18 / 290 confirmed purity issues (93.8 % purity)** and **62 / 290 confirmed twin flags**, of which **12 were `huevos` calibre false alarms** because `blind_audit.py`'s prompt did not yet state the 2026-12-12 egg-calibre rule (now updated). Excluding those 12 leaves **50 / 278 twins (18.0 %)**: 30 differ on a single silent-vs-stated characteristic, 9 share the same signature and are held by `dup_guard`, 5 are incomplete/mixed, and 6 differ on 2–3 characteristics.
+* **Checks green (2026-12-14):** 132-line rules battery (116 rule lines compared against `battery-13-12f.json`, 0 regressions), R1–R4 replay (0 missing lines; R1 15.57 / 18.39 €, R2 38.05 / 37.92 €, R3 18.72 / 20.93 € — car only reflects the Dec 13 Lidl flyer expiring on Dec 14, R4 12.41 / 12.93 €), and 306 `tests/seed` + `tests/matching` tests pass. `smart-basket-backend:dev` updated and `migrate`/`api` containers recreated (`0 removed, 0 kept` on seed).
+* 406 active products have no canonical (the 370 of 2026-12-11 and new crawl items). They wait for the entry agent by lookup, whose code is merged; the nightly entry stays off (`CATALOG_ENTRY_ENABLED=false`) while the blind audit still reports non-zero errors.
 
 # Consequences
 
@@ -107,10 +109,10 @@ Later, possibly in the next iteration: navigation by sections as views over char
 
 # Open for the author
 
-* Gemini holds that the calibre of eggs (S, M, L, XL) should separate, because eggs are bought by the unit and the calibre is a standard choice. Until the author decides, it is treated as separating, so nothing merges by mistake. The same holds for the cases the rules do not cover: fragrance in cleaning products, packs of assorted flavours, a pack with a gift.
-* A name that does not state a value (the silent value) never joins one that states it, so «Queso fresco desnatado mini» and «Queso fresco desnatado» stay apart even when every model sees the same article. The options are to keep it, to join the silent side to the only stated value of its leaf, or to ask the models for the product's real value when the name is silent.
-* Decided at night with the prudent option, for the author to confirm: organic («ecológico», «bio», protected terms in the EU) separates in every family; a food that does not name its variety, species or can liquid is «sin especificar» and never joins one that names it (see above).
-* Colognes whose brand is also the name of their scent (Heno de Pravia, Don Algodón, Agua Brava, Alma; 26 products) keep it as their fragrance value for now, because the brand rule would otherwise join different scents into one canonical. The author decides whether they take a generic fragrance instead.
+None — all earlier open questions were resolved and confirmed:
+
+* **2026-12-12:** prudent separation choices kept (egg calibre, organic, labels, sizes, shades, cleaning fragrances, assorted packs, gift packs); bare «Leche» accepts whole milk; silent values resolved with option (c) (two models infer the product's real value).
+* **2026-12-14:** signature colognes (Heno de Pravia, Don Algodón, Agua Brava, Alma; 26 products) keep their own scent name as their `fragancia` value (perfumery exception to the brand rule).
 
 # Revisit when
 
