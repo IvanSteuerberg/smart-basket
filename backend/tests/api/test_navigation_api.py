@@ -513,6 +513,74 @@ def test_family_navigation_with_sections_and_unfiltered_facets(client, nav_catal
     ]
 
 
+def test_a_canonical_moved_to_its_article_type_stays_in_the_section_of_its_old_leaf(
+    client, session, nav_catalog, monkeypatch, tmp_path
+):
+    """Decision 0036, hybrid mode: the `leaves` rules name the old leaves until I24 F3."""
+    by_leaf = {
+        "version": 1,
+        "families": [
+            {
+                "family": FAMILY,
+                "sections": [
+                    {"key": "hoja_a", "name": "Hoja A", "rule": {"leaves": ["e2_hoja_a"]}},
+                    {"key": "hoja_b", "name": "Hoja B", "rule": {"leaves": ["e2_hoja_b"]}},
+                ],
+            }
+        ],
+    }
+    path = tmp_path / "sections.json"
+    path.write_text(json.dumps(by_leaf), encoding="utf-8")
+    monkeypatch.setattr(service, "default_catalog", service.NavCatalogCache(path))
+    moved = nav_catalog.canonicals["natural_entero"]
+    leaf = {
+        key: _scalar(session, "select id from category where key = :key", key=key)
+        for key in ("e2_hoja_a", "e2_hoja_b")
+    }
+    consolidation_id = _scalar(
+        session,
+        "insert into category_consolidation (family_category_id, source, mapping) "
+        "values (:family, 'test', '{}') returning id",
+        family=nav_catalog.family_id,
+    )
+    session.execute(
+        text(
+            "insert into category_consolidation_canonical (consolidation_id, canonical_id, "
+            "  old_category_id, new_category_id, old_variant_key, new_variant_key) "
+            "select :id, c.id, :old, :new, c.variant_key, c.variant_key "
+            "from canonical_product c where c.id = :canonical"
+        ),
+        {
+            "id": consolidation_id,
+            "old": leaf["e2_hoja_a"],
+            "new": leaf["e2_hoja_b"],
+            "canonical": moved,
+        },
+    )
+    session.execute(
+        text("update canonical_product set category_id = :new where id = :canonical"),
+        {"new": leaf["e2_hoja_b"], "canonical": moved},
+    )
+
+    counts = {
+        section["key"]: section["count"]
+        for section in client.get(f"/api/families/{FAMILY}").json()["sections"]
+    }
+    assert counts == {"hoja_a": 2, "hoja_b": 1}
+
+    # Undone, the canonical is listed by the leaf it is in.
+    session.execute(
+        text("update category_consolidation set undone_at = now() where id = :id"),
+        {"id": consolidation_id},
+    )
+    service.default_family_rows.reset()
+    counts = {
+        section["key"]: section["count"]
+        for section in client.get(f"/api/families/{FAMILY}").json()["sections"]
+    }
+    assert counts == {"hoja_a": 1, "hoja_b": 2}
+
+
 def test_a_family_without_navigation_answers_with_empty_sections_and_facets(
     client, nav_catalog, nav_sections
 ):

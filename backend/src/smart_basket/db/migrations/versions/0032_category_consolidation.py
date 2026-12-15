@@ -79,7 +79,9 @@ create table category_consolidation_value (
     consolidation_id    bigint not null references category_consolidation (id) on delete cascade,
     chain_product_id    bigint not null references chain_product (id) on delete cascade,
     characteristic_id   bigint not null references characteristic (id) on delete cascade,
-    value_key           text not null,
+    value_key           text,
+    status              text not null default 'value'
+                        check (status in ('value', 'not_applicable')),
     via_category_id     bigint not null references category (id),
     old_status          text check (old_status in ('value', 'not_applicable', 'unknown')),
     old_value_key       text,
@@ -89,6 +91,7 @@ create table category_consolidation_value (
     old_entry_run_id    uuid,
     old_created_at      timestamptz,
     primary key (consolidation_id, chain_product_id, characteristic_id),
+    check ((status = 'value') = (value_key is not null)),
     check ((old_status is null) = (old_source is null))
 );
 

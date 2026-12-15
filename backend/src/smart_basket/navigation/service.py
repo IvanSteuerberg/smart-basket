@@ -159,7 +159,9 @@ def _family_rows_sql() -> str:
         # leaf is below the family or when it is linked to a leaf of the family (decision 0030),
         # as the listing shows it under the family. Materializing `family_canonicals` first lets
         # the planner start from the family's canonicals via the index on `chain_product` instead
-        # of scanning the whole catalog.
+        # of scanning the whole catalog. A canonical an active consolidation moved to its article
+        # type keeps the key of the leaf it came from (decision 0036): the `leaves` rules of the
+        # sections still name the old leaves until the families are migrated (I24 F3).
         priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
             products="chain_product",
             chain="join family_canonicals fc on fc.canonical_id = cp.canonical_id",
@@ -167,20 +169,29 @@ def _family_rows_sql() -> str:
         _family_rows_sql_cache = (
             _CHAIN_ZONE
             + f""",
+moved_from as materialized (
+    select m.canonical_id, oc.key
+    from category_consolidation_canonical m
+    join category_consolidation k on k.id = m.consolidation_id and k.undone_at is null
+    join category oc on oc.id = m.old_category_id
+    where k.family_category_id = :family_id and m.old_category_id <> m.new_category_id
+),
 family_canonicals as materialized (
-    select canon.id as canonical_id, ec.key as leaf, canon.name, canon.facets
+    select canon.id as canonical_id, coalesce(mf.key, ec.key) as leaf, canon.name, canon.facets
     from category_closure closure
     join canonical_product canon on canon.category_id = closure.descendant_id
     join category ec on ec.id = canon.category_id
+    left join moved_from mf on mf.canonical_id = canon.id
     where closure.ancestor_id = :family_id
       and canon.merged_into is null
     union
-    select canon.id, ec.key, canon.name, canon.facets
+    select canon.id, coalesce(mf.key, ec.key), canon.name, canon.facets
     from category_closure closure
     join canonical_category_link link
         on link.category_id = closure.descendant_id and link.accepted
     join canonical_product canon on canon.id = link.canonical_id
     join category ec on ec.id = canon.category_id
+    left join moved_from mf on mf.canonical_id = canon.id
     where closure.ancestor_id = :family_id
       and canon.merged_into is null
 )

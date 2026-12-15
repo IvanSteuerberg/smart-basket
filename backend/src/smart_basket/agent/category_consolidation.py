@@ -45,6 +45,8 @@ from sqlalchemy.orm import Session
 
 from smart_basket.matching.canonical_facets import refresh_canonical_facets
 from smart_basket.matching.canonical_ordinary import refresh_canonical_ordinary
+from smart_basket.matching.characteristic_rules import extract_by_rules
+from smart_basket.matching.characteristics import schema_from_db
 
 _KEY = re.compile(r"^[a-z0-9_]+$")
 
@@ -122,11 +124,15 @@ class PriorValue:
 class ValueWrite:
     product_id: int
     characteristic_id: int
-    value_key: str
+    #: None writes `not_applicable`: a characteristic the product's old leaf did not have.
+    value_key: str | None
     #: The old leaf whose name implied the value: the canonical's own, or a linked one.
     via_category_id: int
     #: None when the product had no row for the characteristic.
     prior: PriorValue | None
+    #: A characteristic of the type the product had no row for: the value the rules read in
+    #: its name, or `not_applicable`, as its old leaf did not have it. Not implied by a leaf.
+    filled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,7 +194,8 @@ class ConsolidationPlan:
             "leaves": len(self.leaves),
             "canonicals_moved": len(self.moved),
             "canonicals_renamed": len(self.renamed),
-            "values_written": len(self.writes),
+            "values_written": sum(1 for write in self.writes if not write.filled),
+            "values_filled": sum(1 for write in self.writes if write.filled),
             "values_already": self.already,
             "conflicts": len(self.conflicts),
             "disagreements": len(self.disagreements),
@@ -380,6 +387,7 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
             chosen[canonical_id][characteristic] = (values[0], via)
 
     writes, already, conflicts = _plan_values(session, chosen, characteristics, key_of)
+    writes += _plan_fill(session, mapping.family, canonicals, final_category, chosen, key_of)
     alike: dict[tuple[str, tuple[tuple[str, str], ...]], list[str]] = defaultdict(list)
     for entry in mapping.leaves:
         if not entry.kept and subtree[entry.old].holds:
@@ -734,6 +742,89 @@ def _plan_values(
     return tuple(writes), already, tuple(conflicts)
 
 
+def _plan_fill(
+    session: Session,
+    family: str,
+    canonicals: list[Any],
+    final_category: dict[int, int],
+    chosen: dict[int, dict[str, tuple[str, int]]],
+    key_of: dict[int, str],
+) -> tuple[ValueWrite, ...]:
+    """Values for the characteristics of a type that a product of it has no row for.
+
+    A type applies the characteristics of every leaf it gathers, so a product from a leaf one of
+    them did not list has no row for it, and its canonical's ordinary verdict turns unknown. Its
+    name tells what the rules can read; otherwise it is `not_applicable`, which is what its old
+    leaf said by not listing the characteristic, so the verdict stays the leaf's. The value a
+    silent name gets is not used: `espresso` fits a capsule, not ground coffee.
+    """
+    schema = schema_from_db(session, [family]).families.get(family)
+    if schema is None:
+        return ()
+    live = [row for row in canonicals if row.merged_into is None]
+    products = session.execute(
+        text(
+            "select id, canonical_id, name from chain_product "
+            "where canonical_id = any(:ids) and is_active order by id"
+        ),
+        {"ids": [row.id for row in live]},
+    ).all()
+    if not products:
+        return ()
+    ids = {characteristic.key: characteristic for characteristic in schema.characteristics}
+    stated = {
+        (row.chain_product_id, row.characteristic_id)
+        for row in session.execute(
+            text(
+                "select pc.chain_product_id, pc.characteristic_id from product_characteristic pc "
+                "join characteristic ch on ch.id = pc.characteristic_id "
+                "join category f on f.id = ch.family_category_id and f.key = :family "
+                "where pc.chain_product_id = any(:products)"
+            ),
+            {"family": family, "products": [product.id for product in products]},
+        )
+    }
+    db_ids = dict(
+        session.execute(
+            text(
+                "select ch.key, ch.id from characteristic ch "
+                "join category f on f.id = ch.family_category_id and f.key = :family"
+            ),
+            {"family": family},
+        ).all()
+    )
+    leaf_of = {row.id: row.category_id for row in live}
+    writes: list[ValueWrite] = []
+    for product in products:
+        type_key = key_of[final_category[product.canonical_id]]
+        implied = chosen.get(product.canonical_id, {})
+        read = None
+        for characteristic in schema.for_leaf(type_key):
+            characteristic_id = db_ids.get(characteristic.key)
+            if (
+                characteristic_id is None
+                or characteristic.key in implied
+                or (product.id, characteristic_id) in stated
+            ):
+                continue
+            if read is None:
+                read = extract_by_rules(product.name, type_key, schema)
+            value = read[characteristic.key].value if characteristic.key in read else None
+            if value is not None and ids[characteristic.key].value(value) is None:
+                continue
+            writes.append(
+                ValueWrite(
+                    product.id,
+                    characteristic_id,
+                    value,
+                    leaf_of[product.canonical_id],
+                    None,
+                    filled=True,
+                )
+            )
+    return tuple(writes)
+
+
 # --- writing helpers --------------------------------------------------------------------------
 
 
@@ -790,17 +881,18 @@ def _apply_values(session: Session, consolidation_id: int, plan: ConsolidationPl
     _insert_many(
         session,
         "insert into category_consolidation_value "
-        "  (consolidation_id, chain_product_id, characteristic_id, value_key, via_category_id, "
-        "   old_status, old_value_key, old_source, old_models, old_schema_version, "
-        "   old_entry_run_id, old_created_at) "
-        "values (:id, :product, :characteristic, :value, :via, :status, :old_value, :source, "
-        "  :models, :version, :entry_run, :created_at)",
+        "  (consolidation_id, chain_product_id, characteristic_id, value_key, status, "
+        "   via_category_id, old_status, old_value_key, old_source, old_models, "
+        "   old_schema_version, old_entry_run_id, old_created_at) "
+        "values (:id, :product, :characteristic, :value, :new_status, :via, :status, "
+        "  :old_value, :source, :models, :version, :entry_run, :created_at)",
         [
             {
                 "id": consolidation_id,
                 "product": write.product_id,
                 "characteristic": write.characteristic_id,
                 "value": write.value_key,
+                "new_status": "value" if write.value_key is not None else "not_applicable",
                 "via": write.via_category_id,
                 "status": write.prior.status if write.prior else None,
                 "old_value": write.prior.value_key if write.prior else None,
@@ -937,13 +1029,13 @@ _WRITE_VALUES = text(
     insert into product_characteristic
         (chain_product_id, characteristic_id, value_key, status, source, models, schema_version,
          consolidation_id)
-    select v.chain_product_id, v.characteristic_id, v.value_key, 'value', 'leaf_migration',
+    select v.chain_product_id, v.characteristic_id, v.value_key, v.status, 'leaf_migration',
            '{}', ch.schema_version, v.consolidation_id
     from category_consolidation_value v
     join characteristic ch on ch.id = v.characteristic_id
     where v.consolidation_id = :id
     on conflict (chain_product_id, characteristic_id) do update set
-        value_key = excluded.value_key, status = 'value', source = 'leaf_migration',
+        value_key = excluded.value_key, status = excluded.status, source = 'leaf_migration',
         models = '{}', schema_version = excluded.schema_version,
         consolidation_id = excluded.consolidation_id, entry_run_id = null, created_at = now()
     where product_characteristic.status = 'unknown'

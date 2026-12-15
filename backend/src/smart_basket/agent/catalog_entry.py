@@ -1040,7 +1040,18 @@ def load_index(session: Session) -> CatalogIndex:
     categories = session.execute(text("select id, parent_id, name, key, level from category")).all()
     by_id = {row.id: row for row in categories}
     parents = {row.parent_id for row in categories if row.parent_id is not None}
-    leaves = [row.id for row in categories if row.id not in parents]
+    # A leaf an active consolidation sent to an article type is not offered (decision 0036): a
+    # new product goes to the type, with its values, where the leaf's canonicals now are.
+    translated = set(
+        session.execute(
+            text(
+                "select l.old_category_id from category_consolidation_leaf l "
+                "join category_consolidation k on k.id = l.consolidation_id "
+                "and k.undone_at is null"
+            )
+        ).scalars()
+    )
+    leaves = [row.id for row in categories if row.id not in parents and row.id not in translated]
 
     def path(category_id: int) -> str:
         names: list[str] = []

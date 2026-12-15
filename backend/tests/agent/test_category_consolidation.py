@@ -26,6 +26,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from smart_basket.agent import catalog_cli
+from smart_basket.agent.catalog_entry import load_index
 from smart_basket.agent.category_consolidation import (
     ConsolidationMapping,
     apply_consolidation,
@@ -34,6 +35,14 @@ from smart_basket.agent.category_consolidation import (
     undo_consolidation,
 )
 from smart_basket.db.migrate import alembic_config
+from smart_basket.recommender.catalog import (
+    CategoryInfo,
+    _carries,
+    _implied,
+    _meant,
+    load_categories,
+)
+from smart_basket.vocabulary.build import _WEIGHT_SQL
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -374,6 +383,161 @@ def test_a_linked_leaf_that_disagrees_with_the_own_leaf_writes_nothing(db: World
     assert all(w.product_id != db.products["p5"] for w in plan.writes)
 
 
+def test_a_consolidated_leaf_resolves_to_its_type_and_values(db: World) -> None:
+    keys = {"cons_queso", "cons_queso_gouda", "cons_queso_lonchas", "cons_tabla"}
+    before = load_categories(db.session, keys)
+    assert before["cons_queso_lonchas"].category_id == db.categories["cons_queso_lonchas"]
+    assert before["cons_queso_lonchas"].implied == ()
+    assert not before["cons_queso"].gathers
+
+    consolidation_id = apply(db)
+    after = load_categories(db.session, keys)
+
+    queso = db.categories["cons_queso"]
+    assert after["cons_queso_lonchas"].category_id == queso
+    assert after["cons_queso_lonchas"].implied == (("presentacion", "lonchas"),)
+    assert after["cons_queso_gouda"].implied == (("variedad", "gouda"),)
+    # The canonicals it held stay its own, and so does the one linked to it (not the rejected).
+    c = db.canonicals
+    assert after["cons_queso_lonchas"].members == {c["C"], c["R"], c["B"]}
+    assert after["cons_queso_gouda"].members == {c["A"], c["B"]}
+    assert after["cons_queso_lonchas"].translated
+    # The leaf keeps its own name, so «lonchas» stays a word of the shelf, not of the line.
+    assert after["cons_queso_lonchas"].name == before["cons_queso_lonchas"].name
+    # The type gathers leaves, so a line on it is narrowed by its words before the plain
+    # choice; its old leaves translate to it and gather too. A leaf kept as a type is itself.
+    assert after["cons_queso"].gathers
+    assert after["cons_queso_lonchas"].gathers
+    assert after["cons_tabla"] == before["cons_tabla"]
+
+    undo_consolidation(db.session, consolidation_id)
+    assert load_categories(db.session, keys) == before
+
+
+def test_a_moved_canonical_weighs_where_it_was(db: World) -> None:
+    # The lexicon gives a word to the leaf with most products: a type gathering leaves must not
+    # take the words of leaves of other families, and an old leaf keeps its weight.
+    db.session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "select id, id, 0 from category where key like 'cons_%' "
+            "union all select parent_id, id, 1 from category "
+            "where key like 'cons_%' and parent_id is not null "
+            "on conflict do nothing"
+        )
+    )
+    keys = ["cons_queso", "cons_queso_gouda", "cons_queso_lonchas", "cons_quesos"]
+
+    def weights() -> dict[str, int]:
+        return {row.key: row.products for row in db.session.execute(_WEIGHT_SQL, {"keys": keys})}
+
+    before = weights()
+    assert before["cons_queso_gouda"] > 0
+    consolidation_id = apply(db)
+    assert weights() == before
+    undo_consolidation(db.session, consolidation_id)
+    assert weights() == before
+
+
+def test_the_entry_agent_is_not_offered_a_consolidated_leaf(db: World) -> None:
+    # A new product goes to the type, where the canonicals of the old leaf now are.
+    old = {db.categories["cons_queso_gouda"], db.categories["cons_queso_lonchas"]}
+    assert old <= load_index(db.session).leaf_ids
+    consolidation_id = apply(db)
+    offered = load_index(db.session).leaf_ids
+    assert old.isdisjoint(offered)
+    assert db.categories["cons_queso"] in offered
+    undo_consolidation(db.session, consolidation_id)
+    assert old <= load_index(db.session).leaf_ids
+
+
+def test_a_consolidated_line_takes_the_canonicals_carrying_its_values() -> None:
+    sliced = {"canonical_facets": {"presentacion": ["lonchas"], "variedad": ["gouda"]}}
+    whole = {"canonical_facets": {"presentacion": ["cuna"], "variedad": ["gouda"]}}
+    bare = {"canonical_facets": {}}
+    implied = (("presentacion", "lonchas"),)
+    assert [_carries(row, implied) for row in (sliced, whole, bare)] == [True, False, False]
+    both = (("presentacion", "lonchas"), ("variedad", "gouda"))
+    assert _carries(sliced, both)
+    assert _carries(bare, ())
+
+
+def test_a_consolidated_line_keeps_the_canonicals_its_leaf_held() -> None:
+    # «Queso azul» has no value yet: the line takes what the leaf held, never the whole type.
+    blue = CategoryInfo(9, None, "Queso azul", None, None, False, translated=True, members={1})
+    held = {"canonical_id": 1, "canonical_facets": {}}
+    other = {"canonical_id": 2, "canonical_facets": {"variedad": ["gouda"]}}
+    assert [_meant(row, blue) for row in (held, other)] == [True, False]
+    sliced = CategoryInfo(
+        9,
+        None,
+        "Queso en lonchas",
+        None,
+        None,
+        False,
+        translated=True,
+        implied=(("presentacion", "lonchas"),),
+        members=frozenset({1}),
+    )
+    gouda_sliced = {"canonical_id": 3, "canonical_facets": {"presentacion": ["lonchas"]}}
+    assert [_meant(row, sliced) for row in (held, other, gouda_sliced)] == [True, False, True]
+
+
+def test_implied_values_widen_the_line_only_when_they_say_all_its_leaf_says() -> None:
+    sliced = {
+        "name": "Quesos en lonchas",
+        "type_name": "Queso",
+        "implied": {"presentacion": "lonchas"},
+        "implied_forms": ["Lonchas", "en lonchas", "loncha"],
+    }
+    assert _implied(sliced) == (("presentacion", "lonchas"),)
+    # No value says Nespresso yet: the line keeps to what the leaf held, not every capsule.
+    nespresso = {
+        "name": "Cápsulas Nespresso",
+        "type_name": "Café",
+        "implied": {"presentacion_preparado": "en_capsulas"},
+        "implied_forms": ["En cápsulas", "cápsulas"],
+    }
+    assert _implied(nespresso) == ()
+    assert _implied({"name": "Queso azul", "type_name": "Queso", "implied": {}}) == ()
+
+
+def test_a_type_that_gains_a_characteristic_fills_what_its_products_lack(db: World) -> None:
+    # The seed lists the type under the characteristics of the leaves it gathers (F1): its
+    # products without a row get what the rules read in the name, else `not_applicable`.
+    db.session.execute(
+        text(
+            "update characteristic set leaf_keys = leaf_keys || '{cons_queso}' where id = any(:ids)"
+        ),
+        {"ids": list(db.characteristics.values())},
+    )
+    db.session.execute(
+        text("update characteristic_value set forms = '{en lonchas}' where key = 'lonchas'")
+    )
+    db.session.execute(
+        text("update chain_product set name = 'Queso gouda en lonchas' where id = :id"),
+        {"id": db.products["p1"]},
+    )
+    plan = plan_consolidation(db.session, mapping())
+    filled = {(w.product_id, w.characteristic_id): w.value_key for w in plan.writes if w.filled}
+    p, ch = db.products, db.characteristics
+    # The gouda leaf never had a presentation: p1's name says sliced, p2 says nothing. The sliced
+    # leaf never had a variety: p6 gets `not_applicable`. Implied values and stated rows win.
+    assert filled[(p["p1"], ch["presentacion"])] == "lonchas"
+    assert filled[(p["p2"], ch["presentacion"])] is None
+    assert filled[(p["p6"], ch["variedad"])] is None
+    assert all((p["p5"], c) not in filled for c in ch.values())
+    assert all((p[k], ch["variedad"]) not in filled for k in ("p1", "p2", "p3", "p4"))
+    assert (p["p6"], ch["presentacion"]) not in filled
+    assert plan.summary()["values_filled"] == len(filled)
+
+    consolidation_id = apply(db)
+    row = value(db, "p6", "variedad")
+    assert (row.status, row.value_key, row.source) == ("not_applicable", None, "leaf_migration")
+    undo_consolidation(db.session, consolidation_id)
+    assert value(db, "p6", "variedad") is None
+
+
 def test_undo_refuses_a_later_merge(db: World) -> None:
     consolidation_id = apply(db)
     db.session.execute(
@@ -521,10 +685,16 @@ def _seed(session: Session) -> World:
     for key, values in (("variedad", ("gouda", "edam")), ("presentacion", ("lonchas", "bloque"))):
         characteristic_id = session.execute(
             text(
-                "insert into characteristic (family_category_id, key, name, role, schema_version) "
-                "values (:family, :key, :key, 'separates', 1) returning id"
+                "insert into characteristic "
+                "  (family_category_id, key, name, role, schema_version, leaf_keys) "
+                "values (:family, :key, :key, 'separates', 1, :leaves) returning id"
             ),
-            {"family": world.categories["cons_quesos"], "key": key},
+            {
+                "family": world.categories["cons_quesos"],
+                "key": key,
+                # Listed by leaf as the seed does: the types gain them only when filled.
+                "leaves": ["cons_queso_gouda", "cons_queso_lonchas"],
+            },
         ).scalar_one()
         world.characteristics[key] = characteristic_id
         for position, value_key in enumerate(values):

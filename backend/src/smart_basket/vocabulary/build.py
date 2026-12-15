@@ -35,6 +35,16 @@ _NOTHING_LINKED = (
     "            join canonical_product cp on cp.id = l.canonical_id and cp.merged_into is null "
     "            join chain_product p on p.canonical_id = cp.id and p.is_active "
     "            where cc.ancestor_id = c.id)"
+    # A leaf of an active consolidation (decision 0036) translates to its article type: what it
+    # held, or had linked, and is on sale keeps its term while the families coexist.
+    " and not exists (select 1 from category_consolidation k "
+    "            join category_consolidation_canonical m on m.consolidation_id = k.id "
+    "            join chain_product p on p.canonical_id = m.canonical_id and p.is_active "
+    "            where k.undone_at is null and m.old_category_id = c.id)"
+    " and not exists (select 1 from category_consolidation k "
+    "            join category_consolidation_link m on m.consolidation_id = k.id and m.accepted "
+    "            join chain_product p on p.canonical_id = m.canonical_id and p.is_active "
+    "            where k.undone_at is null and m.category_id = c.id)"
 )
 
 #: Emptied: a regroup moved canonicals out of it, or one of its canonicals was merged into one
@@ -91,13 +101,37 @@ _BRANDS_SQL = text(
 )
 
 
+#: The products under a category, vague options included. A canonical an active consolidation
+#: moved weighs where it was (decision 0036): the old leaf keeps resolving its lines, and the type
+#: it went to does not take over the lines of other families' leaves by gathering many.
 _WEIGHT_SQL = text(
-    "select c.key, (select count(*) from category_closure cc "
-    "  join canonical_product cp on cp.category_id = cc.descendant_id and cp.merged_into is null "
-    "  join chain_product p on p.canonical_id = cp.id and p.is_active "
-    "  where cc.ancestor_id = c.id or (c.is_vague and cc.ancestor_id in ("
-    "    select o.id from category o where o.key = any(c.options)))) as products "
-    "from category c where c.key = any(:keys)"
+    """
+    with moved as (
+        select m.canonical_id, m.old_category_id
+        from category_consolidation_canonical m
+        join category_consolidation k on k.id = m.consolidation_id and k.undone_at is null
+        where m.old_category_id <> m.new_category_id
+    ),
+    placed as (
+        select coalesce(mv.old_category_id, cp.category_id) as category_id, count(*) as products
+        from canonical_product cp
+        join chain_product p on p.canonical_id = cp.id and p.is_active
+        left join moved mv on mv.canonical_id = cp.id
+        where cp.merged_into is null
+        group by 1
+    ),
+    roots as (
+        select c.key, c.id as root_id from category c where c.key = any(:keys)
+        union
+        select c.key, o.id from category c join category o on o.key = any(c.options)
+        where c.key = any(:keys) and c.is_vague
+    )
+    select r.key, sum(pl.products) as products
+    from roots r
+    join category_closure cc on cc.ancestor_id = r.root_id
+    join placed pl on pl.category_id = cc.descendant_id
+    group by r.key
+    """
 )
 
 

@@ -100,6 +100,21 @@ class CategoryInfo:
     #: Names of the categories above it, from the family down («Fiambres y embutidos»): a line
     #: written at that level («Embutido») and refined to this leaf repeats their words.
     ancestor_names: tuple[str, ...] = ()
+    #: A leaf whose family was consolidated into article types (decision 0036): `category_id`
+    #: is then the type the leaf went to, and the line takes the type's canonicals that carry
+    #: every `(characteristic, value)` pair the leaf's name implied, plus the `members` that
+    #: were in the leaf or linked to it, so a distinction without a value yet is not lost. The
+    #: name stays the leaf's.
+    translated: bool = False
+    implied: tuple[tuple[str, str], ...] = ()
+    members: frozenset[int] = frozenset()
+    #: Ids of the values the leaf's name implied: what the leaf sells, so a canonical carrying
+    #: only them is still a plain one of its line, as it was on the leaf.
+    own_value_ids: frozenset[int] = frozenset()
+    #: The line's category is an article type that leaves were consolidated into: its words
+    #: beyond the category («manzanilla» on infusions) pick the type's canonicals before the
+    #: plain ones are chosen, as the leaf they came from did by holding only those.
+    gathers: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,21 +153,63 @@ class VariantTerm:
     plain: bool = False
 
 
+#: Each leaf of an active consolidation (decision 0036), with the type it went to, the values
+#: its name implied and the canonicals that were in it or linked to it: the translation old
+#: leaf -> (type, values) while the families coexist.
+_CONSOLIDATED = """
+    select l.old_category_id, l.new_category_id, l.implied_values, c.family_category_id,
+           array(select m.canonical_id from category_consolidation_canonical m
+                 where m.consolidation_id = l.consolidation_id
+                   and m.old_category_id = l.old_category_id
+                 union
+                 select k.canonical_id from category_consolidation_link k
+                 where k.consolidation_id = l.consolidation_id
+                   and k.category_id = l.old_category_id and k.accepted) as members
+    from category_consolidation_leaf l
+    join category_consolidation c on c.id = l.consolidation_id and c.undone_at is null
+"""
+
+
 def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]:
-    """Taxonomy rows for the requested keys, with the fields the line needs."""
+    """Taxonomy rows for the requested keys, with the fields the line needs.
+
+    A leaf of a consolidated family resolves to the article type it went to, with the values
+    its name implied, so a line written or saved before the consolidation keeps its meaning.
+    """
     if not keys:
         return {}
     rows = session.execute(
         text(
-            "select c.key, c.id, c.parent_id, c.name, c.default_quantity, c.base_unit, "
-            "c.is_vague, c.exact_only, "
-            "array(select o.id from category o where o.key = any(c.options) order by o.id) "
-            "  as option_ids, "
+            f"with moved as ({_CONSOLIDATED}) "
+            "select c.key, coalesce(m.new_category_id, c.id) as id, c.parent_id, c.name, "
+            "c.default_quantity, c.base_unit, c.is_vague, c.exact_only, "
+            "m.old_category_id is not null as translated, "
+            "exists (select 1 from category_consolidation_leaf gl "
+            "        join category_consolidation gk on gk.id = gl.consolidation_id "
+            "         and gk.undone_at is null "
+            "        where gl.new_category_id = coalesce(m.new_category_id, c.id)) as gathers, "
+            "coalesce(m.implied_values, '{}') as implied, coalesce(m.members, '{}') as members, "
+            "(select t.name from category t where t.id = m.new_category_id) as type_name, "
+            "array(select f from jsonb_each_text(m.implied_values) iv(characteristic, value) "
+            "      join characteristic ch on ch.key = iv.characteristic "
+            "       and ch.family_category_id = m.family_category_id "
+            "      join characteristic_value v on v.characteristic_id = ch.id "
+            "       and v.key = iv.value "
+            "      cross join unnest(v.forms || array[v.name]) f) as implied_forms, "
+            "array(select v.id from jsonb_each_text(m.implied_values) iv(characteristic, value) "
+            "      join characteristic ch on ch.key = iv.characteristic "
+            "       and ch.family_category_id = m.family_category_id "
+            "      join characteristic_value v on v.characteristic_id = ch.id "
+            "       and v.key = iv.value) as own_value_ids, "
+            "array(select distinct coalesce(mo.new_category_id, o.id) from category o "
+            "      left join moved mo on mo.old_category_id = o.id "
+            "      where o.key = any(c.options) order by 1) as option_ids, "
             "array(select a.name from category_closure cl join category a "
             "      on a.id = cl.ancestor_id "
             "      where cl.descendant_id = c.id and a.id <> c.id and a.level >= 2 "
             "      order by a.level) as ancestor_names "
-            "from category c where c.key in :keys"
+            "from category c left join moved m on m.old_category_id = c.id "
+            "where c.key in :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
@@ -170,7 +227,48 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         exact_only=row["exact_only"],
         option_ids=tuple(row.get("option_ids") or ()),
         ancestor_names=tuple(row.get("ancestor_names") or ()),
+        translated=bool(row.get("translated")),
+        implied=_implied(row),
+        members=frozenset(row.get("members") or ()),
+        own_value_ids=frozenset(row.get("own_value_ids") or ()),
+        gathers=bool(row.get("gathers")),
     )
+
+
+#: Words that join a leaf name's words and state nothing themselves («Queso en lonchas»).
+_LINK_WORDS = frozenset({"a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "y"})
+
+
+def _implied(row: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """The values a consolidated leaf's line takes from the whole type (decision 0036).
+
+    Only when they state every word its name adds to the type's («Queso en lonchas» over
+    «Queso»): «Cápsulas Nespresso» implies capsules but no value says Nespresso yet, so its
+    line keeps to the canonicals the leaf held instead of taking every capsule.
+    """
+    implied = tuple(sorted((row.get("implied") or {}).items()))
+    if not implied:
+        return ()
+    said = set(words(row.get("type_name") or ""))
+    said.update(word for form in row.get("implied_forms") or () for word in words(form))
+    for word in words(row["name"]):
+        if word in _LINK_WORDS or any(same_word(word, other) for other in said):
+            continue
+        return ()
+    return implied
+
+
+def _carries(row: Mapping[str, Any], implied: Sequence[tuple[str, str]]) -> bool:
+    """Whether the row's canonical carries every implied value (its facets, decision 0031)."""
+    facets = row.get("canonical_facets") or {}
+    return all(value in (facets.get(characteristic) or ()) for characteristic, value in implied)
+
+
+def _meant(row: Mapping[str, Any], category: CategoryInfo) -> bool:
+    """Whether a row of the type is one the line's consolidated leaf meant (decision 0036)."""
+    if row["canonical_id"] in category.members:
+        return True
+    return bool(category.implied) and _carries(row, category.implied)
 
 
 class _RowIndex:
@@ -478,6 +576,15 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
+    if category.translated:
+        # The line's leaf went to an article type (decision 0036): the values its name implied
+        # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
+        # the canonicals the leaf held stay, so a distinction without a value is not lost.
+        item_rows = [row for row in item_rows if _meant(row, category)]
+    if category.gathers and item.family is None:
+        item_rows = _with_line_words(
+            item_rows, _content_words(item, category, brands), brands, synonyms
+        )
     if item.brand:
         # The brand narrows first: the plain canonicals are chosen among its own products, or
         # a brand sold only in flavours ("bombones lindor") would lose to other brands' plain ones.
@@ -505,6 +612,21 @@ def _generic_entry(
             )
         # A value the category's own name says («chorizo» on the chorizo shelf) is what every
         # product there is, not something a line asks for: it is left out before choosing.
+        if category.translated:
+            # The values the leaf's name implied are what it sold: a canonical of the type whose
+            # only unusual values are those is a plain one of its line (decision 0036).
+            ordinary = {
+                canonical_id: verdict
+                or (
+                    unusual[canonical_id] is not None
+                    and unusual[canonical_id] <= category.own_value_ids
+                )
+                for canonical_id, verdict in ordinary.items()
+            }
+            unusual = {
+                canonical_id: None if values is None else values - category.own_value_ids
+                for canonical_id, values in unusual.items()
+            }
         unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
         # The line may name a value that is not ordinary itself («nata para cocinar»): such a
         # line wants the canonicals whose non-ordinary values are the ones it named, not the

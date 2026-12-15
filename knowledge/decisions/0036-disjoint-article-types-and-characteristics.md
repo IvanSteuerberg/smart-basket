@@ -6,7 +6,7 @@ tags: [decision, catalog, taxonomy, characteristics, migration]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-15T21:00:00+01:00
+  at: 2026-12-15T15:00:00+01:00
 sources:
   - id: plan-i24
     resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
@@ -57,12 +57,17 @@ Both sources of Señal de Tiempo 12 found the target design standard: a product 
 * **Reversible consolidation per family** (migration `0032`, `smart_basket.agent.category_consolidation`, `smart-basket-catalog-agent consolidate | undo-consolidation`). A family is moved by one reviewed table `{"family", "leaves": [{"old", "new", "implied"}]}`; an entry whose `new` is its `old` keeps that leaf as a type. The plan, read only, refuses a table that misses a category holding canonicals, names a type that is not a leaf of the family, or implies an unknown characteristic or value. Applying it:
   * moves every canonical of an old leaf to its type; a retired canonical that would meet a twin's name and variant there takes `variant_key = consolidated:<id>`; **two live canonicals that would meet block the plan** and are merged first with the duplicate protocol of 0031, never by the move;
   * writes the implied values on the products of the moved canonicals with `source = 'leaf_migration'` and `consolidation_id`, under a fixed precedence: a stated value is never overwritten; an `unknown` row or no row gets the implied value; another value or `not_applicable` is a conflict, reported (those against `not_applicable` first, as they usually mean a misplaced product) and not written;
+  * fills, on the products of a type's canonicals, the characteristics the type gains from the leaves it gathers and a product has no row for: the value the rules read in its name, otherwise `not_applicable`, which is what its old leaf said by not listing the characteristic. Without it the canonical's ordinary verdict turns unknown and a bare line drops it. The value a silent name gets is not used: `espresso` fits a capsule, not ground coffee;
   * gives a canonical the values of the old leaves it was linked to (accepted links only) when they agree with its own leaf; a disagreement writes neither and is reported;
   * removes the links into old leaves, and reports accepted links into a type that stays (a canonical under two types breaks disjointness);
   * warns when two old leaves go to the same type with the same implied values, since whatever told them apart is lost unless they are synonyms;
   * records every change and the row each value replaced, so `undo-consolidation` restores the family exactly. One consolidation is active per family (a revised table is applied after undoing the old one), and an undo is refused while a later merge, split or regroup works on the same canonicals: they are undone first, newest first.
-* **Hybrid mode while families migrate.** `category_consolidation_leaf` maps each old leaf to `(type, implied values)`. A reader that still resolves to old leaves (the preprocessor's lexicon, a section rule) translates through it, so a consolidated family works before that reader is rewritten; families not consolidated keep their leaves.
-* **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end.
+* **Hybrid mode while families migrate.** `category_consolidation_leaf` maps each old leaf to `(type, implied values)`, and the readers that still work on old leaves translate through it until F3; families not consolidated keep their leaves:
+  * the lexicon keeps the term of a consolidated leaf and weighs a moved canonical where it was, so a type that gathers many leaves does not take the words of another family's leaf («mejillones» stays on fresh mussels);
+  * the recommender sends an old leaf to its type: the line takes the canonicals carrying every value the leaf's name implied, plus those the leaf held or was linked to, so a leaf with no value yet («Queso azul») keeps what it held. The implied values count as plain for that line, and on a type that gathers leaves the line's own words narrow the canonicals before the plain ones are chosen («manzanilla» on infusions);
+  * navigation lists a moved canonical under the key of its old leaf, so the `leaves` rules of `sections_es.json` still hold;
+  * the entry agent is not offered a consolidated leaf: a new product goes to the type, where the leaf's canonicals are.
+* **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end. An undo recomputes the verdicts of the type's own canonicals with the scope the seed then has, so taking a family fully back also reverts its seed commit and refreshes those verdicts.
 * **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. `canonical_category_link` is dropped (migration `0033`, F3) when no family needs it, and 0030 becomes `deprecated` with `superseded_by` this decision.
 
 # Deliveries and goals

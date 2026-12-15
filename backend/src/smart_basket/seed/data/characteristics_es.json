@@ -4286,7 +4286,17 @@
       "tomate_conserva",
       "tomate_seco",
       "tomate_untar",
-      "verduras_en_conserva_y_cocinadas"
+      "verduras_en_conserva_y_cocinadas",
+      "almejas",
+      "berberechos_3",
+      "caballa",
+      "calamares_en_conserva",
+      "encurtidos_3",
+      "fruta_en_almibar",
+      "pate_3",
+      "pescado_en_conserva",
+      "pisto_3",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -4611,7 +4621,20 @@
       "melocoton_almibar",
       "tomate_untar",
       "ensalada_de_atun_en_conserva",
-      "crema_de_bacalao"
+      "crema_de_bacalao",
+      "aceitunas_2",
+      "algas",
+      "caballa",
+      "calamares_en_conserva",
+      "carne_en_conserva",
+      "champinon_conserva",
+      "encurtidos_3",
+      "ensalada_en_conserva",
+      "fruta_en_almibar",
+      "pate_3",
+      "pescado_en_conserva",
+      "pisto_3",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -5295,7 +5318,13 @@
       "guisantes_conserva",
       "carne_de_pimiento_choricero",
       "carne_en_conserva",
-      "huevas_de_pescado_3"
+      "huevas_de_pescado_3",
+      "algas",
+      "caballa",
+      "compota_de_fruta",
+      "fruta_en_almibar",
+      "pescado_en_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -5642,7 +5671,11 @@
       "mejillon_conserva",
       "conserva_verdura",
       "tomate_conserva",
-      "pimientos_conserva"
+      "pimientos_conserva",
+      "caballa",
+      "mejillones_2",
+      "pescado_en_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -5680,7 +5713,8 @@
       "alcachofa_conserva",
       "conserva_verdura",
       "guisantes_conserva",
-      "maiz_conserva"
+      "maiz_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -5714,7 +5748,8 @@
       "guisantes_conserva",
       "maiz_conserva",
       "melocoton_almibar",
-      "pina_conserva"
+      "pina_conserva",
+      "fruta_en_almibar"
      ],
      "values": [
       {
@@ -5761,7 +5796,15 @@
       "sardinas_conserva",
       "tomate_concentrado",
       "tomate_conserva",
-      "tomate_untar"
+      "tomate_untar",
+      "encurtidos_3",
+      "fruta_en_almibar",
+      "mejillones_2",
+      "pate_3",
+      "pescado_en_conserva",
+      "pisto_3",
+      "platos_cocinados",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -5792,7 +5835,9 @@
       "atun",
       "brandada_de_bacalao",
       "gildas_3",
-      "pate_de_pollo"
+      "pate_de_pollo",
+      "encurtidos_3",
+      "pate_3"
      ],
      "values": [
       {
@@ -5899,7 +5944,23 @@
       "verduras_rellenas_en_conserva",
       "mejillon_conserva",
       "tomate_conserva",
-      "alga_deshidratada"
+      "alga_deshidratada",
+      "aceitunas_2",
+      "algas",
+      "almejas",
+      "anchoas_2",
+      "caballa",
+      "calamares_en_conserva",
+      "compota_de_fruta",
+      "encurtidos_3",
+      "ensalada_en_conserva",
+      "fruta_en_almibar",
+      "guisantes_conserva",
+      "legumbres_cocidas_2",
+      "mejillones_2",
+      "pate_3",
+      "pescado_en_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7108,7 +7169,10 @@
       "bonito",
       "conserva_pescado_otros",
       "conserva_verdura",
-      "tomate_untar"
+      "tomate_untar",
+      "pescado_en_conserva",
+      "tomate_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7168,7 +7232,12 @@
       "judias_verdes_conserva",
       "mazorquitas_de_maiz_en_conserva",
       "mejillon_conserva",
-      "sardinas_conserva"
+      "sardinas_conserva",
+      "almejas",
+      "berberechos_3",
+      "maiz_conserva",
+      "mejillones_2",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7386,7 +7455,10 @@
       "mejillones_2",
       "pimientos_conserva",
       "pulpo_en_conserva",
-      "sardinas_conserva"
+      "sardinas_conserva",
+      "almejas",
+      "encurtidos_3",
+      "pescado_en_conserva"
      ],
      "values": [
       {
@@ -7538,7 +7610,13 @@
       "sardinas_conserva",
       "tomate_conserva",
       "tomate_untar",
-      "mejillon_conserva"
+      "mejillon_conserva",
+      "aceitunas_2",
+      "algas",
+      "fruta_en_almibar",
+      "pescado_en_conserva",
+      "pisto_3",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7585,7 +7663,11 @@
       "conserva_verdura",
       "sardinas_conserva",
       "tomate_untar",
-      "tomate_conserva"
+      "tomate_conserva",
+      "caballa",
+      "pate_3",
+      "pescado_en_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7638,7 +7720,10 @@
       "huevas_de_pescado_3",
       "mejillon_conserva",
       "pimientos_conserva",
-      "sardinas_conserva"
+      "sardinas_conserva",
+      "aceitunas_2",
+      "mejillones_2",
+      "pescado_en_conserva"
      ],
      "values": [
       {
@@ -7679,7 +7764,12 @@
       "mejillon_conserva",
       "melocoton_almibar",
       "melva_conserva",
-      "sardinas_conserva"
+      "sardinas_conserva",
+      "almejas",
+      "berberechos_3",
+      "caballa",
+      "mejillones_2",
+      "pescado_en_conserva"
      ],
      "values": [
       {
@@ -7724,7 +7814,10 @@
       "conserva_pescado_otros",
       "conserva_verdura",
       "huevas_de_pescado_3",
-      "pimientos_conserva"
+      "pimientos_conserva",
+      "fruta_en_almibar",
+      "pescado_en_conserva",
+      "verduras_en_conserva"
      ],
      "values": [
       {
@@ -7871,7 +7964,9 @@
       "cerezas_en_almibar",
       "conserva_fruta",
       "mejillon_conserva",
-      "pina_conserva"
+      "pina_conserva",
+      "fruta_en_almibar",
+      "mejillones_2"
      ],
      "values": [
       {
@@ -11848,7 +11943,9 @@
       "ricotta_requeson",
       "rulo_cabra",
       "rulo_de_queso",
-      "tabla_de_quesos"
+      "tabla_de_quesos",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -11992,7 +12089,9 @@
       "rulo_cabra",
       "rulo_de_queso",
       "tabla_de_quesos",
-      "queso_comte"
+      "queso_comte",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -12164,7 +12263,9 @@
       "rulo_de_queso",
       "tabla_de_quesos",
       "queso_lonchas",
-      "lonchas_vegetales"
+      "lonchas_vegetales",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -12641,7 +12742,9 @@
       "queso_tierno",
       "queso_untable",
       "queso_vegano",
-      "rulo_cabra"
+      "rulo_cabra",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -12689,7 +12792,8 @@
       "ricotta_requeson",
       "rulo_cabra",
       "queso_quark",
-      "queso_de_vaca"
+      "queso_de_vaca",
+      "queso"
      ],
      "values": [
       {
@@ -12773,7 +12877,8 @@
       "queso_snack",
       "queso_tierno",
       "queso_untable",
-      "rulo_cabra"
+      "rulo_cabra",
+      "queso"
      ],
      "values": [
       {
@@ -12887,7 +12992,9 @@
       "rulo_cabra",
       "tabla_de_quesos",
       "queso_untable",
-      "queso_provolone"
+      "queso_provolone",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -13074,7 +13181,9 @@
       "rulo_de_queso",
       "tabla_de_quesos",
       "queso_con_arandanos",
-      "queso_suizo"
+      "queso_suizo",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "values": [
       {
@@ -13310,7 +13419,8 @@
       "queso_rallado",
       "queso_tierno",
       "queso_untable",
-      "rulo_cabra"
+      "rulo_cabra",
+      "queso"
      ],
      "values": [
       {
@@ -14400,7 +14510,8 @@
       "queso_viejo_anejo",
       "rulo_cabra",
       "tabla_de_quesos",
-      "queso_brie_camembert"
+      "queso_brie_camembert",
+      "queso"
      ],
      "values": [
       {
@@ -14506,7 +14617,8 @@
       "queso_wensleydale",
       "ricotta_requeson",
       "rulo_cabra",
-      "tabla_de_quesos"
+      "tabla_de_quesos",
+      "queso"
      ],
      "values": [
       {
@@ -14568,7 +14680,9 @@
       "queso_semicurado",
       "queso_untable",
       "queso_vegano",
-      "rulo_cabra"
+      "rulo_cabra",
+      "alternativa_vegetal_al_queso",
+      "queso"
      ],
      "silent": "no",
      "values": [
@@ -14597,7 +14711,8 @@
      "plain": "listed",
      "leaves": [
       "queso_cheddar",
-      "queso_viejo_anejo"
+      "queso_viejo_anejo",
+      "queso"
      ],
      "values": [
       {
@@ -37445,7 +37560,9 @@
       "chocolate_taza",
       "infusiones",
       "te",
-      "te_verde"
+      "te_verde",
+      "cacao",
+      "cafe"
      ],
      "values": [
       {
@@ -38049,7 +38166,10 @@
       "capuchino_soluble",
       "matcha_latte",
       "te_latte",
-      "cafe_molido"
+      "cafe_molido",
+      "bebida_de_te",
+      "cafe",
+      "infusiones"
      ],
      "values": [
       {
@@ -38201,7 +38321,8 @@
       "te_matcha",
       "te_verde",
       "yerba_mate",
-      "te_latte"
+      "te_latte",
+      "bebida_de_te"
      ],
      "values": [
       {
@@ -39217,7 +39338,8 @@
       "capsulas_de_cafe",
       "capsulas_dolce_gusto",
       "capsulas_nespresso",
-      "capsulas_tassimo"
+      "capsulas_tassimo",
+      "cafe"
      ],
      "values": [
       {
@@ -39525,7 +39647,8 @@
       "capsulas_tassimo",
       "capuchino_soluble",
       "infusiones",
-      "te"
+      "te",
+      "cafe"
      ],
      "values": [
       {
@@ -39562,7 +39685,8 @@
       "cacao_puro",
       "cacao_soluble",
       "cereales_solubles",
-      "infusiones"
+      "infusiones",
+      "cacao"
      ],
      "values": [
       {
@@ -39602,7 +39726,9 @@
       "chocolate_taza",
       "infusiones",
       "matcha_latte",
-      "te_matcha"
+      "te_matcha",
+      "bebida_de_te",
+      "cacao"
      ],
      "values": [
       {
@@ -39639,7 +39765,9 @@
       "cereales_solubles",
       "infusiones",
       "te",
-      "te_verde"
+      "te_verde",
+      "cacao",
+      "cafe"
      ],
      "values": [
       {
@@ -39679,7 +39807,8 @@
       "cafe_molido",
       "cafe_soluble",
       "capsulas_de_cafe",
-      "bebida_cafe"
+      "bebida_cafe",
+      "cafe"
      ],
      "values": [
       {
@@ -39718,7 +39847,9 @@
       "capsulas_nespresso",
       "te",
       "chocolate_taza",
-      "te_latte"
+      "te_latte",
+      "cafe",
+      "infusiones"
      ],
      "values": [
       {
@@ -39809,7 +39940,8 @@
       "cafe_molido",
       "te_verde",
       "te",
-      "infusiones"
+      "infusiones",
+      "cafe"
      ],
      "values": [
       {
@@ -39842,7 +39974,9 @@
       "cafe_soluble",
       "cereales_solubles",
       "infusiones",
-      "bebida_cafe"
+      "bebida_cafe",
+      "cacao",
+      "cafe"
      ],
      "values": [
       {
@@ -40020,7 +40154,9 @@
      "leaves": [
       "bebida_cafe",
       "cafe_soluble",
-      "te"
+      "te",
+      "cafe",
+      "infusiones"
      ],
      "values": [
       {
@@ -40287,7 +40423,9 @@
       "te_verde",
       "chocolate_taza",
       "te",
-      "cereales_solubles"
+      "cereales_solubles",
+      "cacao",
+      "cafe"
      ],
      "values": [
       {
@@ -40443,7 +40581,8 @@
      "plain": "listed",
      "leaves": [
       "cafe_grano",
-      "cafe_molido"
+      "cafe_molido",
+      "cafe"
      ],
      "values": [
       {
@@ -40512,7 +40651,9 @@
      "leaves": [
       "cacao_soluble",
       "cafe_molido",
-      "capsulas_de_cafe"
+      "capsulas_de_cafe",
+      "cacao",
+      "cafe"
      ],
      "values": [
       {
@@ -40585,7 +40726,9 @@
       "cacao_soluble",
       "chocolate_taza",
       "te",
-      "te_matcha"
+      "te_matcha",
+      "cacao",
+      "infusiones"
      ],
      "values": [
       {
@@ -40664,7 +40807,8 @@
      "leaves": [
       "cafe_monodosis",
       "capsulas_de_cafe",
-      "capsulas_dolce_gusto"
+      "capsulas_dolce_gusto",
+      "cafe"
      ],
      "values": [
       {

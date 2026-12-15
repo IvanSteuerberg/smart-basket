@@ -4675,6 +4675,12 @@
         "doble concentrado de tomate",
         "tomate concentrado"
        ]
+      },
+      {
+       "key": "platos_cocinados",
+       "name": "Platos cocinados",
+       "base_unit": "kg",
+       "forms": []
       }
      ]
     },
@@ -5725,6 +5731,18 @@
         "tila",
         "rooibos"
        ]
+      },
+      {
+       "key": "bebida_de_te",
+       "name": "Bebidas de té preparadas",
+       "base_unit": "l",
+       "forms": []
+      },
+      {
+       "key": "cacao",
+       "name": "Cacao en polvo",
+       "base_unit": "kg",
+       "forms": []
       }
      ]
     }
