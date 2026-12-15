@@ -641,6 +641,23 @@ def test_an_unspecified_value_gives_way_to_the_implied_one_and_comes_back(db: Wo
     assert (row.status, row.value_key, row.source) == ("value", "sin_especificar", "rule")
 
 
+def test_a_conflict_a_review_resolved_takes_the_implied_value_and_comes_back(db: World) -> None:
+    # p4 says edam in the gouda leaf: a blind review found the leaf right, so the table lists the
+    # pair and the leaf's gouda replaces it; the undo writes edam back.
+    table = mapping(resolved=[{"product": db.products["p4"], "characteristic": "variedad"}])
+    assert table.as_json()["resolved"] == [
+        {"product": db.products["p4"], "characteristic": "variedad"}
+    ]
+    plan = plan_consolidation(db.session, table)
+    assert not any(c.product_id == db.products["p4"] for c in plan.conflicts)
+    before = snapshot(db)
+    consolidation_id = apply(db, table)
+    row = value(db, "p4", "variedad")
+    assert (row.value_key, row.source) == ("gouda", "leaf_migration")
+    undo_consolidation(db.session, consolidation_id)
+    assert snapshot(db) == before
+
+
 def test_a_canonical_sent_on_its_own_goes_to_its_type_and_comes_back(db: World) -> None:
     # The sliced leaf is a catch-all here: its «Queso en lonchas» is really a board, so the
     # table sends that canonical to the board type with its own values, not the leaf's.

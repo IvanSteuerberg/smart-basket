@@ -88,6 +88,9 @@ class ConsolidationMapping:
     family: str
     leaves: tuple[LeafEntry, ...]
     canonicals: tuple[CanonicalEntry, ...] = ()
+    #: `(product id, characteristic key)` pairs whose stated value a review found wrong: the
+    #: implied value replaces it, recorded, instead of being reported as a conflict.
+    resolved: frozenset[tuple[int, str]] = frozenset()
 
     def as_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -101,6 +104,11 @@ class ConsolidationMapping:
             data["canonicals"] = [
                 {"id": entry.canonical_id, "new": entry.new, "implied": dict(entry.implied)}
                 for entry in self.canonicals
+            ]
+        if self.resolved:
+            data["resolved"] = [
+                {"product": product, "characteristic": key}
+                for product, key in sorted(self.resolved)
             ]
         return data
 
@@ -302,7 +310,22 @@ def parse_mapping(data: object, where: str = "mapping") -> ConsolidationMapping:
             raise ValueError(f"{where}: canonical {canonical_id} appears twice")
         implied = _pairs(item.get("implied", {}), f"{where}: canonical {canonical_id}")
         singles.append(CanonicalEntry(canonical_id, new, implied))
-    return ConsolidationMapping(family, tuple(entries), tuple(singles))
+    raw_resolved = data.get("resolved", [])
+    if not isinstance(raw_resolved, list):
+        raise ValueError(f"{where}: `resolved` must be a list")
+    resolved: set[tuple[int, str]] = set()
+    for index, item in enumerate(raw_resolved):
+        product = item.get("product") if isinstance(item, dict) else None
+        key = item.get("characteristic") if isinstance(item, dict) else None
+        if (
+            not isinstance(product, int)
+            or isinstance(product, bool)
+            or not isinstance(key, str)
+            or not _KEY.match(key)
+        ):
+            raise ValueError(f"{where}: resolved {index} needs a product id and a characteristic")
+        resolved.add((product, key))
+    return ConsolidationMapping(family, tuple(entries), tuple(singles), frozenset(resolved))
 
 
 def _pairs(implied: object, where: str) -> tuple[tuple[str, str], ...]:
@@ -443,7 +466,9 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
             )
             chosen[canonical_id][characteristic] = (values[0], via)
 
-    writes, already, conflicts = _plan_values(session, chosen, characteristics, key_of)
+    writes, already, conflicts = _plan_values(
+        session, chosen, characteristics, key_of, mapping.resolved
+    )
     writes += _plan_fill(session, mapping.family, canonicals, final_category, chosen, key_of)
     alike: dict[tuple[str, tuple[tuple[str, str], ...]], list[str]] = defaultdict(list)
     for entry in mapping.leaves:
@@ -765,6 +790,7 @@ def _plan_values(
     chosen: dict[int, dict[str, tuple[str, int]]],
     characteristics: dict[str, _Characteristic],
     key_of: dict[int, str],
+    resolved: frozenset[tuple[int, str]] = frozenset(),
 ) -> tuple[tuple[ValueWrite, ...], int, tuple[ValueConflict, ...]]:
     """What each product of a canonical with implied values gets, keeps or conflicts on."""
     if not chosen:
@@ -800,7 +826,11 @@ def _plan_values(
             row = existing.get((product.id, characteristic.id))
             if row is None:
                 writes.append(ValueWrite(product.id, characteristic.id, value, via, None))
-            elif row.status == "unknown" or (row.status == "value" and _unspecified(row.value_key)):
+            elif (
+                row.status == "unknown"
+                or (row.status == "value" and _unspecified(row.value_key))
+                or ((product.id, key) in resolved and row.value_key != value)
+            ):
                 prior = PriorValue(
                     row.status,
                     row.value_key,
@@ -990,9 +1020,8 @@ def _apply_values(session: Session, consolidation_id: int, plan: ConsolidationPl
             for write in plan.writes
         ],
     )
-    written = session.execute(
-        _WRITE_VALUES, {"id": consolidation_id, "unspecified": sorted(_UNSPECIFIED)}
-    ).rowcount
+    written = session.execute(_WRITE_NEW_VALUES, {"id": consolidation_id}).rowcount
+    written += session.execute(_REPLACE_VALUES, {"id": consolidation_id}).rowcount
     if written != len(plan.writes):
         raise ValueError("product values changed after the plan was made; plan again")
 
@@ -1111,7 +1140,7 @@ _SUBTREE = text(
 )
 
 #: The recorded values go on the products: a new row, or over an `unknown` one only.
-_WRITE_VALUES = text(
+_WRITE_NEW_VALUES = text(
     """
     insert into product_characteristic
         (chain_product_id, characteristic_id, value_key, status, source, models, schema_version,
@@ -1120,15 +1149,25 @@ _WRITE_VALUES = text(
            '{}', ch.schema_version, v.consolidation_id
     from category_consolidation_value v
     join characteristic ch on ch.id = v.characteristic_id
-    where v.consolidation_id = :id
-    on conflict (chain_product_id, characteristic_id) do update set
-        value_key = excluded.value_key, status = excluded.status, source = 'leaf_migration',
-        models = '{}', schema_version = excluded.schema_version,
-        consolidation_id = excluded.consolidation_id, entry_run_id = null, created_at = now()
-    where product_characteristic.status = 'unknown'
-       or (product_characteristic.status = 'value'
-           and (product_characteristic.value_key = any(cast(:unspecified as text[]))
-                or product_characteristic.value_key like '%\\_sin\\_especificar'))
+    where v.consolidation_id = :id and v.old_status is null
+    on conflict (chain_product_id, characteristic_id) do nothing
+    """
+)
+
+#: The rows the plan replaces (unknown, unspecified or resolved by a review), only while they
+#: still are what the plan saw, so a value stated since is never lost.
+_REPLACE_VALUES = text(
+    """
+    update product_characteristic pc set
+        value_key = v.value_key, status = v.status, source = 'leaf_migration', models = '{}',
+        schema_version = ch.schema_version, consolidation_id = v.consolidation_id,
+        entry_run_id = null, created_at = now()
+    from category_consolidation_value v
+    join characteristic ch on ch.id = v.characteristic_id
+    where v.consolidation_id = :id and v.old_status is not null
+      and pc.chain_product_id = v.chain_product_id and pc.characteristic_id = v.characteristic_id
+      and pc.status = v.old_status and pc.value_key is not distinct from v.old_value_key
+      and pc.source = v.old_source
     """
 )
 
@@ -1143,7 +1182,7 @@ _UNDO_NEW_VALUES = text(
     """
 )
 
-#: Values the consolidation wrote over an `unknown` or unspecified row, back to that row.
+#: Values the consolidation wrote over an existing row, back to that row.
 _UNDO_REPLACED_VALUES = text(
     """
     update product_characteristic pc set
