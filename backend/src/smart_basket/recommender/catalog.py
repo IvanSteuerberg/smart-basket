@@ -116,8 +116,10 @@ class CategoryInfo:
     #: plain ones are chosen, as the leaf they came from did by holding only those.
     gathers: bool = False
     #: Other types the table sent some of the leaf's canonicals to, one by one (a catch-all leaf
-    #: split): the line still takes those `members` there.
+    #: split), and those canonicals: the line still takes them there. A leaf kept as its own type
+    #: has no translation but may have sent some away too.
     elsewhere: tuple[int, ...] = ()
+    sent: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,12 +194,17 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "         and gk.undone_at is null "
             "        where gl.new_category_id = coalesce(m.new_category_id, c.id)) as gathers, "
             "coalesce(m.implied_values, '{}') as implied, coalesce(m.members, '{}') as members, "
-            "case when m.old_category_id is null then '{}'::bigint[] else array("
-            "  select distinct mc.new_category_id from category_consolidation_canonical mc "
+            "array(select distinct mc.new_category_id from category_consolidation_canonical mc "
             "  join category_consolidation mk on mk.id = mc.consolidation_id "
             "   and mk.undone_at is null "
-            "  where mc.old_category_id = c.id and mc.new_category_id <> m.new_category_id "
-            "  order by 1) end as elsewhere, "
+            "  where mc.old_category_id = c.id "
+            "    and mc.new_category_id <> coalesce(m.new_category_id, c.id) "
+            "  order by 1) as elsewhere, "
+            "array(select mc.canonical_id from category_consolidation_canonical mc "
+            "  join category_consolidation mk on mk.id = mc.consolidation_id "
+            "   and mk.undone_at is null "
+            "  where mc.old_category_id = c.id "
+            "    and mc.new_category_id <> coalesce(m.new_category_id, c.id)) as sent, "
             "(select t.name from category t where t.id = m.new_category_id) as type_name, "
             "array(select f from jsonb_each_text(m.implied_values) iv(characteristic, value) "
             "      join characteristic ch on ch.key = iv.characteristic "
@@ -242,6 +249,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         own_value_ids=frozenset(row.get("own_value_ids") or ()),
         gathers=bool(row.get("gathers")),
         elsewhere=tuple(row.get("elsewhere") or ()),
+        sent=frozenset(row.get("sent") or ()),
     )
 
 
@@ -593,7 +601,7 @@ def _generic_entry(
         seen = {id(row) for row in item_rows}
         for type_id in category.elsewhere:
             for row in rows.by_ancestor.get(type_id, ()):
-                if id(row) not in seen and row["canonical_id"] in category.members:
+                if id(row) not in seen and row["canonical_id"] in category.sent:
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))

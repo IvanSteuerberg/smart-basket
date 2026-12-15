@@ -679,9 +679,23 @@ def test_a_canonical_sent_on_its_own_goes_to_its_type_and_comes_back(db: World) 
     # The sliced leaf's line still finds the canonical it held, in the type it went to.
     sliced = load_categories(db.session, {"cons_queso_lonchas"})["cons_queso_lonchas"]
     assert sliced.elsewhere == (db.categories["cons_tabla"],)
-    assert db.canonicals["C"] in sliced.members
+    assert sliced.sent == {db.canonicals["C"]}
     undo_consolidation(db.session, consolidation_id)
     assert snapshot(db) == before
+
+
+def test_a_leaf_kept_as_a_type_still_finds_what_it_sent_away(db: World) -> None:
+    # The board leaf stays a type of its own, so it has no translation; the canonical it sends
+    # to cheese is still what its line meant.
+    table = mapping(canonicals=[{"id": db.canonicals["T"], "new": "cons_queso"}])
+    consolidation_id = apply(db, table)
+    board = load_categories(db.session, {"cons_tabla"})["cons_tabla"]
+    assert not board.translated
+    assert board.elsewhere == (db.categories["cons_queso"],)
+    assert board.sent == {db.canonicals["T"]}
+    undo_consolidation(db.session, consolidation_id)
+    board = load_categories(db.session, {"cons_tabla"})["cons_tabla"]
+    assert (board.elsewhere, board.sent) == ((), frozenset())
 
 
 def test_a_canonical_sent_on_its_own_must_come_from_the_table(db: World) -> None:
