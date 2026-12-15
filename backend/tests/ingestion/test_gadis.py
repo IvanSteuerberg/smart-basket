@@ -124,6 +124,78 @@ def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
     assert products[3].offers[0].label == "25% de descuento"
 
 
+def _element(sku: int, price: float, *icons: tuple[str, str | None]) -> dict:
+    return {
+        "product_code": sku,
+        "commercial_description": [{"language": "ES", "value": f"Producto {sku} 1 l"}],
+        "price": price,
+        "offers": [
+            {"icon": {"name": icon}, "type": "DIPTYCH", "end_date": end, "is_gift": False}
+            for icon, end in icons
+        ],
+    }
+
+
+def test_a_price_reduction_icon_marks_the_shelf_price_as_an_offer_until_its_end():
+    offer = ("TBO ROJO (tienes buen ojo)", "2026-12-16")
+    payload = {"elements": [_element(1, 1.99, offer)]}
+
+    (product,) = parse_gadis_products(payload, category_code="lacteos")
+
+    assert (product.price, product.regular_price, product.offers) == (Decimal("1.99"), None, ())
+    assert (product.is_temporary, product.valid_until) == (True, "2026-12-16")
+
+
+def test_two_price_reductions_last_until_the_latest_end():
+    tebo = ("TBO ROJO (tienes buen ojo)", "2026-12-16")
+    oportunigadis = ("Oportunigadis", "2026-12-20")
+    maxi = ("MAXI AHORRO", "2026-12-14")
+    payload = {"elements": [_element(1, 1.99, tebo, oportunigadis, maxi)]}
+
+    (product,) = parse_gadis_products(payload, category_code="lacteos")
+
+    assert (product.is_temporary, product.valid_until) == (True, "2026-12-20")
+
+
+def test_an_unknown_icon_and_a_reduction_without_an_end_leave_the_price_alone():
+    payload = {
+        "elements": [
+            _element(1, 1.99, ("NOVEDAD", "2026-12-16")),
+            _element(2, 2.49, ("Oportunigadis", None)),
+        ],
+    }
+
+    products = parse_gadis_products(payload, category_code="lacteos")
+
+    assert [(p.is_temporary, p.valid_until, p.offers) for p in products] == [
+        (False, None, ()),
+        (False, None, ()),
+    ]
+
+
+def test_a_multi_buy_and_a_fraction_do_not_mark_the_shelf_price_as_an_offer():
+    payload = {
+        "elements": [
+            _element(1, 2.29, ("2da unidad al 70%", "2026-12-02")),
+            _element(2, 3.45, ("0,25", "2026-12-16")),
+            _element(3, 3.99, ("3x2", "2026-12-02")),
+        ],
+    }
+
+    products = parse_gadis_products(payload, category_code="lacteos")
+
+    assert [(p.is_temporary, p.valid_until) for p in products] == [
+        (False, None),
+        (False, None),
+        (False, None),
+    ]
+    assert [offer.kind for product in products for offer in product.offers] == [
+        "second_unit",
+        "percent_off",
+        "nxm",
+    ]
+
+
 def test_gadis_adapter_crawls_postal_code_and_deduplicates_skus():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)

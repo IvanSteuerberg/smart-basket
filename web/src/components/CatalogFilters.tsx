@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ActiveChain, SectionCategory } from "../api";
 import { DEFAULT_CATALOG_FILTERS, LIST_HASH, type CatalogFilters as Filters } from "../router";
 import {
@@ -114,7 +114,7 @@ export function activeFilterChips(
 }
 
 /** Filters back to their defaults, keeping the search text and the sorting. */
-export function clearedFilters(filters: Filters): FilterPatch {
+export function clearedFilters(filters: Filters): Filters {
   return {
     ...DEFAULT_CATALOG_FILTERS,
     q: filters.q,
@@ -138,6 +138,8 @@ interface FieldsProps {
   categories: SectionCategory[];
   chains: ActiveChain[];
   hasOrigin: boolean;
+  /** The family screen has its own sections strip instead of a sub-category list. */
+  showSubcategory?: boolean;
   onChange: (patch: FilterPatch) => void;
 }
 
@@ -225,43 +227,81 @@ export function CatalogFilterFields({
   categories,
   chains,
   hasOrigin,
+  showSubcategory = true,
   onChange,
 }: FieldsProps) {
-  const visibleSections = categories.filter(
-    (candidate) => section === null || candidate.key === section,
-  );
-  // A category the catalog lists nothing under would only lead to an empty page; the one in
-  // the URL stays so the selector never shows another value than the filter in force.
-  const offered = (category: { key: string; listed: number }) =>
-    category.listed > 0 || category.key === filters.sub;
+  const subcategoryOptions = useMemo(() => {
+    const visibleSections = categories.filter(
+      (candidate) => section === null || candidate.key === section,
+    );
+    // A category the catalog lists nothing under would only lead to an empty page; the one in
+    // the URL stays so the selector never shows another value than the filter in force.
+    const offered = (category: { key: string; listed: number }) =>
+      category.listed > 0 || category.key === filters.sub;
+
+    // Across all sections (`section === null`) rendering every leaf puts 2,700+ `<option>` nodes
+    // in one `<select>`, which freezes the browser on every filter change. Offer the families
+    // grouped by section instead, and keep any active leaf selected in the URL; once a section
+    // is chosen, list its groups and leaves.
+    if (section === null) {
+      return visibleSections.map((candidate) => {
+        const groups = candidate.children.filter(offered);
+        if (groups.length === 0) return null;
+        return (
+          <optgroup key={candidate.key} label={candidate.name}>
+            {groups.map((group) => {
+              const activeLeaf =
+                filters.sub && filters.sub !== group.key
+                  ? group.children.find((leaf) => leaf.key === filters.sub)
+                  : undefined;
+              return [
+                <option key={group.key} value={group.key}>
+                  {group.name}
+                </option>,
+                activeLeaf ? (
+                  <option key={activeLeaf.key} value={activeLeaf.key}>
+                    {activeLeaf.name}
+                  </option>
+                ) : null,
+              ];
+            })}
+          </optgroup>
+        );
+      });
+    }
+
+    return visibleSections.map((candidate) =>
+      candidate.children.filter(offered).map((group) => (
+        <optgroup key={group.key} label={group.name}>
+          <option value={group.key}>{`Todo en ${group.name}`}</option>
+          {group.children.filter(offered).map((leaf) => (
+            <option key={leaf.key} value={leaf.key}>
+              {leaf.name}
+            </option>
+          ))}
+        </optgroup>
+      )),
+    );
+  }, [categories, section, filters.sub]);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${idPrefix}-sub`} className={GROUP_TITLE}>
-          Subcategoría
-        </label>
-        <select
-          id={`${idPrefix}-sub`}
-          value={filters.sub ?? ""}
-          onChange={(event) => onChange({ sub: event.target.value || null })}
-          className={FIELD}
-        >
-          <option value="">Todas</option>
-          {visibleSections.map((candidate) =>
-            candidate.children.filter(offered).map((group) => (
-              <optgroup key={group.key} label={group.name}>
-                <option value={group.key}>{`Todo en ${group.name}`}</option>
-                {group.children.filter(offered).map((leaf) => (
-                  <option key={leaf.key} value={leaf.key}>
-                    {leaf.name}
-                  </option>
-                ))}
-              </optgroup>
-            )),
-          )}
-        </select>
-      </div>
+      {showSubcategory && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${idPrefix}-sub`} className={GROUP_TITLE}>
+            Subcategoría
+          </label>
+          <select
+            id={`${idPrefix}-sub`}
+            value={filters.sub ?? ""}
+            onChange={(event) => onChange({ sub: event.target.value || null })}
+            className={FIELD}
+          >
+            <option value="">Todas</option>
+            {subcategoryOptions}
+          </select>
+        </div>
+      )}
 
       {chains.length > 0 && (
         <fieldset className="min-w-0">
@@ -381,6 +421,8 @@ export interface CatalogFiltersProps {
   categories: SectionCategory[];
   chains: ActiveChain[];
   hasOrigin: boolean;
+  /** Off on the family screen, which navigates with its own sections strip. */
+  showSubcategory?: boolean;
   onChange: (patch: FilterPatch) => void;
   onClear: () => void;
 }

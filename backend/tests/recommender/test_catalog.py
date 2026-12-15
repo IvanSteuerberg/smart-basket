@@ -63,6 +63,34 @@ def names(catalog_entry) -> set[str]:
     return set(catalog_entry.product_names.values())
 
 
+def mark_ordinary(world, product_sku: str, ordinary: bool | None) -> None:
+    """Set the verdict of the canonical of a product, as the refresh of the characteristics does."""
+    world.connection.execute(
+        text(
+            "update canonical_product set ordinary = :ordinary where id = "
+            "(select canonical_id from chain_product where chain_sku = :sku)"
+        ),
+        {"ordinary": ordinary, "sku": product_sku},
+    )
+
+
+def add_egg(world, chain_category: int, sku: str, name: str, price: str, variant_key: str) -> None:
+    _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        sku,
+        name,
+        "1",
+        "ud",
+        12,
+        price,
+        price,
+        canonical_category=world.ids["huevos"],
+        variant_key=variant_key,
+    )
+
+
 def test_a_generic_line_takes_the_plain_canonicals(world):
     # "leche" asks for no variant: the plain canonicals remain (none at all, or a plain one),
     # so the semi-skimmed is still a candidate but the lactose-free one is not.
@@ -207,3 +235,36 @@ def test_a_product_sold_loose_by_the_kilo_is_no_usual_pack(world):
     catalog_entry = entry(world, "pollo", "pollo", "1", "ud")
     assert "Pechuga de pollo kg" in names(catalog_entry)
     assert catalog_entry.line.default_quantity == Decimal("0.60")
+
+
+def test_a_bare_line_takes_the_ordinary_canonical_not_the_plain_key(world):
+    # The characteristics are the written criterion: a regroup key marked ordinary is taken,
+    # while an empty key marked not ordinary is left out.
+    chain_category = world.connection.execute(
+        text("select chain_category_id from chain_product where chain_sku = 'H1'")
+    ).scalar_one()
+    add_egg(world, chain_category, "H2", "Huevos de corral", "2.00", "regroup:1:0")
+    add_egg(world, chain_category, "H3", "Huevos camperos", "1.00", "")
+    mark_ordinary(world, "H2", True)
+    mark_ordinary(world, "H3", False)
+
+    assert names(entry(world, "huevos", "huevos", "12", "ud")) == {
+        # No verdict yet, so its empty key keeps deciding.
+        "Huevos frescos Hacendado",
+        "Huevos de corral",
+    }
+
+
+def test_a_bare_line_without_a_verdict_keeps_the_variant_key_rule(world):
+    # A family with no characteristics yet leaves every verdict null: the variant key decides,
+    # so the regrouped canonical is still skipped and the empty one is still taken.
+    chain_category = world.connection.execute(
+        text("select chain_category_id from chain_product where chain_sku = 'H1'")
+    ).scalar_one()
+    add_egg(world, chain_category, "H2", "Huevos de corral", "2.00", "regroup:1:0")
+    add_egg(world, chain_category, "H3", "Huevos camperos", "1.00", "")
+
+    assert names(entry(world, "huevos", "huevos", "12", "ud")) == {
+        "Huevos frescos Hacendado",
+        "Huevos camperos",
+    }

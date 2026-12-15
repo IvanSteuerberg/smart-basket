@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import pytest
+
+from smart_basket.navigation.sections import FamilyNav, NavCatalog, NavSection, UnknownNavSection
+from smart_basket.navigation.sections import Rule as NavRule
+from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
+    CategoryInfo,
+    Item,
+    _category_words,
     _is_plain,
+    _named_choice,
+    _named_values,
     _ordinary_shelf,
+    _view_canonical_ids,
     _with_line_words,
     _without_other_equivalences,
+    _without_own_values,
 )
 
 
@@ -16,6 +28,90 @@ def rows(*specs: tuple[int, int, str, str | None]) -> list[dict]:
         {"product_id": pid, "canonical_id": cid, "name": name, "canonical_name": card}
         for pid, cid, name, card in specs
     ]
+
+
+#: The non-ordinary values of each canonical of the cream family, as `canonical.unusual` keeps
+#: them: cooking cream (11), light cooking cream (11, 12), soy (11, 13), natural (none) and one
+#: whose verdict is not known yet.
+UNUSUAL = {
+    1: frozenset({11}),
+    2: frozenset({11, 12}),
+    3: frozenset({11, 13}),
+    4: frozenset(),
+    5: None,
+}
+#: The forms of those values, split into words as the seed gives them.
+FORMS = {
+    11: (words("para cocinar"), words("cocinar")),
+    12: (words("ligera"),),
+    13: (words("vegetal"), words("soja")),
+}
+
+
+def test_a_line_naming_a_non_ordinary_value_names_that_value_alone():
+    named = _named_values("Nata d cocinar", UNUSUAL, FORMS)
+    assert named == (frozenset({11}),)
+    assert _named_choice(UNUSUAL, named) == {1}
+
+
+def test_a_line_naming_two_values_takes_the_canonical_carrying_only_them():
+    named = _named_values("Nata ligera para cocinar", UNUSUAL, FORMS)
+    assert named == (frozenset({12}), frozenset({11}))
+    assert _named_choice(UNUSUAL, named) == {2}
+
+
+def test_a_named_value_no_canonical_carries_alone_falls_back_to_the_superset():
+    only_mixed = {2: frozenset({11, 12}), 3: frozenset({11, 13})}
+    assert _named_choice(only_mixed, (frozenset({11}),)) == {2, 3}
+
+
+def test_a_line_naming_no_value_names_none():
+    assert _named_values("Nata", UNUSUAL, FORMS) == ()
+    assert _named_choice(UNUSUAL, ()) == set()
+
+
+def test_values_one_word_names_are_alternatives():
+    # «trozos» is the plural of a piece («trozo») and the form of diced («tacos»): a line asking
+    # for «trozos de chorizo» takes either, and a canonical with neither is not chosen.
+    unusual = {1: frozenset({41}), 2: frozenset({42}), 3: frozenset({43}), 4: frozenset()}
+    forms = {
+        41: (words("trozo"),),
+        42: (words("trozos"), words("taquitos")),
+        43: (words("lonchas"),),
+    }
+    named = _named_values("Trozos d chorizo", unusual, forms)
+    assert named == (frozenset({41, 42}),)
+    assert _named_choice(unusual, named) == {1, 2}
+
+
+def category(name: str, *above: str) -> CategoryInfo:
+    return CategoryInfo(1, None, name, None, None, False, ancestor_names=above)
+
+
+def test_a_value_the_category_itself_says_is_left_out_before_choosing():
+    # On the chorizo shelf every product is «chorizo»: «Trozos d chorizo» names only the piece.
+    unusual = {1: frozenset({21, 22}), 2: frozenset({21}), 3: None}
+    forms = {21: (words("chorizo"),), 22: (words("trozo"), words("trozos"))}
+    shelf = category("Chorizo", "Fiambres y embutidos")
+    left = _without_own_values(unusual, forms, _category_words(shelf, "Trozos d chorizo"))
+    assert left == {1: frozenset({22}), 2: frozenset(), 3: None}
+    named = _named_values("Trozos d chorizo", left, forms)
+    assert named == (frozenset({22}),)
+    assert _named_choice(left, named) == {1}
+
+
+def test_a_line_refined_from_the_family_repeats_the_family_words():
+    # «Embutido» refined to cooked ham names nothing of its own; «Turrón de chocolate» names
+    # its own shelf, so «chocolate» is what it asks for, though the family is «..., chocolate y
+    # dulces».
+    ham = category("Jamón cocido", "Fiambres y embutidos")
+    assert "embutidos" in _category_words(ham, "Embutido")
+    nougat = category("Turrón", "Azúcar, chocolate y dulces")
+    assert "chocolate" not in _category_words(nougat, "Turrón de chocolate")
+    unusual = {1: frozenset({31}), 2: frozenset()}
+    forms = {31: (words("chocolate"),)}
+    left = _without_own_values(unusual, forms, _category_words(nougat, "Turrón de chocolate"))
+    assert _named_values("Turrón de chocolate", left, forms) == (frozenset({31}),)
 
 
 def test_the_format_token_of_a_unit_split_is_not_a_variant():
@@ -87,6 +183,21 @@ def test_a_line_word_is_not_matched_inside_the_brand_of_a_product():
     assert [row["product_id"] for row in kept] == [2]
 
 
+def test_a_line_word_finds_the_products_named_with_another_form_of_its_value():
+    chorizo = rows(
+        (1, 10, "Chorizo de León suave PALCARSA - Trozo", None),
+        (2, 11, "Taquitos de chorizo Dia Nuestra Alacena 2 x 50 g", None),
+        (3, 12, "Chorizo extra en lonchas 100 g", None),
+    )
+    piece = (words("trozo"), words("tarugo"))
+    diced = (words("tacos"), words("taquitos"), words("trozos"))
+    kept = _with_line_words(chorizo, (("trozos",),), _Brands(), (piece, diced))
+    assert [row["product_id"] for row in kept] == [1, 2]
+    # Without the values only the name counts.
+    kept = _with_line_words(chorizo, (("trozos",),), _Brands())
+    assert [row["product_id"] for row in kept] == [1]
+
+
 def test_a_line_without_something_never_picks_the_product_that_has_it():
     bread = rows(
         (1, 10, "Pan de molde blanco con corteza 700 g", None),
@@ -104,3 +215,89 @@ def test_a_line_without_something_never_picks_the_product_that_has_it():
     )
     kept = _with_line_words(bread, (("sin", "corteza"),), _Brands())
     assert [row["product_id"] for row in kept] == [3]
+
+
+# Navigation views (decision 0035): a family, an optional section and `characteristic:value`
+# pairs, resolved over the facets of the canonicals. Pure rules, no database.
+
+#: Canonicals of a cheese family, as the catalog query gives their view fields.
+CHEESES = [
+    {
+        "canonical_id": 1,
+        "canonical_leaf": "queso_vaca",
+        "canonical_name": "Queso de vaca",
+        "canonical_facets": {"leche": ["vaca"], "presentacion": ["lonchas"]},
+    },
+    {
+        "canonical_id": 2,
+        "canonical_leaf": "queso_oveja",
+        "canonical_name": "Queso de oveja",
+        "canonical_facets": {"leche": ["oveja"], "presentacion": ["lonchas"]},
+    },
+    {
+        "canonical_id": 3,
+        "canonical_leaf": "queso_cabra",
+        "canonical_name": "Queso de cabra",
+        "canonical_facets": {"leche": ["cabra"], "presentacion": ["curado"]},
+    },
+]
+
+NAVIGATION = NavCatalog(
+    families={
+        "quesos": FamilyNav(
+            family="quesos",
+            sections=(
+                NavSection(
+                    key="de_vaca",
+                    name="De vaca",
+                    rule=NavRule(op="values", values=(("leche", frozenset({"vaca"})),)),
+                ),
+            ),
+            facets=(),
+        )
+    }
+)
+
+
+def view(**fields) -> Item:
+    return Item(
+        text="Añadir cualquier queso de vaca en lonchas",
+        category_key="quesos",
+        family="quesos",
+        **fields,
+    )
+
+
+def test_view_values_are_alternatives_within_a_characteristic():
+    chosen = _view_canonical_ids(CHEESES, view(values=("leche:vaca", "leche:cabra")))
+    assert chosen == {1, 3}
+
+
+def test_view_values_are_all_required_across_characteristics():
+    chosen = _view_canonical_ids(CHEESES, view(values=("leche:vaca", "presentacion:lonchas")))
+    assert chosen == {1}
+    assert _view_canonical_ids(CHEESES, view(values=("leche:vaca", "presentacion:curado"))) == set()
+
+
+def test_view_values_are_stripped_around_the_colon():
+    spaced = _view_canonical_ids(CHEESES, view(values=(" leche : vaca ",)))
+    assert spaced == _view_canonical_ids(CHEESES, view(values=("leche:vaca",))) == {1}
+
+
+def test_a_view_without_values_takes_every_canonical_of_the_family():
+    assert _view_canonical_ids(CHEESES, view()) == {1, 2, 3}
+
+
+def test_a_section_rule_narrows_the_view():
+    chosen = _view_canonical_ids(CHEESES, view(nav="de_vaca"), NAVIGATION)
+    assert chosen == {1}
+
+
+def test_an_unknown_section_of_the_family_is_an_error():
+    with pytest.raises(UnknownNavSection, match="unknown navigation section"):
+        _view_canonical_ids(CHEESES, view(nav="no-existe"), NAVIGATION)
+
+
+def test_an_unknown_family_of_the_view_is_an_error():
+    with pytest.raises(UnknownNavSection, match="unknown navigation family"):
+        _view_canonical_ids(CHEESES, view(nav="de_vaca"), NavCatalog(families={}))

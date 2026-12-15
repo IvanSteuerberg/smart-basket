@@ -17,6 +17,7 @@ import {
   LIST_REMOVE,
   LIST_TITLE,
   LIST_UNCLASSIFIED_LINE,
+  LIST_VIEW_ANY,
   PLAN_CALCULATE,
   pinBrandLabel,
   quantityLabel,
@@ -42,6 +43,8 @@ export function isLineResolved(line: UnifiedLine): boolean {
 
 /** Name shown for a line: the product when it is concrete, the generic name otherwise. */
 export function lineTitle(line: UnifiedLine): string {
+  // A view line reads the view it was added from: family, section and values.
+  if (line.family !== null) return line.text;
   // A generic line on «Cualquiera» reads «Cualquier yogur».
   if (line.generic && line.categoryKey === line.genericKey) {
     return anyChoiceLine(line.text);
@@ -51,6 +54,8 @@ export function lineTitle(line: UnifiedLine): string {
 
 /** Second line of a row: brand and size of a pinned product, or the brand rule otherwise (B5). */
 export function lineSubline(line: UnifiedLine): string {
+  // A view line buys whatever the recommender finds cheapest per kilo.
+  if (line.family !== null) return LIST_VIEW_ANY;
   if (line.productId !== null) {
     if (line.pinBrand || line.exactOnly) {
       return [line.brand, line.packaging].filter(Boolean).join(" · ");

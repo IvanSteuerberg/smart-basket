@@ -5,8 +5,11 @@ from scratch and categories or brands that disappear from the file are kept and 
 stale.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -21,11 +24,16 @@ from smart_basket.seed.models import (
     validate_seed,
 )
 
+if TYPE_CHECKING:
+    from smart_basket.matching.characteristics import SchemaSeedReport
+
 TAXONOMY_FILE = "taxonomy_es.json"
 CHAINS_FILE = "chains_es.json"
 BRANDS_FILE = "brands_es.json"
 #: Optional: extra forms of categories, kept apart from the reviewed taxonomy.
 FORM_ALIASES_FILE = "form_aliases_es.json"
+#: Optional: characteristics of the level-2 families (decision 0031).
+CHARACTERISTICS_FILE = "characteristics_es.json"
 CHAIN_CATEGORIES_DIR = "chain_categories"
 
 #: Kind and code of the zone the loader creates for the whole chain.
@@ -53,6 +61,7 @@ class SeedReport:
     brand: TableCounts = field(default_factory=TableCounts)
     stale_categories: list[str] = field(default_factory=list)
     stale_brands: list[str] = field(default_factory=list)
+    characteristics: SchemaSeedReport | None = None
 
     def __str__(self) -> str:
         lines = [
@@ -70,6 +79,19 @@ class SeedReport:
         lines.append(f"stale categories: {stale}")
         stale = ", ".join(self.stale_brands) if self.stale_brands else "none"
         lines.append(f"stale brands: {stale}")
+        if self.characteristics is not None:
+            seeded = self.characteristics
+            lines.append(
+                f"characteristic: {seeded.characteristics_inserted} inserted, "
+                f"{seeded.characteristics_updated} updated, "
+                f"{seeded.characteristics_removed} removed, "
+                f"{seeded.characteristics_kept} kept (products hold them)"
+            )
+            lines.append(
+                f"characteristic_value: {seeded.values_inserted} inserted, "
+                f"{seeded.values_updated} updated, {seeded.values_removed} removed, "
+                f"{seeded.values_kept} kept (products hold them)"
+            )
         return "\n".join(lines)
 
 
@@ -105,6 +127,12 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
         FormAliasesFile.model_validate_json(_read(aliases_path)) if aliases_path.is_file() else None
     )
     validate_seed(taxonomy, chains, mappings, brands, aliases)
+    # Imported here, not at the top: `smart_basket.matching` reads `smart_basket.seed` while
+    # it loads, so a top-level import makes a cycle whenever `smart_basket.seed` loads first.
+    from smart_basket.matching.characteristics import load_schema, seed_schema
+
+    characteristics_path = data_dir / CHARACTERISTICS_FILE
+    characteristics = load_schema(characteristics_path) if characteristics_path.is_file() else None
 
     report = SeedReport()
     chain_ids: dict[str, int] = {}
@@ -260,6 +288,10 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
                 ),
                 {"forms": [form.strip().lower() for form in forms], "key": key},
             )
+
+    # Characteristics reference the level-2 categories by key, so they load after the taxonomy.
+    if characteristics is not None:
+        report.characteristics = seed_schema(session, characteristics)
 
     # The closure is derived data: drop it and rebuild every (ancestor, descendant, depth).
     session.execute(text("delete from category_closure"))

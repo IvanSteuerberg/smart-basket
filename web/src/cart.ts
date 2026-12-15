@@ -24,6 +24,33 @@ export interface CartLine {
   locked: boolean;
   /** Product of a category with shades: always "exact", the selector and the switch skip it. */
   exact_only: boolean;
+  /** Family of the view the line was added from; null for every other line. */
+  family: string | null;
+  /** Open navigation section of that family; null shows all of them. */
+  nav: string | null;
+  /** Facet values in force, each "característica:valor". */
+  values: string[];
+}
+
+/** A line saved before a field existed has it missing; the guards allow that. */
+export type StoredCartLine = Omit<
+  CartLine,
+  "accept" | "locked" | "exact_only" | "family" | "nav" | "values"
+> &
+  Partial<Pick<CartLine, "accept" | "locked" | "exact_only" | "family" | "nav" | "values">>;
+
+/** Fills the fields a saved line may lack: old concrete lines read as exact, generic ones as
+ * equivalent, nothing as pinned, and lines saved before view lines as ordinary lines. */
+export function withCartDefaults(line: StoredCartLine): CartLine {
+  return {
+    ...line,
+    accept: line.accept ?? (line.product_id === null ? "equivalent" : "exact"),
+    locked: line.locked ?? false,
+    exact_only: line.exact_only ?? false,
+    family: line.family ?? null,
+    nav: line.nav ?? null,
+    values: line.values ?? [],
+  };
 }
 
 export type CartAction =
@@ -44,8 +71,23 @@ export function clampQuantity(quantity: number): number {
   return Math.min(MAX_QUANTITY, Math.max(MIN_QUANTITY, Math.round(quantity)));
 }
 
+/** Same values in force, whatever the order the URL listed them in. */
+export function sameValues(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((value) => b.includes(value));
+}
+
 function sameLine(a: CartLine, b: CartLine): boolean {
   if (a.product_id !== null || b.product_id !== null) return a.product_id === b.product_id;
+  // Two view lines are the same only when they name the same view; a view line and a canonical
+  // line of its family are not, even though both share the category.
+  if (a.family !== null || b.family !== null) {
+    return (
+      a.family === b.family &&
+      a.nav === b.nav &&
+      sameValues(a.values, b.values) &&
+      (a.brand ?? null) === (b.brand ?? null)
+    );
+  }
   return a.category_key === b.category_key;
 }
 
@@ -111,6 +153,9 @@ export function specificLine(product: Product, anyBrand = false): CartLine {
     accept: anyBrand && !exactOnly ? "equivalent" : "exact",
     locked: false,
     exact_only: exactOnly,
+    family: null,
+    nav: null,
+    values: [],
   };
 }
 
@@ -130,6 +175,9 @@ export function genericLine(product: Product): CartLine | null {
     accept: "equivalent",
     locked: false,
     exact_only: false,
+    family: null,
+    nav: null,
+    values: [],
   };
 }
 
@@ -148,6 +196,56 @@ export function canonicalLine(card: CanonicalCard): CartLine {
     accept: "equivalent",
     locked: false,
     exact_only: false,
+    family: null,
+    nav: null,
+    values: [],
+  };
+}
+
+/** Everything the view on screen says, as the line it adds reads it. */
+export interface ViewLineInput {
+  family: string;
+  familyName: string;
+  nav: string | null;
+  navName: string | null;
+  /** Values in force: the URL key and the label the facet gives it. */
+  values: { key: string; label: string }[];
+  /** Optional brand filter active on the view. */
+  brand?: string | null;
+  imageUrl: string | null;
+}
+
+/** «Quesos · En lonchas · De vaca», or «Quesos (cualquiera)» without section or values. */
+export function viewLineName(input: ViewLineInput): string {
+  const brand = input.brand?.trim() || null;
+  const parts = [
+    input.familyName,
+    ...(input.nav === null ? [] : [input.navName ?? input.nav]),
+    ...input.values.map((value) => value.label),
+    ...(brand === null ? [] : [brand]),
+  ];
+  return parts.length === 1 ? `${input.familyName} (cualquiera)` : parts.join(" · ");
+}
+
+/** Any product of the view on screen: the recommender picks the cheapest per kilo. */
+export function viewLine(input: ViewLineInput): CartLine {
+  const brand = input.brand?.trim() || null;
+  return {
+    id: newId(),
+    product_id: null,
+    name: viewLineName(input),
+    brand,
+    packaging: null,
+    image_url: input.imageUrl,
+    category_key: input.family,
+    category_name: input.familyName,
+    quantity: MIN_QUANTITY,
+    accept: "equivalent",
+    locked: false,
+    exact_only: false,
+    family: input.family,
+    nav: input.nav,
+    values: input.values.map((value) => value.key),
   };
 }
 
@@ -161,7 +259,7 @@ export function draftItemFromCartLine(line: CartLine): DraftItem | null {
     categoryName: line.category_name ?? line.name,
     quantity: String(line.quantity),
     unit: "ud",
-    brand: isGenericLine(line) ? "" : (line.brand ?? ""),
+    brand: line.family !== null ? (line.brand ?? "") : isGenericLine(line) ? "" : (line.brand ?? ""),
     privateLabelOk: true,
     ...GENERIC_DEFAULTS,
     productId: line.product_id,
@@ -169,6 +267,9 @@ export function draftItemFromCartLine(line: CartLine): DraftItem | null {
     locked: line.locked,
     imageUrl: line.image_url,
     exactOnly: line.exact_only,
+    family: line.family ?? null,
+    nav: line.nav ?? null,
+    values: line.values ?? [],
   };
 }
 

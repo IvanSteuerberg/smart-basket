@@ -10,7 +10,12 @@ from smart_basket.config import Settings, get_settings
 from smart_basket.ingestion.alcampo import AlcampoAdapter
 from smart_basket.ingestion.aldi import AldiAdapter
 from smart_basket.ingestion.alimerka import AlimerkaAdapter
-from smart_basket.ingestion.backfill import backfill_catalog_quality, backfill_images
+from smart_basket.ingestion.backfill import (
+    PromotionBackfillError,
+    backfill_catalog_quality,
+    backfill_images,
+    backfill_promotions,
+)
 from smart_basket.ingestion.base import ChainAdapter, collect
 from smart_basket.ingestion.carrefour import CarrefourAdapter
 from smart_basket.ingestion.dia import DiaAdapter
@@ -148,6 +153,11 @@ def main(argv: list[str] | None = None) -> int:
         help="fill product photos from the saved raw responses, without crawling",
     )
     mode.add_argument(
+        "--backfill-promotions",
+        action="store_true",
+        help="write the web offer windows the saved raw responses show, without crawling",
+    )
+    mode.add_argument(
         "--backfill-quality",
         action="store_true",
         help="reparse multipacks, sanitize unit prices and fill dietary tags, without crawling",
@@ -203,6 +213,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.backfill_images:
         summary = backfill_images(args.chain, data_dir=settings.data_dir)
         print(summary.message())
+        return 0
+    if args.backfill_promotions:
+        try:
+            summary = backfill_promotions(
+                args.chain, data_dir=settings.data_dir, zone_code=args.zone
+            )
+        except PromotionBackfillError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        for line in summary.lines():
+            print(line)
         return 0
     entry = ADAPTERS[args.chain]
     zones = [args.zone] if args.zone else entry.zones(settings)

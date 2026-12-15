@@ -87,6 +87,7 @@ def parse_product_or_reason(
     )
     pack_count = _pack_count(instructions)
     bulk_price = _decimal(instructions.get("bulk_price"), PER_UNIT_STEP)
+    announced_previous_price = _announced_previous_price(instructions, price)
     per_pack = base_quantity is not None and _size_is_per_pack(
         base_quantity, pack_count, price, bulk_price
     )
@@ -107,6 +108,7 @@ def parse_product_or_reason(
         price=price,
         price_per_unit=bulk_price,
         image_url=valid_image_url(raw.get("thumbnail")),
+        announced_previous_price=announced_previous_price,
     )
     return (observation, None)
 
@@ -248,6 +250,16 @@ def _decimal(value: object, step: Decimal) -> Decimal | None:
     if not number.is_finite() or number < 0:
         return None
     return number.quantize(step, rounding=ROUND_HALF_UP)
+
+
+def _announced_previous_price(instructions: Mapping[str, Any], price: Decimal) -> Decimal | None:
+    """The previous price Mercadona announces on a cut, only when it is really above the price."""
+    if instructions.get("price_decreased") is not True:
+        return None
+    previous = _decimal(instructions.get("previous_unit_price"), PRICE_STEP)
+    if previous is None or previous <= price:
+        return None
+    return previous
 
 
 def _size_is_per_pack(

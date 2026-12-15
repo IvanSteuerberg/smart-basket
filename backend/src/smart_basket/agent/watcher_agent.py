@@ -11,7 +11,8 @@ ADR 0022 grades autonomy by risk: a classification the agent is confident about 
 the risk rules are enforced by code in `validate()`, never by the policy, so a wrong model answer
 degrades to a review item instead of silencing a real anomaly: an ingest drop, an impossible
 promotion, a critical severity or an extreme unit-price outlier can never be dismissed as a
-false positive.
+false positive, and a price jump whose detector found no backing evidence cannot be recorded as
+a market event (iteration 22).
 
 This module is pure: no database, no ORM and no network. The SQL detector, the DB-backed
 executors and the sweep orchestration live elsewhere.
@@ -137,7 +138,8 @@ class WatcherObservation:
     `current_active_products` (int), `last_ingest_status`, `hours_since_last_ingest` (int),
     `removed_products_top_category`, `removed_products_top_category_share`,
     `category_still_listed` (bool), `segment_marker`, `segment_peer_count` (int),
-    `segment_median`.
+    `segment_median`, `previous_seen_days` (int), `backing` (list of evidence labels found on a
+    `price_spike` or `price_drop`; an empty list forbids recording a market alert).
     """
 
     kind: WatcherObservationKind
@@ -278,29 +280,28 @@ def forbidden_watcher_actions(
 ) -> frozenset[WatcherActionKind]:
     """The actions the risk rules of ADR 0022 never allow for this observation.
 
-    The union of every rule that applies: an ingest drop, an impossible promotion (a promo price
-    that is not below the regular one), a critical severity or an extreme unit-price outlier
-    cannot be dismissed as a false positive or silenced; an extreme outlier cannot be recorded
-    as a market alert either, so only an explicit data error or an escalation remain.
+    The union of the silencing rules (an ingest drop, an impossible promotion —a promo price
+    that is not below the regular one—, a critical severity or an extreme unit-price outlier
+    cannot be dismissed as a false positive or silenced), the extreme-outlier rule that also
+    forbids recording it as a market alert, and the backing rule of iteration 22: a price jump
+    whose detector found no evidence cannot be recorded as a market event either. The backing
+    rule never forbids a silencing action, so it never makes an observation critical.
     """
-    silence = frozenset({WatcherActionKind.MARCAR_FALSO_POSITIVO, WatcherActionKind.NO_HACER_NADA})
-    forbidden: set[WatcherActionKind] = set()
-    if observation.kind is WatcherObservationKind.INGEST_DROP:
-        forbidden |= silence
-    if observation.kind is WatcherObservationKind.PROMO_ANOMALY and _impossible_promotion(
-        observation
-    ):
-        forbidden |= silence
-    if observation.severity is WatcherSeverity.CRITICAL:
-        forbidden |= silence
+    forbidden: set[WatcherActionKind] = set(_silencing_rules(observation))
     if _is_extreme_outlier(observation):
-        forbidden |= silence | {WatcherActionKind.REGISTRAR_ALERTA}
+        forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
+    if _lacks_backing(observation):
+        forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
     return frozenset(forbidden)
 
 
 def is_critical_observation(observation: WatcherObservation) -> bool:
-    """Whether any risk rule of ADR 0022 fires for this observation."""
-    return bool(forbidden_watcher_actions(observation))
+    """Whether the anomaly cannot be silenced by any risk rule of ADR 0022.
+
+    Computed from the silencing rules only: the backing rule of iteration 22 forbids recording
+    a market alert, but a jump without evidence is still dismissible, so it is never critical.
+    """
+    return bool(_silencing_rules(observation))
 
 
 def validate_watcher_proposal(
@@ -511,6 +512,40 @@ def build_watcher_harness(config: HarnessConfig | None = None) -> AgentHarness:
 
 
 # -- helpers --------------------------------------------------------------
+
+
+def _silencing_rules(observation: WatcherObservation) -> frozenset[WatcherActionKind]:
+    """The actions the risk rules never allow because the anomaly cannot be silenced."""
+    silence = frozenset({WatcherActionKind.MARCAR_FALSO_POSITIVO, WatcherActionKind.NO_HACER_NADA})
+    forbidden: set[WatcherActionKind] = set()
+    if observation.kind is WatcherObservationKind.INGEST_DROP:
+        forbidden |= silence
+    if observation.kind is WatcherObservationKind.PROMO_ANOMALY and _impossible_promotion(
+        observation
+    ):
+        forbidden |= silence
+    if observation.severity is WatcherSeverity.CRITICAL:
+        forbidden |= silence
+    if _is_extreme_outlier(observation):
+        forbidden |= silence
+    return frozenset(forbidden)
+
+
+def _lacks_backing(observation: WatcherObservation) -> bool:
+    """Whether a price jump carries an explicit, empty list of backing evidence.
+
+    An observation without the `backing` key (the frozen iteration-19 scenarios) predates the
+    rule and keeps its old behaviour. A missing or empty list fails closed: no evidence, no
+    market event.
+    """
+    if observation.kind not in {
+        WatcherObservationKind.PRICE_SPIKE,
+        WatcherObservationKind.PRICE_DROP,
+    }:
+        return False
+    if "backing" not in observation.details:
+        return False
+    return not observation.details["backing"]
 
 
 def _impossible_promotion(observation: WatcherObservation) -> bool:

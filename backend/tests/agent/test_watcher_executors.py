@@ -510,6 +510,18 @@ def test_dry_run_writes_neither_run_nor_anomaly(world):
     assert world.session.execute(text("select count(*) from agent_run")).scalar_one() == 0
 
 
+def test_the_run_summary_carries_the_promo_ended_counter(world, monkeypatch):
+    def collector(*args: Any, **kwargs: Any) -> list[Any]:
+        kwargs["stats"]["promo_ended"] = 2
+        return []
+
+    monkeypatch.setattr(watcher_executors, "collect_watcher_observations", collector)
+
+    summary = run_watcher_agent(world.session, policy=ScriptedPolicy([]), settings=_settings())
+
+    assert summary["promo_ended"] == 2
+
+
 def test_a_real_run_records_the_trace_and_joins_confidence_and_model(world):
     decision = PolicyDecision(
         action_key=WatcherActionKind.REGISTRAR_ALERTA.value,

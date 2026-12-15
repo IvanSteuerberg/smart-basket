@@ -36,17 +36,28 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from smart_basket.agent.characteristic_audit import Signature, signatures
 from smart_basket.flyers.matcher import fold
 from smart_basket.flyers.twins import name_score, name_words
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import complete
+from smart_basket.matching.characteristic_rules import extract_by_rules
+from smart_basket.matching.characteristics import (
+    Characteristic,
+    FamilySchema,
+    Role,
+    Schema,
+    family_category_id,
+    schema_from_db,
+)
+from smart_basket.preprocessor.text import fold as fold_text
 
 log = logging.getLogger(__name__)
 
@@ -155,6 +166,47 @@ REVIEW_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+LEAF_SYSTEM = """Eres el catalogador de un comparador de precios de supermercados. El catálogo \
+agrupa en fichas los productos de varias cadenas: una ficha es un artículo y su variedad, y \
+cuelga de una hoja (sección). Te llega un producto de una cadena que aún no tiene ficha y las \
+hojas donde podría ir.
+
+Elige la hoja más concreta de las ofrecidas, donde lo buscaría un comprador, y escribe el nombre \
+de la ficha nueva: el artículo en genérico, al estilo de los nombres de las fichas, sin marca ni \
+tamaño salvo que la marca sea el propio producto (Nocilla, Cola Cao), y sin añadir nada que el \
+producto no diga.
+
+- "hoja": el número de la hoja elegida, de las ofrecidas.
+- "nombre": el nombre de la ficha nueva.
+- "motivo": una o dos frases."""
+
+LEAF_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "hoja": {"type": "integer"},
+        "nombre": {"type": "string"},
+        "motivo": {"type": "string"},
+    },
+    "required": ["hoja", "nombre", "motivo"],
+    "additionalProperties": False,
+}
+
+VALUES_SYSTEM = """Eres el catalogador de un comparador de precios de supermercados. Te llega un \
+producto de una cadena, la hoja donde va y las características que definen su artículo, cada una \
+con su lista cerrada de valores. Lee del nombre del producto el valor de cada característica.
+
+Reglas:
+1. Responde cada característica con el valor que el nombre diga y copia en la evidencia las \
+palabras exactas del nombre que lo dicen.
+2. Si el nombre no menciona la característica, responde el valor de «sin mención».
+3. Si el nombre menciona la característica pero no puedes leer su valor, responde "desconocido".
+4. Si la característica no se aplica al producto, responde "no_aplica".
+5. Si el valor no está en la lista cerrada, responde "nuevo:" seguido del texto leído.
+6. El envase (lata, tarro, bolsa) y los packs de unidades iguales no cambian el valor de ninguna \
+característica.
+
+Responde {"valores": {"<característica>": ["<valor>", "<evidencia>"]}}."""
+
 #: The guard that lets a new canonical stand next to an offered one only when both models agree.
 NAMES_THE_ITEM = "names the item"
 
@@ -249,6 +301,56 @@ class Answer:
 
 
 @dataclass(frozen=True, slots=True)
+class LeafChoice:
+    """The leaf and the canonical name the model chose for an item with a schema."""
+
+    leaf_id: int
+    name: str
+    reason: str
+
+    @classmethod
+    def from_json(cls, raw: str) -> LeafChoice:
+        try:
+            data = json.loads(raw)
+        except ValueError as exc:
+            raise LLMError("catalog entry leaf answer returned invalid JSON") from exc
+        try:
+            return cls(
+                leaf_id=int(data.get("hoja") or 0),
+                name=" ".join(str(data.get("nombre") or "").split()),
+                reason=" ".join(str(data.get("motivo") or "").split()),
+            )
+        except (TypeError, ValueError) as exc:
+            raise LLMError("catalog entry leaf answer returned invalid JSON") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """One characteristic as read for an item: a value, `not_applicable` or still `unknown`."""
+
+    characteristic: str
+    status: str  # value | not_applicable | unknown
+    value: str | None = None
+    source: str = "agreed"
+
+
+@dataclass(frozen=True, slots=True)
+class Lookup:
+    """An item placed by the values of its leaf instead of by a «same article» judgement."""
+
+    leaf_id: int
+    leaf_key: str
+    family: FamilySchema
+    name: str
+    reason: str
+    readings: Mapping[str, Reading]
+    #: The separating values only: a key -> value key, or `None` for `not_applicable`.
+    values: Mapping[str, str | None]
+    #: Separating characteristics no value could be read for: the item waits.
+    unknown: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Placement:
     """What the agent decided for an item: the answer to apply, or none and why."""
 
@@ -258,15 +360,26 @@ class Placement:
     note: str
     offered: tuple[int, ...] = ()
     leaves: tuple[int, ...] = ()
+    lookup: Lookup | None = None
 
 
 class CatalogIndex:
     """The live canonicals and the leaves, searchable by an item's name."""
 
-    def __init__(self, cards: Iterable[Card], paths: Mapping[int, str], leaves: Iterable[int]):
+    def __init__(
+        self,
+        cards: Iterable[Card],
+        paths: Mapping[int, str],
+        leaves: Iterable[int],
+        families: Mapping[int, str] | None = None,
+        keys: Mapping[int, str] | None = None,
+    ):
         self.cards: dict[int, Card] = {}
         self.paths = dict(paths)
         self.leaf_ids = set(leaves)
+        #: Leaf id -> its level-2 family key, and leaf id -> its category key.
+        self.families = dict(families or {})
+        self.category_keys = dict(keys or {})
         self._by_word: dict[str, set[int]] = defaultdict(set)
         #: A canonical's words: its name's and its products', with the canonicals holding each.
         self._text: dict[int, set[str]] = defaultdict(set)
@@ -285,6 +398,14 @@ class CatalogIndex:
 
     def _leaf_name(self, leaf: int) -> str:
         return self.paths.get(leaf, "").rsplit(" › ", 1)[-1]
+
+    def family_of(self, leaf_id: int) -> str | None:
+        """The level-2 family key of a leaf, when the index knows the taxonomy."""
+        return self.families.get(leaf_id)
+
+    def category_key(self, leaf_id: int) -> str:
+        """The category key of a leaf (`for_leaf` and `extract_by_rules` read it)."""
+        return self.category_keys.get(leaf_id, "")
 
     def add(self, card: Card) -> None:
         self.cards[card.id] = card
@@ -503,6 +624,114 @@ def render_review(item: EntryItem, index: CatalogIndex, chosen: int, others: Seq
     return "\n".join(lines)
 
 
+def render_leaves(item: EntryItem, index: CatalogIndex, leaves: Sequence[int]) -> str:
+    """The leaf prompt: the product and the leaves it could hang from."""
+    lines = ["Producto:", json.dumps(_product(item), ensure_ascii=False), "", "Hojas:"]
+    lines.extend(f"hoja {leaf} «{index.paths.get(leaf, '')}»" for leaf in leaves)
+    return "\n".join(lines)
+
+
+def render_values(
+    item: EntryItem,
+    index: CatalogIndex,
+    leaf_id: int,
+    family: FamilySchema,
+    characteristics: Sequence[Characteristic],
+) -> str:
+    """The values prompt: the product, its leaf and each characteristic's closed list."""
+    lines = [
+        "Producto:",
+        json.dumps(_product(item), ensure_ascii=False),
+        "",
+        f"Hoja {leaf_id} «{index.paths.get(leaf_id, '')}»:",
+        "Características:",
+    ]
+    for characteristic in characteristics:
+        values = ", ".join(f"{value.key} ({value.name})" for value in characteristic.values)
+        silent = characteristic.silent if characteristic.silent is not None else "desconocido"
+        lines.append(
+            f"- {characteristic.key} ({characteristic.name}): {values}. sin mención = {silent}"
+        )
+    return "\n".join(lines)
+
+
+def values_schema(characteristics: Sequence[Characteristic]) -> dict[str, Any]:
+    """The values answer as a closed object: the leaf's characteristics, each with its evidence."""
+    properties = {
+        characteristic.key: {"type": "array", "items": {"type": "string"}}
+        for characteristic in characteristics
+    }
+    return {
+        "type": "object",
+        "properties": {
+            "valores": {
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+                "additionalProperties": False,
+            }
+        },
+        "required": ["valores"],
+        "additionalProperties": False,
+    }
+
+
+def ask_leaf(client: Any, model: str, prompt: str, *, effort: str) -> LeafChoice:
+    return LeafChoice.from_json(
+        complete(
+            client,
+            model,
+            LEAF_SYSTEM,
+            [{"role": "user", "content": prompt}],
+            schema=LEAF_SCHEMA,
+            max_tokens=8000,
+            effort=effort,
+            component="catalog_entry",
+            thinking="adaptive",
+        )
+    )
+
+
+def ask_values(
+    client: Any,
+    model: str,
+    prompt: str,
+    characteristics: Sequence[Characteristic],
+    *,
+    effort: str,
+) -> dict[str, tuple[str, str]]:
+    """Read each characteristic's value and the words of the name that state it."""
+    raw = complete(
+        client,
+        model,
+        VALUES_SYSTEM,
+        [{"role": "user", "content": prompt}],
+        schema=values_schema(characteristics),
+        max_tokens=8000,
+        effort=effort,
+        component="catalog_entry",
+        thinking="adaptive",
+    )
+    try:
+        data = json.loads(raw)
+        values = data["valores"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise LLMError("catalog entry values answer returned invalid JSON") from exc
+    if not isinstance(values, Mapping):
+        raise LLMError("catalog entry values answer returned invalid JSON")
+    read: dict[str, tuple[str, str]] = {}
+    for key, answer in values.items():
+        if isinstance(answer, str):
+            read[str(key)] = (answer, "")
+            continue
+        if not isinstance(answer, Sequence) or isinstance(answer, (str, bytes)):
+            raise LLMError("catalog entry values answer returned invalid JSON")
+        value = str(answer[0]) if answer else ""
+        evidence = str(answer[1]) if len(answer) > 1 else ""
+        read[str(key)] = (value, evidence)
+    return read
+
+
 @dataclass(frozen=True, slots=True)
 class Review:
     same: bool
@@ -599,6 +828,108 @@ def check(
     return "the model was in doubt"
 
 
+#: Answers of `VALUES_SYSTEM` that are not a value key.
+NOT_APPLICABLE_ANSWER = "no_aplica"
+UNKNOWN_ANSWER = "desconocido"
+NEW_VALUE_PREFIX = "nuevo:"
+
+
+def _folded(text: str) -> str:
+    """Lower case, no accents and single spaces, the way names and forms are compared."""
+    return " ".join(fold_text(text).split())
+
+
+def _mentions_any_form(name: str, characteristic: Characteristic) -> bool:
+    """Whether the name writes a form of any of the characteristic's values.
+
+    The forms of the characteristic's own silent value are skipped: «Pack 6 latas» writes a form
+    of «unidad o pack de unidades iguales», and that states the silence, not a contrary value.
+    """
+    folded = _folded(name)
+    for value in characteristic.values:
+        if value.key == characteristic.silent:
+            continue
+        for form in value.forms:
+            written = _folded(form)
+            if written and re.search(rf"(?<!\w){re.escape(written)}(?!\w)", folded):
+                return True
+    return False
+
+
+def _evidence_in_name(evidence: str, name: str) -> bool:
+    """Whether the folded evidence appears in the folded name at word boundaries.
+
+    Whole words only: «al» is not in «natural».
+    """
+    folded_evidence = _folded(evidence)
+    if not folded_evidence:
+        return False
+    return re.search(rf"(?<!\w){re.escape(folded_evidence)}(?!\w)", _folded(name)) is not None
+
+
+def _reading(characteristic: Characteristic, name: str, answer: str, evidence: str) -> Reading:
+    """Resolve one model answer against the closed list and the words of the name."""
+    key = characteristic.key
+    answer = answer.strip().lower()
+    if answer == NOT_APPLICABLE_ANSWER:
+        return Reading(key, "not_applicable")
+    if answer == UNKNOWN_ANSWER or not answer:
+        if characteristic.silent is None or _mentions_any_form(name, characteristic):
+            return Reading(key, "unknown")
+        return Reading(key, "value", characteristic.silent)
+    if answer.startswith(NEW_VALUE_PREFIX) or characteristic.value(answer) is None:
+        return Reading(key, "unknown")
+    if answer == characteristic.silent:
+        # The silent value stands with no evidence only when the name says nothing about it;
+        # a form written in the name means the model did not read what is there.
+        if evidence and _evidence_in_name(evidence, name):
+            return Reading(key, "value", answer)
+        if _mentions_any_form(name, characteristic):
+            return Reading(key, "unknown")
+        return Reading(key, "value", answer)
+    if _evidence_in_name(evidence, name):
+        return Reading(key, "value", answer)
+    return Reading(key, "unknown")
+
+
+def resolve_readings(
+    name: str,
+    leaf_key: str,
+    family: FamilySchema,
+    rules: Mapping[str, Any],
+    model_values: Mapping[str, tuple[str, str]],
+) -> dict[str, Reading]:
+    """Every characteristic that applies to the leaf: the rule's value or the model's reading."""
+    readings: dict[str, Reading] = {}
+    for characteristic in family.for_leaf(leaf_key):
+        rule_value = rules.get(characteristic.key)
+        if rule_value is not None:
+            readings[characteristic.key] = Reading(
+                characteristic.key, "value", rule_value.value, "rule"
+            )
+            continue
+        answer, evidence = model_values.get(characteristic.key, ("", ""))
+        readings[characteristic.key] = _reading(characteristic, name, answer, evidence)
+    return readings
+
+
+def separating_values(
+    family: FamilySchema, leaf_key: str, readings: Mapping[str, Reading]
+) -> tuple[dict[str, str | None], tuple[str, ...]]:
+    """The values that define the item's canonical, and the separating ones still unknown."""
+    values: dict[str, str | None] = {}
+    unknown: list[str] = []
+    for characteristic in family.for_leaf(leaf_key):
+        if characteristic.role is not Role.SEPARATES:
+            continue
+        reading = readings[characteristic.key]
+        if reading.status == "unknown":
+            unknown.append(characteristic.key)
+        else:
+            values[characteristic.key] = reading.value
+    return values, tuple(sorted(unknown))
+
+
 def _name_key(name: str) -> tuple[frozenset[str], tuple[str, ...]]:
     """A name's words and every number it prints, whatever their order and spacing."""
     numbers = re.findall(r"\d+(?:[.,]\d+)?", name)
@@ -692,9 +1023,10 @@ def decide(
 
 def load_index(session: Session) -> CatalogIndex:
     """Every live canonical that holds a product, with its products and their lowest price."""
-    categories = session.execute(text("select id, parent_id, name from category")).all()
+    categories = session.execute(text("select id, parent_id, name, key, level from category")).all()
     by_id = {row.id: row for row in categories}
     parents = {row.parent_id for row in categories if row.parent_id is not None}
+    leaves = [row.id for row in categories if row.id not in parents]
 
     def path(category_id: int) -> str:
         names: list[str] = []
@@ -703,6 +1035,14 @@ def load_index(session: Session) -> CatalogIndex:
             names.append(current.name)
             current = by_id.get(current.parent_id) if current.parent_id else None
         return " › ".join(reversed(names[:3]))
+
+    def family_of(leaf_id: int) -> str | None:
+        current = by_id.get(leaf_id)
+        while current is not None and current.parent_id is not None:
+            current = by_id.get(current.parent_id)
+            if current is not None and current.level == 2:
+                return current.key
+        return None
 
     cards: dict[int, Card] = {
         row.id: Card(row.id, row.name, row.category_id, row.base_unit)
@@ -738,7 +1078,11 @@ def load_index(session: Session) -> CatalogIndex:
             )
     paths = {row.id: path(row.id) for row in categories}
     return CatalogIndex(
-        cards.values(), paths, (row.id for row in categories if row.id not in parents)
+        cards.values(),
+        paths,
+        leaves,
+        families={leaf: family for leaf in leaves if (family := family_of(leaf)) is not None},
+        keys={row.id: row.key for row in categories},
     )
 
 
@@ -778,6 +1122,81 @@ def load_products(
     ]
 
 
+def _has_identity(signature: Signature) -> bool:
+    """A signature with every value `not_applicable` names no article."""
+    return any(value is not None for value in signature.values.values())
+
+
+def _value_names(lookup: Lookup, *, non_ordinary_only: bool) -> list[str]:
+    """The names of the item's separating values, skipping `not_applicable` (no value)."""
+    names: list[str] = []
+    for key in sorted(lookup.values):
+        value_key = lookup.values[key]
+        characteristic = lookup.family.characteristic(key)
+        value = (
+            None if characteristic is None or value_key is None else characteristic.value(value_key)
+        )
+        if value is None or (non_ordinary_only and value.ordinary):
+            continue
+        names.append(value.name)
+    return names
+
+
+def _candidate_names(lookup: Lookup) -> list[str]:
+    """The names to try for a new canonical, most specific last, without repeats.
+
+    The model's name first; then the name with the non-ordinary values, which is what usually
+    tells two articles apart; then with every value, so a leaf with only ordinary values still
+    gets a distinct name when the first two clash.
+    """
+    names = [lookup.name]
+    for suffix in (
+        _value_names(lookup, non_ordinary_only=True),
+        _value_names(lookup, non_ordinary_only=False),
+    ):
+        if suffix:
+            names.append(f"{lookup.name} ({' / '.join(suffix)})")
+    return list(dict.fromkeys(names))
+
+
+def _compatible(signature: Signature, values: Mapping[str, str | None]) -> bool:
+    """Whether an incomplete canonical could still be the item.
+
+    Only the characteristics known on both sides are compared; at least one must be known, or
+    there is nothing to tell them apart from any other article.
+    """
+    known = [key for key in values if key in signature.values]
+    if not known:
+        return False
+    return all(values[key] == signature.values[key] for key in known)
+
+
+def _values_note(readings: Mapping[str, Reading]) -> str:
+    """What was read, for the record of an item that waits."""
+    parts = []
+    for key in sorted(readings):
+        reading = readings[key]
+        if reading.status == "value":
+            label = reading.value or ""
+        elif reading.status == "not_applicable":
+            label = NOT_APPLICABLE_ANSWER
+        else:
+            label = UNKNOWN_ANSWER
+        parts.append(f"{key}={label}")
+    return "valores: " + ", ".join(parts)
+
+
+#: The entry never overwrites a row that already exists, whatever its source: another reader's
+#: value is as good as a person's until someone audits it.
+_STORE_PRODUCT_CHARACTERISTIC = text(
+    "insert into product_characteristic "
+    "(chain_product_id, characteristic_id, value_key, status, source, models, schema_version, "
+    "entry_run_id) values (:product_id, :characteristic_id, :value_key, :status, :source, "
+    ":models, :schema_version, :entry_run_id) "
+    "on conflict (chain_product_id, characteristic_id) do nothing"
+)
+
+
 @dataclass(slots=True)
 class EntrySummary:
     run_id: uuid.UUID
@@ -808,6 +1227,7 @@ class EntryAgent:
         effort: str = "high",
         workers: int = 8,
         run_id: uuid.UUID | None = None,
+        schema: Schema | None = None,
     ) -> None:
         self.client = client
         self.index = index
@@ -816,9 +1236,38 @@ class EntryAgent:
         self.effort = effort
         self.workers = workers
         self.summary = EntrySummary(run_id or uuid.uuid4())
+        self._schema = schema
         self._created: list[int] = []
+        #: Leaf -> the signatures of its canonicals, read once; joins and creations update them.
+        self._signatures: dict[int, list[Signature]] = {}
+        #: Leaf -> canonical -> active products, for the duplicate choice.
+        self._active: dict[int, dict[int, int]] = {}
+        #: Family -> characteristic key -> (id, schema_version), for storing values.
+        self._characteristics: dict[int, dict[str, tuple[int, int]]] = {}
+        #: Leaf -> its level-2 family id, looked up once per run.
+        self._family_ids: dict[int, int | None] = {}
+
+    def load_schema(self, session: Session) -> None:
+        """Read the characteristics schema once; every item of the run is placed with it."""
+        if self._schema is None:
+            self._schema = schema_from_db(session)
+
+    def _family_schema(self, leaf_id: int) -> FamilySchema | None:
+        if self._schema is None:
+            return None
+        family = self.index.family_of(leaf_id)
+        return None if family is None else self._schema.families.get(family)
 
     def _decide(self, item: EntryItem, also: Sequence[int] = ()) -> Placement:
+        offered = list(also) + [cid for cid in self.index.candidates(item) if cid not in also]
+        offered = offered[:CANDIDATES]
+        leaves = self.index.leaves_for(item, offered)
+        if not leaves:
+            return Placement(item, None, "", "no canonical or leaf like it")
+        if self._schema is not None and any(self._family_schema(leaf) for leaf in leaves):
+            lookup = self._decide_lookup(item, offered, leaves)
+            if lookup is not None:
+                return lookup
         return decide(
             self.client,
             item,
@@ -827,6 +1276,49 @@ class EntryAgent:
             escalation_model=self.escalation_model,
             effort=self.effort,
             also=also,
+        )
+
+    def _decide_lookup(
+        self, item: EntryItem, offered: Sequence[int], leaves: Sequence[int]
+    ) -> Placement | None:
+        """The leaf and the values, with one model call each; None means the old path decides."""
+        choice = ask_leaf(
+            self.client, self.model, render_leaves(item, self.index, leaves), effort=self.effort
+        )
+        family = self._family_schema(choice.leaf_id)
+        if choice.leaf_id not in leaves or family is None or not name_words(choice.name):
+            return None
+        leaf_key = self.index.category_key(choice.leaf_id)
+        characteristics = family.for_leaf(leaf_key)
+        if not any(characteristic.role is Role.SEPARATES for characteristic in characteristics):
+            return None
+        read = ask_values(
+            self.client,
+            self.model,
+            render_values(item, self.index, choice.leaf_id, family, characteristics),
+            characteristics,
+            effort=self.effort,
+        )
+        rules = extract_by_rules(item.name, leaf_key, family)
+        readings = resolve_readings(item.name, leaf_key, family, rules, read)
+        values, unknown = separating_values(family, leaf_key, readings)
+        return Placement(
+            item,
+            None,
+            self.model,
+            choice.reason,
+            tuple(offered),
+            tuple(leaves),
+            lookup=Lookup(
+                leaf_id=choice.leaf_id,
+                leaf_key=leaf_key,
+                family=family,
+                name=choice.name,
+                reason=choice.reason,
+                readings=readings,
+                values=values,
+                unknown=unknown,
+            ),
         )
 
     def decide_all(self, items: Sequence[EntryItem]) -> list[Placement | None]:
@@ -844,8 +1336,14 @@ class EntryAgent:
 
     def place(self, session: Session, placement: Placement) -> int | None:
         """Apply one decision; returns the canonical the item is in, or None."""
-        item = placement.item
         self.summary.items += 1
+        if placement.lookup is not None:
+            return self._place_lookup(session, placement)
+        return self._apply(session, placement)
+
+    def _apply(self, session: Session, placement: Placement) -> int | None:
+        """Apply an answer of the «same article» agent (families without characteristics)."""
+        item = placement.item
         answer = placement.answer
         if answer is not None and answer.decision == "nueva":
             # An item of an article this run already created, or a new canonical named like
@@ -910,6 +1408,274 @@ class EntryAgent:
             self.summary.joined += 1
         self._line(placement, canonical_id, created=created)
         return canonical_id
+
+    def _place_lookup(self, session: Session, placement: Placement) -> int | None:
+        """Place an item by the values of its leaf; a join or a creation, never a judgement."""
+        lookup = placement.lookup
+        if lookup is None:  # pragma: no cover - guarded by `place`
+            return None
+        item = placement.item
+        signed, active = self._leaf_signatures(session, lookup.leaf_id)
+        if item.product_id is not None:
+            self._store_values(session, item, lookup)
+        if lookup.unknown:
+            note = f"waiting: unknown {', '.join(lookup.unknown)}; {_values_note(lookup.readings)}"
+            return self._leave(session, placement, note)
+        if not any(value is not None for value in lookup.values.values()):
+            # The values carry no identity (all `not_applicable`): judge it the old way. A model
+            # failure here is recorded and the run goes on with the next item.
+            try:
+                fallback = decide(
+                    self.client,
+                    item,
+                    self.index,
+                    model=self.model,
+                    escalation_model=self.escalation_model,
+                    effort=self.effort,
+                )
+            except LLMQuotaError:
+                raise
+            except LLMError as exc:
+                self.summary.errors.append(f"{item.name}: {exc}")
+                return None
+            return self._apply(session, fallback)
+
+        matches = [
+            signature
+            for signature in signed
+            if signature.complete
+            and _has_identity(signature)
+            and dict(signature.values) == dict(lookup.values)
+        ]
+        created = False
+        if len(matches) > 1:
+            duplicates = sorted(signature.canonical_id for signature in matches)
+            canonical_id = max(duplicates, key=lambda cid: (active.get(cid, 0), -cid))
+            placement = replace(
+                placement,
+                note=f"{placement.note}; duplicates: {', '.join(str(cid) for cid in duplicates)}",
+            )
+        elif matches:
+            canonical_id = matches[0].canonical_id
+        else:
+            # A no-match is only safe when no unfinished canonical could be the item.
+            possible = [
+                signature
+                for signature in signed
+                if not signature.complete and _compatible(signature, lookup.values)
+            ]
+            if possible:
+                ids = sorted(signature.canonical_id for signature in possible)
+                note = f"waiting: possible match {', '.join(str(cid) for cid in ids)} not complete"
+                return self._leave(session, placement, note)
+            name, reused, clash = self._name_for(session, lookup)
+            if name is None:
+                note = f"waiting: name clash {', '.join(str(cid) for cid in clash)}"
+                return self._leave(session, placement, note)
+            if reused is not None:
+                canonical_id = reused
+                self._reuse(session, lookup, canonical_id)
+            else:
+                answer = Answer("nueva", 0, lookup.leaf_id, name, lookup.reason)
+                canonical_id, created = self._create(session, item, answer)
+                if not created:
+                    # In lookup mode a name must never hand back an existing canonical: that
+                    # would join the item without checking its signature.
+                    raise RuntimeError(
+                        f"lookup reused canonical {canonical_id} by name instead of creating"
+                    )
+                self._remember(lookup, canonical_id)
+        if not created:
+            card = self.index.cards.get(canonical_id)
+            if card is None:
+                note = f"{placement.note} (stopped: canonical {canonical_id} not in the index)"
+                return self._leave(session, placement, note)
+            problem = fits(item, card)
+            if problem is not None:
+                return self._leave(session, placement, f"{placement.note} (stopped: {problem})")
+        self._assign(session, placement, canonical_id, created)
+        self._count_active(lookup.leaf_id, canonical_id, item)
+        if created:
+            self.summary.created += 1
+        else:
+            self.summary.joined += 1
+        self._line(placement, canonical_id, created=created)
+        return canonical_id
+
+    def _leave(self, session: Session, placement: Placement, note: str) -> None:
+        """Record an item that waits, and stop: nothing is joined or created for it."""
+        stopped = replace(placement, note=note)
+        self.summary.unplaced += 1
+        self._record(session, stopped, None, created=False)
+        self._line(stopped, None, created=False)
+        return None
+
+    def _leaf_signatures(
+        self, session: Session, leaf_id: int
+    ) -> tuple[list[Signature], dict[int, int]]:
+        """The leaf's canonical signatures and active product counts, read once and cached."""
+        if leaf_id not in self._signatures:
+            ids = list(
+                session.execute(
+                    text(
+                        "select id from canonical_product "
+                        "where category_id = :leaf and merged_into is null"
+                    ),
+                    {"leaf": leaf_id},
+                ).scalars()
+            )
+            self._signatures[leaf_id] = signatures(session, canonical_ids=ids) if ids else []
+            self._active[leaf_id] = (
+                {
+                    row.canonical_id: int(row.count)
+                    for row in session.execute(
+                        text(
+                            "select canonical_id, count(*) as count from chain_product "
+                            "where canonical_id = any(:ids) and is_active group by canonical_id"
+                        ),
+                        {"ids": ids},
+                    )
+                }
+                if ids
+                else {}
+            )
+        return self._signatures[leaf_id], self._active[leaf_id]
+
+    def _count_active(self, leaf_id: int, canonical_id: int, item: EntryItem) -> None:
+        if item.product_id is not None:
+            active = self._active.setdefault(leaf_id, {})
+            active[canonical_id] = active.get(canonical_id, 0) + 1
+
+    def _remember(self, lookup: Lookup, canonical_id: int) -> None:
+        """Cache the signature of a canonical this run created or reused while empty.
+
+        A canonical with products keeps the signature its products gave it: overwriting it
+        would make the next item join a canonical whose values are not the item's.
+        """
+        signatures_of_leaf = self._signatures.setdefault(lookup.leaf_id, [])
+        if self._active.get(lookup.leaf_id, {}).get(canonical_id, 0):
+            return
+        if any(signature.canonical_id == canonical_id for signature in signatures_of_leaf):
+            return
+        ordinary = True
+        for key, value_key in lookup.values.items():
+            if value_key is None:
+                continue
+            characteristic = lookup.family.characteristic(key)
+            value = None if characteristic is None else characteristic.value(value_key)
+            if value is None or not value.ordinary:
+                ordinary = False
+                break
+        signatures_of_leaf.append(
+            Signature(
+                canonical_id=canonical_id,
+                leaf_id=lookup.leaf_id,
+                values=dict(lookup.values),
+                complete=True,
+                mixed={},
+                unknown=(),
+                ordinary=ordinary,
+            )
+        )
+        self._active.setdefault(lookup.leaf_id, {}).setdefault(canonical_id, 0)
+
+    def _name_for(
+        self, session: Session, lookup: Lookup
+    ) -> tuple[str | None, int | None, list[int]]:
+        """Resolve the name of a new canonical.
+
+        Returns the first candidate name that no canonical of the leaf has, or an unmerged
+        canonical with that name and no active product to reuse; when every name is taken,
+        `(None, None, <the ids that took them>)`.
+        """
+        clash: list[int] = []
+        for name in _candidate_names(lookup):
+            rows = session.execute(
+                text(
+                    "select cp.id, cp.merged_into, "
+                    "exists (select 1 from chain_product product "
+                    "where product.canonical_id = cp.id and product.is_active) as has_active "
+                    "from canonical_product cp "
+                    "where cp.category_id = :leaf and cp.name = :name and cp.variant_key = '' "
+                    "order by cp.id"
+                ),
+                {"leaf": lookup.leaf_id, "name": name},
+            ).all()
+            if not rows:
+                return name, None, clash
+            # A canonical this run created or already holds a signature for has an identity even
+            # when no active product counts yet (a flyer item has no product): never reuse it.
+            known = {
+                signature.canonical_id for signature in self._signatures.get(lookup.leaf_id, ())
+            }
+            reusable = [
+                row.id
+                for row in rows
+                if row.merged_into is None
+                and not row.has_active
+                and row.id not in self._created
+                and row.id not in known
+            ]
+            if reusable:
+                return name, int(reusable[0]), clash
+            clash.extend(int(row.id) for row in rows)
+        return None, None, sorted(set(clash))
+
+    def _reuse(self, session: Session, lookup: Lookup, canonical_id: int) -> None:
+        """Take an empty canonical of that name: it takes the item's values."""
+        if canonical_id not in self.index.cards:
+            row = session.execute(
+                text("select name, category_id, base_unit from canonical_product where id = :id"),
+                {"id": canonical_id},
+            ).one()
+            self.index.add(Card(canonical_id, row.name, row.category_id, row.base_unit))
+        self._remember(lookup, canonical_id)
+
+    def _store_values(self, session: Session, item: EntryItem, lookup: Lookup) -> None:
+        """One row per applicable characteristic; an existing row is never overwritten."""
+        family_id = self._family_id(session, lookup.leaf_id)
+        if family_id is None:
+            return
+        rows = []
+        for key, reading in lookup.readings.items():
+            info = self._characteristic_info(session, family_id).get(key)
+            if info is None:
+                continue
+            characteristic_id, schema_version = info
+            rows.append(
+                {
+                    "product_id": item.product_id,
+                    "characteristic_id": characteristic_id,
+                    "value_key": reading.value if reading.status == "value" else None,
+                    "status": reading.status,
+                    "source": reading.source,
+                    "models": [self.model],
+                    "schema_version": schema_version,
+                    "entry_run_id": self.summary.run_id,
+                }
+            )
+        if rows:
+            session.execute(_STORE_PRODUCT_CHARACTERISTIC, rows)
+
+    def _family_id(self, session: Session, leaf_id: int) -> int | None:
+        """The leaf's level-2 family, looked up once per leaf for the whole run."""
+        if leaf_id not in self._family_ids:
+            self._family_ids[leaf_id] = family_category_id(session, leaf_id)
+        return self._family_ids[leaf_id]
+
+    def _characteristic_info(self, session: Session, family_id: int) -> dict[str, tuple[int, int]]:
+        if family_id not in self._characteristics:
+            self._characteristics[family_id] = {
+                row.key: (int(row.id), int(row.schema_version))
+                for row in session.execute(
+                    text(
+                        "select id, key, schema_version from characteristic "
+                        "where family_category_id = :family"
+                    ),
+                    {"family": family_id},
+                )
+            }
+        return self._characteristics[family_id]
 
     def _create(self, session: Session, item: EntryItem, answer: Answer) -> tuple[int, bool]:
         """A new canonical, or the one of that leaf and name that holds no product yet (the
@@ -1047,14 +1813,16 @@ def run_entry(
     with sessions() as session:
         index = load_index(session)
         items = load_products(session, chain=chain, limit=limit)
-    agent = EntryAgent(
-        client,
-        index,
-        model=model,
-        escalation_model=escalation_model,
-        effort=effort,
-        workers=workers,
-    )
+        agent = EntryAgent(
+            client,
+            index,
+            model=model,
+            escalation_model=escalation_model,
+            effort=effort,
+            workers=workers,
+        )
+        # The schema decides which items are placed by lookup; read it once for the whole run.
+        agent.load_schema(session)
     for start in range(0, len(items), max(1, chunk)):
         placements = agent.decide_all(items[start : start + max(1, chunk)])
         with sessions() as session:
@@ -1095,6 +1863,12 @@ def undo_entry(session: Session, run_id: uuid.UUID) -> dict[str, int]:
             ),
             {"ids": products},
         )
+    # Only the rows this run inserted go: a value that was already there (another reader's or a
+    # person's) stays, whatever its source.
+    session.execute(
+        text("delete from product_characteristic where entry_run_id = :run and source <> 'author'"),
+        {"run": run_id},
+    )
     for ref in {row.flyer_ref.rsplit(":", 1)[0] for row in rows if row.flyer_ref}:
         flyer_id, page, position = (int(part) for part in ref.split(":"))
         session.execute(

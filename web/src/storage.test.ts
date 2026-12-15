@@ -83,6 +83,9 @@ function cartLine(overrides: Partial<CartLine> = {}): CartLine {
     accept: "exact",
     locked: false,
     exact_only: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }
@@ -325,8 +328,22 @@ describe("cart storage", () => {
 
     const loaded = loadCart(storage);
 
-    expect(loaded[0]).toMatchObject({ accept: "exact", locked: false, exact_only: false });
-    expect(loaded[1]).toMatchObject({ accept: "equivalent", locked: false, exact_only: false });
+    expect(loaded[0]).toMatchObject({
+      accept: "exact",
+      locked: false,
+      exact_only: false,
+      family: null,
+      nav: null,
+      values: [],
+    });
+    expect(loaded[1]).toMatchObject({
+      accept: "equivalent",
+      locked: false,
+      exact_only: false,
+      family: null,
+      nav: null,
+      values: [],
+    });
   });
 
   it("ignores cart lines that do not match the stored shape", () => {

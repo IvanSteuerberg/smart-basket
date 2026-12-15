@@ -14,7 +14,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import Any, Literal
 
 from sqlalchemy import bindparam, text
@@ -22,6 +22,15 @@ from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
 from smart_basket.ingestion.sizes import sold_by_the_kilo
+from smart_basket.navigation.sections import (
+    NavCatalog,
+    Rule,
+    UnknownNavSection,
+    default_sections_path,
+    load_sections,
+    matches,
+    parse_view_values,
+)
 from smart_basket.optimizer.models import (
     UNIT_TO_BASE,
     BaseUnit,
@@ -64,6 +73,11 @@ class Item:
     product_id: int | None = None
     accept: Accept = "equivalent"
     variants: tuple[str, ...] | None = None
+    #: Navigation view (decision 0035): a level-2 family, one of its sections and
+    #: `characteristic:value` pairs, any value within a characteristic and all across.
+    family: str | None = None
+    nav: str | None = None
+    values: tuple[str, ...] | None = None
     quantity: Decimal = Decimal(1)
     unit: Unit = Unit.UD
     brand: str | None = None
@@ -83,6 +97,9 @@ class CategoryInfo:
     #: Categories a vague node offers as refinements ("leche" -> leche de vaca, de cabra...): a
     #: general line on it accepts their products too, since a vague leaf holds none itself.
     option_ids: tuple[int, ...] = ()
+    #: Names of the categories above it, from the family down («Fiambres y embutidos»): a line
+    #: written at that level («Embutido») and refined to this leaf repeats their words.
+    ancestor_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +147,11 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "select c.key, c.id, c.parent_id, c.name, c.default_quantity, c.base_unit, "
             "c.is_vague, c.exact_only, "
             "array(select o.id from category o where o.key = any(c.options) order by o.id) "
-            "  as option_ids "
+            "  as option_ids, "
+            "array(select a.name from category_closure cl join category a "
+            "      on a.id = cl.ancestor_id "
+            "      where cl.descendant_id = c.id and a.id <> c.id and a.level >= 2 "
+            "      order by a.level) as ancestor_names "
             "from category c where c.key in :keys"
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
@@ -148,6 +169,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         is_vague=row["is_vague"],
         exact_only=row["exact_only"],
         option_ids=tuple(row.get("option_ids") or ()),
+        ancestor_names=tuple(row.get("ancestor_names") or ()),
     )
 
 
@@ -218,6 +240,18 @@ def build_catalog(
         else fetch_catalog_rows(session, items, categories, zone_ids, headers=headers)
     )
     index = _RowIndex(rows)
+    forms = load_value_forms(
+        session,
+        (value_id for row in rows for value_id in (row.get("unusual") or ())),
+    )
+    synonyms = load_value_synonyms(
+        session,
+        (
+            categories[item.category_key].category_id
+            for item in items
+            if item.category_key in categories
+        ),
+    )
     return tuple(
         _entry(
             position,
@@ -226,6 +260,8 @@ def build_catalog(
             index,
             brands,
             headers,
+            forms,
+            synonyms,
         )
         for position, item in enumerate(items)
     )
@@ -257,6 +293,61 @@ def load_product_headers(
     if len(headers) != len(ids):
         raise UnknownProduct
     return headers
+
+
+def load_value_forms(
+    session: Session, value_ids: Iterable[int]
+) -> dict[int, tuple[tuple[str, ...], ...]]:
+    """The word forms of the characteristic values, in one query for the whole catalog.
+
+    The forms are what tells a line that names a value itself («para cocinar»), so a generic
+    line can match them against its text; they are split into words here, once per value, as the
+    general variants of the seed are.
+    """
+    ids = sorted(set(value_ids))
+    if not ids:
+        return {}
+    rows = session.execute(
+        text("select id, forms from characteristic_value where id = any(:ids)"),
+        {"ids": ids},
+    ).mappings()
+    return {row["id"]: tuple(words(form) for form in row["forms"] or ()) for row in rows}
+
+
+def load_value_synonyms(
+    session: Session, category_ids: Iterable[int]
+) -> dict[int, tuple[tuple[tuple[str, ...], ...], ...]]:
+    """The word forms of every characteristic value of each category, value by value.
+
+    The forms of one value name the same thing in other words («trozos», «taquitos»), so a line
+    word that is one of them also finds the products named with another. Only values with more
+    than one form say anything here.
+    """
+    ids = sorted(set(category_ids))
+    if not ids:
+        return {}
+    rows = session.execute(
+        text(
+            """
+            select c.id as category_id, v.forms
+            from category c
+            join category_closure cl on cl.descendant_id = c.id
+            join characteristic ch on ch.family_category_id = cl.ancestor_id
+            join characteristic_value v on v.characteristic_id = ch.id
+            where c.id = any(:ids)
+              and (cardinality(ch.leaf_keys) = 0 or c.key = any(ch.leaf_keys))
+              and cardinality(v.forms) > 1
+            order by c.id, ch.position, v.id
+            """
+        ),
+        {"ids": ids},
+    ).mappings()
+    synonyms: dict[int, list[tuple[tuple[str, ...], ...]]] = {}
+    for row in rows:
+        synonyms.setdefault(row["category_id"], []).append(
+            tuple(words(form) for form in row["forms"])
+        )
+    return {category_id: tuple(values) for category_id, values in synonyms.items()}
 
 
 def fetch_catalog_rows(
@@ -307,12 +398,64 @@ def _entry(
     rows: _RowIndex,
     brands: Brands,
     headers: Mapping[int, Mapping[str, Any]],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    synonyms: Mapping[int, tuple[tuple[tuple[str, ...], ...], ...]],
 ) -> CatalogEntry:
     if item.product_id is not None:
         return _concrete_entry(index, item, rows, brands, headers[item.product_id])
     if category is None:
         return CatalogEntry(index, item.text, None, {}, {}, {}, {}, {}, item.accept == "exact")
-    return _generic_entry(index, item, category, rows, brands)
+    return _generic_entry(
+        index, item, category, rows, brands, forms, synonyms.get(category.category_id, ())
+    )
+
+
+@cache
+def navigation_sections() -> NavCatalog:
+    """The packaged navigation sections, read from the seed once per process."""
+    return load_sections(default_sections_path())
+
+
+def _view_canonical_ids(
+    rows: Sequence[Mapping[str, Any]],
+    item: Item,
+    sections: NavCatalog | None = None,
+) -> set[int]:
+    """The canonicals of a navigation view: its section rule and its values, over the facets.
+
+    `sections` is the navigation catalog; callers without one load the packaged file only when
+    the line names a section. A family or section the catalog does not have raises
+    `UnknownNavSection`.
+    """
+    rule: Rule | None = None
+    if item.nav is not None:
+        family_nav = sections.families.get(item.family or "") if sections is not None else None
+        if family_nav is None:
+            raise UnknownNavSection(f"unknown navigation family {item.family!r}")
+        section = next((found for found in family_nav.sections if found.key == item.nav), None)
+        if section is None:
+            raise UnknownNavSection(
+                f"unknown navigation section {item.nav!r} of family {item.family!r}"
+            )
+        rule = section.rule
+    wanted = parse_view_values(item.values or ())
+    chosen: set[int] = set()
+    for row in rows:
+        facets = row.get("canonical_facets") or {}
+        if rule is not None and not matches(
+            rule,
+            leaf=row.get("canonical_leaf") or "",
+            name=row.get("canonical_name") or "",
+            facets=facets,
+        ):
+            continue
+        if wanted and not all(
+            not names.isdisjoint(facets.get(characteristic) or ())
+            for characteristic, names in wanted.items()
+        ):
+            continue
+        chosen.add(row["canonical_id"])
+    return chosen
 
 
 def _generic_entry(
@@ -321,6 +464,8 @@ def _generic_entry(
     category: CategoryInfo,
     rows: _RowIndex,
     brands: Brands,
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> CatalogEntry:
     # Products without a canonical product are never candidates of a generic line.
     item_rows = list(rows.by_ancestor.get(category.category_id, ()))
@@ -338,43 +483,79 @@ def _generic_entry(
         # a brand sold only in flavours ("bombones lindor") would lose to other brands' plain ones.
         brand_terms = brands.terms(item.brand)
         item_rows = [row for row in item_rows if matches_brand(row["name"], brand_terms)]
-    requested = _requested_variants(item)
-    terms = _term_by_key()
-    canonical_keys = frozenset(key for key in requested if terms[key].canonical)
-    groups: dict[int, frozenset[str]] = {}
-    for row in item_rows:
-        groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
-    if canonical_keys:
-        chosen_ids = {
-            canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
-        }
-        if not chosen_ids:
-            chosen_ids = {
-                canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
-            }
-    elif item.accept == "any":
-        # A general product line ("yogur") accepts every canonical of the category, flavours
-        # and presentations included; explicit variants still narrow it above.
-        chosen_ids = set(groups)
+    if item.family is not None:
+        # A navigation view already names the canonicals: no variants, no ordinary shelf and
+        # no words from the text, which is only a readable label here.
+        sections = navigation_sections() if item.nav is not None else None
+        chosen_ids = _view_canonical_ids(item_rows, item, sections)
+        item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
     else:
-        # Without a requested variant, the plain canonicals are the ordinary products: one
-        # with no variant at all, or only variants that do not really change it.
-        chosen_ids = {
-            canonical_id
-            for canonical_id, keys in groups.items()
-            if all(_is_plain(key) for key in keys)
-        }
-        if not _ordinary_shelf(item_rows, chosen_ids):
+        requested = _requested_variants(item)
+        terms = _term_by_key()
+        canonical_keys = frozenset(key for key in requested if terms[key].canonical)
+        groups: dict[int, frozenset[str]] = {}
+        ordinary: dict[int, bool | None] = {}
+        unusual: dict[int, frozenset[int] | None] = {}
+        for row in item_rows:
+            groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
+            ordinary.setdefault(row["canonical_id"], row["ordinary"])
+            unusual.setdefault(
+                row["canonical_id"],
+                None if row.get("unusual") is None else frozenset(row["unusual"]),
+            )
+        # A value the category's own name says («chorizo» on the chorizo shelf) is what every
+        # product there is, not something a line asks for: it is left out before choosing.
+        unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
+        # The line may name a value that is not ordinary itself («nata para cocinar»): such a
+        # line wants the canonicals whose non-ordinary values are the ones it named, not the
+        # ordinary ones.
+        named = _named_values(item.text, unusual, forms)
+        if canonical_keys:
+            chosen_ids = {
+                canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
+            }
+            if not chosen_ids:
+                chosen_ids = {
+                    canonical_id for canonical_id, keys in groups.items() if canonical_keys <= keys
+                }
+            if not chosen_ids and named:
+                # A regrouped canonical carries a `regroup:N:i` variant key that no line variant
+                # equals, so its non-ordinary values are the only way the line can ask for it.
+                chosen_ids = _named_choice(unusual, named)
+        elif item.accept == "any":
+            # A general product line ("yogur") accepts every canonical of the category, flavours
+            # and presentations included; explicit variants still narrow it above.
             chosen_ids = set(groups)
-        item_rows = _without_other_equivalences(
-            [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+        else:
+            # A line naming a non-ordinary value takes the canonicals whose non-ordinary values
+            # are exactly the ones it named, and skips the ordinary shelf: it asked for that
+            # value, not for the plain article, and its products are not the minority to leave
+            # out.
+            chosen_ids = _named_choice(unusual, named) if named else set()
+            if not chosen_ids:
+                # Without a requested variant, the plain canonicals are the ordinary products:
+                # one with no variant at all, or only variants that do not really change it. The
+                # written criterion is now the characteristics of the family
+                # (`canonical.ordinary`); the variant key only decides while the family has no
+                # schema, since a regroup key names nothing.
+                chosen_ids = {
+                    canonical_id
+                    for canonical_id, keys in groups.items()
+                    if _plain_canonical(keys, ordinary[canonical_id])
+                }
+                if not _ordinary_shelf(item_rows, chosen_ids):
+                    chosen_ids = set(groups)
+                item_rows = _without_other_equivalences(
+                    [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+                )
+        item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
+        # Variants that do not change the canonical still filter products by name.
+        name_variants = [key for key in requested if not terms[key].canonical]
+        item_rows = _with_variant_names(item_rows, name_variants)
+        # Words beyond the category (and the variants) narrow the canonicals the same way.
+        item_rows = _with_line_words(
+            item_rows, _content_words(item, category, brands), brands, synonyms
         )
-    item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
-    # Variants that do not change the canonical still filter products by name.
-    name_variants = [key for key in requested if not terms[key].canonical]
-    item_rows = _with_variant_names(item_rows, name_variants)
-    # Words beyond the category (and the variants) narrow the canonicals the same way.
-    item_rows = _with_line_words(item_rows, _content_words(item, category, brands), brands)
     canonical_id = -(index + 1)
     chosen = _candidates(item_rows, item, brands, None, canonical_id)
     measure = _line_measure(item, category.base_unit, chosen)
@@ -542,10 +723,13 @@ def _product_rows(
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
+                           canon.ordinary, canon.unusual, canon.facets as canonical_facets,
+                           canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from chain_product cp
                     left join canonical_product canon on canon.id = cp.canonical_id
+                    left join category canon_category on canon_category.id = canon.category_id
                     left join chain_category cc on cc.id = cp.chain_category_id
                     left join flyer_product fp on fp.chain_product_id = cp.id
                     join chain_product_zone cpz
@@ -583,8 +767,9 @@ def _product_rows(
                 )
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
-                       m.canonical_id, m.variant_key, m.canonical_name, m.zone_id, m.price,
-                       m.only_store_ids,
+                       m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
+                       m.canonical_facets, m.canonical_leaf,
+                       m.zone_id, m.price, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
@@ -783,7 +968,7 @@ def _content_words(
     name, the variant filter or the brand filter cannot narrow the products of the category.
     A word after «sin» is kept with it ("sin corteza"): alone it would also pick «con corteza».
     """
-    excluded = set(words(category.name))
+    excluded = set(_category_words(category, item.text))
     excluded.update(R.CONNECTORS)
     excluded.update(R.NUMBER_WORDS)
     excluded.update(R.FRACTION_WORDS)
@@ -814,6 +999,7 @@ def _with_line_words(
     rows: Sequence[Mapping[str, Any]],
     content_words: Sequence[tuple[str, ...]],
     brands: Brands,
+    synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> list[Mapping[str, Any]]:
     """Keep the products whose name contains a line word, when only some of them do.
 
@@ -821,7 +1007,9 @@ def _with_line_words(
     candidates to a word that is not on the shelf ("yogur grande"). The words of a product's
     brand are not on the shelf either: «Casa Grande de Xanceda» says nothing about the size.
     A line asking for a product without something ("sin corteza") that no product states
-    still leaves out the ones that state they have it ("con corteza").
+    still leaves out the ones that state they have it ("con corteza"). A line word that is a
+    form of a characteristic value also finds the products named with its other forms:
+    «trozos» finds «taquitos».
     """
     if not content_words:
         return list(rows)
@@ -836,7 +1024,8 @@ def _with_line_words(
 
     kept = list(rows)
     for form in content_words:
-        matching = [row for row in kept if _contains_form(description(row["name"]), form)]
+        alternatives = _with_synonyms(form, synonyms)
+        matching = [row for row in kept if _contains_any(description(row["name"]), alternatives)]
         if not matching and form[0] == _WITHOUT:
             opposite = (_WITH, *form[1:])
             matching = [
@@ -845,6 +1034,29 @@ def _with_line_words(
         if matching and len(matching) < len(kept):
             kept = matching
     return kept
+
+
+def _with_synonyms(
+    form: tuple[str, ...], synonyms: Sequence[tuple[tuple[str, ...], ...]]
+) -> tuple[tuple[str, ...], ...]:
+    """The form and the other forms of every value it is a form of, plural tolerated.
+
+    A form with «sin» stays alone: what a product lacks is not named by its synonyms.
+    """
+    if not form or form[0] == _WITHOUT:
+        return (form,)
+    found = [form]
+    for value_forms in synonyms:
+        if any(_same_form(other, form) for other in value_forms):
+            found.extend(other for other in value_forms if other not in found)
+    return tuple(found)
+
+
+def _same_form(first: tuple[str, ...], second: tuple[str, ...]) -> bool:
+    """Whether two forms are the same words, plural and gender tolerated."""
+    return len(first) == len(second) and all(
+        same_word(a, b) for a, b in zip(first, second, strict=True)
+    )
 
 
 #: Prefix of the token a unit split adds to a card's variant key ("formato:peso",
@@ -927,6 +1139,131 @@ def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> froz
     return frozenset(marks)
 
 
+def _category_words(category: CategoryInfo, text: str) -> tuple[str, ...]:
+    """The words of the category's name that a line repeats instead of asking for something.
+
+    A line that names none of its category's words was written for a category above it and
+    refined to this one («Embutido» to «Jamón cocido»): the words of the names above repeat
+    that category too. A line naming the category itself keeps them as its own: «Turrón de
+    chocolate» asks for chocolate, though its family is «Azúcar, chocolate y dulces».
+    """
+    own = words(category.name)
+    line_words = words(text)
+    if any(same_word(word, category_word) for word in line_words for category_word in own):
+        return tuple(own)
+    return tuple(own) + tuple(word for name in category.ancestor_names for word in words(name))
+
+
+def _named_values(
+    text: str,
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+) -> tuple[frozenset[int], ...]:
+    """The non-ordinary values the line itself names, as groups of alternatives.
+
+    A value is named when one of its forms appears as whole words of the line («cocinar» in «nata
+    d cocinar»), plurals included. A canonical with no known verdict has no values, and a value
+    with no forms names nothing. Values named by the same words of the line are alternatives:
+    «trozos» names a piece («trozo») and diced («tacos»), and either will do. Values named by
+    different words are all asked for: «nata ligera para cocinar» wants light and for cooking.
+    """
+    line_words = words(text)
+    covered: dict[int, frozenset[int]] = {}
+    for unusual in unusual_by_canonical.values():
+        for value_id in unusual or ():
+            if value_id not in covered:
+                covered[value_id] = _form_positions(line_words, forms.get(value_id, ()))
+    groups: list[tuple[set[int], set[int]]] = []
+    for value_id, positions in sorted(covered.items()):
+        if not positions:
+            continue
+        values, spans = {value_id}, set(positions)
+        apart = []
+        for group_values, group_spans in groups:
+            if group_spans & spans:
+                values |= group_values
+                spans |= group_spans
+            else:
+                apart.append((group_values, group_spans))
+        groups = [*apart, (values, spans)]
+    return tuple(frozenset(values) for values, spans in sorted(groups, key=lambda g: min(g[1])))
+
+
+def _without_own_values(
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    category_words: Sequence[str],
+) -> dict[int, frozenset[int] | None]:
+    """Each canonical's non-ordinary values, less those the category's own name says.
+
+    A value with a form made only of the words of the category or of the categories above it
+    («chorizo» on the chorizo shelf, «chocolate» filling on the chocolate shelf) is what the
+    shelf sells, so a line repeating the category neither names it nor has to match it.
+    """
+
+    def own(form: tuple[str, ...]) -> bool:
+        return bool(form) and all(
+            any(same_word(word, category_word) for category_word in category_words) for word in form
+        )
+
+    own_ids = {
+        value_id
+        for unusual in unusual_by_canonical.values()
+        for value_id in unusual or ()
+        if any(own(form) for form in forms.get(value_id, ()))
+    }
+    return {
+        canonical_id: None if unusual is None else unusual - own_ids
+        for canonical_id, unusual in unusual_by_canonical.items()
+    }
+
+
+def _named_choice(
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    named: Sequence[frozenset[int]],
+) -> set[int]:
+    """The canonicals a line naming some non-ordinary values takes, or none.
+
+    They are the canonicals whose non-ordinary values are exactly named ones, one of each group
+    of alternatives: a line saying «nata para cocinar» wants «Nata para cocinar», not «Nata
+    ligera para cocinar», and «trozos de chorizo» takes a piece or diced. When no canonical is
+    exact, the ones carrying a value of every group are the closest the shelf has. A canonical
+    with no known verdict never counts.
+    """
+    if not named:
+        return set()
+    every = frozenset().union(*named)
+
+    def carries_each(unusual: frozenset[int]) -> bool:
+        return all(unusual & group for group in named)
+
+    exact = {
+        canonical_id
+        for canonical_id, unusual in unusual_by_canonical.items()
+        if unusual is not None and unusual <= every and carries_each(unusual)
+    }
+    if exact:
+        return exact
+    return {
+        canonical_id
+        for canonical_id, unusual in unusual_by_canonical.items()
+        if unusual is not None and carries_each(unusual)
+    }
+
+
+def _plain_canonical(keys: frozenset[str], ordinary: bool | None) -> bool:
+    """Whether a line that requests no variant accepts the canonical.
+
+    The characteristics of the canonical's family are the written criterion of what a bare line
+    takes, so a known verdict decides whatever the variant key says: a canonical keyed as plain
+    that is not ordinary is left out, and so is a `regroup:N:i` one that is. While a family has
+    no schema the verdict is unknown and the variant key decides, as it always did.
+    """
+    if ordinary is not None:
+        return ordinary
+    return all(_is_plain(key) for key in keys)
+
+
 def _is_plain(key: str) -> bool:
     """Whether a canonical variant key is accepted by a line that requests no variant.
 
@@ -975,6 +1312,18 @@ def variant_keys() -> frozenset[str]:
 def _contains_any(haystack: tuple[str, ...], forms: Iterable[tuple[str, ...]]) -> bool:
     """True when any form appears as whole words of `haystack`, plural tolerated."""
     return any(_contains_form(haystack, form) for form in forms)
+
+
+def _form_positions(haystack: tuple[str, ...], forms: Iterable[tuple[str, ...]]) -> frozenset[int]:
+    """The positions of the words of `haystack` that any of the forms covers, plural tolerated."""
+    covered: set[int] = set()
+    for form in forms:
+        if not form or len(form) > len(haystack):
+            continue
+        for start in range(len(haystack) - len(form) + 1):
+            if all(same_word(haystack[start + offset], word) for offset, word in enumerate(form)):
+                covered.update(range(start, start + len(form)))
+    return frozenset(covered)
 
 
 def _contains_form(haystack: tuple[str, ...], form: tuple[str, ...]) -> bool:

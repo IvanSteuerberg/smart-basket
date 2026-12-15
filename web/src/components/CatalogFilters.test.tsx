@@ -113,12 +113,37 @@ describe("CatalogFilterFields", () => {
   });
 
   it("hides the categories with nothing listed, except the one in force", () => {
-    const html = fields();
+    const html = fields({}, true, "lacteos");
     expect(html).toContain("Leche entera");
     expect(html).not.toContain("Leche de cabra");
-    expect(html).not.toContain("Hielo");
+    expect(fields({ sub: "leche_cabra" }, true, "lacteos")).toContain("Leche de cabra");
+    expect(fields({ sub: "hielo" }, true, "bebidas")).toContain("Todo en Hielo");
+    // Without a section chosen, only families are listed so the selector stays light, while an
+    // active leaf in the URL still appears.
+    const all = fields();
+    expect(all).toContain("Leches");
+    expect(all).not.toContain("Leche entera");
+    expect(all).not.toContain("Hielo");
     expect(fields({ sub: "leche_cabra" })).toContain("Leche de cabra");
-    expect(fields({ sub: "hielo" })).toContain("Todo en Hielo");
+  });
+
+  it("hides the sub-category selector on the family screen", () => {
+    const html = renderToStaticMarkup(
+      <CatalogFilterFields
+        idPrefix="t"
+        section="lacteos"
+        filters={filters()}
+        categories={categories}
+        chains={chains}
+        hasOrigin
+        showSubcategory={false}
+        onChange={() => undefined}
+      />,
+    );
+    expect(html).not.toContain("Subcategoría");
+    expect(html).not.toContain("Leches");
+    expect(html).toContain("Solo ofertas");
+    expect(html).toContain("Cerca de mí");
   });
 
   it("marks the selected chains with aria-pressed", () => {

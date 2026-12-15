@@ -3,7 +3,7 @@
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
 import type { InterpretOption, Unit } from "./api";
-import { MAX_QUANTITY, MIN_QUANTITY, type CartLine } from "./cart";
+import { MAX_QUANTITY, MIN_QUANTITY, sameValues, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
 
 export interface UnifiedLine {
@@ -34,6 +34,12 @@ export interface UnifiedLine {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** Family of the view the line was added from; null for every other line. */
+  family: string | null;
+  /** Open navigation section of that family; null shows all of them. */
+  nav: string | null;
+  /** Facet values in force, each "característica:valor". */
+  values: string[];
 }
 
 export type ListAction =
@@ -66,6 +72,16 @@ function pinned(line: Pick<UnifiedLine, "pinBrand" | "exactOnly">): boolean {
 function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
   if (a.unit !== b.unit) return false;
   if (a.productId !== null || b.productId !== null) return a.productId === b.productId;
+  // Two view lines are the same only when they name the same view; a view line and a canonical
+  // line of its family are not, even though both share the category.
+  if (a.family !== null || b.family !== null) {
+    return (
+      a.family === b.family &&
+      a.nav === b.nav &&
+      sameValues(a.values, b.values) &&
+      a.brand.trim() === b.brand.trim()
+    );
+  }
   // Text lines without a category are never merged: the user has not resolved them yet.
   return a.categoryKey !== null && a.categoryKey === b.categoryKey;
 }
@@ -118,7 +134,7 @@ function fromCartLine(line: CartLine): UnifiedLine {
     categoryKey: line.category_key,
     categoryName: line.category_name ?? line.name,
     productId: line.product_id,
-    brand: concrete ? (line.brand ?? "") : "",
+    brand: concrete || line.family !== null ? (line.brand ?? "") : "",
     packaging: line.packaging,
     imageUrl: line.image_url,
     quantity: String(line.quantity),
@@ -130,6 +146,9 @@ function fromCartLine(line: CartLine): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    family: line.family ?? null,
+    nav: line.nav ?? null,
+    values: line.values ?? [],
   };
 }
 
@@ -153,6 +172,9 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     generic: item.generic,
     genericKey: item.genericKey,
     usual: item.usual,
+    family: item.family ?? null,
+    nav: item.nav ?? null,
+    values: item.values ?? [],
   };
 }
 
@@ -187,6 +209,9 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       generic: line.generic,
       genericKey: line.genericKey,
       usual: line.usual,
+      family: line.family,
+      nav: line.nav,
+      values: line.values,
     };
   });
 }

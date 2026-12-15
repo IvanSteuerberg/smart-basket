@@ -28,6 +28,8 @@ from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
 from smart_basket.matching.attributes import classify_variant_tokens
+from smart_basket.matching.canonical_facets import refresh_canonical_facets
+from smart_basket.matching.canonical_ordinary import refresh_canonical_ordinary
 from smart_basket.matching.embeddings import (
     embed_missing_canonicals,
     embed_missing_products,
@@ -205,6 +207,10 @@ def daily_pipeline() -> None:
     except Exception:
         log.exception("catalog ingestion step failed; the watcher and the BI refresh still run")
     enter_products()
+    try:
+        refresh_catalog_views()
+    except Exception:
+        log.exception("catalog views refresh failed; other jobs keep running")
     refresh_flyers()
     watch_prices()
     refresh_bi()
@@ -311,6 +317,27 @@ def refresh_bi() -> None:
         log.info("refresh_bi: %s", report.facts)
     except Exception:
         log.exception("refresh_bi failed")
+
+
+def refresh_catalog_views() -> None:
+    """Write the catalog columns the recommender and the navigation read (decision 0031).
+
+    The ordinary verdict and the characteristic values of each canonical come from its active
+    products, so both are written after the entry step. Each goes in its own transaction and
+    its own guard: a failure in the values keeps the ordinary verdicts, and the other way round.
+    """
+    try:
+        with session_scope() as session:
+            ordinary = refresh_canonical_ordinary(session)
+        log.info("refresh_catalog_views: %s", ordinary.message())
+    except Exception:
+        log.exception("refresh_catalog_views: ordinary verdicts failed; the values still run")
+    try:
+        with session_scope() as session:
+            facets = refresh_canonical_facets(session)
+        log.info("refresh_catalog_views: %s", facets.message())
+    except Exception:
+        log.exception("refresh_catalog_views: characteristic values failed")
 
 
 def watch_prices() -> None:

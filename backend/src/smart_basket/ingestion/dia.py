@@ -9,6 +9,7 @@ are pure and are exercised with synthetic payloads (NFR-07); prices and quantiti
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Iterator, Mapping
@@ -261,8 +262,20 @@ class DiaAdapter:
                 return
             payload = _payload(body)
             if payload is None:
-                yield CrawlError(url=url, error="invalid JSON")
-                return
+                # Now and then Dia answers a listing with the category's web page instead of its
+                # data (12-12: 3 of about 300 listings); asking once more usually brings the data.
+                status, body = self._transport.fetch_json(url)
+                yield RawResponse(url, status, body)
+                payload = _payload(body) if status == 200 else None
+            if payload is None:
+                embedded = _embedded_listing(body)
+                if embedded is None:
+                    yield CrawlError(url=url, error="invalid JSON")
+                    return
+                # The web page carries the first products of the listing: they are read, and the
+                # run stays partial so that nothing missing from it is taken off sale.
+                yield CrawlError(url=url, error="listing read from the web page")
+                payload = embedded
             # Stop on raw rows, not parsed products: a page of out-of-stock items parses empty
             # but a later page can still carry the rest of the listing.
             raw_skus = _raw_skus(payload)
@@ -304,6 +317,25 @@ def _payload(body: bytes) -> Mapping[str, Any] | None:
     except TypeError, ValueError:
         return None
     return payload if isinstance(payload, Mapping) else None
+
+
+_PAGE_CONTEXT = re.compile(
+    rb'<script id="vike_pageContext" type="application/json">(.*?)</script>', re.DOTALL
+)
+
+
+def _embedded_listing(body: bytes) -> Mapping[str, Any] | None:
+    """The listing a category's web page embeds (`INITIAL_STATE.l2.plp_items`), as a payload."""
+    match = _PAGE_CONTEXT.search(body or b"")
+    if match is None:
+        return None
+    context = _payload(match.group(1))
+    state = context.get("INITIAL_STATE") if context else None
+    listing = state.get("l2") if isinstance(state, Mapping) else None
+    items = listing.get("plp_items") if isinstance(listing, Mapping) else None
+    if not isinstance(items, list) or not items:
+        return None
+    return {"plp_items": items}
 
 
 def _menu_entries_with_codes(payload: Mapping[str, Any]) -> list[_MenuEntry]:
@@ -527,7 +559,7 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
     sku = str(sku)
     name = str(name)
     base_quantity, base_unit, pack_count = parse_dia_size(name)
-    price, offers = dia_price_and_offers(raw, price)
+    price, regular_price, offers = dia_price_and_offers(raw, price)
     return ProductObservation(
         sku=sku,
         name=name,
@@ -540,27 +572,30 @@ def _parse_dia_product(raw: Mapping[str, Any], category_code: str) -> ProductObs
         price=price,
         price_per_unit=_price_per_unit(price, base_quantity, base_unit, pack_count),
         image_url=IMAGE_URL.format(sku=sku),
+        regular_price=regular_price,
         offers=offers,
     )
 
 
 def dia_price_and_offers(
     raw: Mapping[str, Any], price: Decimal
-) -> tuple[Decimal, tuple[OfferObservation, ...]]:
-    """The price everyone pays and the offers it leaves out (decision 0007, point 6).
+) -> tuple[Decimal, Decimal | None, tuple[OfferObservation, ...]]:
+    """The price everyone pays, its regular price when it is an offer, and the offers apart.
 
     With `is_club_price` the listed price is the Club Dia one and `strikethrough_price` the
-    price without the card. With `is_promo_price` the promotion is already in the price.
-    Without either flag a promotion is not in the price and needs several units: «2ª UD AL 50%
-    DTO.», «3X2», «2 UD A 3 EURO»; `only_club_dia` says whether it needs the card. Any other
-    text («3 EUR DTO COMPRANDO 12 EUR», a basket threshold) is left out rather than guessed.
+    price without the card. With `is_promo_price` the promotion is already in the price, and
+    the struck-through price above it is the regular one the shelf price came down from (the
+    store records it as the reference of an undated offer). Without either flag a promotion
+    is not in the price and needs several units: «2ª UD AL 50% DTO.», «3X2», «2 UD A 3 EURO»;
+    `only_club_dia` says whether it needs the card. Any other text («3 EUR DTO COMPRANDO 12
+    EUR», a basket threshold) is left out rather than guessed.
     """
     prices = raw.get("prices")
     if not isinstance(prices, Mapping):
-        return price, ()
+        return price, None, ()
+    struck = _decimal(prices.get("strikethrough_price"), PRICE_STEP)
     if prices.get("is_club_price") is True:
-        everyone = _decimal(prices.get("strikethrough_price"), PRICE_STEP)
-        if everyone is not None and everyone > price:
+        if struck is not None and struck > price:
             offer = OfferObservation(
                 kind="loyalty_price",
                 source="web",
@@ -568,10 +603,11 @@ def dia_price_and_offers(
                 requires_loyalty=True,
                 label=LOYALTY_PROGRAM,
             )
-            return everyone, (offer,)
-        return price, ()
+            return struck, None, (offer,)
+        return price, None, ()
     if prices.get("is_promo_price") is True:
-        return price, ()
+        regular = struck if struck is not None and struck > price else None
+        return price, regular, ()
     offers = []
     for promotion in raw.get("promotions") or []:
         if not isinstance(promotion, Mapping):
@@ -583,7 +619,7 @@ def dia_price_and_offers(
         )
         if offer is not None:
             offers.append(offer)
-    return price, tuple(offers)
+    return price, None, tuple(offers)
 
 
 def dia_multibuy_offer(text: str, price: Decimal, *, loyalty: bool) -> OfferObservation | None:

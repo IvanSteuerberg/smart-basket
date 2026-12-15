@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
+from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
 from smart_basket.optimizer import PriorityMode, Unit
 from smart_basket.recommender import NoCandidateStores, RecommendationQuery, recommend
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
@@ -41,6 +42,11 @@ class ItemRequest(BaseModel):
     accept: Literal["exact", "equivalent", "any"] = "equivalent"
     #: Variant keys of `variants_es.json`; when absent they are read from `text`.
     variants: list[str] | None = None
+    #: Navigation view of a level-2 family (decision 0035): the family, one of its sections
+    #: and `characteristic:value` pairs. The line takes the cheapest canonical of that view.
+    family: str | None = Field(default=None, min_length=1)
+    nav: str | None = Field(default=None, min_length=1)
+    values: list[str] | None = None
     quantity: Decimal = Field(gt=0)
     unit: Unit
     brand: str | None = None
@@ -60,6 +66,16 @@ class ItemRequest(BaseModel):
             unknown = sorted(set(self.variants) - variant_keys())
             if unknown:
                 raise ValueError(f"unknown variant key {unknown[0]!r}")
+        if (self.nav is not None or self.values is not None) and self.family is None:
+            raise ValueError("a navigation view needs a family")
+        if self.family is not None:
+            if self.category_key != self.family:
+                raise ValueError("a navigation view needs its family as the category key")
+            if self.product_id is not None:
+                raise ValueError("a navigation view cannot name a concrete product")
+            if self.accept not in ("equivalent", "any"):
+                raise ValueError("a navigation view only accepts equivalent products")
+            parse_view_values(self.values or ())
         return self
 
 
@@ -110,6 +126,9 @@ def create_recommendation(
                 product_id=item.product_id,
                 accept=item.accept,
                 variants=tuple(item.variants) if item.variants is not None else None,
+                family=item.family,
+                nav=item.nav,
+                values=(tuple(sorted(item.values)) if item.values is not None else None),
                 quantity=item.quantity,
                 unit=item.unit,
                 brand=item.brand,
@@ -156,4 +175,10 @@ def create_recommendation(
         logger.warning("basket calculation failed: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=BASKET_FAILED
+        ) from None
+    except UnknownNavSection as exc:
+        # A navigation view that names a family or a section the sections file does not have.
+        # Any other ValueError is a calculation bug and keeps its 500.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from None

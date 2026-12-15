@@ -66,6 +66,43 @@ export const exactOnlyLine = (text: string) =>
 export const CATALOG_BY_PRODUCT = "Por producto";
 export const CATALOG_BY_CHAIN = "Por supermercado";
 
+// Navigation by families and sections (decision 0035)
+export const FAMILIES_TITLE = "Familias";
+export const FAMILY_ALL_SECTIONS = "Todo";
+export const FAMILY_BRANDS = "Marcas";
+export const FAMILY_OTHER_FILTERS = "Más filtros";
+export const FAMILY_SEE_MORE = "Ver más";
+export const FAMILY_SEE_LESS = "Ver menos";
+export const FAMILY_SEE_MORE_VALUES = "Ver más valores de";
+export const FAMILY_SEE_LESS_VALUES = "Ver menos valores de";
+export const FAMILY_LOADING = "Cargando…";
+export const FAMILY_RETRY = "Reintentar";
+export const FAMILY_EMPTY = "No hay productos con estos filtros.";
+export const FAMILY_CLEAR_FILTERS = "Quitar filtros";
+export const FAMILY_ACTIVE_FILTERS = "Filtros activos";
+export const FAMILY_CLEAR_ALL = "Quitar todo";
+export const FAMILY_MORE = "Ver más";
+export const FAMILY_ADD_ANY = "Añadir cualquiera a la lista";
+export const FAMILY_ADDED = "Añadido ✓";
+/** Confirmation of the whole view added to the list, with the name of the line. */
+export const FAMILY_ADDED_NOTICE = (name: string) => `Añadido a la lista: ${name}`;
+/** On a phone, the button that opens the filter groups that do not fit. */
+export const FAMILY_MORE_FILTERS = (count: number) => `Más filtros (${count})`;
+export const FAMILY_LESS_FILTERS = "Menos filtros";
+/** «320 productos»: what the view on screen holds, shown next to the button. */
+export const FAMILY_VIEW_COUNT = (count: number) =>
+  `${new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(count)} ${
+    count === 1 ? "producto" : "productos"
+  }`;
+export const FAMILY_SEARCH = (family: string) => `Buscar en ${family}`;
+export const FAMILY_BREADCRUMB = "Catálogo";
+export const FAMILY_BREADCRUMB_LABEL = "Migas de pan";
+export const FAMILY_SECTIONS_LABEL = "Secciones de la familia";
+export const FAMILY_COUNT = (count: number) =>
+  `${new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format(count)} ${
+    count === 1 ? "producto" : "productos"
+  }`;
+
 export const CART_SAVE = "Guardar lista";
 export const CART_CALCULATE = "Calcular cesta";
 export const CART_TITLE = "Tu cesta";
@@ -129,6 +166,8 @@ export const LIST_ORIGIN_REQUIRED = "Indica desde dónde sales para calcular tu 
 export const LIST_DEGRADED =
   "Hemos interpretado la lista sin el modelo de lenguaje: revisa las líneas marcadas.";
 export const LIST_UNCLASSIFIED_LINE = "Falta elegir el producto antes de calcular.";
+/** Second line of a view line: the recommender picks the cheapest product per kilo. */
+export const LIST_VIEW_ANY = "Cualquiera (el más barato)";
 
 export const BRAND_ANY = "Cualquier marca";
 export const BRAND_ONLY_PRODUCT = "Solo este producto";

@@ -5,8 +5,9 @@ Contract fixed in Ola 0, used by the worker job (E3):
 `run_watcher_agent(session, *, policy=None, settings=None, chain_code=None, dry_run=False,
 limit=None, observations=None)` returns a dict with the keys `run_id` (UUID or None on dry run),
 `observations` (anomalies classified), `detected` (anomalies the sweep found), `written`,
-`refreshed`, `resolved`, `by_classification` (dict of classification to count), `steps`,
-`status`, `stopped_reason`, `policy_name`, `model_name` and `dry_run`.
+`refreshed`, `resolved`, `promo_ended` (rises explained by an ended web offer), `by_classification`
+(dict of classification to count), `steps`, `status`, `stopped_reason`, `policy_name`, `model_name`
+and `dry_run`.
 `policy=None` resolves the policy with `watcher_policy_from_settings(settings)`;
 `observations=None` collects them with `collect_watcher_observations`. When it collects, it
 sweeps the whole catalog, classifies the first `limit` observations and resolves every open
@@ -254,10 +255,11 @@ def run_watcher_agent(
     chosen_policy = policy if policy is not None else watcher_policy_from_settings(active_settings)
     effective_limit = limit if limit is not None else active_settings.watcher_max_observations
     collected_here = observations is None
+    stats: dict[str, int] = {}
     if observations is None:
         full = list(
             collect_watcher_observations(
-                session, active_settings, chain_code=chain_code, limit=None
+                session, active_settings, chain_code=chain_code, limit=None, stats=stats
             )
         )
         collected = full[: max(effective_limit, 0)]
@@ -287,6 +289,7 @@ def run_watcher_agent(
             written=0,
             refreshed=0,
             resolved=0,
+            promo_ended=stats.get("promo_ended", 0),
             policy_name=chosen_policy.name,
             dry_run=True,
         )
@@ -315,6 +318,7 @@ def run_watcher_agent(
         written=executors.tracker.written,
         refreshed=executors.tracker.refreshed,
         resolved=resolved,
+        promo_ended=stats.get("promo_ended", 0),
         policy_name=chosen_policy.name,
         dry_run=False,
     )
@@ -329,6 +333,7 @@ def _summary(
     written: int,
     refreshed: int,
     resolved: int,
+    promo_ended: int,
     policy_name: str,
     dry_run: bool,
 ) -> dict[str, Any]:
@@ -340,6 +345,7 @@ def _summary(
         "written": written,
         "refreshed": refreshed,
         "resolved": resolved,
+        "promo_ended": promo_ended,
         "by_classification": dict(
             Counter(record["classification"] for record in result.state.anomalies)
         ),

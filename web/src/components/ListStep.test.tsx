@@ -30,6 +30,9 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    family: null,
+    nav: null,
+    values: [],
     ...overrides,
   };
 }
@@ -123,6 +126,25 @@ describe("ListStep", () => {
     expect(html).not.toContain("Este producto");
     expect(html).not.toContain("Fijar este producto");
     expect(html).toContain("Cantidad de Leche entera Hacendado: 1 envase");
+  });
+
+  it("shows a view line by its view name, with the cheapest-per-kilo label", () => {
+    const view = line({
+      id: "view",
+      text: "Quesos · Curados · Curado",
+      categoryKey: "quesos",
+      categoryName: "Quesos",
+      productId: null,
+      brand: "",
+      pinBrand: false,
+      family: "quesos",
+      nav: "curados",
+      values: ["tipo:curado"],
+    });
+    const html = render({ lines: [view] });
+
+    expect(html).toContain("Quesos · Curados · Curado");
+    expect(html).toContain("Cualquiera (el más barato)");
   });
 
   it("offers a unit selector on generic lines", () => {

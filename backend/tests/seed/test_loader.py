@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from smart_basket.db.migrate import alembic_config
+from smart_basket.matching.characteristics import SchemaError, family_category_id
 from smart_basket.seed.loader import load_seed
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -325,3 +326,214 @@ def test_form_alias_keeps_a_category_outside_the_seed_in_the_lexicon(session, se
         text("select forms from category where key = 'agua_de_mar'")
     ).scalar_one()
     assert forms == ["agua de mar"]
+
+
+def _schema(*values: dict) -> dict:
+    return {
+        "version": 1,
+        "families": [
+            {
+                "family": "yogures",
+                "characteristics": [
+                    {"key": "flavour", "role": "separates", "values": list(values)}
+                ],
+            }
+        ],
+    }
+
+
+def _write_schema(data_dir: Path, data: dict) -> None:
+    (data_dir / "characteristics_es.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_characteristics_are_seeded_once_and_updated_on_reload(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    _write_schema(
+        data_dir,
+        _schema(
+            {"key": "natural", "forms": ["natural"], "ordinary": True},
+            {"key": "strawberry", "forms": ["fresa"]},
+        ),
+    )
+
+    first = load(session, data_dir)
+    assert first.characteristics is not None
+    assert first.characteristics.characteristics_inserted == 1
+    assert first.characteristics.characteristics_updated == 0
+    assert first.characteristics.values_inserted == 2
+    assert first.characteristics.values_updated == 0
+    assert count(session, "characteristic") == 1
+    assert count(session, "characteristic_value") == 2
+
+    second = load(session, data_dir)
+    assert second.characteristics is not None
+    assert second.characteristics.characteristics_inserted == 0
+    assert second.characteristics.characteristics_updated == 1
+    assert second.characteristics.values_inserted == 0
+    assert second.characteristics.values_updated == 2
+    assert count(session, "characteristic") == 1
+    assert count(session, "characteristic_value") == 2
+
+
+def test_removed_value_is_deleted_unless_a_product_holds_it(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    _write_schema(
+        data_dir,
+        _schema(
+            {"key": "natural", "forms": ["natural"], "ordinary": True},
+            {"key": "strawberry", "forms": ["fresa"]},
+            {"key": "banana", "forms": ["platano"]},
+        ),
+    )
+    load(session, data_dir)
+
+    kept_id = session.execute(
+        text("select id from characteristic_value where key = 'natural'")
+    ).scalar_one()
+    characteristic_id = session.execute(
+        text("select id from characteristic where key = 'flavour'")
+    ).scalar_one()
+    chain_id = session.execute(text("select id from chain where code = 'mercadona'")).scalar_one()
+    product_id = session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name) "
+            "values (:chain, 'char-1', 'Yogur natural') returning id"
+        ),
+        {"chain": chain_id},
+    ).scalar_one()
+    session.execute(
+        text(
+            "insert into product_characteristic "
+            "(chain_product_id, characteristic_id, value_key, status, source, schema_version) "
+            "values (:product, :characteristic, 'natural', 'value', 'author', 1)"
+        ),
+        {"product": product_id, "characteristic": characteristic_id},
+    )
+    # A product on a value the file no longer has keeps it: the seed never deletes stored values.
+    other_id = session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name) "
+            "values (:chain, 'char-2', 'Yogur de fresa') returning id"
+        ),
+        {"chain": chain_id},
+    ).scalar_one()
+    session.execute(
+        text(
+            "insert into product_characteristic "
+            "(chain_product_id, characteristic_id, value_key, status, source, schema_version) "
+            "values (:product, :characteristic, 'strawberry', 'value', 'author', 1)"
+        ),
+        {"product": other_id, "characteristic": characteristic_id},
+    )
+    session.commit()
+
+    _write_schema(
+        data_dir,
+        _schema({"key": "natural", "forms": ["natural"], "ordinary": True}),
+    )
+    report = load(session, data_dir)
+
+    assert report.characteristics is not None
+    assert report.characteristics.values_removed == 1
+    assert report.characteristics.values_kept == 1
+    remaining = set(session.execute(text("select key from characteristic_value")).scalars())
+    assert remaining == {"natural", "strawberry"}
+    kept_after = session.execute(
+        text("select id from characteristic_value where key = 'natural'")
+    ).scalar_one()
+    assert kept_after == kept_id
+    stored = session.execute(
+        text("select chain_product_id, value_key from product_characteristic order by value_key")
+    ).all()
+    assert stored == [(product_id, "natural"), (other_id, "strawberry")]
+    assert "1 kept (products hold them)" in str(report)
+
+
+def test_removed_characteristic_goes_with_its_values_and_other_families_stay(
+    session, seed_dir, tmp_path
+):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    schema = _schema({"key": "natural", "forms": ["natural"], "ordinary": True})
+    schema["families"][0]["characteristics"].append(
+        {"key": "diet", "role": "separates", "values": [{"key": "normal", "ordinary": True}]}
+    )
+    schema["families"].append(
+        {
+            "family": "agua",
+            "characteristics": [
+                {"key": "fat", "role": "separates", "values": [{"key": "whole", "ordinary": True}]}
+            ],
+        }
+    )
+    _write_schema(data_dir, schema)
+    load(session, data_dir)
+
+    schema["families"][0]["characteristics"].pop()
+    schema["families"].pop()
+    _write_schema(data_dir, schema)
+    report = load(session, data_dir)
+
+    assert report.characteristics is not None
+    assert report.characteristics.characteristics_removed == 1
+    keys = set(session.execute(text("select key from characteristic")).scalars())
+    assert keys == {"flavour", "fat"}
+    assert count(session, "characteristic_value") == 2
+
+
+def test_removed_characteristic_stays_while_a_product_holds_it(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    schema = _schema({"key": "natural", "forms": ["natural"], "ordinary": True})
+    schema["families"][0]["characteristics"].append(
+        {"key": "diet", "role": "separates", "values": [{"key": "normal", "ordinary": True}]}
+    )
+    _write_schema(data_dir, schema)
+    load(session, data_dir)
+    diet_id = session.execute(text("select id from characteristic where key = 'diet'")).scalar_one()
+    chain_id = session.execute(text("select id from chain where code = 'mercadona'")).scalar_one()
+    product_id = session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name) "
+            "values (:chain, 'char-3', 'Yogur natural') returning id"
+        ),
+        {"chain": chain_id},
+    ).scalar_one()
+    session.execute(
+        text(
+            "insert into product_characteristic "
+            "(chain_product_id, characteristic_id, value_key, status, source, schema_version) "
+            "values (:product, :characteristic, 'normal', 'value', 'rule', 1)"
+        ),
+        {"product": product_id, "characteristic": diet_id},
+    )
+    session.commit()
+
+    # An older file without `diet` must not take the product's value with it.
+    schema["families"][0]["characteristics"].pop()
+    _write_schema(data_dir, schema)
+    report = load(session, data_dir)
+
+    assert report.characteristics is not None
+    assert report.characteristics.characteristics_removed == 0
+    assert report.characteristics.characteristics_kept == 1
+    keys = set(session.execute(text("select key from characteristic")).scalars())
+    assert keys == {"flavour", "diet"}
+    assert count(session, "product_characteristic") == 1
+
+
+def test_unknown_family_key_raises_schema_error(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    _write_schema(
+        data_dir,
+        {"version": 1, "families": [{"family": "no_existe", "characteristics": []}]},
+    )
+    with pytest.raises(SchemaError, match="no_existe"):
+        load(session, data_dir)
+
+
+def test_family_category_id_of_a_leaf_is_its_level2_parent(session, seed_dir):
+    load(session, seed_dir)
+    ids = dict(session.execute(text("select key, id from category")).all())
+    assert family_category_id(session, ids["yogur_griego"]) == ids["yogures"]
+    assert family_category_id(session, ids["yogures"]) == ids["yogures"]
+    assert family_category_id(session, ids["lacteos_huevos"]) is None
+    assert family_category_id(session, -1) is None

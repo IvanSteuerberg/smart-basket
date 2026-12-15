@@ -350,6 +350,57 @@ def test_invalid_json_is_reported_as_a_crawl_error():
     assert result.errors[0].error == "invalid JSON"
 
 
+class FlakyDiaTransport(FakeDiaTransport):
+    """Answers some listings with a list of bodies, one per call, then the usual pages."""
+
+    def __init__(self, responses, flaky: dict[tuple[str, int], list[tuple[int, Any]]]) -> None:
+        super().__init__(responses)
+        self.flaky = flaky
+
+    def fetch_json(self, path_and_query: str) -> tuple[int, bytes]:
+        query = parse_qs(urlparse(path_and_query).query)
+        key = (query.get("navigation", [""])[0], int(query.get("page", ["1"])[0]))
+        if self.flaky.get(key):
+            self.calls.append(path_and_query)
+            status, payload = self.flaky[key].pop(0)
+            body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
+            return status, body
+        return super().fetch_json(path_and_query)
+
+
+def web_page(items: list[dict[str, Any]]) -> bytes:
+    context = {"INITIAL_STATE": {"l2": {"plp_items": items, "total_items": 0}}}
+    return (
+        b"<!DOCTYPE html><html><body><div>listado</div>"
+        b'<script id="vike_pageContext" type="application/json">'
+        + json.dumps(context).encode("utf-8")
+        + b"</script></body></html>"
+    )
+
+
+def test_a_web_page_instead_of_a_listing_is_asked_again():
+    agua = pages()[("L2_agua", 1)]
+    transport = FlakyDiaTransport(pages(), {("L2_agua", 1): [(200, web_page([])), agua]})
+
+    result = crawl(transport)
+
+    assert result.status == "succeeded"
+    assert result.errors == ()
+    assert sum("navigation=L2_agua&page=1" in call for call in transport.calls) == 2
+    assert {entry.sku for entry in result.products} == {"1", "2", "3", "4"}
+
+
+def test_a_listing_only_served_as_a_web_page_is_read_from_its_embedded_data():
+    page = web_page([product("1", "Agua 1,5 l", "0,65"), product("2", "Agua 33 cl", "0,25")])
+    transport = FlakyDiaTransport(pages(), {("L2_agua", 1): [(200, page), (200, page)]})
+
+    result = crawl(transport)
+
+    assert result.status == "partial"
+    assert [error.error for error in result.errors] == ["listing read from the web page"]
+    assert {entry.sku for entry in result.products} == {"1", "2", "3", "4"}
+
+
 def test_close_closes_the_injected_transport():
     transport = FakeDiaTransport(pages())
     adapter = DiaAdapter(transport=transport, delay_seconds=0.0)
