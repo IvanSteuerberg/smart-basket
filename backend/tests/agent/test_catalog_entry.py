@@ -29,6 +29,7 @@ from smart_basket.agent.catalog_entry import (
     Placement,
     check,
     decide,
+    fits,
     load_index,
     load_products,
     undo_entry,
@@ -553,3 +554,51 @@ def test_a_second_new_canonical_in_a_leaf_is_shown_the_run_s_first_whatever_its_
     assert agent.place(session, placements[1]) == made
     assert f"ficha {made} «Pizza trufada gourmet»" in client.prompts[-2][1]
     assert agent.summary.created == 1
+
+
+def test_fits_uses_secondary_measure_from_name_when_units_differ() -> None:
+    card = Card(
+        id=99,
+        name="Café en cápsulas sabor vainilla",
+        category_id=10,
+        unit="ud",
+        members=[member("Cápsulas vainilla 10 uds", "4.20", quantity="10", unit="ud")],
+    )
+    # Stored by net weight (52 g) while the canonical compares by capsule count (10 uds).
+    capsules = EntryItem(
+        chain="alcampo",
+        name="Café en cápsulas sabor vainilla 10 uds. 52 g.",
+        quantity=D("0.0520"),
+        unit="kg",
+        pack_count=1,
+        price=D("4.45"),
+        section="Café",
+        product_id=1,
+    )
+    assert fits(capsules, card) is None
+
+    # A product with no matching measure in its name is still stopped.
+    loose_kg = EntryItem(
+        chain="alcampo",
+        name="Café molido sabor vainilla 250 g.",
+        quantity=D("0.2500"),
+        unit="kg",
+        pack_count=1,
+        price=D("4.45"),
+        section="Café",
+        product_id=2,
+    )
+    assert fits(loose_kg, card) == "sold by kg, the canonical by ud"
+
+    # A far-off price per capsule is still stopped even through the secondary measure.
+    overpriced = EntryItem(
+        chain="alcampo",
+        name="Café en cápsulas sabor vainilla 10 uds. 52 g.",
+        quantity=D("0.0520"),
+        unit="kg",
+        pack_count=1,
+        price=D("40.00"),
+        section="Café",
+        product_id=3,
+    )
+    assert fits(overpriced, card) == "4.00 €/ud against the canonical's 0.42"

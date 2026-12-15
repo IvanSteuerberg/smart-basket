@@ -205,7 +205,7 @@ _FRACTIONS = {("1", "2"): "0,5", ("1", "4"): "0,25", ("3", "4"): "0,75"}
 # neither (`"pack 3 bolsas 360 g"`, `"pack 8 uds. 125 g"`) stays the package total.
 _PACK_CONTAINERS = (
     r"(?:latas?|botellas?|botellines|botell[ií]n|bot|minibriks?|briks?|sobres?|bolsas?"
-    r"|bolsitas?|barritas?|sticks?|tarrinas?|tarros?|botes?)"
+    r"|bolsitas?|barritas?|sticks?|tarrinas?|tarros?|botes?|cajas?)"
 )
 # Bars and tablets after a bare count are given with the weight of them all (`"4 barritas x
 # 56 g"` of chewing gum), so only `pack` in front makes their size per unit.
@@ -698,11 +698,11 @@ _PROMO_COUNT_NOUN = (
     rf"(?:{_PROMO_UNIT_WORDS}|{_PROMO_CONTAINERS}|dosis|pastillas|lavados|c[aá]psulas|rollos|"
     r"bolsitas|toallitas|pa[nñ]ales|compresas|salvaslips|protegeslips|bayetas|piezas|sobres)"
 )
-#: «330+70 ml», «93+35 g», «150 g + 20 g gratis»: both parts measured; without a first unit
-#: the «+» joins the numbers («45+ 50 ml» is an age and a size).
+#: «330+70 ml», «200 + 10 ml», «440 +10 ml», «150 g + 20 g gratis»: both parts measured;
+#: without a first unit, «45+ 50 ml» (no space before «+», space after) stays an age, not a gift.
 _PROMO_MEASURE = re.compile(
     rf"\b{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\b"
-    rf"|\b{_PROMO_NUM}\+{_PROMO_NUM}\s*{_PROMO_UNIT}\b"
+    rf"|\b{_PROMO_NUM}\s*\+\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\b"
 )
 #: «2 x 192 gr + 145 g»: the second part is added to the whole pack.
 _PROMO_TIMES_BEFORE = re.compile(r"\b(\d+)\s*x\s*$")
@@ -769,11 +769,21 @@ def promo_pack_size(
         if amount is not None and normalized is not None:
             whole = amount * (100 + int(percent)) / 100
             return (whole.quantize(SIZE_STEP, rounding=ROUND_HALF_UP), normalized, 1)
-    if match := _PROMO_MEASURE.search(text):
+    for match in _PROMO_MEASURE.finditer(text):
         groups = match.groups()
         if groups[0]:
             first, first_unit, second, second_unit = groups[0], groups[1], groups[2], groups[3]
         else:
+            plus = text.index("+", match.start())
+            if (
+                plus > 0
+                and text[plus - 1] != " "
+                and plus + 1 < len(text)
+                and text[plus + 1] == " "
+            ):
+                continue  # «45+ 50 ml»: an age or a grade, not extra content
+            if _PROMO_GRADE.search(text[: match.start()]):
+                continue
             first, second, second_unit = groups[4], groups[5], groups[6]
             first_unit = second_unit
         one, unit_one = _normalized_size(first, first_unit)

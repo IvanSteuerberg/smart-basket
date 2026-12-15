@@ -46,6 +46,7 @@ from sqlalchemy.orm import Session
 from smart_basket.agent.characteristic_audit import Signature, signatures
 from smart_basket.flyers.matcher import fold
 from smart_basket.flyers.twins import name_score, name_words
+from smart_basket.ingestion.sizes import product_measures
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import complete
 from smart_basket.matching.characteristic_rules import extract_by_rules
@@ -775,20 +776,33 @@ def ask(client: Any, model: str, prompt: str, *, effort: str) -> Answer:
 
 def fits(item: EntryItem, card: Card) -> str | None:
     """Why the item cannot be one of the canonical's products: another unit, or a price per
-    unit far from theirs."""
+    unit far from theirs.
+
+    A product whose name states both measures («10 uds. 52 g», «1000 ml 500 g», ADR 0029) is
+    compared in the canonical's unit before being rejected for a unit mismatch.
+    """
     units = {member.unit for member in card.members if member.unit}
-    if item.unit and units and item.unit not in units:
-        return f"sold by {item.unit}, the canonical by {'/'.join(sorted(units))}"
+    compare_unit = item.unit
     mine = item.unit_price
+    if item.unit and units and item.unit not in units:
+        measures = product_measures(item.quantity, item.unit, item.pack_count, item.name)
+        shared = next(
+            (u for u in sorted(units) if (total := measures.get(u)) is not None and total > 0),
+            None,
+        )
+        if shared is None:
+            return f"sold by {item.unit}, the canonical by {'/'.join(sorted(units))}"
+        compare_unit = shared
+        mine = item.price / measures[shared] if item.price is not None else None
     peers = [
         price
         for member in card.members
-        if member.unit == item.unit and (price := member.unit_price) is not None
+        if member.unit == compare_unit and (price := member.unit_price) is not None
     ]
     if mine is not None and peers:
         median = Decimal(statistics.median(peers))
         if median > 0 and not median / PRICE_SPREAD <= mine <= median * PRICE_SPREAD:
-            return f"{mine:.2f} €/{item.unit} against the canonical's {median:.2f}"
+            return f"{mine:.2f} €/{compare_unit} against the canonical's {median:.2f}"
     return None
 
 

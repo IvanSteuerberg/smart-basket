@@ -529,6 +529,8 @@ def test_read_size_keeps_the_packaging_size_whole_when_it_is_the_box_or_the_name
         ("Pila alcalina Marca LR6 4+2 gratis", (None, None, 1), (D(6), "ud", 1)),
         # Extra content adds up, also as a percentage and over a pack.
         ("Loción corporal Marca 330+70 ml gratis", (D("0.07"), "l", 1), (D("0.4"), "l", 1)),
+        ("Salsa mayonesa Marca frasco de 200 + 10 ml.", (D("0.01"), "l", 1), (D("0.21"), "l", 1)),
+        ("Mayonesa Marca frasco 440 +10 ml.", (D("0.01"), "l", 1), (D("0.45"), "l", 1)),
         ("Galletas Marca 150 g + 20 g gratis", (D("0.15"), "kg", 1), (D("0.17"), "kg", 1)),
         ("Patata lavada 5 kg + 1 kg", (D(1), "kg", 1), (D(6), "kg", 1)),
         ("Galletas Marca 600 g + 33% gratis", (D("0.6"), "kg", 1), (D("0.798"), "kg", 1)),
@@ -571,3 +573,7 @@ def test_a_name_without_a_gift_pack_keeps_its_size(
     name: str, size: tuple[D | None, str | None, int]
 ) -> None:
     assert promo_pack_size(name, size) is None
+
+
+def test_pack_of_boxes_keeps_per_unit_size_and_pack_count() -> None:
+    assert parse_size("Cereales surtidos Marca pack 8 cajas de 25 g.") == (D("0.0250"), "kg", 8)
