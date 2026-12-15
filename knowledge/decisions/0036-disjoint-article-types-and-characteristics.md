@@ -1,0 +1,90 @@
+---
+type: Architecture Decision
+title: "0036 Disjoint article types plus characteristics instead of the fine leaf tree"
+description: The category tree becomes Section → Family → mutually exclusive article type (300–600 in all), and every other axis the leaves crossed (presentation, ripening, milk, variety, decaf, ageing…) is a characteristic; text lines and navigation clicks produce the same query (type or family, values, brand, diet, quantity); each family is consolidated reversibly by a table «old leaf → type + implied values» (migration 0032) that writes on the products what the leaf's name said without overwriting what they state, and the sibling-leaf links of decision 0030 are retired. Contrasted in Señal de Tiempo 12; draft until the F1 pilot is approved.
+tags: [decision, catalog, taxonomy, characteristics, migration]
+status: draft
+generated:
+  by: claude-code/claude-opus-5-5
+  at: 2026-12-15T21:00:00+01:00
+sources:
+  - id: plan-i24
+    resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
+    title: Plan de la iteración 24
+  - id: adr0015
+    resource: /decisions/0015-seed-taxonomy.md
+    title: 0015 Seed taxonomy
+  - id: adr0030
+    resource: /decisions/0030-canonical-listed-under-sibling-leaves.md
+    title: 0030 A canonical listed under sibling leaves as well as its own
+  - id: adr0031
+    resource: /decisions/0031-canonical-characteristics.md
+    title: 0031 Canonicals defined by the characteristics of their family
+  - id: adr0035
+    resource: /decisions/0035-navigation-sections-over-characteristics.md
+    title: 0035 Catalog navigation by sections defined over characteristics
+  - id: st12
+    resource: ../../docs/memoria-prompts/entradas/diciembre.tex
+    title: Señal de Tiempo 12, tipos de artículo disjuntos en lugar del árbol de hojas
+  - id: st12-opus
+    resource: ../../docs/memoria-prompts/fuentes/2026-12-15-st12-opus.md
+    title: Señal 12, respuesta de Claude Opus con contexto del proyecto
+  - id: st12-gemini
+    resource: ../../docs/memoria-prompts/fuentes/2026-12-15-st12-gemini.md
+    title: Señal 12, respuesta de Gemini 4 Neon por agy, sin contexto
+  - id: migration-0032
+    resource: ../../backend/src/smart_basket/db/migrations/versions/0032_category_consolidation.py
+    title: Migration 0032, category consolidation
+  - id: consolidation-service
+    resource: ../../backend/src/smart_basket/agent/category_consolidation.py
+    title: Consolidation plan, apply and undo
+---
+# Context
+
+The category tree was born to match products and to resolve typed lists by leaf ([0015](/decisions/0015-seed-taxonomy.md)). Measured on 2026-12-15 it has 8,037 nodes and 7,965 leaves under 13 sections and 58 families, and three layers piled on it:
+
+* **Leaves that cross axes.** «Queso gouda», «Queso en lonchas» and «Queso de oveja» are siblings; so are «Café molido» and «Café descafeinado», «Vino tinto» and «Vino tinto crianza», and even «bagel» and «bagels». 4,686 leaves (58.8 %) hold no canonical, 1,133 hold one and only 1,101 hold more than five. The largest families have hundreds of leaves (`fiambres` 401, `platos_preparados` 373, `conservas` 330, `quesos` 238, `cafe_infusiones` 224).
+* **A patch for the crossing.** [0030](/decisions/0030-canonical-listed-under-sibling-leaves.md) lists a canonical under sibling leaves too; `canonical_category_link` holds 4,646 verdicts of models, 1,700 accepted.
+* **Characteristics on top.** [0031](/decisions/0031-canonical-characteristics.md) gave every family closed characteristics and every product its values, and [0035](/decisions/0035-navigation-sections-over-characteristics.md) moved the shopper to sections and filters. But 896 of the 900 characteristics and 644 of the 726 sections are still tied to lists of leaves, and the preprocessor, the recommender and the entry agent still resolve against a leaf.
+
+Both sources of Señal de Tiempo 12 found the target design standard: a product has one family in a PIM such as Akeneo (which fixes its attributes) and any number of navigation categories; a GS1 GPC brick holds each item once, with closed attribute values; Baymard calls a type or attribute turned into a category «over-categorization».
+
+# Decision
+
+* **Three levels, one type per product.** Section (13) → Family (58) → **article type**, mutually exclusive, 300–600 in all. A canonical belongs to exactly one type. Everything else a leaf said is a characteristic of the family, scoped to the types where it applies.
+* **Type or characteristic, in this order.** (1) A trait that combines freely with the other axes of the same noun is a characteristic: `queso` + `leche = oveja`, not «Queso de oveja». (2) Things that need different characteristic schemas are different types: `queso` and `preparado_fondue`. (3) Things never substituted on a shopping list, with a different legal name, are different types even when GPC groups them: `atun`, `mejillones`, `esparragos`. A type with fewer than five canonicals is reviewed, not forbidden.
+* **One query for text and navigation.** A typed line («queso de oveja en lonchas») and a click produce `(article type or family, characteristic values, brand, diet, quantity)`. Bare lines keep the rule of 0031: they accept the family's ordinary values.
+* **Reversible consolidation per family** (migration `0032`, `smart_basket.agent.category_consolidation`, `smart-basket-catalog-agent consolidate | undo-consolidation`). A family is moved by one reviewed table `{"family", "leaves": [{"old", "new", "implied"}]}`; an entry whose `new` is its `old` keeps that leaf as a type. The plan, read only, refuses a table that misses a category holding canonicals, names a type that is not a leaf of the family, or implies an unknown characteristic or value. Applying it:
+  * moves every canonical of an old leaf to its type; a retired canonical that would meet a twin's name and variant there takes `variant_key = consolidated:<id>`; **two live canonicals that would meet block the plan** and are merged first with the duplicate protocol of 0031, never by the move;
+  * writes the implied values on the products of the moved canonicals with `source = 'leaf_migration'` and `consolidation_id`, under a fixed precedence: a stated value is never overwritten; an `unknown` row or no row gets the implied value; another value or `not_applicable` is a conflict, reported (those against `not_applicable` first, as they usually mean a misplaced product) and not written;
+  * gives a canonical the values of the old leaves it was linked to (accepted links only) when they agree with its own leaf; a disagreement writes neither and is reported;
+  * removes the links into old leaves, and reports accepted links into a type that stays (a canonical under two types breaks disjointness);
+  * warns when two old leaves go to the same type with the same implied values, since whatever told them apart is lost unless they are synonyms;
+  * records every change and the row each value replaced, so `undo-consolidation` restores the family exactly. One consolidation is active per family (a revised table is applied after undoing the old one), and an undo is refused while a later merge, split or regroup works on the same canonicals: they are undone first, newest first.
+* **Hybrid mode while families migrate.** `category_consolidation_leaf` maps each old leaf to `(type, implied values)`. A reader that still resolves to old leaves (the preprocessor's lexicon, a section rule) translates through it, so a consolidated family works before that reader is rewritten; families not consolidated keep their leaves.
+* **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end.
+* **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. `canonical_category_link` is dropped (migration `0033`, F3) when no family needs it, and 0030 becomes `deprecated` with `superseded_by` this decision.
+
+# Deliveries and goals
+
+| | Work | Goal |
+|---|---|---|
+| F0 | Señal de Tiempo 12, this decision, migration `0032` and the consolidation service | ST12 with two sources; `0032` upgrade/downgrade tested; apply and undo of a synthetic family restore it exactly |
+| F1 | Pilot in `quesos`, `cafe_infusiones` and `conservas` (792 leaves) | About 45 disjoint types; 0 links left in the three families; the 116 rule lines of the battery and R1–R4 without regressions; entry agent and navigation tested |
+| F2 | The other 55 families in 4 batches (Ember proposes the tables, Savant refutes, the author reviews each) | ≤ 650 types; 0 empty leaves; blind audit purity ≥ 97 % and 0 false merges in the twins found |
+| F3 | Preprocessor, recommender, entry agent and sections on the single model; migration `0033` drops empty leaves and `canonical_category_link` | 0 references to the link table; `sections_es.json` without old leaves; backend, web, `ruff` and `tsc` green |
+| F4 | Final QA | Blind audit of 580 cases, p95 < 250 ms in navigation and filters, R1–R4 and the multi-axis battery without regressions, browser QA APROBADO on mobile and desktop |
+
+Characteristic coverage of the active products stays ≥ 99 % after every family: every distinction an old leaf made exists as a characteristic with values.
+
+# Consequences
+
+* A canonical's identity is its type plus its separating values everywhere: matching, merging, the entry agent, the recommender and navigation use one key.
+* Twins that lived in sibling leaves meet in one type and surface as plan errors or duplicate-guard candidates; the pilot measures how many.
+* Each family can be taken back with one command until F3; after F3 the old leaves are gone and the snapshot changes format.
+* Filters over several characteristics replace a filter by leaf; `canonical_product.facets` (0031) is the materialized column, and a GIN index is added if p95 needs it.
+
+# Revisit when
+
+* A family's table needs a type with fewer than five canonicals that no rule justifies, or a characteristic list grows past about ten per type: the line between type and characteristic is redrawn for that family.
+* The pilot shows the hybrid translation through `category_consolidation_leaf` is not enough for the preprocessor, and it has to be rewritten before F2.

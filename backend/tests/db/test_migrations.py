@@ -20,6 +20,9 @@ from smart_basket.db.migrate import alembic_config
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
+#: The newest revision; every downgrade test comes back to it.
+HEAD = "0032"
+
 
 @pytest.fixture(scope="module")
 def engine():
@@ -304,7 +307,7 @@ def test_category_seed_columns_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         columns = set(c.execute(text(columns_sql)).scalars())
         assert {"key", "base_unit", "default_quantity", "forms", "is_vague"} <= columns
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_category_seed_columns_downgrade_and_upgrade_with_rows(engine):
@@ -353,7 +356,7 @@ def test_brand_seed_columns_downgrade_and_upgrade(engine):
     assert row.match_name is True
     assert row.is_private_label is False
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_product_image_column_downgrade_and_upgrade(engine):
@@ -367,7 +370,7 @@ def test_product_image_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "image_url" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_category_options_column_downgrade_and_upgrade(engine):
@@ -379,7 +382,7 @@ def test_category_options_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "options" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_category_exact_only_column_downgrade_and_upgrade(engine):
@@ -391,7 +394,7 @@ def test_category_exact_only_column_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert "exact_only" in set(c.execute(text(columns_sql)).scalars())
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_agent_trace_tables_downgrade_and_upgrade(engine):
@@ -406,7 +409,7 @@ def test_agent_trace_tables_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == {"agent_run", "agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_bi_agent_views_downgrade_and_upgrade(engine):
@@ -429,7 +432,7 @@ def test_bi_agent_views_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(views_sql)).scalars()) == {"v_agent_run", "v_agent_step"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_catalog_agent_pgvector_downgrade_and_upgrade(engine):
@@ -633,7 +636,7 @@ def test_watcher_price_anomaly_downgrade_and_upgrade(engine):
         assert set(c.execute(text(table_sql)).scalars()) == {"price_anomaly"}
         assert set(c.execute(text(index_sql)).scalars()) == expected_indexes
         assert set(c.execute(text(views_sql)).scalars()) == expected_views
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_market_event_view_exposes_confirmed_events(engine):
@@ -831,7 +834,7 @@ def test_canonical_split_and_llm_usage_downgrade_and_upgrade(engine):
         assert scalar(c, columns_sql) == 2
         assert scalar(c, "select count(*) from canonical_split") == 0
         assert scalar(c, "select count(*) from llm_usage") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_embedding_model_backfill(engine):
@@ -1073,7 +1076,7 @@ def test_canonical_merge_tables_downgrade_and_upgrade(engine):
         assert set(c.execute(text(index_sql)).scalars()) == {"canonical_product_name_trgm_idx"}
         assert scalar(c, "select count(*) from pg_extension where extname = 'pg_trgm'") == 1
         assert scalar(c, "select count(*) from canonical_merge") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_canonical_regroup_tables_downgrade_and_upgrade(engine):
@@ -1173,7 +1176,7 @@ def test_canonical_regroup_tables_downgrade_and_upgrade(engine):
         assert set(c.execute(text(tables_sql)).scalars()) == expected_tables
         assert set(c.execute(text(index_sql)).scalars()) == {"canonical_regroup_move_product_idx"}
         assert scalar(c, "select count(*) from canonical_regroup") == 0
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_search_indexes_answer_the_folded_name_search_and_downgrade(engine):
@@ -1211,7 +1214,7 @@ def test_search_indexes_answer_the_folded_name_search_and_downgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(index_sql)).scalars()) == set(indexes.values())
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_stated_sizes_downgrade_restores_the_size_the_chain_states(engine):
@@ -1281,7 +1284,7 @@ def test_stated_sizes_downgrade_restores_the_size_the_chain_states(engine):
             c.execute(text(clean))
     with engine.connect() as c:
         assert len(c.execute(text(columns_sql)).all()) == 4
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_name_embedding_backfill(engine):
@@ -1333,7 +1336,7 @@ def test_name_embedding_backfill(engine):
             )
         }
         tags = scalar(c, "select preference_tags from chain_product where id = :id", id=product)
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
     assert rows[with_embedding].name_embedding == rows[with_embedding].embedding
     assert rows[with_embedding].name_embedding is not None
     assert rows[without_embedding].name_embedding is None
@@ -1405,7 +1408,7 @@ def test_downgrade_and_upgrade_again(engine):
         assert scalar(c, "select to_regnamespace('bi') is null")
     command.upgrade(cfg, "head")
     with engine.connect() as c:
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_canonical_category_link_downgrade_and_upgrade(engine):
@@ -1421,7 +1424,7 @@ def test_canonical_category_link_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert scalar(c, "select to_regclass('public.canonical_category_link') is not null")
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 @pytest.mark.parametrize(
@@ -1470,7 +1473,7 @@ def test_flyer_offers_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert scalar(c, "select to_regclass('public.flyer_offer') is not null")
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_characteristics_downgrade_and_upgrade(engine):
@@ -1493,7 +1496,7 @@ def test_characteristics_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(tables_sql)).scalars()) == expected
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_canonical_ordinary_downgrade_and_upgrade(engine):
@@ -1515,7 +1518,7 @@ def test_canonical_ordinary_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(columns_sql)).scalars()) == {"ordinary"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_canonical_unusual_downgrade_and_upgrade(engine):
@@ -1537,7 +1540,7 @@ def test_canonical_unusual_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(columns_sql)).scalars()) == {"unusual"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_characteristic_silent_and_entry_run_column_downgrade_and_upgrade(engine):
@@ -1566,7 +1569,7 @@ def test_characteristic_silent_and_entry_run_column_downgrade_and_upgrade(engine
     with engine.connect() as c:
         assert set(c.execute(text(silent_column_sql)).scalars()) == {"silent"}
         assert set(c.execute(text(entry_run_column_sql)).scalars()) == {"entry_run_id"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_recommendation_offer_link_downgrade_and_upgrade(engine):
@@ -1588,7 +1591,7 @@ def test_recommendation_offer_link_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert scalar(c, on_delete_sql) == "n"
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_offer_history_downgrade_and_upgrade(engine):
@@ -1606,7 +1609,7 @@ def test_offer_history_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         assert set(c.execute(text(column_sql)).scalars()) == {"announced_previous_price"}
         assert set(c.execute(text(index_sql)).scalars()) == {"promotion_price_window_lookup_idx"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
     command.downgrade(cfg, "0029")
     with engine.connect() as c:
@@ -1618,7 +1621,7 @@ def test_offer_history_downgrade_and_upgrade(engine):
     with engine.connect() as c:
         assert set(c.execute(text(column_sql)).scalars()) == {"announced_previous_price"}
         assert set(c.execute(text(index_sql)).scalars()) == {"promotion_price_window_lookup_idx"}
-        assert scalar(c, "select version_num from alembic_version") == "0031"
+        assert scalar(c, "select version_num from alembic_version") == HEAD
 
 
 def test_canonical_facets_downgrade_and_upgrade(engine):
@@ -1640,4 +1643,224 @@ def test_canonical_facets_downgrade_and_upgrade(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert set(c.execute(text(columns_sql)).scalars()) == {"facets"}
+        assert scalar(c, "select version_num from alembic_version") == HEAD
+
+
+CONSOLIDATION_TABLES = {
+    "category_consolidation",
+    "category_consolidation_leaf",
+    "category_consolidation_canonical",
+    "category_consolidation_value",
+    "category_consolidation_link",
+}
+
+
+def _consolidation_tables(c: Connection) -> set[str]:
+    return set(
+        c.execute(
+            text(
+                "select table_name from information_schema.tables "
+                "where table_schema = 'public' and table_name = any(:names)"
+            ),
+            {"names": sorted(CONSOLIDATION_TABLES)},
+        ).scalars()
+    )
+
+
+def _pc_columns(c: Connection) -> set[str]:
+    return set(
+        c.execute(
+            text(
+                "select column_name from information_schema.columns "
+                "where table_name = 'product_characteristic' and column_name = 'consolidation_id'"
+            )
+        ).scalars()
+    )
+
+
+def _source_check(c: Connection) -> str:
+    return scalar(
+        c,
+        "select pg_get_constraintdef(oid) from pg_constraint "
+        "where conname = 'product_characteristic_source_check'",
+    )
+
+
+def test_category_consolidation_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert _consolidation_tables(c) == CONSOLIDATION_TABLES
+        assert _pc_columns(c) == {"consolidation_id"}
+        assert "leaf_migration" in _source_check(c)
+
+    command.downgrade(cfg, "0031")
+    with engine.connect() as c:
+        assert _consolidation_tables(c) == set()
+        assert _pc_columns(c) == set()
+        assert "leaf_migration" not in _source_check(c)
         assert scalar(c, "select version_num from alembic_version") == "0031"
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert _consolidation_tables(c) == CONSOLIDATION_TABLES
+        assert scalar(c, "select version_num from alembic_version") == HEAD
+
+
+def _consolidation_world(conn: Connection) -> dict[str, int]:
+    ids = seed(conn)
+    ids["family"] = scalar(
+        conn,
+        "insert into category (key, name, level, parent_id) "
+        "values ('quesos_mig', 'Quesos', 2, :parent) returning id",
+        parent=ids["category"],
+    )
+    ids["leaf"] = scalar(
+        conn,
+        "insert into category (key, name, level, parent_id) "
+        "values ('queso_gouda_mig', 'Queso gouda', 3, :parent) returning id",
+        parent=ids["family"],
+    )
+    ids["type"] = scalar(
+        conn,
+        "insert into category (key, name, level, parent_id) "
+        "values ('queso_mig', 'Queso', 3, :parent) returning id",
+        parent=ids["family"],
+    )
+    ids["characteristic"] = scalar(
+        conn,
+        "insert into characteristic (family_category_id, key, name, role, schema_version) "
+        "values (:family, 'variedad', 'Variedad', 'separates', 1) returning id",
+        family=ids["family"],
+    )
+    conn.execute(
+        text(
+            "insert into characteristic_value (characteristic_id, key, name) "
+            "values (:c, 'gouda', 'Gouda')"
+        ),
+        {"c": ids["characteristic"]},
+    )
+    ids["consolidation"] = scalar(
+        conn,
+        "insert into category_consolidation (family_category_id, source, mapping) "
+        "values (:family, 'fixture', '{}'::jsonb) returning id",
+        family=ids["family"],
+    )
+    return ids
+
+
+def test_a_leaf_migration_value_records_its_consolidation(conn):
+    ids = _consolidation_world(conn)
+
+    conn.execute(
+        text(
+            "insert into product_characteristic (chain_product_id, characteristic_id, value_key, "
+            "  status, source, schema_version, consolidation_id) "
+            "values (:p, :c, 'gouda', 'value', 'leaf_migration', 1, :k)"
+        ),
+        {"p": ids["product"], "c": ids["characteristic"], "k": ids["consolidation"]},
+    )
+
+    assert (
+        scalar(
+            conn,
+            "select consolidation_id from product_characteristic where chain_product_id = :p",
+            p=ids["product"],
+        )
+        == ids["consolidation"]
+    )
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(
+            text(
+                "insert into product_characteristic (chain_product_id, characteristic_id, "
+                "  value_key, status, source, schema_version) "
+                "values (:p, :c, 'gouda', 'value', 'guess', 1)"
+            ),
+            {"p": ids["product"], "c": ids["characteristic"]},
+        )
+
+
+def test_a_family_has_at_most_one_active_consolidation(conn):
+    ids = _consolidation_world(conn)
+
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(
+            text(
+                "insert into category_consolidation (family_category_id, source, mapping) "
+                "values (:family, 'again', '{}'::jsonb)"
+            ),
+            {"family": ids["family"]},
+        )
+    conn.execute(
+        text("update category_consolidation set undone_at = now() where id = :id"),
+        {"id": ids["consolidation"]},
+    )
+    conn.execute(
+        text(
+            "insert into category_consolidation (family_category_id, source, mapping) "
+            "values (:family, 'again', '{}'::jsonb)"
+        ),
+        {"family": ids["family"]},
+    )
+
+
+def test_a_consolidated_leaf_goes_to_another_category(conn):
+    ids = _consolidation_world(conn)
+
+    conn.execute(
+        text(
+            "insert into category_consolidation_leaf "
+            "  (consolidation_id, old_category_id, new_category_id, implied_values) "
+            "values (:k, :old, :new, cast(:implied as jsonb))"
+        ),
+        {
+            "k": ids["consolidation"],
+            "old": ids["leaf"],
+            "new": ids["type"],
+            "implied": json.dumps({"variedad": "gouda"}),
+        },
+    )
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(
+            text(
+                "insert into category_consolidation_leaf "
+                "  (consolidation_id, old_category_id, new_category_id) "
+                "values (:k, :type, :type)"
+            ),
+            {"k": ids["consolidation"], "type": ids["type"]},
+        )
+
+
+def test_downgrade_refuses_while_a_consolidation_is_active(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+    with engine.begin() as c:
+        family = scalar(
+            c,
+            "insert into category (key, name, level) "
+            "values ('guard_family_mig', 'Guarda', 2) returning id",
+        )
+        consolidation = scalar(
+            c,
+            "insert into category_consolidation (family_category_id, source, mapping) "
+            "values (:family, 'guard', '{}'::jsonb) returning id",
+            family=family,
+        )
+    try:
+        with pytest.raises(DBAPIError, match="active category consolidations"):
+            command.downgrade(cfg, "0031")
+        with engine.connect() as c:
+            assert scalar(c, "select version_num from alembic_version") == HEAD
+            assert _consolidation_tables(c) == CONSOLIDATION_TABLES
+    finally:
+        with engine.begin() as c:
+            c.execute(
+                text("delete from category_consolidation where id = :id"), {"id": consolidation}
+            )
+            c.execute(text("delete from category where id = :id"), {"id": family})
+
+    command.downgrade(cfg, "0031")
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert scalar(c, "select version_num from alembic_version") == HEAD

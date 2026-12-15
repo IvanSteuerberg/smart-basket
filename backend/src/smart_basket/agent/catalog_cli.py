@@ -82,6 +82,12 @@ from smart_basket.agent.catalog_split import (
     undo_split_detail,
 )
 from smart_basket.agent.catalog_split_llm import run_segment_splits
+from smart_basket.agent.category_consolidation import (
+    apply_consolidation,
+    load_mapping,
+    plan_consolidation,
+    undo_consolidation,
+)
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.llm.answer_book import AnswerBook
@@ -380,6 +386,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     undo_regroup_target.add_argument("--run-id", default=None, help="UUID of the run to undo")
 
+    consolidate_parser = commands.add_parser(
+        "consolidate",
+        help="move a family's leaves into disjoint article types, reversibly (decision 0036)",
+    )
+    consolidate_parser.add_argument(
+        "--mapping",
+        type=Path,
+        required=True,
+        help='JSON table {"family", "leaves": [{"old", "new", "implied"}]}',
+    )
+    consolidate_parser.add_argument(
+        "--dry-run", action="store_true", help="plan without writing anything"
+    )
+    consolidate_parser.add_argument(
+        "--report", type=Path, default=None, help="write the plan with every conflict"
+    )
+    undo_consolidation_parser = commands.add_parser(
+        "undo-consolidation", help="put a consolidated family back (decision 0036)"
+    )
+    undo_consolidation_parser.add_argument(
+        "--consolidation-id", type=int, required=True, help="category_consolidation id"
+    )
+
     links_check = commands.add_parser(
         "links-check", help="count the leaf-link candidates without a verdict (decision 0030)"
     )
@@ -648,6 +677,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _regroup(args)
     elif args.command == "undo-regroup":
         return _undo_regroup(args)
+    elif args.command == "consolidate":
+        return _consolidate(args)
+    elif args.command == "undo-consolidation":
+        return _undo_consolidation(args)
     elif args.command == "entry":
         return _entry(args)
     elif args.command == "undo-entry":
@@ -1310,6 +1343,102 @@ def _undo_regroup(args: argparse.Namespace) -> int:
             raise SystemExit(str(error)) from error
     restored = sum(result.products_returned for result in results)
     print(f"products restored: {restored}")
+    return 0
+
+
+def _consolidate(args: argparse.Namespace) -> int:
+    """Plan a family's table «old leaf → type + implied values» and apply it, reversibly."""
+    settings = get_settings()
+    path = Path(args.mapping)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    source = f"{path.name}#sha256:{digest}"
+    try:
+        mapping = load_mapping(path)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    report_path = _merge_report_path(args.report, "consolidation", settings)
+    consolidation_id: int | None = None
+    run_id: UUID | None = None
+    with session_scope() as session:
+        plan = plan_consolidation(session, mapping)
+        if not plan.errors:
+            if not args.dry_run:
+                run_id = trace.create_run(
+                    session, agent_name="category_consolidation", policy_name="leaf_table"
+                )
+            try:
+                result = apply_consolidation(
+                    session, plan, source=source, run_id=run_id, dry_run=args.dry_run
+                )
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
+            consolidation_id = result.consolidation_id
+            if run_id is not None:
+                trace.update_run(
+                    session,
+                    run_id,
+                    status="completed",
+                    steps_count=len(plan.leaves),
+                    finished_at=datetime.now(UTC),
+                )
+    payload = {
+        "consolidation_id": consolidation_id,
+        "run_id": str(run_id) if run_id is not None else None,
+        "source": source,
+        "family": mapping.family,
+        "dry_run": args.dry_run,
+        "summary": plan.summary(),
+        "errors": list(plan.errors),
+        "conflicts": [
+            {
+                "product_id": conflict.product_id,
+                "canonical_id": conflict.canonical_id,
+                "characteristic": conflict.characteristic,
+                "implied": conflict.implied,
+                "via": conflict.via,
+                "existing": conflict.existing,
+            }
+            # «Not applicable» against an implied value first: it usually means a misplaced product.
+            for conflict in sorted(
+                plan.conflicts, key=lambda c: (c.existing != "not_applicable", c.product_id)
+            )
+        ],
+        "disagreements": [
+            {"canonical_id": canonical_id, "characteristic": key, "values": list(values)}
+            for canonical_id, key, values in plan.disagreements
+        ],
+        "cross_links": [
+            {"canonical_id": canonical_id, "leaf": leaf} for canonical_id, leaf in plan.cross_links
+        ],
+        "same_values": [list(leaves) for leaves in plan.same_values],
+    }
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    counts = ", ".join(f"{key}={value}" for key, value in plan.summary().items())
+    label = (
+        consolidation_id
+        if consolidation_id is not None
+        else ("not applied" if plan.errors else "(dry run)")
+    )
+    print(f"consolidation {label}: {counts}, errors={len(plan.errors)}")
+    print(f"report: {report_path}")
+    return 1 if plan.errors else 0
+
+
+def _undo_consolidation(args: argparse.Namespace) -> int:
+    """Put a consolidated family back as it was."""
+    with session_scope() as session:
+        try:
+            result = undo_consolidation(session, args.consolidation_id)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+    print(
+        f"consolidation {result.consolidation_id} undone: "
+        f"canonicals={result.canonicals_restored}, values={result.values_restored}, "
+        f"kept={result.values_kept}, links={result.links_restored}"
+    )
     return 0
 
 
