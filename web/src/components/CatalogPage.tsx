@@ -169,6 +169,7 @@ function CatalogListings({
       return;
     }
     const controller = new AbortController();
+    setFamilies([]);
     setFamiliesLoading(true);
     setFamiliesError(null);
     getFamilies(section, controller.signal)
@@ -377,13 +378,13 @@ function CatalogListings({
               </p>
             </div>
             <label className="flex items-center gap-2 text-[0.9375rem] text-[var(--ink-secondary)]">
-              <span>Ordenar por</span>
+              <span className="whitespace-nowrap">Ordenar por</span>
               <select
                 value={filters.sort}
                 onChange={(event) =>
                   updateFilters({ sort: event.target.value as Filters["sort"] })
                 }
-                className={`min-h-11 w-auto min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[0.9375rem] text-[var(--ink-primary)] ${FOCUS}`}
+                className={`h-11 w-auto min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-[0.9375rem] leading-normal text-[var(--ink-primary)] ${FOCUS}`}
               >
                 {CANONICAL_SORT_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>

@@ -150,47 +150,54 @@ def _family_rows_sql() -> str:
     """
     global _family_rows_sql_cache
     if _family_rows_sql_cache is None:
-        from smart_basket.api.products import _ACTIVE_PRICED_PRODUCT_FROM, _CHAIN_ZONE
+        from smart_basket.api.products import _CHAIN_ZONE, _PRICED_PRODUCT_FROM_TEMPLATE
 
         # One row per listable canonical of a family. It reads the same active, available and
-        # priced products the listing reads (`_ACTIVE_PRICED_PRODUCT_FROM`) and keeps only those
+        # priced products the listing reads (`_PRICED_PRODUCT_FROM_TEMPLATE`) and keeps only those
         # with a size, as its `listed_products` does, so the counts match its cards; it keeps the
         # names of those products to deduce the brands in Python. A canonical counts when its own
         # leaf is below the family or when it is linked to a leaf of the family (decision 0030),
-        # as the listing shows it under the family.
+        # as the listing shows it under the family. Materializing `family_canonicals` first lets
+        # the planner start from the family's canonicals via the index on `chain_product` instead
+        # of scanning the whole catalog.
+        priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
+            products="chain_product",
+            chain="join family_canonicals fc on fc.canonical_id = cp.canonical_id",
+        )
         _family_rows_sql_cache = (
             _CHAIN_ZONE
-            + """
+            + f""",
+family_canonicals as materialized (
+    select canon.id as canonical_id, ec.key as leaf, canon.name, canon.facets
+    from category_closure closure
+    join canonical_product canon on canon.category_id = closure.descendant_id
+    join category ec on ec.id = canon.category_id
+    where closure.ancestor_id = :family_id
+      and canon.merged_into is null
+    union
+    select canon.id, ec.key, canon.name, canon.facets
+    from category_closure closure
+    join canonical_category_link link
+        on link.category_id = closure.descendant_id and link.accepted
+    join canonical_product canon on canon.id = link.canonical_id
+    join category ec on ec.id = canon.category_id
+    where closure.ancestor_id = :family_id
+      and canon.merged_into is null
+)
 select
-    canon.id,
-    ec.key as leaf,
-    canon.name,
-    canon.facets,
+    fc.canonical_id as id,
+    fc.leaf,
+    fc.name,
+    fc.facets,
     count(*) as product_count,
     array_agg(cp.name) as product_names,
     (array_agg(cp.image_url order by pc.price, cp.id)
         filter (where cp.image_url is not null))[1] as image_url
-"""
-            + _ACTIVE_PRICED_PRODUCT_FROM
-            + """
-join canonical_product canon on canon.id = cp.canonical_id
-join category ec on ec.id = canon.category_id
+{priced_from}
 where cp.is_active
   and cp.base_quantity is not null
-  and canon.merged_into is null
-  and (
-      ec.id in (select descendant_id from category_closure where ancestor_id = :family_id)
-      or canon.id in (
-          select link.canonical_id
-          from canonical_category_link link
-          where link.accepted
-            and link.category_id in (
-                select descendant_id from category_closure where ancestor_id = :family_id
-            )
-      )
-  )
-group by canon.id, ec.key, canon.name, canon.facets
-order by canon.name, canon.id
+group by fc.canonical_id, fc.leaf, fc.name, fc.facets
+order by fc.name, fc.canonical_id
 """
         )
     return _family_rows_sql_cache
@@ -301,24 +308,23 @@ def _section_families_sql() -> str:
     global _section_families_sql_cache
     if _section_families_sql_cache is None:
         from smart_basket.api.products import (
-            _CHAIN_JOIN,
             _CHAIN_ZONE,
             _PRICED_PRODUCT_FROM_TEMPLATE,
         )
 
         priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
             products="chain_product",
-            chain=_CHAIN_JOIN + "\njoin family_canonicals fc on fc.canonical_id = cp.canonical_id",
+            chain="join family_canonicals fc on fc.canonical_id = cp.canonical_id",
         )
         _section_families_sql_cache = (
             _CHAIN_ZONE
             + f""",
-section_families as (
+section_families as materialized (
     select c.id, c.key, c.name
     from category c
     where c.parent_id = :section_id and c.level = 2
 ),
-family_canonicals as (
+family_canonicals as materialized (
     select fam.id as family_id, canon.id as canonical_id
     from section_families fam
     join category_closure closure on closure.ancestor_id = fam.id
@@ -333,35 +339,53 @@ family_canonicals as (
     join canonical_product canon on canon.id = link.canonical_id
     where canon.merged_into is null
 ),
-canonical_cards as (
+canonical_cards as materialized (
     select
         fc.family_id,
         fc.canonical_id,
         count(*) as product_count,
-        (array_agg(cp.image_url order by pc.price, cp.id)
-            filter (where cp.image_url is not null))[1] as image_url
+        bool_or(cp.image_url is not null) as has_image
     {priced_from}
     where cp.is_active
       and cp.base_quantity is not null
     group by fc.family_id, fc.canonical_id
 ),
-best_image as (
-    select distinct on (family_id) family_id, image_url
+family_counts as (
+    select family_id, count(*) as card_count
     from canonical_cards
-    where image_url is not null
+    group by family_id
+),
+best_canonical as materialized (
+    select distinct on (family_id) family_id, canonical_id
+    from canonical_cards
+    where has_image
     order by family_id, product_count desc, canonical_id
+),
+best_image as materialized (
+    select distinct on (bc.family_id) bc.family_id, cp.image_url
+    from best_canonical bc
+    join chain_product cp
+        on cp.canonical_id = bc.canonical_id
+       and cp.is_active
+       and cp.base_quantity is not null
+       and cp.image_url is not null
+    join chosen cz on cz.chain_id = cp.chain_id
+    join chain_product_zone cpz
+        on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
+    join price_current pc
+        on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
+    order by bc.family_id, pc.price, cp.id
 )
 select
     fam.id,
     fam.key,
     fam.name,
-    count(*) as card_count,
+    fc.card_count,
     best.image_url
 from section_families fam
-join canonical_cards card on card.family_id = fam.id
+join family_counts fc on fc.family_id = fam.id
 left join best_image best on best.family_id = fam.id
-group by fam.id, fam.key, fam.name, best.image_url
-order by card_count desc, fam.name, fam.id
+order by fc.card_count desc, fam.name, fam.id
 """
         )
     return _section_families_sql_cache

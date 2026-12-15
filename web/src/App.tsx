@@ -1004,7 +1004,9 @@ export default function App() {
 
   async function handleChangeProduct(lineId: number, productId: number) {
     const nextLines = lines.map((line, index) =>
-      index === lineId ? { ...line, productId, pinBrand: true } : line,
+      index === lineId
+        ? { ...line, productId, pinBrand: true, family: null, nav: null, values: [] }
+        : line,
     );
     await recalculateWithLines(nextLines);
   }

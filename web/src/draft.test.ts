@@ -234,6 +234,23 @@ describe("toRequestItem with a view line", () => {
     expect(request).not.toHaveProperty("nav");
     expect(request).not.toHaveProperty("values");
   });
+
+  it("drops view fields when a view line is switched to a concrete product", () => {
+    const request = toRequestItem(
+      baseItem({
+        productId: 42,
+        accept: "exact",
+        family: "quesos",
+        nav: "curados",
+        values: ["tipo:curado"],
+      }),
+    );
+
+    expect(request.product_id).toBe(42);
+    expect(request).not.toHaveProperty("family");
+    expect(request).not.toHaveProperty("nav");
+    expect(request).not.toHaveProperty("values");
+  });
 });
 
 describe("draftFromSearchResult", () => {

@@ -275,9 +275,12 @@ export function toRequestItem(item: DraftItem): RecommendationItemRequest {
       : anyOfGeneric
         ? { category_key: item.genericKey, accept: "any" as const, unit: item.unit }
         : { category_key: item.categoryKey, accept: "equivalent" as const, unit: item.unit };
-  // A view line says which family, section and values the recommender may pick from.
+  // A view line says which family, section and values the recommender may pick from;
+  // a concrete product line never carries a navigation view.
   const view =
-    item.family === null ? {} : { family: item.family, nav: item.nav, values: item.values };
+    item.productId !== null || item.family === null
+      ? {}
+      : { family: item.family, nav: item.nav, values: item.values };
   return {
     text: item.text,
     ...target,

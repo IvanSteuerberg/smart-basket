@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ActiveChain, SectionCategory } from "../api";
 import { DEFAULT_CATALOG_FILTERS, LIST_HASH, type CatalogFilters as Filters } from "../router";
 import {
@@ -230,13 +230,59 @@ export function CatalogFilterFields({
   showSubcategory = true,
   onChange,
 }: FieldsProps) {
-  const visibleSections = categories.filter(
-    (candidate) => section === null || candidate.key === section,
-  );
-  // A category the catalog lists nothing under would only lead to an empty page; the one in
-  // the URL stays so the selector never shows another value than the filter in force.
-  const offered = (category: { key: string; listed: number }) =>
-    category.listed > 0 || category.key === filters.sub;
+  const subcategoryOptions = useMemo(() => {
+    const visibleSections = categories.filter(
+      (candidate) => section === null || candidate.key === section,
+    );
+    // A category the catalog lists nothing under would only lead to an empty page; the one in
+    // the URL stays so the selector never shows another value than the filter in force.
+    const offered = (category: { key: string; listed: number }) =>
+      category.listed > 0 || category.key === filters.sub;
+
+    // Across all sections (`section === null`) rendering every leaf puts 2,700+ `<option>` nodes
+    // in one `<select>`, which freezes the browser on every filter change. Offer the families
+    // grouped by section instead, and keep any active leaf selected in the URL; once a section
+    // is chosen, list its groups and leaves.
+    if (section === null) {
+      return visibleSections.map((candidate) => {
+        const groups = candidate.children.filter(offered);
+        if (groups.length === 0) return null;
+        return (
+          <optgroup key={candidate.key} label={candidate.name}>
+            {groups.map((group) => {
+              const activeLeaf =
+                filters.sub && filters.sub !== group.key
+                  ? group.children.find((leaf) => leaf.key === filters.sub)
+                  : undefined;
+              return [
+                <option key={group.key} value={group.key}>
+                  {group.name}
+                </option>,
+                activeLeaf ? (
+                  <option key={activeLeaf.key} value={activeLeaf.key}>
+                    {activeLeaf.name}
+                  </option>
+                ) : null,
+              ];
+            })}
+          </optgroup>
+        );
+      });
+    }
+
+    return visibleSections.map((candidate) =>
+      candidate.children.filter(offered).map((group) => (
+        <optgroup key={group.key} label={group.name}>
+          <option value={group.key}>{`Todo en ${group.name}`}</option>
+          {group.children.filter(offered).map((leaf) => (
+            <option key={leaf.key} value={leaf.key}>
+              {leaf.name}
+            </option>
+          ))}
+        </optgroup>
+      )),
+    );
+  }, [categories, section, filters.sub]);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -252,18 +298,7 @@ export function CatalogFilterFields({
             className={FIELD}
           >
             <option value="">Todas</option>
-            {visibleSections.map((candidate) =>
-              candidate.children.filter(offered).map((group) => (
-                <optgroup key={group.key} label={group.name}>
-                  <option value={group.key}>{`Todo en ${group.name}`}</option>
-                  {group.children.filter(offered).map((leaf) => (
-                    <option key={leaf.key} value={leaf.key}>
-                      {leaf.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )),
-            )}
+            {subcategoryOptions}
           </select>
         </div>
       )}

@@ -55,9 +55,16 @@ export function CanonicalCard({
         >
           {card.name}
         </a>
-        <p className="mt-auto pt-2 text-[0.9375rem] font-bold tabular-nums text-[var(--ink-primary)]">
-          desde {formatUnitPrice(card.from_unit_price, card.base_unit)}
-        </p>
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-2">
+          <p className="text-[0.9375rem] font-bold tabular-nums text-[var(--ink-primary)]">
+            desde {formatUnitPrice(card.from_unit_price, card.base_unit)}
+          </p>
+          {card.on_promo === true && (
+            <span className="rounded-md bg-[var(--savings-bg)] px-2 py-0.5 text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
+              Oferta
+            </span>
+          )}
+        </div>
         <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
           {canonicalCountLabel(card)}
         </p>

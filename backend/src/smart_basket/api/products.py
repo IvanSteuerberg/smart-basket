@@ -38,11 +38,11 @@ UNIT_PRICE_QUANTUM = Decimal("0.0001")
 SORTS = ("relevance", "popular", "unit_price", "price", "name")
 MAX_PAGE_SIZE = 60
 ALTERNATIVES_LIMIT = 12
-#: The sections summary changes only when the catalog changes; a short TTL avoids rebuilding it.
-SECTIONS_TTL_SECONDS = 60.0
-#: Neither does the order of the whole catalog: a short TTL avoids sorting every product or
-#: canonical again for each page of a listing without search or product filters.
-CATALOG_ORDER_TTL_SECONDS = 60.0
+#: The sections summary changes only when the catalog changes; reuse it across a session.
+SECTIONS_TTL_SECONDS = 600.0
+#: Neither does the order of the whole catalog: reuse it across a session instead of sorting
+#: every product or canonical again for each page of a listing without search or product filters.
+CATALOG_ORDER_TTL_SECONDS = 600.0
 
 SIZE_ERROR = "El tamaño de la página debe estar entre 1 y 60."
 PAGE_ERROR = "La página debe ser al menos 1."
@@ -67,7 +67,7 @@ with store_zone as (
     where s.is_active
     group by s.chain_id, s.zone_id
 ),
-chosen as (
+chosen as materialized (
     select distinct on (chain_id) chain_id, zone_id
     from store_zone
     order by chain_id, stores desc, zone_id
@@ -93,31 +93,74 @@ _ACTIVE_PRICED_PRODUCT_FROM = _PRICED_PRODUCT_FROM_TEMPLATE.format(
     products="chain_product", chain=_CHAIN_JOIN
 )
 
+#: Active promotions today in each chain's chosen zone, split by target kind once per query
+#: so `_PROMO_ACTIVE_SQL` probes tiny materialized sets instead of scanning `promotion_target`
+#: for every product in the catalog.
+_PROMO_CTES = """
+active_promos as materialized (
+    select distinct pr.id, pr.chain_id
+    from promotion pr
+    join chosen cz on cz.chain_id = pr.chain_id
+    left join promotion_zone pz on pz.promotion_id = pr.id
+    where pr.valid @> current_date
+      and (pz.promotion_id is null or pz.zone_id = cz.zone_id)
+),
+promo_products as materialized (
+    select distinct ap.chain_id, pt.chain_product_id
+    from active_promos ap
+    join promotion_target pt on pt.promotion_id = ap.id
+    where pt.chain_product_id is not null
+),
+promo_canonicals as materialized (
+    select distinct ap.chain_id, pt.canonical_id
+    from active_promos ap
+    join promotion_target pt on pt.promotion_id = ap.id
+    where pt.canonical_id is not null
+),
+promo_categories as materialized (
+    select distinct ap.chain_id, pt.category_id
+    from active_promos ap
+    join promotion_target pt on pt.promotion_id = ap.id
+    where pt.category_id is not null
+)
+"""
+
 #: Whether a promotion of the product's chain is active today in the product's chosen zone.
-#: A promotion with rows in `promotion_zone` counts only for those zones; one without rows is
-#: chain-wide. The `not exists ... or exists ...` form keeps a promotion of another zone out.
+#: Requires `_PROMO_CTES` in the enclosing WITH clause.
 _PROMO_ACTIVE_SQL = """
 exists (
-    select 1
-    from promotion pr
-    join promotion_target pt on pt.promotion_id = pr.id
-    where pr.chain_id = cp.chain_id
-      and pr.valid @> current_date
-      and (
-          not exists (
-              select 1 from promotion_zone pz
-              where pz.promotion_id = pr.id
-          )
-          or exists (
-              select 1 from promotion_zone pz
-              where pz.promotion_id = pr.id and pz.zone_id = cz.zone_id
-          )
-      )
-      and (
-          pt.chain_product_id = cp.id
-          or (pt.canonical_id is not null and pt.canonical_id = cp.canonical_id)
-          or (pt.category_id is not null and pt.category_id = ec.id)
-      )
+    select 1 from promo_products pp
+    where pp.chain_id = cp.chain_id and pp.chain_product_id = cp.id
+)
+or exists (
+    select 1 from promo_canonicals pc_promo
+    where pc_promo.chain_id = cp.chain_id and pc_promo.canonical_id = cp.canonical_id
+)
+or exists (
+    select 1 from promo_categories pcat
+    where pcat.chain_id = cp.chain_id and pcat.category_id = ec.id
+)
+"""
+
+#: Superset check over `chain_product` alone (before joining categories) to pre-narrow
+#: `listed_products` via index lookup when `on_promo=true`.
+_PROMO_PREFILTER_SQL = """
+cp.id in (
+    select pp.chain_product_id
+    from promo_products pp
+    union
+    select cp2.id
+    from promo_canonicals pc_promo
+    join chain_product cp2
+        on cp2.canonical_id = pc_promo.canonical_id
+       and cp2.chain_id = pc_promo.chain_id
+       and cp2.is_active
+    union
+    select cp3.id
+    from promo_categories pcat
+    join chain_product cp3
+        on cp3.chain_id = pcat.chain_id
+       and cp3.is_active
 )
 """
 
@@ -799,6 +842,23 @@ class CatalogOrderCache:
         self._lock = threading.Lock()
         self._entries: dict[str, tuple[float, array[int], array[int]]] = {}
 
+    def _entry(
+        self,
+        sort: str,
+        load: Callable[[], Iterable[tuple[int, int]]],
+    ) -> tuple[array[int], array[int]]:
+        # The lock is held while loading so that concurrent requests sort the catalog once.
+        with self._lock:
+            entry = self._entries.get(sort)
+            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+                ids, category_ids = array("q"), array("q")
+                for row_id, category_id in load():
+                    ids.append(row_id)
+                    category_ids.append(category_id)
+                entry = (self._clock(), ids, category_ids)
+                self._entries[sort] = entry
+        return entry[1], entry[2]
+
     def page(
         self,
         sort: str,
@@ -814,17 +874,7 @@ class CatalogOrderCache:
         entry is missing or older than the TTL. `categories` keeps the rows of those categories,
         and `also` the rows listed there through a link of their canonical (decision 0030).
         """
-        # The lock is held while loading so that concurrent requests sort the catalog once.
-        with self._lock:
-            entry = self._entries.get(sort)
-            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
-                ids, category_ids = array("q"), array("q")
-                for row_id, category_id in load():
-                    ids.append(row_id)
-                    category_ids.append(category_id)
-                entry = (self._clock(), ids, category_ids)
-                self._entries[sort] = entry
-        _, ids, category_ids = entry
+        ids, category_ids = self._entry(sort, load)
         if categories is None:
             return list(ids[offset : offset + size]), len(ids)
         listed = [
@@ -832,6 +882,21 @@ class CatalogOrderCache:
             for row_id, category_id in zip(ids, category_ids, strict=True)
             if category_id in categories or row_id in also
         ]
+        return listed[offset : offset + size], len(listed)
+
+    def page_for_ids(
+        self,
+        sort: str,
+        load: Callable[[], Iterable[tuple[int, int]]],
+        allowed: Collection[int],
+        offset: int,
+        size: int,
+    ) -> tuple[list[int], int]:
+        """Ids of one page in the order of `sort`, narrowed to `allowed`."""
+        if not allowed:
+            return [], 0
+        ids, _ = self._entry(sort, load)
+        listed = [row_id for row_id in ids if row_id in allowed]
         return listed[offset : offset + size], len(listed)
 
     def reset(self) -> None:
@@ -991,11 +1056,15 @@ def products(
         else:
             restrict = ""
         restrict += "".join(f" and {condition}" for condition in own_conditions)
+        if on_promo is True:
+            restrict += f" and ({_PROMO_PREFILTER_SQL})"
         narrowed = [taxonomy_with_links(taxonomy, "cp.canonical_id")] if taxonomy else []
         where = "".join(f" and {condition}" for condition in [*narrowed, *joined_conditions])
+        promo_ctes = f",\n{_PROMO_CTES}" if on_promo is not None else ""
         ids, total = ranked_page(
             session,
             _CHAIN_ZONE
+            + promo_ctes
             + ","
             + _LISTED_PRODUCTS_CTE.format(
                 materialized="materialized" if restrict else "", restrict=restrict
@@ -1019,6 +1088,8 @@ def products(
             for row in session.execute(
                 text(
                     _CHAIN_ZONE
+                    + ","
+                    + _PROMO_CTES
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM
@@ -1044,6 +1115,8 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
         session.execute(
             text(
                 _CHAIN_ZONE
+                + ","
+                + _PROMO_CTES
                 + "select "
                 + _PRODUCT_COLUMNS
                 + _PRODUCT_FROM
@@ -1064,6 +1137,8 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
             for other in session.execute(
                 text(
                     _CHAIN_ZONE
+                    + ","
+                    + _PROMO_CTES
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM

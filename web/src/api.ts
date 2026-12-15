@@ -211,6 +211,8 @@ export interface CanonicalCard {
   chains: string[];
   /** Products with shades: never compared as generic, only a concrete product is bought. */
   exact_only: boolean;
+  /** True when at least one listed product of this canonical has an active promotion today. */
+  on_promo?: boolean;
 }
 
 export interface CanonicalDetail extends CanonicalCard {

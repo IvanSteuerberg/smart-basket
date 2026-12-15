@@ -420,4 +420,32 @@ describe("draftItemsFromCart", () => {
     expect(draftItemsFromCart([classified, unclassified])).toHaveLength(1);
     expect(draftItemsFromCart([unclassified])).toEqual([]);
   });
+
+  it("preserves the brand of a navigation view line and distinguishes views by brand", () => {
+    const branded = viewLine({
+      family: "quesos",
+      familyName: "Quesos",
+      nav: "curados",
+      navName: "Curados",
+      values: [{ key: "tipo_leche:oveja", label: "De oveja" }],
+      brand: "García Baquero",
+      imageUrl: null,
+    });
+    const plain = viewLine({
+      family: "quesos",
+      familyName: "Quesos",
+      nav: "curados",
+      navName: "Curados",
+      values: [{ key: "tipo_leche:oveja", label: "De oveja" }],
+      brand: null,
+      imageUrl: null,
+    });
+
+    expect(branded.name).toBe("Quesos · Curados · De oveja · García Baquero");
+    expect(branded.brand).toBe("García Baquero");
+    expect(cartReducer([branded], { type: "add", line: plain })).toHaveLength(2);
+    const draft = draftItemFromCartLine(branded);
+    expect(draft?.brand).toBe("García Baquero");
+    expect(toRequestItem(draft!).brand).toBe("García Baquero");
+  });
 });

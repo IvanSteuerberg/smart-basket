@@ -62,6 +62,11 @@ describe("CanonicalCard", () => {
     expect(html).not.toContain("Una unidad más");
   });
 
+  it("shows the «Oferta» badge when any listed product of the canonical is on promo", () => {
+    expect(render({ card: card({ on_promo: true }) })).toContain("Oferta");
+    expect(render({ card: card({ on_promo: false }) })).not.toContain("Oferta");
+  });
+
   it("uses semantic tokens only", () => {
     expect(render()).not.toMatch(/bg-white|bg-stone-|text-slate-|text-red-700|#2f6f4e|transition-all/);
   });

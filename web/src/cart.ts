@@ -81,7 +81,12 @@ function sameLine(a: CartLine, b: CartLine): boolean {
   // Two view lines are the same only when they name the same view; a view line and a canonical
   // line of its family are not, even though both share the category.
   if (a.family !== null || b.family !== null) {
-    return a.family === b.family && a.nav === b.nav && sameValues(a.values, b.values);
+    return (
+      a.family === b.family &&
+      a.nav === b.nav &&
+      sameValues(a.values, b.values) &&
+      (a.brand ?? null) === (b.brand ?? null)
+    );
   }
   return a.category_key === b.category_key;
 }
@@ -205,26 +210,31 @@ export interface ViewLineInput {
   navName: string | null;
   /** Values in force: the URL key and the label the facet gives it. */
   values: { key: string; label: string }[];
+  /** Optional brand filter active on the view. */
+  brand?: string | null;
   imageUrl: string | null;
 }
 
 /** «Quesos · En lonchas · De vaca», or «Quesos (cualquiera)» without section or values. */
 export function viewLineName(input: ViewLineInput): string {
+  const brand = input.brand?.trim() || null;
   const parts = [
     input.familyName,
     ...(input.nav === null ? [] : [input.navName ?? input.nav]),
     ...input.values.map((value) => value.label),
+    ...(brand === null ? [] : [brand]),
   ];
   return parts.length === 1 ? `${input.familyName} (cualquiera)` : parts.join(" · ");
 }
 
 /** Any product of the view on screen: the recommender picks the cheapest per kilo. */
 export function viewLine(input: ViewLineInput): CartLine {
+  const brand = input.brand?.trim() || null;
   return {
     id: newId(),
     product_id: null,
     name: viewLineName(input),
-    brand: null,
+    brand,
     packaging: null,
     image_url: input.imageUrl,
     category_key: input.family,
@@ -249,7 +259,7 @@ export function draftItemFromCartLine(line: CartLine): DraftItem | null {
     categoryName: line.category_name ?? line.name,
     quantity: String(line.quantity),
     unit: "ud",
-    brand: isGenericLine(line) ? "" : (line.brand ?? ""),
+    brand: line.family !== null ? (line.brand ?? "") : isGenericLine(line) ? "" : (line.brand ?? ""),
     privateLabelOk: true,
     ...GENERIC_DEFAULTS,
     productId: line.product_id,

@@ -75,7 +75,12 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
   // Two view lines are the same only when they name the same view; a view line and a canonical
   // line of its family are not, even though both share the category.
   if (a.family !== null || b.family !== null) {
-    return a.family === b.family && a.nav === b.nav && sameValues(a.values, b.values);
+    return (
+      a.family === b.family &&
+      a.nav === b.nav &&
+      sameValues(a.values, b.values) &&
+      a.brand.trim() === b.brand.trim()
+    );
   }
   // Text lines without a category are never merged: the user has not resolved them yet.
   return a.categoryKey !== null && a.categoryKey === b.categoryKey;
@@ -129,7 +134,7 @@ function fromCartLine(line: CartLine): UnifiedLine {
     categoryKey: line.category_key,
     categoryName: line.category_name ?? line.name,
     productId: line.product_id,
-    brand: concrete ? (line.brand ?? "") : "",
+    brand: concrete || line.family !== null ? (line.brand ?? "") : "",
     packaging: line.packaging,
     imageUrl: line.image_url,
     quantity: String(line.quantity),

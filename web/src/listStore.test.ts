@@ -153,6 +153,39 @@ describe("migrateCartToUnified", () => {
     ]);
     expect(generic).toMatchObject({ productId: null, pinBrand: false, brand: "" });
   });
+
+  it("preserves brand on navigation view cart lines and keeps distinct brands apart", () => {
+    const viewBrandA = cartLine({
+      id: "v1",
+      product_id: null,
+      name: "Quesos · García Baquero",
+      brand: "García Baquero",
+      accept: "equivalent",
+      family: "quesos",
+      nav: "queso_curado",
+      values: ["leche:oveja"],
+    });
+    const [unified] = migrateCartToUnified([viewBrandA], []);
+    expect(unified).toMatchObject({
+      productId: null,
+      brand: "García Baquero",
+      family: "quesos",
+      nav: "queso_curado",
+      values: ["leche:oveja"],
+    });
+    const [draft] = toDraftItems([unified]);
+    expect(toRequestItem(draft)).toMatchObject({
+      family: "quesos",
+      nav: "queso_curado",
+      values: ["leche:oveja"],
+      brand: "García Baquero",
+    });
+    const combined = listReducer([unified], {
+      type: "add",
+      line: { ...unified, id: "v2", brand: "El Ventero" },
+    });
+    expect(combined).toHaveLength(2);
+  });
 });
 
 describe("toDraftItems", () => {

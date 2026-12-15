@@ -496,6 +496,11 @@ def test_on_promo_flag_and_filter(client, catalog):
     assert len(_names(client, on_promo="false")) == 9
     detail = client.get(f"/api/products/{catalog.products['pascual']}").json()
     assert detail["on_promo"] is True
+    canon_promo = client.get("/api/canonicals", params={"on_promo": "true"}).json()["items"]
+    assert len(canon_promo) == 1
+    assert canon_promo[0]["on_promo"] is True
+    canon_detail = client.get(f"/api/canonicals/{canon_promo[0]['id']}").json()
+    assert canon_detail["on_promo"] is True
 
 
 def test_price_bounds_filter_and_validation(client, catalog):
