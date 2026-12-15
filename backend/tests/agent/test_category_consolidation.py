@@ -35,6 +35,7 @@ from smart_basket.agent.category_consolidation import (
     undo_consolidation,
 )
 from smart_basket.db.migrate import alembic_config
+from smart_basket.matching.canonical_ordinary import refresh_canonical_ordinary
 from smart_basket.recommender.catalog import (
     CategoryInfo,
     _carries,
@@ -439,6 +440,74 @@ def test_a_moved_canonical_weighs_where_it_was(db: World) -> None:
     assert weights() == before
 
 
+def test_a_moved_canonical_is_judged_by_the_characteristics_of_its_old_leaf(db: World) -> None:
+    # Only the type separates the ripening: «curado» on the sliced cheese the sliced leaf held
+    # must not turn it unusual while that leaf's lines still read its verdict.
+    session = db.session
+    ripening = session.execute(
+        text(
+            "insert into characteristic "
+            "  (family_category_id, key, name, role, schema_version, leaf_keys) "
+            "values (:family, 'curacion', 'curacion', 'separates', 1, '{cons_queso}') "
+            "returning id"
+        ),
+        {"family": db.categories["cons_quesos"]},
+    ).scalar_one()
+    for position, (key, plain) in enumerate((("tierno", True), ("curado", False))):
+        session.execute(
+            text(
+                "insert into characteristic_value "
+                "  (characteristic_id, key, name, position, ordinary) "
+                "values (:characteristic, :key, :key, :position, :plain)"
+            ),
+            {"characteristic": ripening, "key": key, "position": position, "plain": plain},
+        )
+    session.execute(
+        text("update characteristic_value set ordinary = true where characteristic_id = :id"),
+        {"id": db.characteristics["variedad"]},
+    )
+    session.execute(
+        text(
+            "insert into product_characteristic (chain_product_id, characteristic_id, "
+            "  value_key, status, source, models, schema_version) "
+            "values (:product, :ripening, 'curado', 'value', 'rule', '{}', 1), "
+            "       (:product, :variety, 'gouda', 'value', 'rule', '{}', 1)"
+        ),
+        {
+            "product": db.products["p6"],
+            "ripening": ripening,
+            "variety": db.characteristics["variedad"],
+        },
+    )
+    session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "select id, id, 0 from category where key like 'cons_%' "
+            "union all select parent_id, id, 1 from category "
+            "where key like 'cons_%' and parent_id is not null "
+            "on conflict do nothing"
+        )
+    )
+    sliced = db.canonicals["C"]
+
+    def verdict() -> bool | None:
+        refresh_canonical_ordinary(session, [sliced])
+        return session.execute(
+            text("select ordinary from canonical_product where id = :id"), {"id": sliced}
+        ).scalar_one()
+
+    assert verdict() is True
+    consolidation_id = apply(db)
+    assert canonical(db, "C").category_id == db.categories["cons_queso"]
+    assert verdict() is True
+    # Judged in the type, as it will be once the leaves are retired, the ripening settles it.
+    session.execute(
+        text("update category_consolidation set undone_at = now() where id = :id"),
+        {"id": consolidation_id},
+    )
+    assert verdict() is False
+
+
 def test_the_entry_agent_is_not_offered_a_consolidated_leaf(db: World) -> None:
     # A new product goes to the type, where the canonicals of the old leaf now are.
     old = {db.categories["cons_queso_gouda"], db.categories["cons_queso_lonchas"]}
@@ -536,6 +605,85 @@ def test_a_type_that_gains_a_characteristic_fills_what_its_products_lack(db: Wor
     assert (row.status, row.value_key, row.source) == ("not_applicable", None, "leaf_migration")
     undo_consolidation(db.session, consolidation_id)
     assert value(db, "p6", "variedad") is None
+
+
+def test_an_unspecified_value_gives_way_to_the_implied_one_and_comes_back(db: World) -> None:
+    # «Sin especificar» says nothing the gouda leaf does not: the leaf's value replaces it as it
+    # replaces an unknown, and the undo writes it back. A stated edam stays a conflict.
+    db.session.execute(
+        text(
+            "insert into characteristic_value (characteristic_id, key, name, position) "
+            "values (:id, 'sin_especificar', 'Sin especificar', 9)"
+        ),
+        {"id": db.characteristics["variedad"]},
+    )
+    db.session.execute(
+        text(
+            "insert into product_characteristic (chain_product_id, characteristic_id, "
+            "  value_key, status, source, models, schema_version) "
+            "values (:product, :variety, 'sin_especificar', 'value', 'rule', '{}', 1)"
+        ),
+        {"product": db.products["p1"], "variety": db.characteristics["variedad"]},
+    )
+    plan = plan_consolidation(db.session, mapping())
+    written = {(w.product_id, w.characteristic_id): w for w in plan.writes}
+    write = written[(db.products["p1"], db.characteristics["variedad"])]
+    assert write.value_key == "gouda"
+    assert write.prior is not None
+    assert write.prior.value_key == "sin_especificar"
+    conflicting = {c.product_id for c in plan.conflicts if c.characteristic == "variedad"}
+    assert conflicting == {db.products["p4"]}
+
+    consolidation_id = apply(db)
+    assert value(db, "p1", "variedad").value_key == "gouda"
+    undo_consolidation(db.session, consolidation_id)
+    row = value(db, "p1", "variedad")
+    assert (row.status, row.value_key, row.source) == ("value", "sin_especificar", "rule")
+
+
+def test_a_canonical_sent_on_its_own_goes_to_its_type_and_comes_back(db: World) -> None:
+    # The sliced leaf is a catch-all here: its «Queso en lonchas» is really a board, so the
+    # table sends that canonical to the board type with its own values, not the leaf's.
+    table = mapping(canonicals=[{"id": db.canonicals["C"], "new": "cons_tabla"}])
+    assert table.as_json()["canonicals"] == [
+        {"id": db.canonicals["C"], "new": "cons_tabla", "implied": {}}
+    ]
+    plan = plan_consolidation(db.session, table)
+    assert not plan.errors
+    moved = {change.canonical_id: change for change in plan.changes}
+    assert moved[db.canonicals["C"]].new_category_id == db.categories["cons_tabla"]
+    assert moved[db.canonicals["A"]].new_category_id == db.categories["cons_queso"]
+    # The leaf implies sliced; the canonical sent on its own takes none of it.
+    assert not any(write.product_id == db.products["p6"] for write in plan.writes)
+
+    before = snapshot(db)
+    consolidation_id = apply(db, table)
+    assert canonical(db, "C").category_id == db.categories["cons_tabla"]
+    # The sliced leaf's line still finds the canonical it held, in the type it went to.
+    sliced = load_categories(db.session, {"cons_queso_lonchas"})["cons_queso_lonchas"]
+    assert sliced.elsewhere == (db.categories["cons_tabla"],)
+    assert db.canonicals["C"] in sliced.members
+    undo_consolidation(db.session, consolidation_id)
+    assert snapshot(db) == before
+
+
+def test_a_canonical_sent_on_its_own_must_come_from_the_table(db: World) -> None:
+    outside = _canonical(db, "X", "cons_otra_hoja", "Otra cosa")
+    plan = plan_consolidation(
+        db.session, mapping(canonicals=[{"id": outside, "new": "cons_tabla"}])
+    )
+    assert plan.errors == (f"canonical {outside} is not in a leaf of the table",)
+    plan = plan_consolidation(
+        db.session,
+        mapping(
+            canonicals=[{"id": db.canonicals["C"], "new": "cons_tabla", "implied": {"x": "y"}}]
+        ),
+    )
+    assert plan.errors == (
+        f"canonical {db.canonicals['C']}: x is not a characteristic of the family",
+    )
+    with pytest.raises(ValueError, match="which is moved"):
+        mapping(canonicals=[{"id": db.canonicals["C"], "new": "cons_queso_gouda"}])
 
 
 def test_undo_refuses_a_later_merge(db: World) -> None:

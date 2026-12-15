@@ -115,6 +115,9 @@ class CategoryInfo:
     #: beyond the category («manzanilla» on infusions) pick the type's canonicals before the
     #: plain ones are chosen, as the leaf they came from did by holding only those.
     gathers: bool = False
+    #: Other types the table sent some of the leaf's canonicals to, one by one (a catch-all leaf
+    #: split): the line still takes those `members` there.
+    elsewhere: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +192,12 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "         and gk.undone_at is null "
             "        where gl.new_category_id = coalesce(m.new_category_id, c.id)) as gathers, "
             "coalesce(m.implied_values, '{}') as implied, coalesce(m.members, '{}') as members, "
+            "case when m.old_category_id is null then '{}'::bigint[] else array("
+            "  select distinct mc.new_category_id from category_consolidation_canonical mc "
+            "  join category_consolidation mk on mk.id = mc.consolidation_id "
+            "   and mk.undone_at is null "
+            "  where mc.old_category_id = c.id and mc.new_category_id <> m.new_category_id "
+            "  order by 1) end as elsewhere, "
             "(select t.name from category t where t.id = m.new_category_id) as type_name, "
             "array(select f from jsonb_each_text(m.implied_values) iv(characteristic, value) "
             "      join characteristic ch on ch.key = iv.characteristic "
@@ -232,6 +241,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         members=frozenset(row.get("members") or ()),
         own_value_ids=frozenset(row.get("own_value_ids") or ()),
         gathers=bool(row.get("gathers")),
+        elsewhere=tuple(row.get("elsewhere") or ()),
     )
 
 
@@ -484,6 +494,7 @@ def fetch_catalog_rows(
             category_ids.add(category.category_id)
             if category.is_vague:
                 category_ids.update(category.option_ids)
+            category_ids.update(category.elsewhere)
     if not (category_ids or canonical_ids or product_ids):
         return []
     return _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
@@ -576,6 +587,16 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
+    if category.elsewhere:
+        # Canonicals the table sent from the leaf to other types one by one are still what the
+        # leaf's line meant, there and only them.
+        seen = {id(row) for row in item_rows}
+        for type_id in category.elsewhere:
+            for row in rows.by_ancestor.get(type_id, ()):
+                if id(row) not in seen and row["canonical_id"] in category.members:
+                    seen.add(id(row))
+                    item_rows.append(row)
+        item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
     if category.translated:
         # The line's leaf went to an article type (decision 0036): the values its name implied
         # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
@@ -614,13 +635,16 @@ def _generic_entry(
         # product there is, not something a line asks for: it is left out before choosing.
         if category.translated:
             # The values the leaf's name implied are what it sold: a canonical of the type whose
-            # only unusual values are those is a plain one of its line (decision 0036).
+            # only unusual values are those is a plain one of its line (decision 0036). A verdict
+            # not known yet stays unknown, so the variant key still decides, as on the leaf.
             ordinary = {
-                canonical_id: verdict
+                canonical_id: True
+                if verdict
                 or (
                     unusual[canonical_id] is not None
                     and unusual[canonical_id] <= category.own_value_ids
                 )
+                else verdict
                 for canonical_id, verdict in ordinary.items()
             }
             unusual = {
@@ -665,7 +689,8 @@ def _generic_entry(
                     for canonical_id, keys in groups.items()
                     if _plain_canonical(keys, ordinary[canonical_id])
                 }
-                if not _ordinary_shelf(item_rows, chosen_ids):
+                held = category.members if category.translated else frozenset()
+                if not _keeps_plain(item_rows, chosen_ids, held):
                     chosen_ids = set(groups)
                 item_rows = _without_other_equivalences(
                     [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
@@ -1208,6 +1233,24 @@ def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> b
         default=0,
     )
     return plain >= largest_variant
+
+
+def _keeps_plain(
+    rows: Sequence[Mapping[str, Any]], plain_ids: set[int], held: frozenset[int]
+) -> bool:
+    """Whether a bare line keeps to its plain canonicals instead of the whole shelf.
+
+    A consolidated leaf's line (decision 0036) sees its whole article type, where the variants
+    of other leaves can outnumber its own plain products («queso rallado» among every grated
+    cheese, mozzarella and pecorino included). The leaf it came from still decides, with the
+    canonicals it `held`, as it did before; the type then supplies every plain canonical that
+    carries its values, or all of them when the leaf took its whole shelf.
+    """
+    if held:
+        own = [row for row in rows if row["canonical_id"] in held]
+        if own:
+            return _ordinary_shelf(own, plain_ids & held)
+    return _ordinary_shelf(rows, plain_ids)
 
 
 def _without_other_equivalences(

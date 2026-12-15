@@ -97,8 +97,20 @@ def refresh_canonical_ordinary(
 _REFRESH = text(
     """
     with scope as (
-        select canon.id, canon.category_id
+        -- While its family is consolidated (decision 0036), a canonical moved to an article type
+        -- is judged by the characteristics of the leaf it came from: the lines and sections of
+        -- that leaf still read the verdict, and a value only the type separates («molida» on
+        -- every ground coffee, a `reserva` read from the name) would change what they take.
+        select canon.id, coalesce(moved.old_category_id, canon.category_id) as category_id
         from canonical_product canon
+        left join lateral (
+            select m.old_category_id
+            from category_consolidation_canonical m
+            join category_consolidation k on k.id = m.consolidation_id and k.undone_at is null
+            where m.canonical_id = canon.id and m.old_category_id <> m.new_category_id
+            order by k.id desc
+            limit 1
+        ) moved on true
         where canon.category_id is not null
           and canon.merged_into is null
           and (cast(:canonical_ids as bigint[]) is null

@@ -12,6 +12,7 @@ from smart_basket.recommender.catalog import (
     Item,
     _category_words,
     _is_plain,
+    _keeps_plain,
     _named_choice,
     _named_values,
     _ordinary_shelf,
@@ -140,6 +141,35 @@ def test_plain_canonicals_are_the_ordinary_shelf_unless_one_variant_outnumbers_t
     )
     assert _ordinary_shelf(greek, {10})
     assert not _ordinary_shelf(greek, set())
+
+
+def test_a_consolidated_leaf_decides_the_shelf_with_the_canonicals_it_held():
+    # «Queso rallado» went to the cheese type: grated mozzarella (30) from another leaf
+    # outnumbers its plain grated cheese (10) there, but not on the leaf, which held 10 and 20.
+    grated = rows(
+        (1, 10, "Queso rallado A", None),
+        (2, 10, "Queso rallado B", None),
+        (3, 20, "Queso rallado light", None),
+        (4, 30, "Mozzarella rallada A", None),
+        (5, 30, "Mozzarella rallada B", None),
+        (6, 30, "Mozzarella rallada C", None),
+    )
+    assert not _keeps_plain(grated, {10}, frozenset())
+    assert _keeps_plain(grated, {10}, frozenset({10, 20}))
+    # Cocoa: the leaf took its whole shelf (flavours outnumber its plain cocoa), so the line
+    # does too, though the type gathers enough plain cocoa from other leaves to outvote them.
+    cocoa = rows(
+        (1, 10, "Cacao soluble", None),
+        (2, 20, "Cacao fresa A", None),
+        (3, 20, "Cacao fresa B", None),
+        (4, 40, "Cacao soluble X", None),
+        (5, 40, "Cacao soluble Y", None),
+        (6, 40, "Cacao soluble Z", None),
+    )
+    assert _keeps_plain(cocoa, {10, 40}, frozenset())
+    assert not _keeps_plain(cocoa, {10, 40}, frozenset({10, 20}))
+    # A line whose leaf's canonicals are all out (another brand) decides on what it sees.
+    assert _keeps_plain(cocoa, {10, 40}, frozenset({99}))
 
 
 def test_a_bare_line_leaves_out_a_minority_equivalence_even_under_a_plain_card():

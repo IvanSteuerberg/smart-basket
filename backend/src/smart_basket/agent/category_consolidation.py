@@ -71,18 +71,38 @@ class LeafEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class CanonicalEntry:
+    """One canonical sent to another type than its leaf's, with its own values.
+
+    A catch-all leaf («Otras conservas de pescado») holds articles of several types: the table
+    sends each of them where it belongs instead of moving the whole leaf to one type.
+    """
+
+    canonical_id: int
+    new: str
+    implied: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ConsolidationMapping:
     family: str
     leaves: tuple[LeafEntry, ...]
+    canonicals: tuple[CanonicalEntry, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "family": self.family,
             "leaves": [
                 {"old": entry.old, "new": entry.new, "implied": dict(entry.implied)}
                 for entry in self.leaves
             ],
         }
+        if self.canonicals:
+            data["canonicals"] = [
+                {"id": entry.canonical_id, "new": entry.new, "implied": dict(entry.implied)}
+                for entry in self.canonicals
+            ]
+        return data
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,29 +274,47 @@ def parse_mapping(data: object, where: str = "mapping") -> ConsolidationMapping:
         if old in seen:
             raise ValueError(f"{where}: leaf {old} appears twice")
         seen.add(old)
-        implied = item.get("implied", {})
-        if not isinstance(implied, dict):
-            raise ValueError(f"{where}: leaf {old} has an invalid `implied`")
-        pairs: list[tuple[str, str]] = []
-        for characteristic, value in implied.items():
-            if (
-                not _KEY.match(characteristic)
-                or not isinstance(value, str)
-                or not _KEY.match(value)
-            ):
-                raise ValueError(
-                    f"{where}: leaf {old} implies an invalid value {characteristic}={value!r}"
-                )
-            pairs.append((characteristic, value))
+        pairs = _pairs(item.get("implied", {}), f"{where}: leaf {old}")
         if old == new and pairs:
             raise ValueError(f"{where}: leaf {old} is kept as a type and cannot imply values")
-        entries.append(LeafEntry(old, new, tuple(sorted(pairs))))
+        entries.append(LeafEntry(old, new, pairs))
 
     moving = {entry.old for entry in entries if not entry.kept}
     for entry in entries:
         if not entry.kept and entry.new in moving:
             raise ValueError(f"{where}: {entry.old} goes to {entry.new}, which is itself moved")
-    return ConsolidationMapping(family, tuple(entries))
+
+    raw_canonicals = data.get("canonicals", [])
+    if not isinstance(raw_canonicals, list):
+        raise ValueError(f"{where}: `canonicals` must be a list")
+    singles: list[CanonicalEntry] = []
+    for index, item in enumerate(raw_canonicals):
+        if not isinstance(item, dict):
+            raise ValueError(f"{where}: canonical {index} is not an object")
+        canonical_id, new = item.get("id"), item.get("new")
+        if not isinstance(canonical_id, int) or isinstance(canonical_id, bool):
+            raise ValueError(f"{where}: canonical {index} has an invalid `id` {canonical_id!r}")
+        if not isinstance(new, str) or not _KEY.match(new):
+            raise ValueError(f"{where}: canonical {canonical_id} has an invalid `new` {new!r}")
+        if new in moving:
+            raise ValueError(f"{where}: canonical {canonical_id} goes to {new}, which is moved")
+        if any(single.canonical_id == canonical_id for single in singles):
+            raise ValueError(f"{where}: canonical {canonical_id} appears twice")
+        implied = _pairs(item.get("implied", {}), f"{where}: canonical {canonical_id}")
+        singles.append(CanonicalEntry(canonical_id, new, implied))
+    return ConsolidationMapping(family, tuple(entries), tuple(singles))
+
+
+def _pairs(implied: object, where: str) -> tuple[tuple[str, str], ...]:
+    """The sorted `(characteristic, value)` pairs of an `implied` object, validated."""
+    if not isinstance(implied, dict):
+        raise ValueError(f"{where} has an invalid `implied`")
+    pairs: list[tuple[str, str]] = []
+    for characteristic, value in implied.items():
+        if not _KEY.match(characteristic) or not isinstance(value, str) or not _KEY.match(value):
+            raise ValueError(f"{where} implies an invalid value {characteristic}={value!r}")
+        pairs.append((characteristic, value))
+    return tuple(sorted(pairs))
 
 
 def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> ConsolidationPlan:
@@ -309,14 +347,14 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
             subtree[entry.new].has_children or subtree[entry.new].id == family.id
         ):
             errors.append(f"type {entry.new} is not a leaf")
-        for characteristic, value in entry.implied:
-            known = characteristics.get(characteristic)
-            if known is None:
-                errors.append(
-                    f"{entry.old}: {characteristic} is not a characteristic of the family"
-                )
-            elif value not in known.values:
-                errors.append(f"{entry.old}: {value} is not a value of {characteristic}")
+        errors.extend(_unknown_values(entry.old, entry.implied, characteristics))
+    for single in mapping.canonicals:
+        label = f"canonical {single.canonical_id}"
+        if single.new not in subtree:
+            errors.append(f"{label}: {single.new} is not a category of family {mapping.family}")
+        elif subtree[single.new].has_children or subtree[single.new].id == family.id:
+            errors.append(f"{label}: type {single.new} is not a leaf")
+        errors.extend(_unknown_values(label, single.implied, characteristics))
     # A type the table sends leaves to is a type: its own canonicals stay where they are.
     covered = {entry.old for entry in mapping.leaves} | {entry.new for entry in mapping.leaves}
     errors.extend(
@@ -337,6 +375,8 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
     receiving = set(destination.values()) | {
         subtree[entry.old].id for entry in mapping.leaves if entry.kept
     }
+    single_of = {single.canonical_id: single for single in mapping.canonicals}
+    receiving |= {subtree[single.new].id for single in mapping.canonicals}
 
     canonicals = session.execute(
         text(
@@ -345,7 +385,21 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
         ),
         {"ids": sorted(set(destination) | receiving)},
     ).all()
-    changes, collisions = _plan_changes(canonicals, destination)
+    tabled = {subtree[entry.old].id for entry in mapping.leaves}
+    held = {row.id for row in canonicals if row.category_id in tabled}
+    errors.extend(
+        f"canonical {canonical_id} is not in a leaf of the table"
+        for canonical_id in sorted(set(single_of) - held)
+    )
+    if errors:
+        return ConsolidationPlan(mapping, family.id, errors=tuple(errors))
+    final_category = {
+        row.id: subtree[single_of[row.id].new].id
+        if row.id in single_of
+        else destination.get(row.category_id, row.category_id)
+        for row in canonicals
+    }
+    changes, collisions = _plan_changes(canonicals, final_category)
     errors.extend(
         f"canonicals {ids} would share name {name!r} and variant {variant!r} in "
         f"{key_of[category_id]}: merge the twins first"
@@ -353,15 +407,18 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
     )
 
     family_canonicals = {row.id: row for row in canonicals}
-    final_category = {
-        row.id: destination.get(row.category_id, row.category_id) for row in canonicals
-    }
     links, cross_links = _plan_links(session, destination, receiving, final_category, key_of)
 
     # The values each canonical gets: from its old leaf and from the old leaves it was linked to.
     offered: dict[int, dict[str, set[tuple[str, int]]]] = defaultdict(lambda: defaultdict(set))
     for row in canonicals:
-        for characteristic, value in implied_of.get(row.category_id, {}).items():
+        # A canonical the table sends on its own takes its own values, not its leaf's.
+        own = (
+            dict(single_of[row.id].implied)
+            if row.id in single_of
+            else implied_of.get(row.category_id, {})
+        )
+        for characteristic, value in own.items():
             offered[row.id][characteristic].add((value, row.category_id))
     for link in links:
         if link.accepted and link.canonical_id in family_canonicals:
@@ -602,14 +659,29 @@ def _family_characteristics(session: Session, family_id: int) -> dict[str, _Char
     }
 
 
+def _unknown_values(
+    label: str,
+    implied: tuple[tuple[str, str], ...],
+    characteristics: dict[str, _Characteristic],
+) -> list[str]:
+    """Errors for implied pairs the family's schema does not have."""
+    errors = []
+    for characteristic, value in implied:
+        known = characteristics.get(characteristic)
+        if known is None:
+            errors.append(f"{label}: {characteristic} is not a characteristic of the family")
+        elif value not in known.values:
+            errors.append(f"{label}: {value} is not a value of {characteristic}")
+    return errors
+
+
 def _plan_changes(
-    canonicals: list[Any], destination: dict[int, int]
+    canonicals: list[Any], final_category: dict[int, int]
 ) -> tuple[tuple[CanonicalChange, ...], list[tuple[int, str, str, list[int]]]]:
     """Moves to the new types, and the renames that keep `(leaf, name, variant)` unique there."""
     meeting: dict[tuple[int, str, str], list[Any]] = defaultdict(list)
     for row in canonicals:
-        final = destination.get(row.category_id, row.category_id)
-        meeting[(final, row.name, row.variant_key)].append(row)
+        meeting[(final_category[row.id], row.name, row.variant_key)].append(row)
 
     renamed: set[int] = set()
     collisions: list[tuple[int, str, str, list[int]]] = []
@@ -626,7 +698,7 @@ def _plan_changes(
 
     changes = []
     for row in canonicals:
-        final = destination.get(row.category_id, row.category_id)
+        final = final_category[row.id]
         variant = (
             RENAMED_VARIANT.format(canonical_id=row.id) if row.id in renamed else row.variant_key
         )
@@ -675,6 +747,19 @@ def _plan_links(
     return tuple(removed), tuple(crossing)
 
 
+#: Values that state nothing but that the product is of the family («sin especificar»): the
+#: leaf's implied value replaces them as it replaces an `unknown`, and the undo puts them back
+#: (the author's rule of 2026-12-15). Any other stated value is a conflict.
+_UNSPECIFIED = frozenset({"sin_especificar", "no_especificado", "no_especificada"})
+
+
+def _unspecified(value_key: str | None) -> bool:
+    """Whether a stated value only says the product's value was not specified."""
+    return value_key is not None and (
+        value_key in _UNSPECIFIED or value_key.endswith("_sin_especificar")
+    )
+
+
 def _plan_values(
     session: Session,
     chosen: dict[int, dict[str, tuple[str, int]]],
@@ -715,7 +800,7 @@ def _plan_values(
             row = existing.get((product.id, characteristic.id))
             if row is None:
                 writes.append(ValueWrite(product.id, characteristic.id, value, via, None))
-            elif row.status == "unknown":
+            elif row.status == "unknown" or (row.status == "value" and _unspecified(row.value_key)):
                 prior = PriorValue(
                     row.status,
                     row.value_key,
@@ -905,7 +990,9 @@ def _apply_values(session: Session, consolidation_id: int, plan: ConsolidationPl
             for write in plan.writes
         ],
     )
-    written = session.execute(_WRITE_VALUES, {"id": consolidation_id}).rowcount
+    written = session.execute(
+        _WRITE_VALUES, {"id": consolidation_id, "unspecified": sorted(_UNSPECIFIED)}
+    ).rowcount
     if written != len(plan.writes):
         raise ValueError("product values changed after the plan was made; plan again")
 
@@ -1039,6 +1126,9 @@ _WRITE_VALUES = text(
         models = '{}', schema_version = excluded.schema_version,
         consolidation_id = excluded.consolidation_id, entry_run_id = null, created_at = now()
     where product_characteristic.status = 'unknown'
+       or (product_characteristic.status = 'value'
+           and (product_characteristic.value_key = any(cast(:unspecified as text[]))
+                or product_characteristic.value_key like '%\\_sin\\_especificar'))
     """
 )
 
@@ -1053,7 +1143,7 @@ _UNDO_NEW_VALUES = text(
     """
 )
 
-#: Values the consolidation wrote over an `unknown` row, back to that row.
+#: Values the consolidation wrote over an `unknown` or unspecified row, back to that row.
 _UNDO_REPLACED_VALUES = text(
     """
     update product_characteristic pc set
