@@ -37,21 +37,26 @@ class FakeClock:
         self.now += seconds
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="package")
 def engine() -> Iterator[Engine]:
     command.upgrade(alembic_config(URL), "head")
     eng = create_engine(URL)
+    # Seed the packaged catalog once for the API suite; each test rolls back its transaction.
+    with Session(eng) as seed_session:
+        seed_session.execute(text("truncate chain, category, brand restart identity cascade"))
+        load_seed(seed_session, DEFAULT_DATA_DIR)
+        seed_session.commit()
     yield eng
     eng.dispose()
 
 
 @pytest.fixture
 def session(engine: Engine) -> Iterator[Session]:
-    with Session(engine) as session:
-        session.execute(text("truncate chain, category, brand restart identity cascade"))
-        load_seed(session, DEFAULT_DATA_DIR)
-        session.commit()
-        yield session
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+            yield session
+        transaction.rollback()
 
 
 @pytest.fixture
