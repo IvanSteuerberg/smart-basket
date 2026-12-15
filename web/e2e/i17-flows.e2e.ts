@@ -242,6 +242,7 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/categories", { sections: [] } satisfies CategoriesResponse);
   await mockJson(page, "**/api/chains", mockChains);
   await mockJson(page, "**/api/sections", mockSections);
+  await mockJson(page, "**/api/families?*", { families: [] });
   await mockJson(page, "**/api/geocode*", { results: [] });
   // The catalog the overflow sweep and «Elegir en el catálogo» open.
   await mockJson(page, "**/api/canonicals?*", { items: [], total: 0, page: 1, size: 24 });

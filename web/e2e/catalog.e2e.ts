@@ -239,6 +239,7 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/categories", { sections: [] } satisfies CategoriesResponse);
   await mockJson(page, "**/api/chains", { chains: [] } satisfies ChainsResponse);
   await mockJson(page, "**/api/sections", mockSections);
+  await mockJson(page, "**/api/families?*", { families: [] });
   // The app always asks the agent to review a fresh plan; it may answer nothing new.
   await mockJson(page, "**/api/agent/runs", mockAgentRunDone);
   await page.route("**/api/products**", (route) => {
