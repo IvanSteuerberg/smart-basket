@@ -205,6 +205,23 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "   and mk.undone_at is null "
             "  where mc.old_category_id = c.id "
             "    and mc.new_category_id <> coalesce(m.new_category_id, c.id)) as sent, "
+            "case when m.old_category_id is null and exists ("
+            "  select 1 from category_consolidation_canonical mi "
+            "  join category_consolidation mk on mk.id = mi.consolidation_id "
+            "   and mk.undone_at is null "
+            "  where mi.new_category_id = c.id and mi.old_category_id <> c.id) "
+            "then array(select cp.id from canonical_product cp "
+            "  where cp.category_id = c.id and cp.merged_into is null and not exists ("
+            "    select 1 from category_consolidation_canonical mi "
+            "    join category_consolidation mk on mk.id = mi.consolidation_id "
+            "     and mk.undone_at is null "
+            "    where mi.canonical_id = cp.id and mi.new_category_id = c.id "
+            "      and mi.old_category_id <> c.id) "
+            "  union select kl.canonical_id from category_consolidation_link kl "
+            "  join category_consolidation mk on mk.id = kl.consolidation_id "
+            "   and mk.undone_at is null "
+            "  where kl.category_id = c.id and kl.accepted) "
+            "else '{}'::bigint[] end as kept_own, "
             "(select t.name from category t where t.id = m.new_category_id) as type_name, "
             "array(select f from jsonb_each_text(m.implied_values) iv(characteristic, value) "
             "      join characteristic ch on ch.key = iv.characteristic "
@@ -243,9 +260,11 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         exact_only=row["exact_only"],
         option_ids=tuple(row.get("option_ids") or ()),
         ancestor_names=tuple(row.get("ancestor_names") or ()),
-        translated=bool(row.get("translated")),
+        # A leaf kept as the type other leaves went to still means what it held: its line
+        # reads like a translated one whose members are its own canonicals.
+        translated=bool(row.get("translated") or row.get("kept_own")),
         implied=_implied(row),
-        members=frozenset(row.get("members") or ()),
+        members=frozenset(row.get("members") or row.get("kept_own") or ()),
         own_value_ids=frozenset(row.get("own_value_ids") or ()),
         gathers=bool(row.get("gathers")),
         elsewhere=tuple(row.get("elsewhere") or ()),
