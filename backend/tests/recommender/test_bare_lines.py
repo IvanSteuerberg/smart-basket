@@ -11,6 +11,7 @@ from smart_basket.recommender.catalog import (
     CategoryInfo,
     Item,
     _category_words,
+    _held_no_plain,
     _is_plain,
     _keeps_plain,
     _named_choice,
@@ -331,3 +332,14 @@ def test_an_unknown_section_of_the_family_is_an_error():
 def test_an_unknown_family_of_the_view_is_an_error():
     with pytest.raises(UnknownNavSection, match="unknown navigation family"):
         _view_canonical_ids(CHEESES, view(nav="de_vaca"), NavCatalog(families={}))
+
+
+def test_a_consolidated_leaf_that_held_no_plain_canonical_keeps_its_whole_shelf() -> None:
+    # «Pechuga de pollo»: every breast carried the leaf's own value, so none was plain on its
+    # verdict and the line took them all; a canonical of another leaf does not count.
+    groups = {1: frozenset(), 2: frozenset(), 3: frozenset()}
+    assert _held_no_plain(groups, {1: False, 2: False, 3: True}, frozenset({1, 2}))
+    assert not _held_no_plain(groups, {1: True, 2: False, 3: True}, frozenset({1, 2}))
+    # A line that is not a consolidated leaf's, or whose leaf held nothing here, is not touched.
+    assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset())
+    assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset({9}))

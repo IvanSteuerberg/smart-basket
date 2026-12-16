@@ -693,9 +693,24 @@ def test_a_leaf_kept_as_a_type_others_went_to_still_means_what_it_held(db: World
     assert board.translated
     assert db.canonicals["T"] in board.members
     assert db.canonicals["C"] not in board.members
+    # B stays linked to the board, a link across types: the board's line still means it.
+    assert db.canonicals["B"] in board.members
     undo_consolidation(db.session, consolidation_id)
     board = load_categories(db.session, {"cons_tabla"})["cons_tabla"]
     assert not board.translated
+
+
+def test_a_leaf_still_finds_a_linked_canonical_that_went_to_another_type(db: World) -> None:
+    # B was linked to the sliced leaf; the table sends it to the board type, and the link goes
+    # with the consolidation: the sliced leaf's line still finds B there.
+    table = mapping(canonicals=[{"id": db.canonicals["B"], "new": "cons_tabla"}])
+    consolidation_id = apply(db, table)
+    sliced = load_categories(db.session, {"cons_queso_lonchas"})["cons_queso_lonchas"]
+    assert sliced.elsewhere == (db.categories["cons_tabla"],)
+    assert sliced.sent == {db.canonicals["B"]}
+    undo_consolidation(db.session, consolidation_id)
+    sliced = load_categories(db.session, {"cons_queso_lonchas"})["cons_queso_lonchas"]
+    assert (sliced.elsewhere, sliced.sent) == ((), frozenset())
 
 
 def test_a_leaf_kept_as_a_type_still_finds_what_it_sent_away(db: World) -> None:

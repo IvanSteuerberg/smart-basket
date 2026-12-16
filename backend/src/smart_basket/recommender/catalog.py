@@ -175,6 +175,24 @@ _CONSOLIDATED = """
 """
 
 
+#: The canonicals a leaf `c` meant that now sit in another type than the line's (`m` is its
+#: consolidated row, if any): the ones the table sent from it one by one, and the ones linked to
+#: it whose link the consolidation took away (decision 0036). Their line still means them.
+_SENT = """
+    select mc.canonical_id, mc.new_category_id as category_id
+    from category_consolidation_canonical mc
+    join category_consolidation mk on mk.id = mc.consolidation_id and mk.undone_at is null
+    where mc.old_category_id = c.id and mc.new_category_id <> coalesce(m.new_category_id, c.id)
+    union
+    select kl.canonical_id, lp.category_id
+    from category_consolidation_link kl
+    join category_consolidation lk on lk.id = kl.consolidation_id and lk.undone_at is null
+    join canonical_product lp on lp.id = kl.canonical_id and lp.merged_into is null
+    where kl.category_id = c.id and kl.accepted
+      and lp.category_id <> coalesce(m.new_category_id, c.id)
+"""
+
+
 def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]:
     """Taxonomy rows for the requested keys, with the fields the line needs.
 
@@ -194,17 +212,9 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "         and gk.undone_at is null "
             "        where gl.new_category_id = coalesce(m.new_category_id, c.id)) as gathers, "
             "coalesce(m.implied_values, '{}') as implied, coalesce(m.members, '{}') as members, "
-            "array(select distinct mc.new_category_id from category_consolidation_canonical mc "
-            "  join category_consolidation mk on mk.id = mc.consolidation_id "
-            "   and mk.undone_at is null "
-            "  where mc.old_category_id = c.id "
-            "    and mc.new_category_id <> coalesce(m.new_category_id, c.id) "
-            "  order by 1) as elsewhere, "
-            "array(select mc.canonical_id from category_consolidation_canonical mc "
-            "  join category_consolidation mk on mk.id = mc.consolidation_id "
-            "   and mk.undone_at is null "
-            "  where mc.old_category_id = c.id "
-            "    and mc.new_category_id <> coalesce(m.new_category_id, c.id)) as sent, "
+            "array(select distinct x.category_id from ("
+            f"{_SENT}) x order by 1) as elsewhere, "
+            f"array(select x.canonical_id from ({_SENT}) x) as sent, "
             "case when m.old_category_id is null and exists ("
             "  select 1 from category_consolidation_canonical mi "
             "  join category_consolidation mk on mk.id = mi.consolidation_id "
@@ -220,7 +230,9 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "  union select kl.canonical_id from category_consolidation_link kl "
             "  join category_consolidation mk on mk.id = kl.consolidation_id "
             "   and mk.undone_at is null "
-            "  where kl.category_id = c.id and kl.accepted) "
+            "  where kl.category_id = c.id and kl.accepted "
+            "  union select ll.canonical_id from canonical_category_link ll "
+            "  where ll.category_id = c.id and ll.accepted) "
             "else '{}'::bigint[] end as kept_own, "
             "(select t.name from category t where t.id = m.new_category_id) as type_name, "
             "array(select f from jsonb_each_text(m.implied_values) iv(characteristic, value) "
@@ -261,7 +273,7 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         option_ids=tuple(row.get("option_ids") or ()),
         ancestor_names=tuple(row.get("ancestor_names") or ()),
         # A leaf kept as the type other leaves went to still means what it held: its line
-        # reads like a translated one whose members are its own canonicals.
+        # reads like a translated one whose members are its own and its linked canonicals.
         translated=bool(row.get("translated") or row.get("kept_own")),
         implied=_implied(row),
         members=frozenset(row.get("members") or row.get("kept_own") or ()),
@@ -303,7 +315,7 @@ def _carries(row: Mapping[str, Any], implied: Sequence[tuple[str, str]]) -> bool
 
 def _meant(row: Mapping[str, Any], category: CategoryInfo) -> bool:
     """Whether a row of the type is one the line's consolidated leaf meant (decision 0036)."""
-    if row["canonical_id"] in category.members:
+    if row["canonical_id"] in category.members or row["canonical_id"] in category.sent:
         return True
     return bool(category.implied) and _carries(row, category.implied)
 
@@ -660,6 +672,7 @@ def _generic_entry(
             )
         # A value the category's own name says («chorizo» on the chorizo shelf) is what every
         # product there is, not something a line asks for: it is left out before choosing.
+        held_ordinary = dict(ordinary)
         if category.translated:
             # The values the leaf's name implied are what it sold: a canonical of the type whose
             # only unusual values are those is a plain one of its line (decision 0036). A verdict
@@ -717,7 +730,9 @@ def _generic_entry(
                     if _plain_canonical(keys, ordinary[canonical_id])
                 }
                 held = category.members if category.translated else frozenset()
-                if not _keeps_plain(item_rows, chosen_ids, held):
+                if _held_no_plain(groups, held_ordinary, held) or not _keeps_plain(
+                    item_rows, chosen_ids, held
+                ):
                     chosen_ids = set(groups)
                 item_rows = _without_other_equivalences(
                     [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
@@ -1260,6 +1275,24 @@ def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> b
         default=0,
     )
     return plain >= largest_variant
+
+
+def _held_no_plain(
+    groups: Mapping[int, frozenset[str]],
+    ordinary: Mapping[int, bool | None],
+    held: frozenset[int],
+) -> bool:
+    """Whether a consolidated leaf held canonicals and none was plain by its own verdict.
+
+    On such a leaf every product carried what its name says (every breast on «Pechuga de
+    pollo», every instant coffee on «Café soluble»), so its line took the whole shelf. Counting
+    the name's values as plain (decision 0036) would now narrow it to the few with nothing
+    else; the line keeps taking everything it meant instead, as it did on the leaf.
+    """
+    own = [canonical_id for canonical_id in groups if canonical_id in held]
+    return bool(own) and not any(
+        _plain_canonical(groups[canonical_id], ordinary.get(canonical_id)) for canonical_id in own
+    )
 
 
 def _keeps_plain(
