@@ -3765,7 +3765,6 @@
        "forms": [
         "especial",
         "reserva",
-        "premium",
         "extra",
         "vintage"
        ],
@@ -45820,7 +45819,6 @@
       "pavo_congelados",
       "pescado_congelados",
       "pollo_congelados",
-      "pollo_preparado",
       "tortilla_de_patata",
       "varitas_de_pescado_2"
      ],
@@ -47071,7 +47069,6 @@
       "nuggets",
       "patata_congelados",
       "pollo_congelados",
-      "pollo_preparado",
       "salteado_de_verduras",
       "smoothie_congelados",
       "strudel",
@@ -48778,7 +48775,6 @@
       "patata_congelados",
       "pescado_congelados",
       "pollo_congelados",
-      "pollo_preparado",
       "salteado_de_verduras",
       "tortilla_de_patata",
       "varitas_de_pescado_2"
@@ -49094,8 +49090,7 @@
       "cerdo_congelados",
       "cordero_congelados",
       "nuggets",
-      "pollo_congelados",
-      "pollo_preparado"
+      "pollo_congelados"
      ],
      "values": [
       {
@@ -49266,7 +49261,7 @@
      "plain": "listed",
      "leaves": [
       "pollo_preparado_congelado",
-      "pollo_preparado"
+      "pollo_congelados"
      ],
      "values": [
       {
@@ -69842,7 +69837,6 @@
        "forms": [
         "tradicional",
         "tradicionales",
-        "de desayuno",
         "horneada",
         "horneadas",
         "artesana",
@@ -70207,9 +70201,10 @@
       },
       {
        "key": "desayuno",
-       "name": "De",
+       "name": "Desayuno",
        "forms": [
-        "de"
+        "desayuno",
+        "de desayuno"
        ],
        "ordinary": false
       },
@@ -71874,7 +71869,6 @@
        "name": "Surtido original",
        "forms": [
         "surtido original",
-        "original",
         "surtidos originales",
         "originales surtidos"
        ],
@@ -88939,7 +88933,8 @@
       "hermeticos",
       "vasos_desechables",
       "recipiente_hermetico",
-      "vaso"
+      "vaso",
+      "vela"
      ],
      "values": [
       {
@@ -90474,9 +90469,11 @@
       },
       {
        "key": "deportivo",
-       "name": "De",
+       "name": "Deportivo",
        "forms": [
-        "de"
+        "deportivo",
+        "deportivos",
+        "de deporte"
        ],
        "ordinary": false
       }

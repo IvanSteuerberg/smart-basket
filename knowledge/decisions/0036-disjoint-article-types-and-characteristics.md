@@ -6,7 +6,7 @@ tags: [decision, catalog, taxonomy, characteristics, migration]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-15T15:00:00+01:00
+  at: 2026-12-16T10:15:00+01:00
 sources:
   - id: plan-i24
     resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
@@ -78,6 +78,10 @@ Both sources of Señal de Tiempo 12 found the target design standard: a product 
   * a leaf the proposal forgot that still holds canonicals stays a type of its own, or goes where a hand-written evidence entry says when it has children;
   * conflicts other than an unspecified value are audited blind by both models; agreed verdicts go to `resolved`, disagreements to the author;
   * types under 5 canonicals are reviewed after the family is applied: both models may merge one into a listed type of the family with the values that tell it apart, never a catch-all kept as its own type; agreed merges are read before they are applied (on 2026-12-16 three were refused: «Gin tonic» and «Spritz» into beer, protein toasts into the value that means toasted biscuits);
+  * an article split across families against the seed's design (turrón in sweets and in bakery, olives in condiments and in snacks) is moved by a regroup into the family the seed names, with each value translated to that family's schema; every moved canonical gets an accepted link to the leaf it left, so that leaf's line keeps meaning it, except a canonical that was simply misplaced there (2026-12-16: 200 links, three left out);
+  * a dispute between the leaf's value and the product's is settled for the leaf when the product's value comes from the rule, equals the characteristic's `silent` value and the product's name holds none of its forms: the name said nothing, so the leaf knows more (45 of 389 on 2026-12-16);
+  * a value's forms are words that carry its meaning: a seed test refuses function words («de», «con») as forms and generic words («original», «premium», «clásico») on a value other than the ordinary one;
+  * a seeded type keeps its own row when a leaf of its family has its name, and each apply warns when a category the seed renamed «(obsoleta …)» still holds canonicals, which navigation would hide;
   * each family is applied only when every answer it needs is in and the seed loads; after each batch the 116 battery lines, R1–R4, the pilot lines, the 2,531 lines named after each leaf and the navigation sections are measured against the state before F2.
 * **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end. An undo recomputes the verdicts of the type's own canonicals with the scope the seed then has, so taking a family fully back also reverts its seed commit and refreshes those verdicts.
 * **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. `canonical_category_link` is dropped (migration `0033`, F3) when no family needs it, and 0030 becomes `deprecated` with `superseded_by` this decision.

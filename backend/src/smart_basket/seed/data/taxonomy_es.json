@@ -1501,12 +1501,6 @@
        "forms": []
       },
       {
-       "key": "bonito_carne_fresca",
-       "name": "Bonito (carne fresca)",
-       "base_unit": "ud",
-       "forms": []
-      },
-      {
        "key": "brocheta_carne_fresca",
        "name": "Brocheta",
        "base_unit": "kg",
@@ -3529,12 +3523,6 @@
        "name": "Kéfir (leche y bebidas vegetales)",
        "base_unit": "l",
        "forms": []
-      },
-      {
-       "key": "yogur",
-       "name": "Yogur",
-       "base_unit": "ud",
-       "forms": []
       }
      ]
     },
@@ -3957,12 +3945,6 @@
       {
        "key": "snack_postres",
        "name": "Snack (postres lácteos)",
-       "base_unit": "ud",
-       "forms": []
-      },
-      {
-       "key": "yogur_postres",
-       "name": "Yogur (postres lácteos)",
        "base_unit": "ud",
        "forms": []
       }
@@ -4952,12 +4934,6 @@
       {
        "key": "zapatilla",
        "name": "Zapatilla",
-       "base_unit": "ud",
-       "forms": []
-      },
-      {
-       "key": "fruta_confitada_bolleria",
-       "name": "Fruta confitada",
        "base_unit": "ud",
        "forms": []
       },
@@ -7500,12 +7476,6 @@
        "name": "Jengibre",
        "base_unit": "ud",
        "forms": []
-      },
-      {
-       "key": "piparras_aperitivos",
-       "name": "Piparras (aperitivos)",
-       "base_unit": "ud",
-       "forms": []
       }
      ]
     },
@@ -8115,12 +8085,6 @@
        "key": "bizcocho_galletas",
        "name": "Bizcocho",
        "base_unit": "kg",
-       "forms": []
-      },
-      {
-       "key": "conserva_de_marisco",
-       "name": "Conserva de marisco",
-       "base_unit": "ud",
        "forms": []
       },
       {
@@ -8800,12 +8764,6 @@
       {
        "key": "gin_tonic_cerveza",
        "name": "Gin tonic",
-       "base_unit": "ud",
-       "forms": []
-      },
-      {
-       "key": "spritz_cerveza",
-       "name": "Spritz",
        "base_unit": "ud",
        "forms": []
       }
@@ -10095,12 +10053,6 @@
       {
        "key": "pollo_congelados",
        "name": "Pollo (congelados)",
-       "base_unit": "kg",
-       "forms": []
-      },
-      {
-       "key": "pollo_preparado",
-       "name": "Pollo preparado",
        "base_unit": "kg",
        "forms": []
       },
