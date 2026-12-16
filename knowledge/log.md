@@ -1,5 +1,14 @@
 # Log
 
+## 2026-12-16
+
+* **Update** [0036 Disjoint article types plus characteristics instead of the fine leaf tree](/decisions/0036-disjoint-article-types-and-characteristics.md) (still `draft`): F2 run on all 57 families of the clone `smart_basket_i24dev` during the night of 2026-12-15/16, under the author's mandate (strict rule 3, mixed conflicts, local commits only). Production and `smart_basket_i23qa` untouched. Iteration 24, F2.
+  * **Recommender (local commits `e313550`, `a469166`, `f14cbaf`, `7ee46d5`):** a reviewed conflict takes the leaf's value; a leaf kept as a type follows the canonicals it sent elsewhere and keeps meaning what it held when other leaves join it; a leaf with no plain canonical by its own verdict keeps its whole shelf; a line follows canonicals linked to its leaf that ended in another type. Leaf-line regressions after a batch fell from 53 to 7.
+  * **Tables:** Ember proposes, Savant objects, DeepSeek V4.1 Flash through Go arbitrates; missing values added; catch-all leaves split canonical by canonical; same-noun types merged; conflicts audited blind; types under 5 canonicals reviewed by both models after applying (49 merges accepted, 10 refused by hand; 76 types left empty removed from the seed). Types that clash with another family's key carry the family in key and name («Pan (congelados)»).
+  * **Result:** 58 families applied as reversible consolidations 12–97: 5,679 leaves → 2,248 types with products (1,327 under 5 canonicals, 709 with one), 40,195 canonicals moved (2,786 one by one), 158 catch-alls kept as their own type, 11,088 values written and 216,802 filled, 1,133 conflicts resolved for the leaf and 389 disputed. Fiambres was proposed in parts after Ember's answer ran past its output limit; DeepSeek answered five requests on which Savant hung.
+  * **Checks:** against the state before F2, R1–R4 only gain («Pollo» 65 → 87 products, «Yogur grande» 55 → 80, «Embutido» 142 → 157); battery 10 gains and 6 explained changes; 2,531 lines named after each leaf 169 gains and 44 explained changes; 3,834 backend tests green with the final seed, `ruff` clean.
+  * **Open (author):** the ≤650-type goal is not met; 386 disputed conflicts; kept leaves that gain characteristics through a widened type make their own canonicals unusual (needs a type-only scope, F3); cross-family duplicates of one article; F3 not started.
+
 ## 2026-12-15
 
 * **Update** [0036 Disjoint article types plus characteristics instead of the fine leaf tree](/decisions/0036-disjoint-article-types-and-characteristics.md) (still `draft`): F1 pilot on a clone (`smart_basket_i24dev`) and the hybrid mode it needed. Iteration 24, F1.
