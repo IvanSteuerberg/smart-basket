@@ -6,7 +6,7 @@ tags: [decision, catalog, matching, sizes, optimizer]
 status: draft
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-23T11:09:00+01:00
+  at: 2026-12-23T12:00:00+01:00
 sources:
   - id: adr0010
     resource: /decisions/0010-covering-quantities-with-packs.md
@@ -44,7 +44,7 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 10. **A product without a stated size is one package** (2026-12-23, `sizes.one_package`). A lipstick, a mop or a cheese with no weight is `1 ud` instead of nothing, so it can be listed and bought. It is still no estimate: it never becomes a weight, it stays apart from the products that state one, and on a shelf sold by weight or volume it does not decide which product is the ordinary one (`_measured`).
 11. **A name that ends in its selling unit is one kilogram** whatever other numbers it gives («Pescadilla 700-900, Kg.», «40 a 50 piezas el kilo»), and so is a counter product a chain prices «al peso».
 12. **A box counts its units, not its box** when the chain's own unit price says so (Mercadona's bags, toothbrushes), and paper is counted by the roll, never by its sheets.
-13. **The unit price follows the size.** A printed unit price that contradicts price over size (more than 5 % and one cent) is replaced by it; one that agrees is kept as printed, so correcting sizes opens no new interval in the price history.
+13. **The unit price follows the size.** A printed unit price that contradicts price over size (more than 5 % and one cent) is replaced by it; one that agrees is kept as printed, so correcting sizes opens no new interval in the price history. El Corte Inglés's printed unit price is trusted less, because it has mistakes of its own (a bottle at the price of ten, a pack of 12 beers at the price of one can, a yoghurt of «950 kg»): it adds units to a size only when the label speaks of several units.
 
 ## Consequences
 

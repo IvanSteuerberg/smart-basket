@@ -533,11 +533,14 @@
 		\actividad{Tarea}{Entrada al catálogo de los productos nuevos en la copia, con Claude~Haiku~5.5 y ocho consultas a la vez: búsqueda por valores y por nombre, y revisión a mano de todas las fichas creadas.}{Unos 700 productos a una ficha que ya existía y unas 300 fichas nuevas; 334 de 92.931 productos activos esperan sin ficha a propósito, por falta de un dato o por venir de un folleto sin tipo.}
 		\actividad{Tarea}{Optimización del recomendador (traduce solo las categorías de la lista) y arreglo de «Añadir» en el catálogo web y del buscador de la lista, que podían comprar otro artículo.}{Antes, 664 de 1.500 tarjetas añadían otro artículo o nada; ahora 1.499 compran el suyo y la otra no tiene tamaño leído. Unas ocho veces más rápido.}
 		\actividad{Análisis}{QA final en navegador (móvil y escritorio), batería, listas reales, vistas de familia y pruebas completas.}{3.876 pruebas del servidor y 455 de la web en verde. Navegación con un p95 de 37~ms (objetivo, 250). Auditoría a ciegas de 580 fichas con Haiku y revisión de sus avisos: 3 fichas con un producto equivocado, corregidas. Las listas reales compran artículos sensatos.}
+		\actividad{Tarea}{Paso del catálogo nuevo a la base de la app (migraciones \texttt{0031} a \texttt{0036}), autorizado por el autor, ensayado antes sobre una copia y con copia de seguridad.}{Los productos se reasignan por cadena y SKU. Decisión~0036 en estado estable.}
+		\actividad{Tarea}{Revisión con Claude~Opus~5.6 (agente de la sesión y subagentes) de los 334 productos sin ficha y de los 344 valores en disputa.}{271 productos colocados (103 fichas nuevas y 168 unidos a una existente) y 63 sin ficha a propósito. De las disputas, 49 valores corregidos, 34 unidos y el resto se mantiene.}
+		\actividad{Tarea}{Corrección de tamaños y precios por unidad: lector ampliado para unos 3.226 productos sin tamaño, comparación de cada producto con la mediana de su ficha, relectura completa de El~Corte~Inglés y ajustes del recomendador en productos frescos y al peso.}{Unos 1.632 precios vigentes contradecían su tamaño. El~Corte~Inglés: 20.456 productos sin errores, 664 a granel reconocidos y unos 130 tamaños corregidos. El recomendador gana 12 líneas y no pierde ninguna; ninguna línea de la batería (2.523) ni de las listas del autor queda vacía. 3.964 pruebas del servidor en verde (decisión~0029).}
 	\end{description}
 
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Decidir con el autor el paso del catálogo nuevo a producción y las cuestiones abiertas de la decisión~0036.
+		\item Decidir con el autor las cuestiones abiertas de la decisión~0036.
 		\item Decidir con el autor sobre los escenarios v2 del vigilante (\texttt{wip/i22-v2}).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}

@@ -1,12 +1,12 @@
 ---
 type: Architecture Decision
 title: "0036 Disjoint article types plus characteristics instead of the fine leaf tree"
-description: The category tree becomes Section → Family → mutually exclusive article type (300–600 in all), and every other axis the leaves crossed (presentation, ripening, milk, variety, decaf, ageing…) is a characteristic; text lines and navigation clicks produce the same query (type or family, values, brand, diet, quantity); each family is consolidated reversibly by a table «old leaf → type + implied values» (migration 0032) that writes on the products what the leaf's name said without overwriting what they state, and the sibling-leaf links of decision 0030 are retired. Contrasted in Señal de Tiempo 12; draft until the F1 pilot is approved.
+description: The category tree becomes Section → Family → mutually exclusive article type (300–600 in all), and every other axis the leaves crossed (presentation, ripening, milk, variety, decaf, ageing…) is a characteristic; text lines and navigation clicks produce the same query (type or family, values, brand, diet, quantity); each family is consolidated reversibly by a table «old leaf → type + implied values» (migration 0032) that writes on the products what the leaf's name said without overwriting what they state, and the sibling-leaf links of decision 0030 are retired. Contrasted in Señal de Tiempo 12; moved to the app's database on 2026-12-23.
 tags: [decision, catalog, taxonomy, characteristics, migration]
-status: draft
+status: stable
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-23T05:15:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-23T12:00:00+01:00
 sources:
   - id: plan-i24
     resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
@@ -86,7 +86,9 @@ Both sources of Señal de Tiempo 12 found the target design standard: a product 
 * **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end. An undo recomputes the verdicts of the type's own canonicals with the scope the seed then has, so taking a family fully back also reverts its seed commit and refreshes those verdicts.
 * **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. 0030 is `deprecated` with `superseded_by` this decision; the table itself stays as the trail of the moved canonicals (see F3 below).
 
-# What F3 settled (2026-12-23, on `smart_basket_i24dev` only)
+# What F3 settled (2026-12-23)
+
+Built and checked on `smart_basket_i24dev`. With the author's approval the catalog was moved to the app's database (`smart_basket`) on 2026-12-23: migrations `0031`–`0036`, products remapped by chain and SKU, rehearsed on a copy and with the backup `smart_basket_pre_i24`.
 
 * **Four migrations instead of one.** `0033` marks the characteristics widened onto a kept leaf and the canonicals that arrived from elsewhere; `0034` is the view `leaf_meaning` (what each old leaf still means); `0035` holds its indexes; `0036` clears flyer pages and «no picture» placeholders used as product photos. `canonical_category_link` **stays**: it carries the trail of the canonicals moved across families, and dropping it would empty the lines of the leaves they left. The old leaves also stay, as vocabulary for typed text, but nothing lists them.
 * **Navigation reads types and values.** `sections_es.json` no longer names old leaves: a section is a set of types and values, every type of a family has a home section, and the `articulo` filter chooses the type. Families without a guaranteed home are a seed error.
