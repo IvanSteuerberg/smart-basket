@@ -197,6 +197,22 @@ def test_an_equivalence_most_of_the_shelf_carries_is_what_the_product_is():
     assert len(_without_other_equivalences(alone, {10: frozenset({"sin_alcohol"})})) == 1
 
 
+def test_a_consolidated_leaf_counts_an_equivalence_on_the_shelf_it_held():
+    # Protein yogurt is mostly sugar-free; the type's other protein yogurts must not make that a
+    # minority and take the leaf's own main products out of its line.
+    yogurt = rows(
+        (1, 10, "Yogur proteico A", "Yogur proteico sin azúcar"),
+        (2, 10, "Yogur proteico B", "Yogur proteico sin azúcar"),
+        (3, 20, "Yogur griego proteico", "Yogur griego proteico"),
+        (4, 30, "Yogur proteico de coco", "Yogur proteico de coco"),
+        (5, 40, "Yogur proteico de limón", "Yogur proteico de limón"),
+    )
+    groups = {cid: frozenset() for cid in (20, 30, 40)} | {10: frozenset({"sin_azucar"})}
+    assert [r["product_id"] for r in _without_other_equivalences(yogurt, groups)] == [3, 4, 5]
+    held = frozenset({10, 20})
+    assert len(_without_other_equivalences(yogurt, groups, held)) == 5
+
+
 class _Brands:
     def brand_for(self, name: str) -> str | None:
         return "Casa Grande de Xanceda" if "Xanceda" in name else None

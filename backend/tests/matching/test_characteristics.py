@@ -191,6 +191,17 @@ def test_two_values_cannot_share_a_form():
         parse_schema(data)
 
 
+def test_widened_leaves_are_some_of_the_leaves():
+    data = _base()
+    flavour = data["families"][0]["characteristics"][0]
+    flavour.update(leaves=["yogur", "kefir"], widened=["kefir"])
+    assert parse_schema(data).families["yogures"].characteristics[0].widened == ("kefir",)
+
+    flavour["widened"] = ["queso"]
+    with pytest.raises(SchemaError, match="widened"):
+        parse_schema(data)
+
+
 def test_ordinary_keys_and_for_leaf():
     data = {
         "version": 1,

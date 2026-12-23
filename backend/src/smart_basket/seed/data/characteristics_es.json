@@ -26,7 +26,19 @@
       "alga_nori_aceite_condimentos",
       "cebolla_frita_aceite_condimentos",
       "especias",
-      "piparras"
+      "piparras",
+      "ajo_aceite_condimentos",
+      "cayena",
+      "cebolla_aceite_condimentos",
+      "curcuma",
+      "hierbas_provenzales",
+      "manteca_de_cerdo_aceite_condimentos",
+      "oregano",
+      "sal"
+     ],
+     "widened": [
+      "aceite_oliva",
+      "sal"
      ],
      "values": [
       {
@@ -489,6 +501,14 @@
         "de semillas"
        ],
        "ordinary": false
+      },
+      {
+       "key": "cerdo",
+       "name": "Cerdo",
+       "forms": [
+        "cerdo"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -522,7 +542,12 @@
       "algas_comestibles",
       "aceite_oliva",
       "alga_nori_aceite_condimentos",
-      "cebolla_frita_aceite_condimentos"
+      "cebolla_frita_aceite_condimentos",
+      "ajo_aceite_condimentos",
+      "cayena"
+     ],
+     "widened": [
+      "aceite_oliva"
      ],
      "values": [
       {
@@ -919,7 +944,9 @@
       "cebollitas_en_vinagre",
       "sazonador_para_bebidas",
       "aceitunas_aceite_condimentos",
-      "alino"
+      "alino",
+      "ajo_aceite_condimentos",
+      "cayena"
      ],
      "values": [
       {
@@ -1316,7 +1343,14 @@
       "aceite_oliva_virgen",
       "aceite_girasol",
       "aceite_en_spray",
-      "aceite_oliva"
+      "aceite_oliva",
+      "crema_vegetal_para_cocinar",
+      "curry"
+     ],
+     "widened": [
+      "aceite_oliva",
+      "crema_vegetal_para_cocinar",
+      "curry"
      ],
      "values": [
       {
@@ -1689,6 +1723,14 @@
         "paella pescado"
        ],
        "ordinary": false
+      },
+      {
+       "key": "para_cocinar",
+       "name": "Para cocinar",
+       "forms": [
+        "para cocinar"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "uso_general"
@@ -1711,7 +1753,9 @@
       "sazonador",
       "aceite_girasol",
       "crema_vegetal_para_cocinar",
-      "aceitunas_aceite_condimentos"
+      "aceitunas_aceite_condimentos",
+      "cayena",
+      "especias_otras"
      ],
      "values": [
       {
@@ -2001,7 +2045,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "especias_otras"
+     ]
     },
     {
      "key": "variedad_oliva",
@@ -2015,6 +2062,9 @@
       "aceitunas_verdes_partidas",
       "aceite_oliva",
       "aceitunas_aceite_condimentos"
+     ],
+     "widened": [
+      "aceite_oliva"
      ],
      "values": [
       {
@@ -2218,7 +2268,13 @@
       "sazonador",
       "vinagre_manzana",
       "aceitunas_aceite_condimentos",
-      "vinagre"
+      "vinagre",
+      "crema_vegetal_para_cocinar",
+      "manteca_de_cerdo_aceite_condimentos"
+     ],
+     "widened": [
+      "vinagre",
+      "crema_vegetal_para_cocinar"
      ],
      "values": [
       {
@@ -2342,7 +2398,19 @@
       "vinagre_balsamico",
       "vinagre_manzana",
       "aceite_oliva",
-      "alga_nori_aceite_condimentos"
+      "alga_nori_aceite_condimentos",
+      "crema_vegetal_para_cocinar",
+      "curcuma",
+      "hierbas_provenzales",
+      "limon_exprimido",
+      "mermelada_de_verduras",
+      "oregano"
+     ],
+     "widened": [
+      "aceite_oliva",
+      "crema_vegetal_para_cocinar",
+      "limon_exprimido",
+      "mermelada_de_verduras"
      ],
      "values": [
       {
@@ -2522,6 +2590,9 @@
       "aceite_oliva",
       "aceitunas_aceite_condimentos"
      ],
+     "widened": [
+      "aceite_oliva"
+     ],
      "values": [
       {
        "key": "sin_denominacion",
@@ -2690,7 +2761,12 @@
       "sazonador_para_bebidas",
       "set_de_aceite_y_vinagre",
       "especias_otras",
-      "aceite_oliva"
+      "aceite_oliva",
+      "curry"
+     ],
+     "widened": [
+      "aceite_oliva",
+      "curry"
      ],
      "values": [
       {
@@ -2857,6 +2933,9 @@
       "aceite_oliva_virgen_extra",
       "aceite_oliva"
      ],
+     "widened": [
+      "aceite_oliva"
+     ],
      "values": [
       {
        "key": "habitual",
@@ -2893,7 +2972,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "crema_vegetal_para_cocinar"
+      "crema_vegetal_para_cocinar",
+      "manteca_de_cerdo_aceite_condimentos"
      ],
      "values": [
       {
@@ -3407,6 +3487,9 @@
      "leaves": [
       "cerveza_combinada",
       "cerveza_sin",
+      "cerveza_alcohol"
+     ],
+     "widened": [
       "cerveza_alcohol"
      ],
      "values": [
@@ -4104,6 +4187,9 @@
       "cerveza_sin",
       "cerveza_alcohol"
      ],
+     "widened": [
+      "cerveza_alcohol"
+     ],
      "values": [
       {
        "key": "si",
@@ -4276,6 +4362,9 @@
       "cerveza_negra",
       "cerveza_alcohol"
      ],
+     "widened": [
+      "cerveza_alcohol"
+     ],
      "silent": "sin_especificar",
      "values": [
       {
@@ -4392,7 +4481,10 @@
       "sardinas_conservas",
       "tomate_conservas",
       "banderillas_2",
-      "huevas_3"
+      "huevas_3",
+      "coctel_de_frutas",
+      "ensalada_vegetal",
+      "setas_conservas"
      ],
      "values": [
       {
@@ -4749,7 +4841,13 @@
       "sardinas_conservas",
       "setas_conservas",
       "tomate_conservas",
-      "huevas_3"
+      "huevas_3",
+      "ajos_conservas",
+      "alubias_conservas"
+     ],
+     "widened": [
+      "carne_en_conserva",
+      "champinon_conserva"
      ],
      "values": [
       {
@@ -5394,6 +5492,14 @@
         "surtido de tomates para desayunos"
        ],
        "ordinary": false
+      },
+      {
+       "key": "en_aceite",
+       "name": "En aceite",
+       "forms": [
+        "en aceite"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -5454,7 +5560,8 @@
       "sardinas_conservas",
       "setas_conservas",
       "tomate_conservas",
-      "huevas_3"
+      "huevas_3",
+      "coctel_de_frutas"
      ],
      "values": [
       {
@@ -5819,6 +5926,9 @@
       "sardinas_conservas",
       "tomate_conservas"
      ],
+     "widened": [
+      "mejillones_2"
+     ],
      "values": [
       {
        "key": "si",
@@ -5960,7 +6070,12 @@
       "pimientos",
       "sardinas_conservas",
       "tomate_conservas",
-      "huevas_3"
+      "huevas_3",
+      "poton_conservas"
+     ],
+     "widened": [
+      "mejillones_2",
+      "melocoton_almibar"
      ],
      "values": [
       {
@@ -6141,7 +6256,14 @@
       "setas_conservas",
       "tomate_conservas",
       "trufa",
-      "huevas_3"
+      "huevas_3",
+      "coctel_de_frutas",
+      "dulce_de_fruta",
+      "habas_conservas"
+     ],
+     "widened": [
+      "guisantes_conserva",
+      "mejillones_2"
      ],
      "values": [
       {
@@ -7379,7 +7501,11 @@
       "tomate_conserva",
       "verduras_en_conserva",
       "esparragos",
-      "tomate_conservas"
+      "tomate_conservas",
+      "setas_conservas"
+     ],
+     "widened": [
+      "tomate_conserva"
      ],
      "values": [
       {
@@ -7452,6 +7578,10 @@
       "judias_verdes_conservas",
       "maiz_conservas",
       "sardinas_conservas"
+     ],
+     "widened": [
+      "maiz_conserva",
+      "mejillones_2"
      ],
      "values": [
       {
@@ -7680,6 +7810,9 @@
       "pulpo_conservas",
       "sardinas_conservas"
      ],
+     "widened": [
+      "atun"
+     ],
      "values": [
       {
        "key": "igp_navarra",
@@ -7848,6 +7981,9 @@
       "sardinas_conservas",
       "tomate_conservas"
      ],
+     "widened": [
+      "melocoton_almibar"
+     ],
      "values": [
       {
        "key": "si",
@@ -7902,7 +8038,8 @@
       "bacalao_conservas",
       "esparragos",
       "sardinas_conservas",
-      "tomate_conservas"
+      "tomate_conservas",
+      "ensalada_vegetal"
      ],
      "values": [
       {
@@ -7964,6 +8101,10 @@
       "sardinas_conservas",
       "huevas_3"
      ],
+     "widened": [
+      "mejillones_2",
+      "atun"
+     ],
      "values": [
       {
        "key": "no",
@@ -8012,6 +8153,9 @@
       "guisantes",
       "melva",
       "sardinas_conservas"
+     ],
+     "widened": [
+      "mejillones_2"
      ],
      "values": [
       {
@@ -8064,6 +8208,9 @@
       "melocoton_almibar",
       "pimientos",
       "huevas_3"
+     ],
+     "widened": [
+      "melocoton_almibar"
      ],
      "values": [
       {
@@ -8215,6 +8362,10 @@
       "mejillones_2",
       "melocoton_almibar"
      ],
+     "widened": [
+      "mejillones_2",
+      "melocoton_almibar"
+     ],
      "values": [
       {
        "key": "ninguna",
@@ -8296,7 +8447,12 @@
       "sombra_de_ojos",
       "tijeras_de_manicura",
       "unas",
-      "esmalte_de_unas"
+      "esmalte_de_unas",
+      "aceite_de_unas",
+      "cortacallos",
+      "lima_de_unas",
+      "palitos_de_manicura",
+      "pegamento_para_unas"
      ],
      "values": [
       {
@@ -8694,7 +8850,9 @@
       "colorete_polvos",
       "sombra_de_ojos",
       "bronceador_fluido",
-      "esmalte_de_unas"
+      "esmalte_de_unas",
+      "cortacallos",
+      "lima_de_unas"
      ],
      "values": [
       {
@@ -10091,7 +10249,8 @@
       "prebase_de_maquillaje",
       "sombra_de_ojos",
       "unas",
-      "esmalte_de_unas"
+      "esmalte_de_unas",
+      "aceite_de_unas"
      ],
      "values": [
       {
@@ -10355,6 +10514,10 @@
       "unas",
       "cortaunas_y_tijeras",
       "esmalte_de_unas",
+      "tijeras_de_manicura",
+      "cortacallos"
+     ],
+     "widened": [
       "tijeras_de_manicura"
      ],
      "values": [
@@ -10400,7 +10563,8 @@
      "plain": "listed",
      "leaves": [
       "unas",
-      "esmalte_de_unas"
+      "esmalte_de_unas",
+      "estuche_de_maquillaje"
      ],
      "values": [
       {
@@ -10422,7 +10586,10 @@
        "ordinary": true
       }
      ],
-     "silent": "general"
+     "silent": "general",
+     "widened": [
+      "estuche_de_maquillaje"
+     ]
     },
     {
      "key": "fragancia_sabor",
@@ -11092,7 +11259,12 @@
       "mejillon",
       "poton_marisco",
       "pulpo_2",
-      "surimi"
+      "surimi",
+      "camaron"
+     ],
+     "widened": [
+      "surimi",
+      "camaron"
      ],
      "values": [
       {
@@ -11167,7 +11339,13 @@
       "pulpo_2",
       "puntilla",
       "vieira",
-      "zamburina"
+      "zamburina",
+      "camaron"
+     ],
+     "widened": [
+      "carabinero",
+      "necora",
+      "camaron"
      ],
      "values": [
       {
@@ -15159,7 +15337,9 @@
       "bebida_lactea_yogures",
       "bebida_vegetal_yogures",
       "postre_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada",
+      "petit_suisse"
      ],
      "values": [
       {
@@ -16369,7 +16549,10 @@
        "ordinary": false
       }
      ],
-     "silent": "natural"
+     "silent": "natural",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "contenido_en_grasa",
@@ -16391,7 +16574,8 @@
       "yogur_natural",
       "yogur_sabores",
       "bebida_lactea_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -16453,7 +16637,10 @@
        "ordinary": false
       }
      ],
-     "silent": "entero"
+     "silent": "entero",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "sin_lactosa",
@@ -16524,7 +16711,8 @@
       "yogur_sabores",
       "bebida_lactea_yogures",
       "postre_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -16564,7 +16752,10 @@
        "ordinary": false
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "origen",
@@ -16840,7 +17031,8 @@
       "bebida_colesterol",
       "bebida_lactobacilos",
       "bebida_lactea_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -16880,7 +17072,10 @@
        "ordinary": false
       }
      ],
-     "silent": "cuchara"
+     "silent": "cuchara",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "enriquecimiento",
@@ -16901,7 +17096,8 @@
       "bebida_colesterol",
       "bebida_lactea_yogures",
       "postre_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -17043,7 +17239,10 @@
        "ordinary": false
       }
      ],
-     "silent": "normal"
+     "silent": "normal",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "ecologico",
@@ -17064,7 +17263,8 @@
       "yogur_natural",
       "yogur_sabores",
       "bebida_lactea_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -17092,7 +17292,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "tipo_producto",
@@ -17117,7 +17320,9 @@
       "yogur_sabores",
       "bebida_lactea_yogures",
       "postre_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada",
+      "petit_suisse"
      ],
      "values": [
       {
@@ -17184,7 +17389,10 @@
        "ordinary": false
       }
      ],
-     "silent": "yogur"
+     "silent": "yogur",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "es_griego",
@@ -17230,7 +17438,8 @@
       "yogur_sabores",
       "bebida_lactobacilos",
       "bebida_lactea_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -17251,7 +17460,10 @@
        "ordinary": false
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "tipo_de_leche",
@@ -17310,7 +17522,8 @@
       "yogur_sabores",
       "bebida_colesterol",
       "bebida_lactea_yogures",
-      "yogur_yogures"
+      "yogur_yogures",
+      "leche_fermentada"
      ],
      "values": [
       {
@@ -17353,7 +17566,10 @@
        "ordinary": false
       }
      ],
-     "silent": "no_indicado"
+     "silent": "no_indicado",
+     "widened": [
+      "leche_fermentada"
+     ]
     },
     {
      "key": "en_polvo",
@@ -17485,6 +17701,9 @@
       "maquinilla_de_afeitar",
       "maquinilla_de_depilacion"
      ],
+     "widened": [
+      "maquinilla_de_afeitar"
+     ],
      "values": [
       {
        "key": "hombre",
@@ -17539,6 +17758,10 @@
       "spray_depilatorio",
       "maquinilla_de_afeitar",
       "maquinilla_de_depilacion",
+      "producto_de_afeitado"
+     ],
+     "widened": [
+      "maquinilla_de_afeitar",
       "producto_de_afeitado"
      ],
      "values": [
@@ -17601,6 +17824,9 @@
       "recambios_afeitar",
       "recambios_depilacion",
       "recortadora_corporal",
+      "maquinilla_de_afeitar"
+     ],
+     "widened": [
       "maquinilla_de_afeitar"
      ],
      "values": [
@@ -17772,6 +17998,9 @@
       "gel_afeitar",
       "tinte_para_barba_y_bigote",
       "maquinilla_de_depilacion",
+      "producto_de_afeitado"
+     ],
+     "widened": [
       "producto_de_afeitado"
      ],
      "values": [
@@ -17965,7 +18194,12 @@
       "depilacion",
       "crema_depilatoria",
       "maquinilla_de_depilacion",
-      "producto_de_afeitado"
+      "producto_de_afeitado",
+      "cuidado_de_barba"
+     ],
+     "widened": [
+      "producto_de_afeitado",
+      "cuidado_de_barba"
      ],
      "values": [
       {
@@ -19140,7 +19374,8 @@
       "tarrito_de_pescado_infantil",
       "tarrito_de_verdura_y_pescado_infantil",
       "tarritos",
-      "bebida_lactea_infantil"
+      "bebida_lactea_infantil",
+      "mermelada_infantil"
      ],
      "values": [
       {
@@ -19324,9 +19559,20 @@
         "salado"
        ],
        "ordinary": false
+      },
+      {
+       "key": "ciruela_y_kiwi",
+       "name": "ciruela y kiwi",
+       "forms": [
+        "ciruela y kiwi"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "mermelada_infantil"
+     ]
     },
     {
      "key": "textura",
@@ -19337,6 +19583,9 @@
       "papilla_salada",
       "tarrito_de_pescado_infantil",
       "tarritos",
+      "papillas"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -19413,7 +19662,8 @@
       "postre_bebe",
       "tarrito_de_pescado_infantil",
       "tarrito_de_verdura_y_pescado_infantil",
-      "tarritos"
+      "tarritos",
+      "bebida_lactea_infantil"
      ],
      "values": [
       {
@@ -19529,7 +19779,8 @@
       "postre_bebe",
       "snack_infantil",
       "tarrito_de_pescado_infantil",
-      "tarritos"
+      "tarritos",
+      "bebida_lactea_infantil"
      ],
      "values": [
       {
@@ -19608,7 +19859,8 @@
       "leche_bebe",
       "papilla_salada",
       "papillas",
-      "postre_bebe"
+      "postre_bebe",
+      "bebida_lactea_infantil"
      ],
      "values": [
       {
@@ -19639,6 +19891,9 @@
       "papilla_salada",
       "snack_infantil",
       "tarritos",
+      "papillas"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -20429,6 +20684,9 @@
       "tarritos",
       "papillas"
      ],
+     "widened": [
+      "papillas"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -20597,6 +20855,9 @@
       "tarrito_de_pescado_infantil",
       "tarrito_de_verdura_y_pescado_infantil",
       "tarritos",
+      "papillas"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -21019,6 +21280,10 @@
       "leche_bebe",
       "papilla_fruta",
       "postre_bebe",
+      "papillas",
+      "bebida_lactea_infantil"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -21101,6 +21366,9 @@
       "tarritos",
       "papillas"
      ],
+     "widened": [
+      "papillas"
+     ],
      "values": [
       {
        "key": "no",
@@ -21128,7 +21396,8 @@
      "plain": "listed",
      "leaves": [
       "papillas",
-      "snack_infantil"
+      "snack_infantil",
+      "cereales_y_muesli_infantil"
      ],
      "values": [
       {
@@ -21149,7 +21418,10 @@
        "ordinary": false
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "cereales_y_muesli_infantil"
+     ]
     },
     {
      "key": "sin_leche",
@@ -21159,6 +21431,9 @@
      "leaves": [
       "papilla_fruta",
       "tarritos",
+      "papillas"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -21230,6 +21505,9 @@
      "leaves": [
       "tarritos",
       "snack_infantil",
+      "papillas"
+     ],
+     "widened": [
       "papillas"
      ],
      "values": [
@@ -23200,6 +23478,9 @@
       "ambientador_varitas",
       "insecticida"
      ],
+     "widened": [
+      "insecticida"
+     ],
      "values": [
       {
        "key": "aparato",
@@ -23352,7 +23633,8 @@
       "eliminador_de_olores",
       "recambio_ambientador_automatico",
       "recambio_ambientador_electrico",
-      "repelente_de_insectos"
+      "repelente_de_insectos",
+      "absorbeolores"
      ],
      "values": [
       {
@@ -23384,7 +23666,10 @@
        "ordinary": false
       }
      ],
-     "silent": "general"
+     "silent": "general",
+     "widened": [
+      "absorbeolores"
+     ]
     },
     {
      "key": "objetivo",
@@ -23675,6 +23960,9 @@
       "ambientador",
       "insecticida"
      ],
+     "widened": [
+      "insecticida"
+     ],
      "values": [
       {
        "key": "electrico",
@@ -23786,6 +24074,9 @@
       "recambio_ambientador_electrico",
       "insecticida"
      ],
+     "widened": [
+      "insecticida"
+     ],
      "values": [
       {
        "key": "si",
@@ -23876,7 +24167,10 @@
       "garbanzos_aperitivos",
       "habas",
       "maiz_aperitivos",
-      "palitos_de_pan"
+      "palitos_de_pan",
+      "chips_de_fruta",
+      "gilda_2",
+      "mix_de_semillas"
      ],
      "values": [
       {
@@ -24977,9 +25271,132 @@
         "cecina y queso"
        ],
        "ordinary": false
+      },
+      {
+       "key": "semillas",
+       "name": "Semillas",
+       "forms": [
+        "semillas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pistacho",
+       "name": "Pistacho",
+       "forms": [
+        "pistacho"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "datil_y_arandano_y_almendra",
+       "name": "Dátil, arándano y almendra",
+       "forms": [
+        "dátil y arándano con almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frutos_secos_y_chocolate_y_sal_marina",
+       "name": "Frutos secos, chocolate y sal marina",
+       "forms": [
+        "frutos secos con chocolate y sal marina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "arandano",
+       "name": "Arándano",
+       "forms": [
+        "arándano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "avellanas_cacao_datiles_en_polvo",
+       "name": "cacao en polvo, dátiles y avellanas",
+       "forms": [
+        "cacao en polvo, dátiles y avellanas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_negro_y_almendra",
+       "name": "Chocolate negro y almendra",
+       "forms": [
+        "chocolate negro y almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "manzana_canela",
+       "name": "Manzana y canela",
+       "forms": [
+        "manzana y canela"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tomate_y_hierbas",
+       "name": "Tomate y hierbas",
+       "forms": [
+        "tomate y hierbas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "aceite_oliva_virgen_extra",
+       "name": "aceite oliva virgen extra",
+       "forms": [
+        "aceite oliva virgen extra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frutos_secos_y_chocolate_negro",
+       "name": "Frutos secos y chocolate negro",
+       "forms": [
+        "frutos secos con chocolate negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_negro_y_almendra_70",
+       "name": "chocolate negro 70% y almendra",
+       "forms": [
+        "chocolate negro 70% y almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frutos_secos_y_cacahuete",
+       "name": "fruta y frutos secos con cacahuete",
+       "forms": [
+        "frutos secos con cacahuete"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "quinoa",
+       "name": "Quinoa",
+       "forms": [
+        "quinoa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "yogur",
+       "name": "Yogur",
+       "forms": [
+        "yogur"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "natural"
+     "silent": "natural",
+     "widened": [
+      "chips_de_fruta"
+     ]
     },
     {
      "key": "preparacion",
@@ -25036,7 +25453,17 @@
       "garbanzos_aperitivos",
       "habas",
       "maiz_aperitivos",
-      "snacks_de_maiz"
+      "snacks_de_maiz",
+      "chips_de_fruta",
+      "coctel_de_encurtidos_aperitivos",
+      "gilda_2",
+      "mix_de_semillas",
+      "snacks_de_cereales"
+     ],
+     "widened": [
+      "snacks_de_maiz",
+      "chips_de_fruta",
+      "snacks_de_cereales"
      ],
      "values": [
       {
@@ -25307,6 +25734,30 @@
         "rallado"
        ],
        "ordinary": false
+      },
+      {
+       "key": "con_queso",
+       "name": "Con queso",
+       "forms": [
+        "con queso"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pelado",
+       "name": "Pelado",
+       "forms": [
+        "pelado"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "marinado",
+       "name": "Marinado",
+       "forms": [
+        "marinado"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -25427,7 +25878,22 @@
       "aceitunas",
       "maiz_aperitivos",
       "snack_de_chocolate_2",
-      "snacks_de_maiz"
+      "snacks_de_maiz",
+      "gilda_2",
+      "mix_de_semillas",
+      "nuez_brasil",
+      "pretzel",
+      "rosquillas_saladas",
+      "semillas_de_canamo"
+     ],
+     "widened": [
+      "aceitunas",
+      "snack_de_chocolate_2",
+      "snacks_de_maiz",
+      "nuez_brasil",
+      "pretzel",
+      "rosquillas_saladas",
+      "semillas_de_canamo"
      ],
      "values": [
       {
@@ -25459,7 +25925,12 @@
       "fruta_desecada",
       "tortitas_de_maiz_con_chocolate",
       "palomitas",
-      "tortitas_de_cereales"
+      "tortitas_de_cereales",
+      "chips_de_fruta"
+     ],
+     "widened": [
+      "tortitas_de_cereales",
+      "chips_de_fruta"
      ],
      "values": [
       {
@@ -25494,7 +25965,8 @@
       "aceitunas_rellenas",
       "aceitunas_rellenas_anchoa",
       "banderillas",
-      "snack_de_chocolate_2"
+      "snack_de_chocolate_2",
+      "gilda_2"
      ],
      "values": [
       {
@@ -25678,7 +26150,8 @@
       "nuez_pecana",
       "pipas_calabaza",
       "pipas_girasol",
-      "pistachos"
+      "pistachos",
+      "coctel_de_encurtidos_aperitivos"
      ],
      "values": [
       {
@@ -25785,6 +26258,12 @@
       "almendras",
       "maiz_aperitivos",
       "palitos_de_pan",
+      "snacks_de_maiz",
+      "coctel_de_encurtidos_aperitivos",
+      "mix_de_semillas"
+     ],
+     "widened": [
+      "almendras",
       "snacks_de_maiz"
      ],
      "values": [
@@ -25874,6 +26353,11 @@
       "snacks",
       "tortitas_de_cereales",
       "tortitas_proteicas",
+      "snacks_de_maiz",
+      "coco_aperitivos",
+      "mix_de_semillas"
+     ],
+     "widened": [
       "snacks_de_maiz"
      ],
      "values": [
@@ -25964,7 +26448,9 @@
       "chips_de_fruta",
       "garbanzos_aperitivos",
       "habas",
-      "maiz_aperitivos"
+      "maiz_aperitivos",
+      "coctel_de_encurtidos_aperitivos",
+      "mix_de_semillas"
      ],
      "values": [
       {
@@ -26462,7 +26948,14 @@
       "aceitunas_negras",
       "pipas_girasol",
       "maiz_tostado",
-      "maiz_aperitivos"
+      "maiz_aperitivos",
+      "berenjenas_de_almagro",
+      "cerezas",
+      "gilda_2",
+      "jalapenos",
+      "mix_de_semillas",
+      "semillas_de_canamo",
+      "semillas_sesamo"
      ],
      "values": [
       {
@@ -26752,9 +27245,117 @@
         "chulpe"
        ],
        "ordinary": false
+      },
+      {
+       "key": "anchoa",
+       "name": "Anchoa",
+       "forms": [
+        "anchoa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sesamo",
+       "name": "Sésamo",
+       "forms": [
+        "sésamo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "salmon",
+       "name": "Salmón",
+       "forms": [
+        "salmón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "jalapeno",
+       "name": "Jalapeño",
+       "forms": [
+        "jalapeño"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "berenjena_de_almagro",
+       "name": "Berenjena de Almagro",
+       "forms": [
+        "berenjena de almagro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "lino_marron",
+       "name": "Lino marrón",
+       "forms": [
+        "lino marrón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "canamo",
+       "name": "Cáñamo",
+       "forms": [
+        "cáñamo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "lino_y_chia",
+       "name": "Lino y chía",
+       "forms": [
+        "lino y chía"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "boqueron",
+       "name": "Boquerón",
+       "forms": [
+        "boquerón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cereza",
+       "name": "Cereza",
+       "forms": [
+        "cereza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mezcla_semillas",
+       "name": "Mezcla de semillas",
+       "forms": [
+        "mezcla de semillas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sesamo_negro",
+       "name": "Sésamo negro",
+       "forms": [
+        "sésamo negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "girasol",
+       "name": "Girasol",
+       "forms": [
+        "girasol"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "semillas_de_canamo",
+      "semillas_sesamo"
+     ]
     },
     {
      "key": "forma_producto",
@@ -26776,7 +27377,14 @@
       "cortezas_cerdo",
       "nachos",
       "galletas_saladas_y_crackers",
-      "snacks_de_maiz"
+      "snacks_de_maiz",
+      "carne_seca",
+      "snacks_de_cereales"
+     ],
+     "widened": [
+      "snacks_de_maiz",
+      "carne_seca",
+      "snacks_de_cereales"
      ],
      "values": [
       {
@@ -27223,6 +27831,9 @@
       "pipas_girasol",
       "snacks_de_maiz"
      ],
+     "widened": [
+      "snacks_de_maiz"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -27324,7 +27935,8 @@
       "semillas_lino",
       "frutos_secos",
       "galletas_saladas_y_crackers",
-      "tortitas_de_cereales"
+      "tortitas_de_cereales",
+      "gilda_2"
      ],
      "values": [
       {
@@ -27639,7 +28251,16 @@
       "semillas_sesamo",
       "snacks",
       "nachos",
-      "snacks_de_maiz"
+      "snacks_de_maiz",
+      "aperitivo_patata_moldeada",
+      "chips_de_verduras",
+      "snack_de_legumbres"
+     ],
+     "widened": [
+      "snacks_de_maiz",
+      "aperitivo_patata_moldeada",
+      "chips_de_verduras",
+      "snack_de_legumbres"
      ],
      "values": [
       {
@@ -27869,6 +28490,10 @@
       "avellanas",
       "fruta_desecada",
       "nueces",
+      "aceitunas",
+      "gilda_2"
+     ],
+     "widened": [
       "aceitunas"
      ],
      "values": [
@@ -27955,6 +28580,22 @@
         "aragonesas"
        ],
        "ordinary": false
+      },
+      {
+       "key": "noruega",
+       "name": "Noruega",
+       "forms": [
+        "noruegas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cantabrico",
+       "name": "Cantábrico",
+       "forms": [
+        "cantábrico"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -28031,6 +28672,9 @@
       "tortitas_de_cereales",
       "aceitunas"
      ],
+     "widened": [
+      "aceitunas"
+     ],
      "values": [
       {
        "key": "no",
@@ -28078,7 +28722,9 @@
       "quinoa",
       "semillas",
       "lasana_canelones",
-      "placas_de_pasta"
+      "placas_de_pasta",
+      "judia_mungo",
+      "macedonia_de_legumbres"
      ],
      "values": [
       {
@@ -28912,6 +29558,10 @@
       "arroz",
       "placas_de_pasta"
      ],
+     "widened": [
+      "alubias",
+      "arroz"
+     ],
      "values": [
       {
        "key": "clasico",
@@ -29153,6 +29803,9 @@
       "arroz",
       "lentejas",
       "cuscus",
+      "garbanzos"
+     ],
+     "widened": [
       "garbanzos"
      ],
      "values": [
@@ -29604,7 +30257,8 @@
       "semillas",
       "semillas_de_lino_y_chia",
       "pasta_oriental",
-      "placas_de_pasta"
+      "placas_de_pasta",
+      "arroz"
      ],
      "values": [
       {
@@ -29624,7 +30278,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "arroz"
+     ]
     },
     {
      "key": "sin_sal",
@@ -29635,6 +30292,10 @@
       "alubias",
       "garbanzos_cocidos",
       "lentejas_cocidas",
+      "garbanzos",
+      "lentejas"
+     ],
+     "widened": [
       "garbanzos",
       "lentejas"
      ],
@@ -29725,7 +30386,9 @@
       "quinoa",
       "semillas",
       "soja_texturizada",
-      "pasta_oriental"
+      "pasta_oriental",
+      "judia_mungo",
+      "proteina_vegetal_texturizada"
      ],
      "values": [
       {
@@ -29867,6 +30530,9 @@
       "alubias",
       "pasta_oriental",
       "garbanzos_cocidos",
+      "garbanzos"
+     ],
+     "widened": [
       "garbanzos"
      ],
      "values": [
@@ -30208,7 +30874,17 @@
       "trenza",
       "bolleria_2",
       "tarta_2",
-      "turron_3"
+      "turron_3",
+      "cortadillo",
+      "donut",
+      "hojaldre",
+      "nevadito",
+      "pan_de_leche",
+      "teja"
+     ],
+     "widened": [
+      "bizcocho",
+      "pan_de_leche"
      ],
      "values": [
       {
@@ -31147,6 +31823,110 @@
         "salado"
        ],
        "ordinary": false
+      },
+      {
+       "key": "pina",
+       "name": "Piña",
+       "forms": [
+        "piña"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cereza",
+       "name": "Cereza",
+       "forms": [
+        "cereza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "almendra_y_anis",
+       "name": "Almendra y anís",
+       "forms": [
+        "almendra y anís"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "almendra_y_chocolate",
+       "name": "Almendra y chocolate",
+       "forms": [
+        "almendra y chocolate"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "variado",
+       "name": "Variado",
+       "forms": [
+        "variado"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "fresa_y_nata",
+       "name": "fresa y nata",
+       "forms": [
+        "fresa y nata"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "platano",
+       "name": "Plátano",
+       "forms": [
+        "plátano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mandarina",
+       "name": "Mandarina",
+       "forms": [
+        "mandarina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "membrillo",
+       "name": "membrillo",
+       "forms": [
+        "membrillo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cidra",
+       "name": "cidra",
+       "forms": [
+        "cidra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "guayaba",
+       "name": "guayaba",
+       "forms": [
+        "guayaba"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "bosque",
+       "name": "Bosque",
+       "forms": [
+        "bosque"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "almendra_canela_limon",
+       "name": "Almendra, canela y limón",
+       "forms": [
+        "almendras, canela y limón"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -31198,7 +31978,16 @@
       "pepito",
       "rosquilla",
       "tarta_2",
-      "turron_3"
+      "turron_3",
+      "coulant",
+      "donut",
+      "neula",
+      "nevadito",
+      "tartaleta_bolleria"
+     ],
+     "widened": [
+      "bizcocho",
+      "coulant"
      ],
      "values": [
       {
@@ -31854,6 +32643,342 @@
         "grageas de chocolate"
        ],
        "ordinary": false
+      },
+      {
+       "key": "cafe",
+       "name": "Café",
+       "forms": [
+        "café"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pina",
+       "name": "piña",
+       "forms": [
+        "pina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cereza",
+       "name": "Cereza",
+       "forms": [
+        "cereza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "guirlache",
+       "name": "Guirlache",
+       "forms": [
+        "guirlache"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "almendra_con_chocolate",
+       "name": "Almendra con chocolate",
+       "forms": [
+        "almendra con chocolate"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "coco",
+       "name": "Coco",
+       "forms": [
+        "coco"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pasas_al_ron",
+       "name": "Pasas al ron",
+       "forms": [
+        "pasas al ron"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "carrot_cake",
+       "name": "carrot cake",
+       "forms": [
+        "carrot cake"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "red_velvet",
+       "name": "red velvet",
+       "forms": [
+        "red velvet"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "panettone",
+       "name": "panettone",
+       "forms": [
+        "panettone"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "souffle_de_almendra",
+       "name": "Soufflé de almendra",
+       "forms": [
+        "soufflé de almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pan_aceite_y_chocolate",
+       "name": "Pan, aceite y chocolate",
+       "forms": [
+        "pan, aceite y chocolate"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "praline",
+       "name": "Praliné",
+       "forms": [
+        "praliné"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "brownie",
+       "name": "Brownie",
+       "forms": [
+        "brownie"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "canela",
+       "name": "canela",
+       "forms": [
+        "canela"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "platano",
+       "name": "plátano",
+       "forms": [
+        "platano"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mandarina",
+       "name": "mandarina",
+       "forms": [
+        "mandarina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "anis",
+       "name": "anís",
+       "forms": [
+        "anis"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tarta_de_queso_y_membrillo",
+       "name": "Tarta de queso y membrillo",
+       "forms": [
+        "tarta de queso y membrillo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "crema_leche",
+       "name": "Crema de leche",
+       "forms": [
+        "crema de leche"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "palomitas_caramelizadas",
+       "name": "palomitas caramelizadas",
+       "forms": [
+        "palomitas caramelizadas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "turron_blando",
+       "name": "turrón blando",
+       "forms": [
+        "turron blando"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "arroz_con_leche",
+       "name": "arroz con leche",
+       "forms": [
+        "arroz con leche"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "nata_y_fresa",
+       "name": "Nata y fresa",
+       "forms": [
+        "nata y fresa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "limon",
+       "name": "Limón",
+       "forms": [
+        "limón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "anacardo",
+       "name": "Anacardo",
+       "forms": [
+        "anacardo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "guinda",
+       "name": "Guinda",
+       "forms": [
+        "guinda"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frambuesa",
+       "name": "Frambuesa",
+       "forms": [
+        "frambuesa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "crema_de_almendra",
+       "name": "Crema de almendra",
+       "forms": [
+        "crema de almendra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "especias",
+       "name": "especias",
+       "forms": [
+        "especias"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "dulce_de_leche",
+       "name": "Dulce de leche",
+       "forms": [
+        "dulce de leche"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sacher",
+       "name": "Sacher",
+       "forms": [
+        "sacher"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pasas",
+       "name": "pasas",
+       "forms": [
+        "pasas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "crema_catalana_trufada",
+       "name": "Crema catalana trufada",
+       "forms": [
+        "crema catalana trufada"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "fresas_del_bosque",
+       "name": "Fresas del bosque",
+       "forms": [
+        "fresas del bosque"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "speculoos",
+       "name": "speculoos",
+       "forms": [
+        "speculoos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "crema_a_la_piedra",
+       "name": "Crema a la piedra",
+       "forms": [
+        "crema a la piedra"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "matcha",
+       "name": "matcha",
+       "forms": [
+        "matcha"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cheesecake",
+       "name": "Cheesecake",
+       "forms": [
+        "cheesecake"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "panna_cotta",
+       "name": "Panna cotta",
+       "forms": [
+        "panna cotta"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "nata_dulce_de_leche_y_guayaba",
+       "name": "Nata, dulce de leche y guayaba",
+       "forms": [
+        "nata, dulce de leche y caramelo de guayaba"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "matcha_y_fresa",
+       "name": "Matcha y fresa",
+       "forms": [
+        "matcha y fresa"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_relleno"
@@ -32011,7 +33136,9 @@
       "napolitana",
       "palmera",
       "rosquilla",
-      "turron_3"
+      "turron_3",
+      "surtido_navideno_2",
+      "teja"
      ],
      "values": [
       {
@@ -32111,7 +33238,12 @@
       "bolleria_2",
       "pasteleria_y_reposteria",
       "tarta_2",
-      "turron_3"
+      "turron_3",
+      "pastelito"
+     ],
+     "widened": [
+      "bizcocho",
+      "pasteleria_y_reposteria"
      ],
      "values": [
       {
@@ -32156,7 +33288,11 @@
       "mostachon",
       "palmera",
       "torta",
-      "turron_3"
+      "turron_3",
+      "mantecada"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -32212,6 +33348,9 @@
       "palmera",
       "torta",
       "turron_3"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -32288,6 +33427,9 @@
       "tarta_2",
       "turron_3"
      ],
+     "widened": [
+      "bizcocho"
+     ],
      "values": [
       {
        "key": "normal",
@@ -32341,6 +33483,9 @@
       "magdalenas",
       "bizcocho",
       "magdalena"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -32469,7 +33614,12 @@
       "trenza",
       "bolleria_2",
       "tarta_2",
-      "turron_3"
+      "turron_3",
+      "coulant",
+      "donut",
+      "hojaldre",
+      "mantecada",
+      "rollo"
      ],
      "values": [
       {
@@ -33610,7 +34760,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "coulant"
+     ]
     },
     {
      "key": "denominacion_origen",
@@ -33631,6 +34784,9 @@
       "croissant",
       "palmera",
       "turron_3"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -33775,7 +34931,11 @@
       "palmera",
       "trenza",
       "bolleria_2",
-      "turron_3"
+      "turron_3",
+      "hojaldre"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -33917,7 +35077,11 @@
       "torta",
       "bolleria_2",
       "tarta_2",
-      "turron_3"
+      "turron_3",
+      "donut"
+     ],
+     "widened": [
+      "bizcocho"
      ],
      "values": [
       {
@@ -34174,7 +35338,14 @@
       "mostachon",
       "palmera",
       "trenza",
-      "turron_3"
+      "turron_3",
+      "bolleria_salada",
+      "hojaldre",
+      "rosquilla"
+     ],
+     "widened": [
+      "bizcocho",
+      "bolleria_salada"
      ],
      "values": [
       {
@@ -35092,6 +36263,9 @@
       "champu",
       "mascarilla_capilar"
      ],
+     "widened": [
+      "mascarilla_capilar"
+     ],
      "values": [
       {
        "key": "sin_tono",
@@ -35202,7 +36376,12 @@
      "leaves": [
       "tinte",
       "mascarilla_color",
-      "mascarilla_capilar"
+      "mascarilla_capilar",
+      "retoca_raices"
+     ],
+     "widened": [
+      "mascarilla_capilar",
+      "retoca_raices"
      ],
      "values": [
       {
@@ -35232,7 +36411,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "tinte"
+      "tinte",
+      "tratamiento_capilar"
      ],
      "values": [
       {
@@ -35253,7 +36433,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "tratamiento_capilar"
+     ]
     },
     {
      "key": "efecto",
@@ -35283,7 +36466,9 @@
       "tratamiento_sin_aclarado",
       "crema_capilar",
       "laca",
-      "locion_capilar"
+      "locion_capilar",
+      "aceite_capilar",
+      "desenredante_capilar"
      ],
      "values": [
       {
@@ -36319,6 +37504,10 @@
       "crema_capilar",
       "laca",
       "locion_capilar",
+      "tratamiento_capilar",
+      "aceite_capilar"
+     ],
+     "widened": [
       "tratamiento_capilar"
      ],
      "values": [
@@ -36839,6 +38028,9 @@
       "locion_capilar",
       "tratamiento_capilar"
      ],
+     "widened": [
+      "tratamiento_capilar"
+     ],
      "values": [
       {
        "key": "normal",
@@ -37093,6 +38285,11 @@
       "spray_peinado",
       "tratamiento_sin_aclarado",
       "laca",
+      "tratamiento_capilar",
+      "aceite_capilar",
+      "desenredante_capilar"
+     ],
+     "widened": [
       "tratamiento_capilar"
      ],
      "values": [
@@ -37200,6 +38397,9 @@
       "retoca_raices",
       "tinte",
       "tratamiento_sin_aclarado",
+      "tratamiento_capilar"
+     ],
+     "widened": [
       "tratamiento_capilar"
      ],
      "values": [
@@ -37657,6 +38857,9 @@
       "laca",
       "tratamiento_capilar"
      ],
+     "widened": [
+      "tratamiento_capilar"
+     ],
      "values": [
       {
        "key": "ninguno",
@@ -38065,6 +39268,9 @@
       "tratamiento_sin_aclarado",
       "tratamiento_capilar"
      ],
+     "widened": [
+      "tratamiento_capilar"
+     ],
      "values": [
       {
        "key": "no",
@@ -38121,6 +39327,9 @@
       "mascarilla_capilar",
       "tratamiento_sin_aclarado",
       "laca",
+      "tratamiento_capilar"
+     ],
+     "widened": [
       "tratamiento_capilar"
      ],
      "values": [
@@ -39002,6 +40211,46 @@
         "jengibre, regaliz, manzana y naranja"
        ],
        "ordinary": false
+      },
+      {
+       "key": "cafe",
+       "name": "Café",
+       "forms": [
+        "café"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "capuchino",
+       "name": "Capuchino",
+       "forms": [
+        "capuchino"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cafe_caramelo",
+       "name": "café y caramelo macchiato",
+       "forms": [
+        "café y caramelo macchiato"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "macchiato",
+       "name": "Macchiato",
+       "forms": [
+        "macchiato"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "turron",
+       "name": "Turrón",
+       "forms": [
+        "turrón"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_sabor"
@@ -39022,6 +40271,10 @@
       "te_latte",
       "cafe_molido",
       "cafe",
+      "infusiones",
+      "te"
+     ],
+     "widened": [
       "infusiones",
       "te"
      ],
@@ -40428,6 +41681,9 @@
       "cereales_solubles",
       "infusiones"
      ],
+     "widened": [
+      "infusiones"
+     ],
      "values": [
       {
        "key": "natural",
@@ -40556,7 +41812,8 @@
       "cacao_soluble",
       "cereales_solubles",
       "infusiones",
-      "cacao"
+      "cacao",
+      "te"
      ],
      "values": [
       {
@@ -40582,7 +41839,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "te"
+     ]
     },
     {
      "key": "sin_gluten",
@@ -40600,6 +41860,9 @@
       "cacao",
       "te",
       "chocolate_2"
+     ],
+     "widened": [
+      "te"
      ],
      "values": [
       {
@@ -40638,7 +41901,8 @@
       "te",
       "te_verde",
       "cacao",
-      "cafe"
+      "cafe",
+      "preparado_para_latte_de_especias"
      ],
      "values": [
       {
@@ -40722,6 +41986,9 @@
       "cafe",
       "infusiones",
       "chocolate_2"
+     ],
+     "widened": [
+      "infusiones"
      ],
      "values": [
       {
@@ -41030,6 +42297,9 @@
       "cafe",
       "infusiones"
      ],
+     "widened": [
+      "infusiones"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -41101,7 +42371,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "infusiones"
+      "infusiones",
+      "te"
      ],
      "values": [
       {
@@ -41274,7 +42545,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "te"
+     ]
     },
     {
      "key": "presentacion_preparado",
@@ -41628,6 +42902,9 @@
       "infusiones",
       "chocolate_2"
      ],
+     "widened": [
+      "infusiones"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -41706,7 +42983,10 @@
       "cafe_monodosis",
       "capsulas_de_cafe",
       "capsulas_dolce_gusto",
-      "cafe"
+      "cafe",
+      "cacao",
+      "chocolate_2",
+      "te"
      ],
      "values": [
       {
@@ -41773,7 +43053,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "te"
+     ]
     }
    ]
   },
@@ -41913,7 +43196,13 @@
       "potro",
       "ragout",
       "roti",
-      "tataki"
+      "tataki",
+      "cachopo_carne_fresca",
+      "flamenquin",
+      "pularda"
+     ],
+     "widened": [
+      "carne_picada"
      ],
      "values": [
       {
@@ -42183,6 +43472,9 @@
       "preparado_para_cocido",
       "ragout"
      ],
+     "widened": [
+      "cordero"
+     ],
      "values": [
       {
        "key": "convencional",
@@ -42438,7 +43730,13 @@
       "ciervo",
       "pollo",
       "preparado_para_cocido",
-      "pularda"
+      "pularda",
+      "cachopo_carne_fresca",
+      "flamenquin"
+     ],
+     "widened": [
+      "carne_picada",
+      "cerdo"
      ],
      "values": [
       {
@@ -42620,6 +43918,9 @@
       "chorizo_carne_fresca",
       "longaniza",
       "pollo"
+     ],
+     "widened": [
+      "cerdo"
      ],
      "values": [
       {
@@ -42976,7 +44277,8 @@
       "codorniz",
       "longaniza",
       "pato",
-      "pollo"
+      "pollo",
+      "pularda"
      ],
      "values": [
       {
@@ -43332,7 +44634,13 @@
       "chorizo_carne_fresca",
       "pavo",
       "pollo",
-      "roti"
+      "roti",
+      "cachopo_carne_fresca",
+      "pularda"
+     ],
+     "widened": [
+      "cerdo",
+      "pavo"
      ],
      "values": [
       {
@@ -43941,7 +45249,11 @@
       "longaniza",
       "pato",
       "pollo",
-      "preparado_para_cocido"
+      "preparado_para_cocido",
+      "butifarra_carne_fresca"
+     ],
+     "widened": [
+      "cerdo"
      ],
      "values": [
       {
@@ -44004,7 +45316,11 @@
       "longaniza",
       "pato",
       "pollo",
-      "preparado_para_cocido"
+      "preparado_para_cocido",
+      "butifarra_carne_fresca"
+     ],
+     "widened": [
+      "cerdo"
      ],
      "values": [
       {
@@ -44086,6 +45402,9 @@
       "tacos_vacuno",
       "carpaccio",
       "pollo",
+      "vacuno"
+     ],
+     "widened": [
       "vacuno"
      ],
      "values": [
@@ -44731,7 +46050,12 @@
       "morcillo_de_vacuno",
       "pavo",
       "pollo",
-      "preparado_para_cocido"
+      "preparado_para_cocido",
+      "filete_ruso",
+      "roti"
+     ],
+     "widened": [
+      "pavo"
      ],
      "values": [
       {
@@ -44877,7 +46201,13 @@
       "longaniza",
       "pollo",
       "preparado_para_cocido",
-      "roti"
+      "roti",
+      "cachopo_carne_fresca",
+      "filete_ruso",
+      "flamenquin"
+     ],
+     "widened": [
+      "cerdo"
      ],
      "values": [
       {
@@ -45150,7 +46480,11 @@
       "panceta_cerdo",
       "cerdo",
       "pollo",
-      "preparado_para_cocido"
+      "preparado_para_cocido",
+      "roti"
+     ],
+     "widened": [
+      "cerdo"
      ],
      "values": [
       {
@@ -45413,7 +46747,8 @@
      "leaves": [
       "filete_de_vacuno",
       "tacos_vacuno",
-      "vacuno"
+      "vacuno",
+      "roti"
      ],
      "values": [
       {
@@ -45484,6 +46819,10 @@
       "brocheta_carne_fresca",
       "cerdo",
       "longaniza",
+      "vacuno"
+     ],
+     "widened": [
+      "cerdo",
       "vacuno"
      ],
      "values": [
@@ -45603,6 +46942,9 @@
       "costilla_cerdo",
       "cerdo"
      ],
+     "widened": [
+      "cerdo"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -45647,6 +46989,10 @@
      "leaves": [
       "hamburguesa_mixta",
       "tacos_vacuno",
+      "hamburguesa",
+      "vacuno"
+     ],
+     "widened": [
       "hamburguesa",
       "vacuno"
      ],
@@ -45713,7 +47059,11 @@
       "nuggets",
       "pan_congelados",
       "tortilla_de_patata",
-      "varitas_de_pescado_2"
+      "varitas_de_pescado_2",
+      "mango_congelados",
+      "maracuya_congelados",
+      "mora_congelados",
+      "patata_congelados"
      ],
      "values": [
       {
@@ -45745,7 +47095,8 @@
       "carne_congelada",
       "roscon_reyes",
       "aperitivo_vegetal",
-      "cerdo_congelados"
+      "cerdo_congelados",
+      "pan_congelados"
      ],
      "values": [
       {
@@ -45820,7 +47171,23 @@
       "pescado_congelados",
       "pollo_congelados",
       "tortilla_de_patata",
-      "varitas_de_pescado_2"
+      "varitas_de_pescado_2",
+      "salteado_de_verduras",
+      "fruta_con_chocolate_congelada",
+      "mango_congelados",
+      "maracuya_congelados",
+      "marisco_rebozado",
+      "mora_congelados",
+      "plato_preparado_congelado",
+      "vacuno_congelados",
+      "verdura_en_tempura",
+      "yuca_congelados"
+     ],
+     "widened": [
+      "bolitas_empanadas",
+      "fruta_con_chocolate_congelada",
+      "marisco_rebozado",
+      "plato_preparado_congelado"
      ],
      "values": [
       {
@@ -47073,7 +48440,10 @@
       "smoothie_congelados",
       "strudel",
       "tarta_congelados",
-      "varitas_de_pescado_2"
+      "varitas_de_pescado_2",
+      "brownie_congelados",
+      "napolitana_congelados",
+      "verdura_en_tempura"
      ],
      "values": [
       {
@@ -48278,6 +49648,14 @@
         "nuggets vegetales"
        ],
        "ordinary": false
+      },
+      {
+       "key": "tailandeses",
+       "name": "Noodles tailandeses",
+       "forms": [
+        "noodles tailandeses"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -48316,7 +49694,15 @@
       "patata_congelados",
       "pescado_congelados",
       "pollo_congelados",
-      "varitas_de_pescado_2"
+      "varitas_de_pescado_2",
+      "mango_congelados",
+      "maracuya_congelados",
+      "marisco_rebozado",
+      "mora_congelados",
+      "nachos_congelados",
+      "platos_preparados_de_pescado_congelados",
+      "verdura_en_tempura",
+      "yuca_congelados"
      ],
      "values": [
       {
@@ -48737,9 +50123,21 @@
         "croquetones"
        ],
        "ordinary": false
+      },
+      {
+       "key": "pop",
+       "name": "Pop",
+       "forms": [
+        "pop"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "marisco_rebozado",
+      "platos_preparados_de_pescado_congelados"
+     ]
     },
     {
      "key": "preparacion",
@@ -48777,7 +50175,10 @@
       "pollo_congelados",
       "salteado_de_verduras",
       "tortilla_de_patata",
-      "varitas_de_pescado_2"
+      "varitas_de_pescado_2",
+      "kebab_congelados",
+      "tequenos",
+      "yuca_congelados"
      ],
      "values": [
       {
@@ -49046,7 +50447,9 @@
       "judias_verdes_congeladas",
       "salteado_verduras_congelado",
       "espinacas_congelados",
-      "judias_verdes_congelados"
+      "judias_verdes_congelados",
+      "salteado_de_verduras",
+      "acai_congelados"
      ],
      "values": [
       {
@@ -49261,7 +50664,8 @@
      "plain": "listed",
      "leaves": [
       "pollo_preparado_congelado",
-      "pollo_congelados"
+      "pollo_congelados",
+      "kebab_congelados"
      ],
      "values": [
       {
@@ -49883,7 +51287,9 @@
       "patata_congelados",
       "pescado_congelados",
       "pollo_congelados",
-      "tarta_congelados"
+      "tarta_congelados",
+      "salteado_de_verduras",
+      "tequenos"
      ],
      "values": [
       {
@@ -50288,7 +51694,8 @@
      "plain": "any",
      "leaves": [
       "nuggets_pollo",
-      "nuggets"
+      "nuggets",
+      "marisco_rebozado"
      ],
      "values": [
       {
@@ -50312,9 +51719,20 @@
         "rebozado fina"
        ],
        "ordinary": false
+      },
+      {
+       "key": "rebozado",
+       "name": "Rebozado",
+       "forms": [
+        "rebozado"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "normal"
+     "silent": "normal",
+     "widened": [
+      "marisco_rebozado"
+     ]
     }
    ]
   },
@@ -50334,7 +51752,10 @@
       "toallitas_bebe",
       "champu_gel_bebe",
       "cambiadores_bebe",
-      "sudadera_infantil"
+      "sudadera_infantil",
+      "accesorios_de_manicura_infantil",
+      "protector_de_cama_infantil",
+      "complemento_para_el_cabello_infantil"
      ],
      "values": [
       {
@@ -50691,9 +52112,21 @@
         "champú reflejos rubios"
        ],
        "ordinary": false
+      },
+      {
+       "key": "accesorio_unas",
+       "name": "Otro accesorio de uñas",
+       "forms": [
+        "pegamento para uñas"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "accesorios_de_manicura_infantil",
+      "complemento_para_el_cabello_infantil"
+     ]
     },
     {
      "key": "modelo_panal",
@@ -52742,7 +54175,8 @@
       "serum_facial",
       "spray_fijador_de_maquillaje",
       "tonico_facial",
-      "contorno_ojos"
+      "contorno_ojos",
+      "parches_para_ojos"
      ],
      "values": [
       {
@@ -52981,7 +54415,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "parches_para_ojos"
+     ]
     },
     {
      "key": "tono",
@@ -53112,6 +54549,14 @@
        "name": "Color adaptable",
        "forms": [
         "color adaptable"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "fucsia_morado",
+       "name": "Fucsia, malva o morado",
+       "forms": [
+        "fucsia"
        ],
        "ordinary": false
       }
@@ -53308,6 +54753,9 @@
       "limpieza_facial",
       "crema_facial"
      ],
+     "widened": [
+      "crema_facial"
+     ],
      "values": [
       {
        "key": "hombre",
@@ -53392,6 +54840,9 @@
       "parches_para_ojos",
       "crema_facial_hombre",
       "serum_facial",
+      "crema_facial"
+     ],
+     "widened": [
       "crema_facial"
      ],
      "values": [
@@ -53548,6 +54999,9 @@
       "serum_facial",
       "spray_fijador_de_maquillaje",
       "tonico_facial",
+      "crema_facial"
+     ],
+     "widened": [
       "crema_facial"
      ],
      "values": [
@@ -53743,7 +55197,8 @@
       "avena",
       "batido_sustitutivo_desayuno",
       "porridge",
-      "postre"
+      "postre",
+      "salvado"
      ],
      "values": [
       {
@@ -55125,9 +56580,36 @@
         "queso y albahaca"
        ],
        "ordinary": false
+      },
+      {
+       "key": "aceituna",
+       "name": "Aceituna",
+       "forms": [
+        "aceituna"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pimenton",
+       "name": "Pimentón",
+       "forms": [
+        "pimentón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "salado",
+       "name": "Salado",
+       "forms": [
+        "salado"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "natural"
+     "silent": "natural",
+     "widened": [
+      "salvado"
+     ]
     },
     {
      "key": "cereal",
@@ -55153,7 +56635,8 @@
       "tortitas_de_espelta",
       "tortitas_maiz",
       "avena",
-      "porridge"
+      "porridge",
+      "granola"
      ],
      "values": [
       {
@@ -55392,9 +56875,20 @@
         "arroz y sarracenos"
        ],
        "ordinary": false
+      },
+      {
+       "key": "siete_cereales",
+       "name": "Siete cereales",
+       "forms": [
+        "siete cereales"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "granola"
+     ]
     },
     {
      "key": "sin_gluten",
@@ -55421,7 +56915,8 @@
       "avena",
       "batido_sustitutivo_desayuno",
       "porridge",
-      "postre"
+      "postre",
+      "granola"
      ],
      "values": [
       {
@@ -55441,7 +56936,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "granola"
+     ]
     },
     {
      "key": "sin_lactosa",
@@ -55455,7 +56953,8 @@
       "cereales",
       "postre_de_coco_con_granola",
       "batido_sustitutivo_desayuno",
-      "postre"
+      "postre",
+      "germen_de_trigo"
      ],
      "values": [
       {
@@ -55476,7 +56975,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "germen_de_trigo"
+     ]
     },
     {
      "key": "sin_azucar_anadido",
@@ -55495,6 +56997,9 @@
       "salvado",
       "tortitas_de_arroz_con_chocolate",
       "avena",
+      "tortitas"
+     ],
+     "widened": [
       "tortitas"
      ],
      "values": [
@@ -55547,6 +57052,9 @@
       "batido_sustitutivo_desayuno",
       "granola"
      ],
+     "widened": [
+      "granola"
+     ],
      "values": [
       {
        "key": "si",
@@ -55594,7 +57102,8 @@
       "tortitas",
       "tortitas_de_arroz_con_chocolate",
       "tortitas_de_espelta",
-      "avena"
+      "avena",
+      "granola"
      ],
      "values": [
       {
@@ -55615,7 +57124,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "granola"
+     ]
     },
     {
      "key": "relleno",
@@ -55626,6 +57138,9 @@
       "barritas_proteina",
       "cereales",
       "cereales_de_desayuno_rellenos",
+      "barritas"
+     ],
+     "widened": [
       "barritas"
      ],
      "values": [
@@ -55979,7 +57494,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "cereales"
+      "cereales",
+      "granola"
      ],
      "values": [
       {
@@ -55999,7 +57515,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "granola"
+     ]
     },
     {
      "key": "bajo_en_carbohidratos",
@@ -56008,6 +57527,9 @@
      "plain": "listed",
      "leaves": [
       "barritas_proteina",
+      "barritas"
+     ],
+     "widened": [
       "barritas"
      ],
      "values": [
@@ -56079,6 +57601,9 @@
      "plain": "listed",
      "leaves": [
       "tortitas_maiz",
+      "tortitas"
+     ],
+     "widened": [
       "tortitas"
      ],
      "values": [
@@ -56280,7 +57805,8 @@
       "tortitas_de_arroz_con_chocolate",
       "tortitas_maiz",
       "avena",
-      "batido_sustitutivo_desayuno"
+      "batido_sustitutivo_desayuno",
+      "granola"
      ],
      "values": [
       {
@@ -56306,7 +57832,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "granola"
+     ]
     },
     {
      "key": "azucarado",
@@ -56424,6 +57953,9 @@
       "tortitas_maiz",
       "tortitas"
      ],
+     "widened": [
+      "tortitas"
+     ],
      "values": [
       {
        "key": "normal",
@@ -56453,7 +57985,8 @@
      "plain": "any",
      "leaves": [
       "copos_avena",
-      "avena"
+      "avena",
+      "batido_sustitutivo_desayuno"
      ],
      "values": [
       {
@@ -56483,6 +58016,22 @@
         "instantáneas",
         "instantaneo",
         "instantáneo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "liquido",
+       "name": "Líquido",
+       "forms": [
+        "líquido"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "batido",
+       "name": "Batido",
+       "forms": [
+        "batido"
        ],
        "ordinary": false
       }
@@ -56563,6 +58112,9 @@
       "turron",
       "crema_de_untar_proteica",
       "crema_para_untar_dulces",
+      "golosinas"
+     ],
+     "widened": [
       "golosinas"
      ],
      "values": [
@@ -56671,7 +58223,12 @@
       "juguetes_y_regalos_de_dulce",
       "crema_de_untar_proteica",
       "crema_para_untar_dulces",
-      "higos_secos"
+      "higos_secos",
+      "alfajores"
+     ],
+     "widened": [
+      "higos_secos",
+      "alfajores"
      ],
      "values": [
       {
@@ -58170,6 +59727,14 @@
         "frutos"
        ],
        "ordinary": false
+      },
+      {
+       "key": "chocolate_negro",
+       "name": "Chocolate negro",
+       "forms": [
+        "chocolate negro"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_relleno"
@@ -59644,6 +61209,30 @@
         "almendras, canela y limón"
        ],
        "ordinary": false
+      },
+      {
+       "key": "chocolate_negro",
+       "name": "Chocolate negro",
+       "forms": [
+        "chocolate negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "doble_chocolate",
+       "name": "Doble chocolate",
+       "forms": [
+        "doble chocolate"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_con_leche",
+       "name": "Chocolate con leche",
+       "forms": [
+        "chocolate con leche"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -59682,6 +61271,9 @@
       "crema_para_untar_dulces",
       "mazapan_4",
       "tejas_de_tolosa"
+     ],
+     "widened": [
+      "chocolate"
      ],
      "values": [
       {
@@ -59780,7 +61372,8 @@
       "tableta_de_chocolate",
       "turron",
       "crema_para_untar_dulces",
-      "gelatina_2"
+      "gelatina_2",
+      "fruta_confitada"
      ],
      "values": [
       {
@@ -59806,7 +61399,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "fruta_confitada"
+     ]
     },
     {
      "key": "bajo_en_azucar",
@@ -59822,6 +61418,9 @@
       "azucar",
       "crema_para_untar_dulces",
       "gelatina_2"
+     ],
+     "widened": [
+      "azucar"
      ],
      "values": [
       {
@@ -59929,7 +61528,12 @@
       "golosinas",
       "sirope",
       "chocolate",
-      "crema_para_untar_dulces"
+      "crema_para_untar_dulces",
+      "caramelos"
+     ],
+     "widened": [
+      "chocolate",
+      "caramelos"
      ],
      "values": [
       {
@@ -60149,6 +61753,9 @@
       "chocolate",
       "gelatina_2"
      ],
+     "widened": [
+      "chocolate"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -60231,6 +61838,14 @@
         "lata",
         "en lata",
         "lata decorada"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "rocas_crujientes",
+       "name": "Rocas crujientes",
+       "forms": [
+        "rocas crujientes"
        ],
        "ordinary": false
       }
@@ -61836,6 +63451,9 @@
       "compota_dulces",
       "crema_para_untar_dulces"
      ],
+     "widened": [
+      "chocolate"
+     ],
      "values": [
       {
        "key": "suave",
@@ -62079,6 +63697,9 @@
       "chocolate",
       "compota_dulces"
      ],
+     "widened": [
+      "chocolate"
+     ],
      "values": [
       {
        "key": "ninguno",
@@ -62220,6 +63841,9 @@
       "crema_cacahuete",
       "azucar",
       "crema_para_untar_dulces"
+     ],
+     "widened": [
+      "azucar"
      ],
      "values": [
       {
@@ -62582,6 +64206,9 @@
       "golosinas",
       "chocolate"
      ],
+     "widened": [
+      "chocolate"
+     ],
      "values": [
       {
        "key": "no",
@@ -62719,6 +64346,9 @@
      "plain": "any",
      "leaves": [
       "chocolate_figuras_navidad",
+      "chocolate"
+     ],
+     "widened": [
       "chocolate"
      ],
      "values": [
@@ -62916,7 +64546,14 @@
       "paleta",
       "pechuga_de_pavo",
       "pechuga_de_pollo",
-      "salchichon"
+      "salchichon",
+      "fiambre"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta"
      ],
      "values": [
       {
@@ -63031,6 +64668,12 @@
       "pechuga_de_pavo",
       "pechuga_de_pollo",
       "salchichon"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "mortadela"
      ],
      "values": [
       {
@@ -63398,6 +65041,11 @@
       "panceta",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "paleta"
+     ],
      "values": [
       {
        "key": "normal",
@@ -63513,6 +65161,12 @@
       "pechuga_de_pollo",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta"
+     ],
      "values": [
       {
        "key": "curado",
@@ -63623,6 +65277,14 @@
         "panceta salada"
        ],
        "ordinary": false
+      },
+      {
+       "key": "adobado",
+       "name": "Adobado",
+       "forms": [
+        "adobado"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -63657,7 +65319,11 @@
       "muslo",
       "pechuga_de_pavo",
       "pechuga_de_pollo",
-      "salchichon"
+      "salchichon",
+      "fiambre"
+     ],
+     "widened": [
+      "jamon"
      ],
      "values": [
       {
@@ -63705,7 +65371,14 @@
       "lomo",
       "longaniza_2",
       "pechuga_de_pavo",
-      "salchichon"
+      "salchichon",
+      "fiambre",
+      "jamon"
+     ],
+     "widened": [
+      "lomo",
+      "longaniza_2",
+      "jamon"
      ],
      "values": [
       {
@@ -63839,6 +65512,14 @@
         "tex mex"
        ],
        "ordinary": false
+      },
+      {
+       "key": "jamon",
+       "name": "Jamón",
+       "forms": [
+        "jamón"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "normal"
@@ -63932,6 +65613,13 @@
       "pechuga_de_pollo",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "pavo_relleno"
+     ],
      "values": [
       {
        "key": "si",
@@ -64021,6 +65709,13 @@
       "pechuga_de_pollo",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "pavo_relleno"
+     ],
      "values": [
       {
        "key": "si",
@@ -64067,6 +65762,11 @@
       "pate",
       "pechuga_de_pavo",
       "salchichon"
+     ],
+     "widened": [
+      "jamon",
+      "longaniza_2",
+      "pate"
      ],
      "values": [
       {
@@ -64126,6 +65826,12 @@
       "pate",
       "pechuga_de_pavo",
       "pechuga_de_pollo"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "pate"
      ],
      "values": [
       {
@@ -64269,6 +65975,10 @@
       "pechuga_de_pavo",
       "pechuga_de_pollo"
      ],
+     "widened": [
+      "chopped",
+      "jamon"
+     ],
      "values": [
       {
        "key": "normal",
@@ -64315,6 +66025,10 @@
       "paleta",
       "panceta",
       "pechuga_de_pavo"
+     ],
+     "widened": [
+      "jamon",
+      "paleta"
      ],
      "values": [
       {
@@ -64368,6 +66082,9 @@
       "jamon",
       "pechuga_de_pavo",
       "pechuga_de_pollo"
+     ],
+     "widened": [
+      "jamon"
      ],
      "values": [
       {
@@ -64435,7 +66152,15 @@
       "longaniza_2",
       "paleta",
       "pechuga_de_pavo",
-      "salchichon"
+      "salchichon",
+      "pavo_relleno"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "pavo_relleno"
      ],
      "values": [
       {
@@ -64550,7 +66275,15 @@
       "paleta",
       "panceta",
       "salchichon",
-      "unto"
+      "unto",
+      "coppa",
+      "fiambre"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta"
      ],
      "values": [
       {
@@ -64655,6 +66388,13 @@
       "salchichas",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "salchichas"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -64758,7 +66498,16 @@
       "longaniza_2",
       "paleta",
       "panceta",
-      "salchichon"
+      "salchichon",
+      "pate",
+      "coppa"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "pate"
      ],
      "values": [
       {
@@ -65061,7 +66810,12 @@
       "panceta",
       "pate",
       "pechuga_de_pavo",
-      "pechuga_de_pollo"
+      "pechuga_de_pollo",
+      "coppa"
+     ],
+     "widened": [
+      "jamon",
+      "pate"
      ],
      "values": [
       {
@@ -65208,6 +66962,9 @@
       "jamon_cocido",
       "jamon"
      ],
+     "widened": [
+      "jamon"
+     ],
      "values": [
       {
        "key": "no",
@@ -65241,6 +66998,9 @@
       "salchichas",
       "salchichas_parrilleras",
       "salchichas_cocktail",
+      "pate"
+     ],
+     "widened": [
       "pate"
      ],
      "values": [
@@ -65687,7 +67447,14 @@
       "paleta",
       "pechuga_de_pavo",
       "pechuga_de_pollo",
-      "salchichon"
+      "salchichon",
+      "fiambre"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta"
      ],
      "values": [
       {
@@ -66468,6 +68235,10 @@
       "paleta",
       "salchichon"
      ],
+     "widened": [
+      "jamon",
+      "paleta"
+     ],
      "values": [
       {
        "key": "no",
@@ -66527,7 +68298,17 @@
       "paleta",
       "pechuga_de_pavo",
       "pechuga_de_pollo",
-      "salchichon"
+      "salchichon",
+      "coppa",
+      "embutido_vegetal",
+      "fiambre"
+     ],
+     "widened": [
+      "jamon",
+      "lomo",
+      "longaniza_2",
+      "paleta",
+      "embutido_vegetal"
      ],
      "silent": "sin_especificar",
      "values": [
@@ -66908,6 +68689,10 @@
       "longaniza_2",
       "salchichon"
      ],
+     "widened": [
+      "lomo",
+      "longaniza_2"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -67020,6 +68805,10 @@
       "jamon",
       "paleta"
      ],
+     "widened": [
+      "jamon",
+      "paleta"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -67088,6 +68877,9 @@
       "jamon_bellota",
       "jamon"
      ],
+     "widened": [
+      "jamon"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -67122,7 +68914,12 @@
      "plain": "any",
      "leaves": [
       "pate_vegetal",
-      "pate"
+      "pate",
+      "embutido_vegetal"
+     ],
+     "widened": [
+      "pate",
+      "embutido_vegetal"
      ],
      "values": [
       {
@@ -67157,6 +68954,9 @@
      "plain": "any",
      "leaves": [
       "pate_pescado",
+      "pate"
+     ],
+     "widened": [
       "pate"
      ],
      "values": [
@@ -67210,7 +69010,10 @@
       "pera",
       "ciruela",
       "fresa",
-      "mango"
+      "mango",
+      "fruta_de_la_pasion",
+      "grosella",
+      "nectarina"
      ],
      "values": [
       {
@@ -67371,9 +69174,20 @@
         "cranberry"
        ],
        "ordinary": false
+      },
+      {
+       "key": "maracuya",
+       "name": "Maracuyá",
+       "forms": [
+        "maracuyá"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "fruta_de_la_pasion"
+     ]
     },
     {
      "key": "variedad",
@@ -67948,7 +69762,8 @@
       "sandia",
       "uva",
       "uva_blanca",
-      "ciruela"
+      "ciruela",
+      "grosella"
      ],
      "values": [
       {
@@ -68402,7 +70217,8 @@
      "role": "separates",
      "plain": "any",
      "leaves": [
-      "manzana"
+      "manzana",
+      "surtido_de_frutas"
      ],
      "values": [
       {
@@ -68420,6 +70236,14 @@
        "forms": [
         "acidulce",
         "acidulces"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tropical",
+       "name": "Tropical",
+       "forms": [
+        "tropical"
        ],
        "ordinary": false
       }
@@ -72491,6 +74315,9 @@
       "pienso_veterinario_para_gato",
       "gato_seco"
      ],
+     "widened": [
+      "gato_seco"
+     ],
      "values": [
       {
        "key": "si",
@@ -73406,6 +75233,9 @@
       "gato_seco_esterilizado",
       "gato_seco"
      ],
+     "widened": [
+      "gato_seco"
+     ],
      "values": [
       {
        "key": "pro",
@@ -73463,7 +75293,8 @@
       "mochi_helado",
       "profiteroles",
       "sorbete_2",
-      "trufa_helada"
+      "trufa_helada",
+      "preparado_para_helado"
      ],
      "values": [
       {
@@ -74481,7 +76312,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "preparado_para_helado"
+     ]
     },
     {
      "key": "tipo",
@@ -74569,6 +76403,10 @@
       "helado",
       "sorbete_2"
      ],
+     "widened": [
+      "helado",
+      "sorbete_2"
+     ],
      "values": [
       {
        "key": "si",
@@ -74601,7 +76439,12 @@
       "helado_tarrina",
       "helado_vegano",
       "granizado",
-      "helado"
+      "helado",
+      "sorbete_2"
+     ],
+     "widened": [
+      "helado",
+      "sorbete_2"
      ],
      "values": [
       {
@@ -74638,6 +76481,9 @@
       "helado_sin_azucar",
       "helado_tarrina",
       "helado_vegano",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -74678,6 +76524,9 @@
       "helado_tarrina",
       "helado_vegano",
       "sorbete_2",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -74752,6 +76601,9 @@
       "helado_tarrina",
       "helado"
      ],
+     "widened": [
+      "helado"
+     ],
      "values": [
       {
        "key": "si",
@@ -74790,6 +76642,9 @@
       "helado_tarrina",
       "helado_vegano",
       "sorbete_2",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -74835,6 +76690,9 @@
       "sorbete_2",
       "helado_individual",
       "helado_surtido",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -74959,6 +76817,9 @@
       "helado_sandwich",
       "helado"
      ],
+     "widened": [
+      "helado"
+     ],
      "values": [
       {
        "key": "normal",
@@ -74997,6 +76858,9 @@
       "helado_tarrina",
       "helado"
      ],
+     "widened": [
+      "helado"
+     ],
      "values": [
       {
        "key": "no",
@@ -75026,6 +76890,9 @@
      "plain": "listed",
      "leaves": [
       "helado_tarrina",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -75063,6 +76930,9 @@
       "sorbete_2",
       "mochi_helado",
       "helado_vegano",
+      "helado"
+     ],
+     "widened": [
       "helado"
      ],
      "values": [
@@ -75539,6 +77409,9 @@
       "helado_bombon",
       "helado"
      ],
+     "widened": [
+      "helado"
+     ],
      "values": [
       {
        "key": "lactea",
@@ -75581,6 +77454,9 @@
       "dentifrico_infantil",
       "kit_dental",
       "recambios_cepillo_electrico",
+      "pasta_dientes"
+     ],
+     "widened": [
       "pasta_dientes"
      ],
      "values": [
@@ -75903,7 +77779,8 @@
       "kit_dental",
       "protesis_dental",
       "enjuague_bucal_blanqueante",
-      "crema_fijadora_protesis"
+      "crema_fijadora_protesis",
+      "blanqueador_dental_higiene_bucal"
      ],
      "values": [
       {
@@ -76529,7 +78406,8 @@
       "kit_dental",
       "pasta_dientes",
       "cepillo_dientes",
-      "dentifrico_sensible"
+      "dentifrico_sensible",
+      "blanqueador_dental_higiene_bucal"
      ],
      "values": [
       {
@@ -77219,7 +79097,8 @@
       "dentifrico_sensible",
       "kit_dental",
       "pasta_dientes",
-      "recambios_cepillo_electrico"
+      "recambios_cepillo_electrico",
+      "blanqueador_dental_higiene_bucal"
      ],
      "values": [
       {
@@ -77533,7 +79412,8 @@
      "plain": "listed",
      "leaves": [
       "protesis_dental",
-      "crema_fijadora_protesis"
+      "crema_fijadora_protesis",
+      "caja_de_limpieza_para_protesis"
      ],
      "values": [
       {
@@ -77638,7 +79518,8 @@
       "desodorante",
       "esponjas",
       "jabon_manos",
-      "protector_solar"
+      "protector_solar",
+      "neceser"
      ],
      "values": [
       {
@@ -77847,7 +79728,8 @@
       "toallitas_desmaquillantes",
       "toallitas_intimas",
       "vaselina_antirozaduras",
-      "vaselina"
+      "vaselina",
+      "plantillas_para_calzado"
      ],
      "values": [
       {
@@ -79022,9 +80904,20 @@
         "almendra y vainilla"
        ],
        "ordinary": false
+      },
+      {
+       "key": "fresco",
+       "name": "Fresco",
+       "forms": [
+        "fresco"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": null
+     "silent": null,
+     "widened": [
+      "plantillas_para_calzado"
+     ]
     },
     {
      "key": "funcion",
@@ -79395,6 +81288,9 @@
       "desodorante_roll_on",
       "desodorante"
      ],
+     "widened": [
+      "desodorante"
+     ],
      "values": [
       {
        "key": "si",
@@ -79426,7 +81322,11 @@
       "lote_de_gel_y_crema_corporal",
       "vaselina_antirozaduras",
       "crema_corporal",
-      "vaselina"
+      "vaselina",
+      "neceser"
+     ],
+     "widened": [
+      "crema_corporal"
      ],
      "values": [
       {
@@ -79720,6 +81620,9 @@
       "protector_solar",
       "desodorante",
       "gel_corporal"
+     ],
+     "widened": [
+      "desodorante"
      ],
      "values": [
       {
@@ -80167,6 +82070,9 @@
       "crema_reafirmante",
       "crema_corporal"
      ],
+     "widened": [
+      "crema_corporal"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -80368,6 +82274,9 @@
       "crema_corporal",
       "gel_corporal"
      ],
+     "widened": [
+      "crema_corporal"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -80474,6 +82383,9 @@
      "leaves": [
       "desodorante_mineral",
       "plantillas_para_calzado",
+      "desodorante"
+     ],
+     "widened": [
       "desodorante"
      ],
      "values": [
@@ -80665,7 +82577,8 @@
       "panal_braguita",
       "protegeslip",
       "tampones",
-      "compresa"
+      "compresa",
+      "panal_adulto"
      ],
      "values": [
       {
@@ -80831,7 +82744,10 @@
        "ordinary": false
       }
      ],
-     "silent": "normal"
+     "silent": "normal",
+     "widened": [
+      "panal_adulto"
+     ]
     },
     {
      "key": "alas",
@@ -81003,7 +82919,8 @@
       "compresa_incontinencia",
       "compresas",
       "panal_braguita",
-      "compresa"
+      "compresa",
+      "panal_adulto"
      ],
      "values": [
       {
@@ -81038,7 +82955,10 @@
        "ordinary": true
       }
      ],
-     "silent": "diurna"
+     "silent": "diurna",
+     "widened": [
+      "panal_adulto"
+     ]
     },
     {
      "key": "destinatario",
@@ -81800,7 +83720,8 @@
       "batido",
       "leche_crecimiento",
       "cuisine_leche_de_coco",
-      "leche_de_coco"
+      "leche_de_coco",
+      "bebida_vegetal"
      ],
      "values": [
       {
@@ -81843,7 +83764,10 @@
        "ordinary": false
       }
      ],
-     "silent": "entera"
+     "silent": "entera",
+     "widened": [
+      "bebida_vegetal"
+     ]
     },
     {
      "key": "sabor",
@@ -81868,6 +83792,12 @@
       "yogur_y_postre_vegetal",
       "bebida_de_cafe",
       "kefir_leche_bebidas",
+      "leche",
+      "leche_de_coco",
+      "postre_vegetal_2",
+      "yogur_vegetal_2"
+     ],
+     "widened": [
       "leche"
      ],
      "values": [
@@ -82257,6 +84187,166 @@
         "frutas"
        ],
        "ordinary": false
+      },
+      {
+       "key": "arandanos_y_frutos_rojos",
+       "name": "Arándanos y frutos rojos",
+       "forms": [
+        "arandanos y frutos rojos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mango_y_papaya",
+       "name": "Mango y papaya",
+       "forms": [
+        "mango y papaya"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tarta_de_queso_con_limon",
+       "name": "tarta de queso con limón",
+       "forms": [
+        "tarta de queso con limón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "melocoton_y_pina_y_maracuya",
+       "name": "Melocotón, piña y maracuyá",
+       "forms": [
+        "melocoton y pina y maracuya"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frambuesa_y_manzana",
+       "name": "Frambuesa y manzana",
+       "forms": [
+        "frambuesa y manzana"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "avena",
+       "name": "Avena",
+       "forms": [
+        "avena"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "fresa_y_platano_y_melocoton_y_pera",
+       "name": "Fresa-plátano y melocotón-pera",
+       "forms": [
+        "fresa-plátano y melocotón-pera"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "limon",
+       "name": "Limón",
+       "forms": [
+        "limón"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mandarina_y_lima",
+       "name": "Mandarina y lima",
+       "forms": [
+        "mandarina y lima"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "mango_y_maracuya",
+       "name": "Mango y maracuyá",
+       "forms": [
+        "mango y maracuyá"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "muffin_de_arandanos",
+       "name": "muffin de arándanos",
+       "forms": [
+        "muffin de arándanos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "cereza",
+       "name": "Cereza",
+       "forms": [
+        "cereza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_negro",
+       "name": "chocolate negro",
+       "forms": [
+        "chocolate negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "higos",
+       "name": "higos",
+       "forms": [
+        "higos"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "manzana",
+       "name": "Manzana",
+       "forms": [
+        "manzana"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "caramelo_salado",
+       "name": "Caramelo salado",
+       "forms": [
+        "caramelo salado"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "melocoton_y_maracuya",
+       "name": "Melocotón y maracuyá",
+       "forms": [
+        "melocotón y maracuyá"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tarta_de_manzana",
+       "name": "Tarta de manzana",
+       "forms": [
+        "tarta de manzana"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tarta_de_queso",
+       "name": "Tarta de queso",
+       "forms": [
+        "tarta de queso"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "frutos_rojos_y_datiles",
+       "name": "Frutos rojos y dátiles",
+       "forms": [
+        "frutos rojos y dátiles"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -82287,7 +84377,9 @@
       "yogur_y_postre_vegetal",
       "bebida_de_cafe",
       "kefir_leche_bebidas",
-      "leche_de_coco"
+      "leche_de_coco",
+      "postre_vegetal_2",
+      "yogur_vegetal_2"
      ],
      "values": [
       {
@@ -82329,6 +84421,11 @@
       "leche_crecimiento",
       "yogur_y_postre_vegetal",
       "kefir_leche_bebidas",
+      "leche",
+      "postre_vegetal_2",
+      "yogur_vegetal_2"
+     ],
+     "widened": [
       "leche"
      ],
      "values": [
@@ -82357,6 +84454,14 @@
         "no sin azúcar"
        ],
        "ordinary": true
+      },
+      {
+       "key": "bajo",
+       "name": "Bajo en azúcar",
+       "forms": [
+        "bajo en azúcar"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "no"
@@ -82416,7 +84521,8 @@
       "leche_merengada",
       "yogur_y_postre_vegetal",
       "bebida_de_cafe",
-      "leche_de_coco"
+      "leche_de_coco",
+      "yogur_vegetal_2"
      ],
      "values": [
       {
@@ -82449,6 +84555,10 @@
       "bebida_soja",
       "leche",
       "batido",
+      "bebida_vegetal",
+      "postre_vegetal_2"
+     ],
+     "widened": [
       "bebida_vegetal"
      ],
      "values": [
@@ -82499,6 +84609,9 @@
       "cuisine_leche_de_coco",
       "leche",
       "leche_de_coco"
+     ],
+     "widened": [
+      "leche"
      ],
      "values": [
       {
@@ -82904,6 +85017,9 @@
       "leche_crecimiento",
       "leche"
      ],
+     "widened": [
+      "leche"
+     ],
      "values": [
       {
        "key": "si",
@@ -82932,6 +85048,9 @@
      "plain": "listed",
      "leaves": [
       "leche_crecimiento",
+      "leche"
+     ],
+     "widened": [
       "leche"
      ],
      "values": [
@@ -83009,6 +85128,9 @@
       "leche_condensada",
       "leche"
      ],
+     "widened": [
+      "leche"
+     ],
      "values": [
       {
        "key": "condensada",
@@ -83042,6 +85164,9 @@
      "plain": "any",
      "leaves": [
       "leche_polvo",
+      "leche"
+     ],
+     "widened": [
       "leche"
      ],
      "values": [
@@ -83079,6 +85204,10 @@
       "bebida_lactea",
       "bebida_soja",
       "leche_crecimiento",
+      "bebida_vegetal",
+      "leche"
+     ],
+     "widened": [
       "bebida_vegetal",
       "leche"
      ],
@@ -83156,6 +85285,9 @@
       "leche",
       "bebida_vegetal"
      ],
+     "widened": [
+      "bebida_vegetal"
+     ],
      "values": [
       {
        "key": "si",
@@ -83222,6 +85354,9 @@
      "leaves": [
       "bebida_avena",
       "bebida_lactea",
+      "bebida_vegetal"
+     ],
+     "widened": [
       "bebida_vegetal"
      ],
      "values": [
@@ -83291,6 +85426,9 @@
       "bebida_avena",
       "bebida_vegetal"
      ],
+     "widened": [
+      "bebida_vegetal"
+     ],
      "values": [
       {
        "key": "si",
@@ -83322,6 +85460,9 @@
      "leaves": [
       "bebida_avena",
       "bebida_lactea",
+      "bebida_vegetal"
+     ],
+     "widened": [
       "bebida_vegetal"
      ],
      "values": [
@@ -83391,6 +85532,9 @@
       "bebida_avena",
       "bebida_vegetal"
      ],
+     "widened": [
+      "bebida_vegetal"
+     ],
      "values": [
       {
        "key": "si",
@@ -83424,7 +85568,12 @@
      "leaves": [
       "bebida_avena",
       "bebida_lactea",
-      "bebida_vegetal"
+      "bebida_vegetal",
+      "batido"
+     ],
+     "widened": [
+      "bebida_vegetal",
+      "batido"
      ],
      "values": [
       {
@@ -83458,6 +85607,9 @@
       "bebida_almendras",
       "bebida_vegetal"
      ],
+     "widened": [
+      "bebida_vegetal"
+     ],
      "values": [
       {
        "key": "no",
@@ -83489,6 +85641,9 @@
      "plain": "any",
      "leaves": [
       "bebida_almendras",
+      "bebida_vegetal"
+     ],
+     "widened": [
       "bebida_vegetal"
      ],
      "values": [
@@ -84649,6 +86804,9 @@
       "vermut_blanco",
       "whisky"
      ],
+     "widened": [
+      "whisky"
+     ],
      "values": [
       {
        "key": "sin_crianza",
@@ -84902,6 +87060,9 @@
       "vermut_blanco",
       "vermut"
      ],
+     "widened": [
+      "vermut"
+     ],
      "values": [
       {
        "key": "dulce",
@@ -84933,6 +87094,10 @@
       "licor_cafe",
       "licor_hierbas",
       "whisky_escoces",
+      "licor",
+      "whisky"
+     ],
+     "widened": [
       "licor",
       "whisky"
      ],
@@ -84996,6 +87161,9 @@
      "plain": "listed",
      "leaves": [
       "licor_dulce",
+      "licor"
+     ],
+     "widened": [
       "licor"
      ],
      "values": [
@@ -85556,7 +87724,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "vodka"
+      "vodka",
+      "cocktail"
      ],
      "values": [
       {
@@ -85733,6 +87902,9 @@
       "licor_crema",
       "licor"
      ],
+     "widened": [
+      "licor"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -85794,6 +87966,9 @@
       "brandy",
       "licor_crema",
       "vermut",
+      "licor"
+     ],
+     "widened": [
       "licor"
      ],
      "values": [
@@ -85944,7 +88119,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "anis_aguardiente"
+      "anis_aguardiente",
+      "licor"
      ],
      "values": [
       {
@@ -86003,7 +88179,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "licor"
+     ]
     },
     {
      "key": "estilo_hierbas",
@@ -86012,6 +88191,9 @@
      "plain": "listed",
      "leaves": [
       "licor_hierbas",
+      "licor"
+     ],
+     "widened": [
       "licor"
      ],
      "values": [
@@ -86972,7 +89154,9 @@
       "limpiahogar",
       "limpiamaquinas_lavavajillas",
       "toallitas_limpiadoras",
-      "vinagre_limpieza"
+      "vinagre_limpieza",
+      "cera_para_muebles",
+      "colgador_wc"
      ],
      "values": [
       {
@@ -87093,7 +89277,11 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "cera_para_muebles",
+      "colgador_wc"
+     ]
     },
     {
      "key": "tipo_wc",
@@ -87101,7 +89289,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "colgador_wc"
+      "colgador_wc",
+      "limpiador_wc"
      ],
      "values": [
       {
@@ -87185,7 +89374,10 @@
        "ordinary": true
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "limpiador_wc"
+     ]
     },
     {
      "key": "funcion",
@@ -87942,6 +90134,9 @@
       "nata_montar",
       "mantequilla"
      ],
+     "widened": [
+      "mantequilla"
+     ],
      "values": [
       {
        "key": "si",
@@ -88429,6 +90624,9 @@
       "nata_montar",
       "nata"
      ],
+     "widened": [
+      "nata"
+     ],
      "values": [
       {
        "key": "en_spray",
@@ -88474,6 +90672,9 @@
      "plain": "listed",
      "leaves": [
       "nata_para_cocinar",
+      "nata"
+     ],
+     "widened": [
       "nata"
      ],
      "values": [
@@ -88546,6 +90747,11 @@
       "recipiente_hermetico",
       "tapa_de_silicona",
       "utensilio_de_cocina",
+      "vaso",
+      "blonda"
+     ],
+     "widened": [
+      "mantel",
       "vaso"
      ],
      "values": [
@@ -88747,6 +90953,11 @@
       "menaje_mesa",
       "copa",
       "plato",
+      "vaso",
+      "bol_de_cocina",
+      "pinchos_para_brochetas"
+     ],
+     "widened": [
       "vaso"
      ],
      "values": [
@@ -88806,6 +91017,14 @@
        "name": "Camping",
        "forms": [
         "camping"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "parrilla",
+       "name": "Parrilla y barbacoa",
+       "forms": [
+        "parrilla"
        ],
        "ordinary": false
       }
@@ -88935,6 +91154,9 @@
       "recipiente_hermetico",
       "vaso",
       "vela"
+     ],
+     "widened": [
+      "vaso"
      ],
      "values": [
       {
@@ -89196,6 +91418,11 @@
       "velas_carbon",
       "bolsa_de_basura",
       "plato",
+      "vaso",
+      "bol_de_cocina",
+      "pastillas_de_encendido"
+     ],
+     "widened": [
       "vaso"
      ],
      "values": [
@@ -89298,7 +91525,8 @@
      "plain": "listed",
      "leaves": [
       "platos_desechables",
-      "plato"
+      "plato",
+      "bol_de_cocina"
      ],
      "values": [
       {
@@ -89395,7 +91623,8 @@
       "perchas",
       "platos_desechables",
       "molde",
-      "plato"
+      "plato",
+      "papel_vegetal"
      ],
      "values": [
       {
@@ -89449,7 +91678,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "papel_vegetal"
+     ]
     },
     {
      "key": "motivo_diseno",
@@ -89460,6 +91692,9 @@
       "platos_desechables",
       "vasos_desechables",
       "plato",
+      "vaso"
+     ],
+     "widened": [
       "vaso"
      ],
      "values": [
@@ -89600,6 +91835,9 @@
       "vasos_desechables",
       "vaso"
      ],
+     "widened": [
+      "vaso"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -89704,6 +91942,9 @@
       "vasos_desechables",
       "vaso"
      ],
+     "widened": [
+      "vaso"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -89784,7 +92025,8 @@
      "plain": "listed",
      "leaves": [
       "moldes_desechables",
-      "molde"
+      "molde",
+      "papel_vegetal"
      ],
      "values": [
       {
@@ -89845,7 +92087,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "papel_vegetal"
+     ]
     },
     {
      "key": "tapa",
@@ -89969,6 +92214,9 @@
       "papel_de_regalo_y_celofan",
       "vasos_desechables",
       "papel_de_regalo",
+      "vaso"
+     ],
+     "widened": [
       "vaso"
      ],
      "values": [
@@ -90375,7 +92623,8 @@
      "plain": "listed",
      "leaves": [
       "bombilla_led",
-      "bombilla"
+      "bombilla",
+      "linterna"
      ],
      "values": [
       {
@@ -90409,7 +92658,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "linterna"
+     ]
     },
     {
      "key": "tipo_calcetin",
@@ -91009,7 +93261,8 @@
       "alimento_canarios",
       "alimento_periquitos",
       "comida_para_peces",
-      "alimento_para_otras_mascotas"
+      "alimento_para_otras_mascotas",
+      "lecho_para_animales"
      ],
      "values": [
       {
@@ -91171,7 +93424,10 @@
        "ordinary": true
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "lecho_para_animales"
+     ]
     },
     {
      "key": "material",
@@ -91299,7 +93555,12 @@
       "tostadas_de_arroz",
       "tostas",
       "grissini",
-      "tortilla_mexicana"
+      "tortilla_mexicana",
+      "pan_negro"
+     ],
+     "widened": [
+      "tortilla_mexicana",
+      "pan_negro"
      ],
      "values": [
       {
@@ -91497,7 +93758,12 @@
       "tostadas_de_arroz",
       "reganas",
       "grissini",
-      "tortilla_mexicana"
+      "tortilla_mexicana",
+      "pan_negro"
+     ],
+     "widened": [
+      "tortilla_mexicana",
+      "pan_negro"
      ],
      "values": [
       {
@@ -91568,6 +93834,11 @@
       "hogaza_de_pan",
       "bagel",
       "grissini",
+      "pan_2",
+      "rosca_de_pan",
+      "tortilla_mexicana"
+     ],
+     "widened": [
       "pan_2",
       "rosca_de_pan",
       "tortilla_mexicana"
@@ -92361,6 +94632,9 @@
       "picos",
       "pan_2"
      ],
+     "widened": [
+      "pan_2"
+     ],
      "values": [
       {
        "key": "si",
@@ -92414,7 +94688,13 @@
       "tostadas_de_arroz",
       "grissini",
       "pan_2",
-      "tortilla_mexicana"
+      "tortilla_mexicana",
+      "hogaza_de_pan"
+     ],
+     "widened": [
+      "pan_2",
+      "tortilla_mexicana",
+      "hogaza_de_pan"
      ],
      "values": [
       {
@@ -92462,7 +94742,12 @@
       "tortillas_trigo_wrap",
       "tostadas_de_arroz",
       "grissini",
-      "pan_2"
+      "pan_2",
+      "hogaza_de_pan"
+     ],
+     "widened": [
+      "pan_2",
+      "hogaza_de_pan"
      ],
      "values": [
       {
@@ -92499,6 +94784,10 @@
       "tortillas_trigo_wrap",
       "pan_bocadillo",
       "bagel",
+      "pan_2",
+      "tortilla_mexicana"
+     ],
+     "widened": [
       "pan_2",
       "tortilla_mexicana"
      ],
@@ -92608,6 +94897,10 @@
       "pan_2",
       "tortilla_mexicana"
      ],
+     "widened": [
+      "pan_2",
+      "tortilla_mexicana"
+     ],
      "values": [
       {
        "key": "si",
@@ -92651,7 +94944,16 @@
       "pan_rebanado",
       "pan_sin_gluten",
       "pan_tostado",
-      "pan_2"
+      "pan_2",
+      "crackers",
+      "hogaza_de_pan",
+      "pan_crujiente"
+     ],
+     "widened": [
+      "pan_2",
+      "crackers",
+      "hogaza_de_pan",
+      "pan_crujiente"
      ],
      "values": [
       {
@@ -93465,7 +95767,8 @@
      "plain": "any",
      "leaves": [
       "crackers",
-      "pan_tostado"
+      "pan_tostado",
+      "pan_crujiente"
      ],
      "values": [
       {
@@ -93489,7 +95792,10 @@
        "ordinary": false
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "pan_crujiente"
+     ]
     },
     {
      "key": "variante",
@@ -93506,6 +95812,11 @@
       "pan_pita",
       "picos",
       "tortillas_trigo_wrap",
+      "pan_molde",
+      "pan_tostado",
+      "tortilla_mexicana"
+     ],
+     "widened": [
       "pan_molde",
       "pan_tostado",
       "tortilla_mexicana"
@@ -93825,7 +96136,12 @@
       "hogaza_de_pan",
       "pan_de_centeno",
       "pan_sin_gluten",
-      "pan_2"
+      "pan_2",
+      "pan_molde"
+     ],
+     "widened": [
+      "pan_2",
+      "pan_molde"
      ],
      "values": [
       {
@@ -93960,6 +96276,9 @@
       "pan_de_centeno",
       "pan_2"
      ],
+     "widened": [
+      "pan_2"
+     ],
      "values": [
       {
        "key": "sin_especificar",
@@ -94028,6 +96347,9 @@
      "plain": "any",
      "leaves": [
       "pan_de_molde_proteico",
+      "pan_molde"
+     ],
+     "widened": [
       "pan_molde"
      ],
      "values": [
@@ -94486,6 +96808,9 @@
       "manualidades_y_papeleria_infantil",
       "juguete_de_manualidades"
      ],
+     "widened": [
+      "juguete_de_manualidades"
+     ],
      "values": [
       {
        "key": "unidad",
@@ -94814,6 +97139,9 @@
       "manualidades_y_papeleria_infantil",
       "juguete_de_manualidades"
      ],
+     "widened": [
+      "juguete_de_manualidades"
+     ],
      "values": [
       {
        "key": "kit_creativo",
@@ -94847,6 +97175,9 @@
      "plain": "any",
      "leaves": [
       "manualidades_y_papeleria_infantil",
+      "juguete_de_manualidades"
+     ],
+     "widened": [
       "juguete_de_manualidades"
      ],
      "values": [
@@ -94940,7 +97271,11 @@
       "electrolitos",
       "jalea_real",
       "melatonina",
-      "proteina"
+      "proteina",
+      "bebida_nutritiva",
+      "perlas_solares",
+      "propoleo",
+      "snack_proteico"
      ],
      "values": [
       {
@@ -95374,9 +97709,70 @@
         "platano y mango"
        ],
        "ordinary": false
+      },
+      {
+       "key": "encina_limon_eucalipto_propoleo",
+       "name": "Encina, limón, eucalipto y propóleo",
+       "forms": [
+        "encina, limón, eucalipto y propóleo"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_fondant",
+       "name": "Chocolate fondant",
+       "forms": [
+        "chocolate fondant"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_intenso",
+       "name": "Chocolate intenso",
+       "forms": [
+        "chocolate intenso"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_con_leche",
+       "name": "Chocolate con leche",
+       "forms": [
+        "chocolate con leche"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "barbacoa",
+       "name": "Barbacoa",
+       "forms": [
+        "barbacoa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "chocolate_negro",
+       "name": "Chocolate negro",
+       "forms": [
+        "chocolate negro"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sour_cream_y_cebolla",
+       "name": "Sour cream y cebolla",
+       "forms": [
+        "sour cream y cebolla"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "neutro"
+     "silent": "neutro",
+     "widened": [
+      "bebida_nutritiva",
+      "perlas_solares",
+      "snack_proteico"
+     ]
     },
     {
      "key": "presentacion",
@@ -95437,7 +97833,12 @@
       "proteina",
       "superalimento",
       "suplemento_energetico",
-      "gel_energetico"
+      "gel_energetico",
+      "complemento_para_la_vista",
+      "propoleo"
+     ],
+     "widened": [
+      "suplemento_energetico"
      ],
      "values": [
       {
@@ -95618,6 +98019,10 @@
       "aposito_y_tirita",
       "vitaminas"
      ],
+     "widened": [
+      "aposito_y_tirita",
+      "vitaminas"
+     ],
      "values": [
       {
        "key": "adulto",
@@ -95747,7 +98152,13 @@
       "melatonina",
       "proteina",
       "superalimento",
-      "suplemento_energetico"
+      "suplemento_energetico",
+      "bebida_nutritiva",
+      "propoleo"
+     ],
+     "widened": [
+      "suplemento_energetico",
+      "bebida_nutritiva"
      ],
      "values": [
       {
@@ -95800,6 +98211,9 @@
       "superalimento",
       "suplemento_energetico"
      ],
+     "widened": [
+      "suplemento_energetico"
+     ],
      "values": [
       {
        "key": "si",
@@ -95843,7 +98257,13 @@
       "melatonina",
       "proteina",
       "suplemento_energetico",
-      "vitaminas"
+      "vitaminas",
+      "multivitaminico"
+     ],
+     "widened": [
+      "suplemento_energetico",
+      "vitaminas",
+      "multivitaminico"
      ],
      "values": [
       {
@@ -95887,6 +98307,9 @@
       "melatonina",
       "proteina",
       "superalimento",
+      "vitaminas"
+     ],
+     "widened": [
       "vitaminas"
      ],
      "values": [
@@ -96046,7 +98469,8 @@
       "multivitaminico",
       "omega_3",
       "suplemento_deportivo",
-      "vitaminas"
+      "vitaminas",
+      "suplemento_energetico"
      ],
      "values": [
       {
@@ -96949,7 +99373,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "suplemento_energetico"
+     ]
     },
     {
      "key": "tipo_suplemento_deportivo",
@@ -97043,7 +99470,8 @@
      "plain": "listed",
      "leaves": [
       "propolis_jalea",
-      "jalea_real"
+      "jalea_real",
+      "propoleo"
      ],
      "values": [
       {
@@ -97634,6 +100062,9 @@
       "esparadrapo",
       "aposito_y_tirita"
      ],
+     "widened": [
+      "aposito_y_tirita"
+     ],
      "values": [
       {
        "key": "tiritas_clasicas",
@@ -97920,7 +100351,9 @@
      "role": "separates",
      "plain": "any",
      "leaves": [
-      "aceite_esencial"
+      "aceite_esencial",
+      "aceite_de_ricino",
+      "stick_corporal"
      ],
      "values": [
       {
@@ -97946,9 +100379,28 @@
         "menta"
        ],
        "ordinary": false
+      },
+      {
+       "key": "ricino",
+       "name": "Ricino",
+       "forms": [
+        "ricino"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "arnica",
+       "name": "Árnica",
+       "forms": [
+        "arnica"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "aceite_de_ricino"
+     ]
     },
     {
      "key": "tonicidad",
@@ -98034,7 +100486,9 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "nutricion_y_bienestar_general_7"
+      "nutricion_y_bienestar_general_7",
+      "proteina",
+      "tratamiento_y_fortalecedor_de_unas"
      ],
      "values": [
       {
@@ -98078,9 +100532,36 @@
         "escalopin de legumbre"
        ],
        "ordinary": false
+      },
+      {
+       "key": "bebida_lactea",
+       "name": "Bebida láctea",
+       "forms": [
+        "bebida láctea"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tratamiento_unas",
+       "name": "Tratamiento o base de uñas",
+       "forms": [
+        "tratamiento para uñas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "balsamo_unas",
+       "name": "Bálsamo para uñas",
+       "forms": [
+        "balsamo para uñas"
+       ],
+       "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "tratamiento_y_fortalecedor_de_unas"
+     ]
     },
     {
      "key": "ingrediente_principal",
@@ -98093,7 +100574,12 @@
       "superalimentos_en_polvo",
       "aminoacidos",
       "superalimento",
-      "vitaminas"
+      "vitaminas",
+      "multivitaminico"
+     ],
+     "widened": [
+      "vitaminas",
+      "multivitaminico"
      ],
      "values": [
       {
@@ -98448,6 +100934,10 @@
       "konjac",
       "pasta_2",
       "tallarines"
+     ],
+     "widened": [
+      "konjac",
+      "pasta_2"
      ],
      "values": [
       {
@@ -99183,6 +101673,9 @@
       "pasta_rellena",
       "pasta_2"
      ],
+     "widened": [
+      "pasta_2"
+     ],
      "values": [
       {
        "key": "carne",
@@ -99575,6 +102068,9 @@
       "pasta_2",
       "tallarines"
      ],
+     "widened": [
+      "pasta_2"
+     ],
      "values": [
       {
        "key": "trigo",
@@ -99929,6 +102425,10 @@
       "pasta_2",
       "tallarines"
      ],
+     "widened": [
+      "konjac",
+      "pasta_2"
+     ],
      "values": [
       {
        "key": "si",
@@ -100000,6 +102500,9 @@
       "macarrones",
       "tallarines"
      ],
+     "widened": [
+      "macarrones"
+     ],
      "values": [
       {
        "key": "si",
@@ -100034,6 +102537,10 @@
       "konjac",
       "macarrones",
       "tallarines"
+     ],
+     "widened": [
+      "konjac",
+      "macarrones"
      ],
      "values": [
       {
@@ -100075,7 +102582,12 @@
       "pasta_de_legumbres",
       "pasta_larga",
       "pasta_2",
-      "tallarines"
+      "tallarines",
+      "konjac"
+     ],
+     "widened": [
+      "pasta_2",
+      "konjac"
      ],
      "values": [
       {
@@ -100112,6 +102624,9 @@
      "plain": "any",
      "leaves": [
       "pasta_corta",
+      "macarrones"
+     ],
+     "widened": [
       "macarrones"
      ],
      "values": [
@@ -100154,7 +102669,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "pasta_rellena"
+      "pasta_rellena",
+      "tallarines"
      ],
      "values": [
       {
@@ -100826,6 +103342,9 @@
       "eau_toilette_infantil",
       "perfume"
      ],
+     "widened": [
+      "perfume"
+     ],
      "values": [
       {
        "key": "con_alcohol",
@@ -100903,7 +103422,8 @@
       "eau_toilette_mujer",
       "fragancia_mist",
       "mini_eau_parfum",
-      "perfume"
+      "perfume",
+      "estuche_de_regalo"
      ],
      "values": [
       {
@@ -104554,7 +107074,15 @@
       "pulpo_pescado_congelado",
       "salmon_pescado_congelado",
       "sepia_2",
-      "surimi_pescado_congelado"
+      "surimi_pescado_congelado",
+      "cigala_pescado_congelado",
+      "halibut",
+      "mejillon_pescado_congelado",
+      "necora_pescado_congelado",
+      "vieira_pescado_congelado"
+     ],
+     "widened": [
+      "calamar_2"
      ],
      "values": [
       {
@@ -104959,6 +107487,30 @@
         "angula"
        ],
        "ordinary": false
+      },
+      {
+       "key": "vacuno",
+       "name": "Vacuno",
+       "forms": [
+        "vacuno"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "gamba_blanca",
+       "name": "Gamba blanca",
+       "forms": [
+        "gamba blanca"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "tigre",
+       "name": "Tigre",
+       "forms": [
+        "tigre"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -104997,7 +107549,14 @@
       "pota_pescado_congelado",
       "rape_pescado_congelado",
       "salmon_pescado_congelado",
-      "sepia_2"
+      "sepia_2",
+      "atun_pescado_congelado",
+      "gulas_pescado_congelado",
+      "mejillon_pescado_congelado",
+      "preparado_de_paella"
+     ],
+     "widened": [
+      "calamar_2"
      ],
      "values": [
       {
@@ -105253,6 +107812,46 @@
         "boreal"
        ],
        "ordinary": false
+      },
+      {
+       "key": "paella",
+       "name": "Para paella",
+       "forms": [
+        "para paella"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "gulas",
+       "name": "Gulas",
+       "forms": [
+        "gulas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "provenzal",
+       "name": "A la provenzal",
+       "forms": [
+        "a la provenzal"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "aleta_amarilla",
+       "name": "De aleta amarilla",
+       "forms": [
+        "de aleta amarilla"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "para_horno",
+       "name": "Para horno",
+       "forms": [
+        "para horno"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -105368,7 +107967,14 @@
       "rape_pescado_congelado",
       "salmon_pescado_congelado",
       "sepia_2",
-      "surimi_pescado_congelado"
+      "surimi_pescado_congelado",
+      "atun_pescado_congelado",
+      "gamba_2",
+      "halibut",
+      "vieira_pescado_congelado"
+     ],
+     "widened": [
+      "calamar_2"
      ],
      "values": [
       {
@@ -105705,6 +108311,30 @@
         "atadillo"
        ],
        "ordinary": false
+      },
+      {
+       "key": "pelado",
+       "name": "Pelado",
+       "forms": [
+        "pelado"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "media_concha",
+       "name": "En media concha",
+       "forms": [
+        "media concha"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "barritas",
+       "name": "Barritas",
+       "forms": [
+        "barritas"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "entero"
@@ -105741,6 +108371,9 @@
       "rape_pescado_congelado",
       "salmon_pescado_congelado",
       "sepia_2"
+     ],
+     "widened": [
+      "calamar_2"
      ],
      "values": [
       {
@@ -105959,7 +108592,9 @@
       "surimi_congelado",
       "tinta_sepia",
       "surimi_pescado_congelado",
-      "tinta"
+      "tinta",
+      "preparado_de_paella",
+      "merluza_pescado_congelado"
      ],
      "values": [
       {
@@ -106116,7 +108751,9 @@
       "caballa_pescado_fresco",
       "congrio",
       "palometa",
-      "sardinas"
+      "sardinas",
+      "besugo",
+      "cabra_pescado_fresco"
      ],
      "values": [
       {
@@ -106364,6 +109001,22 @@
        "forms": [
         "laskas",
         "lascas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sin_cabeza",
+       "name": "Sin cabeza",
+       "forms": [
+        "sin cabeza"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "terciado",
+       "name": "Terciado",
+       "forms": [
+        "terciado"
        ],
        "ordinary": false
       }
@@ -106754,7 +109407,8 @@
       "rape",
       "trucha",
       "atun_2",
-      "palometa"
+      "palometa",
+      "boquerones_2"
      ],
      "values": [
       {
@@ -106831,6 +109485,14 @@
         "sin especificar"
        ],
        "ordinary": true
+      },
+      {
+       "key": "anchoa",
+       "name": "Anchoa",
+       "forms": [
+        "anchoa"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -107148,7 +109810,8 @@
       "pizza_sin_gluten",
       "pizza_vegetal",
       "quiche_baguette",
-      "baguette_pizzas"
+      "baguette_pizzas",
+      "piadina_pizzas"
      ],
      "values": [
       {
@@ -107715,6 +110378,9 @@
       "masa_para_pizza",
       "pizza"
      ],
+     "widened": [
+      "pizza"
+     ],
      "values": [
       {
        "key": "si",
@@ -107872,6 +110538,9 @@
       "pizza_rellena_de_queso",
       "pizza"
      ],
+     "widened": [
+      "pizza"
+     ],
      "values": [
       {
        "key": "si",
@@ -107908,6 +110577,9 @@
       "quiche_baguette",
       "baguette_pizzas",
       "piadina_pizzas",
+      "pizza"
+     ],
+     "widened": [
       "pizza"
      ],
      "values": [
@@ -108054,6 +110726,11 @@
       "quiche_baguette",
       "baguette_pizzas",
       "masa_para_pizza",
+      "pizza",
+      "panini",
+      "piadina_pizzas"
+     ],
+     "widened": [
       "pizza"
      ],
      "values": [
@@ -108224,7 +110901,18 @@
       "alternativa_vegetal_a_la_carne_2",
       "gyozas_2",
       "pasta_preparada",
-      "platos_preparados_de_patata"
+      "platos_preparados_de_patata",
+      "plato_preparado_de_cereales_y_quinoa",
+      "bol_de_cereales_y_legumbres_preparado",
+      "guisantes_con_jamon_y_zanahoria",
+      "noodles_preparados",
+      "paella_preparada",
+      "plato_preparado_de_pato"
+     ],
+     "widened": [
+      "albondigas_2",
+      "plato_preparado_de_cereales_y_quinoa",
+      "paella_preparada"
      ],
      "values": [
       {
@@ -109698,7 +112386,21 @@
       "tortilla",
       "verdura_cocinada",
       "albondigas_2",
-      "hamburguesas_preparadas"
+      "hamburguesas_preparadas",
+      "cocido_preparado",
+      "datiles_con_bacon",
+      "ensaladas_preparadas",
+      "oreja_de_cerdo_cocida",
+      "paella_preparada",
+      "plato_preparado_de_pato",
+      "plato_preparado_de_ternera"
+     ],
+     "widened": [
+      "albondigas_2",
+      "hamburguesas_preparadas",
+      "datiles_con_bacon",
+      "oreja_de_cerdo_cocida",
+      "paella_preparada"
      ],
      "values": [
       {
@@ -109734,7 +112436,16 @@
       "plato_carne",
       "plato_preparado_de_pollo",
       "tortilla",
-      "hamburguesas_preparadas"
+      "hamburguesas_preparadas",
+      "oreja_de_cerdo_cocida",
+      "plato_preparado_de_pato",
+      "plato_preparado_de_ternera",
+      "sandwich"
+     ],
+     "widened": [
+      "hamburguesas_preparadas",
+      "oreja_de_cerdo_cocida",
+      "sandwich"
      ],
      "values": [
       {
@@ -109766,6 +112477,10 @@
       "hamburguesa_vegetal_2",
       "platos_preparados_vegetarianos_y_veganos",
       "tortilla",
+      "albondigas_2",
+      "hamburguesas_preparadas"
+     ],
+     "widened": [
       "albondigas_2",
       "hamburguesas_preparadas"
      ],
@@ -109810,7 +112525,13 @@
       "seitan",
       "tofu",
       "albondigas_2",
-      "hamburguesas_preparadas"
+      "hamburguesas_preparadas",
+      "alternativa_vegetal_al_pescado"
+     ],
+     "widened": [
+      "albondigas_2",
+      "hamburguesas_preparadas",
+      "alternativa_vegetal_al_pescado"
      ],
      "values": [
       {
@@ -109918,6 +112639,10 @@
       "albondigas_2",
       "noodles_preparados",
       "pasta_preparada",
+      "sandwich"
+     ],
+     "widened": [
+      "albondigas_2",
       "sandwich"
      ],
      "values": [
@@ -110038,6 +112763,9 @@
       "tofu",
       "hamburguesas_preparadas"
      ],
+     "widened": [
+      "hamburguesas_preparadas"
+     ],
      "values": [
       {
        "key": "si",
@@ -110102,7 +112830,9 @@
       "batido_2",
       "crema",
       "crema_catalana",
-      "postre_postres"
+      "postre_postres",
+      "fondant",
+      "snack_postres"
      ],
      "values": [
       {
@@ -110608,6 +113338,22 @@
         "fruta"
        ],
        "ordinary": false
+      },
+      {
+       "key": "granada_mora",
+       "name": "Granada y mora",
+       "forms": [
+        "granada y mora"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "naranja",
+       "name": "Naranja",
+       "forms": [
+        "sabor naranja"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -110757,7 +113503,8 @@
       "tocino_de_cielo",
       "yogures_y_postres_2",
       "crema",
-      "postre_postres"
+      "postre_postres",
+      "tiramisu"
      ],
      "values": [
       {
@@ -111023,7 +113770,8 @@
       "bebida_isotonica",
       "coctel_sin_alcohol",
       "gaseosa_2",
-      "te_frio"
+      "te_frio",
+      "limonada"
      ],
      "values": [
       {
@@ -112663,6 +115411,22 @@
         "artemisa y bergamota italiana"
        ],
        "ordinary": false
+      },
+      {
+       "key": "caipirinha",
+       "name": "Caipirinha",
+       "forms": [
+        "caipirinha"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "ron",
+       "name": "Ron",
+       "forms": [
+        "ron"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -112690,7 +115454,8 @@
       "agua_mineral",
       "bebida_energetica",
       "coctel_sin_alcohol",
-      "gaseosa_2"
+      "gaseosa_2",
+      "bebida_isotonica"
      ],
      "values": [
       {
@@ -112728,6 +115493,9 @@
       "bebida_isotonica",
       "refresco",
       "te_frio"
+     ],
+     "widened": [
+      "refresco"
      ],
      "values": [
       {
@@ -112876,6 +115644,9 @@
       "refresco_naranja_limon",
       "refresco"
      ],
+     "widened": [
+      "refresco"
+     ],
      "values": [
       {
        "key": "si",
@@ -112915,7 +115686,11 @@
       "tonica",
       "bebida_isotonica",
       "refresco",
-      "te_frio"
+      "te_frio",
+      "limonada"
+     ],
+     "widened": [
+      "refresco"
      ],
      "values": [
       {
@@ -112951,6 +115726,9 @@
       "energetica",
       "refresco_cola",
       "bebida_energetica",
+      "refresco"
+     ],
+     "widened": [
       "refresco"
      ],
      "values": [
@@ -112992,7 +115770,8 @@
       "refresco_te",
       "tonica",
       "bebida_energetica",
-      "te_frio"
+      "te_frio",
+      "bebida_funcional"
      ],
      "values": [
       {
@@ -113020,7 +115799,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "bebida_funcional"
+     ]
     }
    ]
   },
@@ -113049,7 +115831,8 @@
       "espesante",
       "levadura",
       "masa",
-      "preparado"
+      "preparado",
+      "sirope_reposteria"
      ],
      "values": [
       {
@@ -113080,7 +115863,8 @@
       "coco_rallado",
       "preparado_para_pan",
       "coco_reposteria",
-      "preparado"
+      "preparado",
+      "sirope_reposteria"
      ],
      "values": [
       {
@@ -113197,6 +115981,9 @@
       "harina",
       "preparado",
       "sirope_reposteria"
+     ],
+     "widened": [
+      "harina"
      ],
      "values": [
       {
@@ -113449,6 +116236,46 @@
         "caramelo"
        ],
        "ordinary": false
+      },
+      {
+       "key": "fresa",
+       "name": "Fresa",
+       "forms": [
+        "fresa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "jengibre",
+       "name": "Jengibre",
+       "forms": [
+        "jengibre"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "pistacho",
+       "name": "Pistacho",
+       "forms": [
+        "pistacho"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "sandia",
+       "name": "Sandía",
+       "forms": [
+        "sandía"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "dulce_de_leche",
+       "name": "dulce de leche",
+       "forms": [
+        "dulce de leche"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "natural"
@@ -113479,7 +116306,11 @@
       "harina",
       "levadura",
       "masa",
-      "preparado"
+      "preparado",
+      "espesante"
+     ],
+     "widened": [
+      "harina"
      ],
      "values": [
       {
@@ -114233,7 +117064,8 @@
       "aroma",
       "coco_reposteria",
       "espesante",
-      "masa"
+      "masa",
+      "sirope_reposteria"
      ],
      "values": [
       {
@@ -114398,6 +117230,9 @@
       "detergente",
       "jabon_para_ropa"
      ],
+     "widened": [
+      "desinfectante_para_la_ropa"
+     ],
      "values": [
       {
        "key": "liquido",
@@ -114550,7 +117385,8 @@
       "planchado",
       "quitamanchas",
       "toallitas_antitransferencias_de_color",
-      "cepillo_para_ropa"
+      "cepillo_para_ropa",
+      "bolsa_de_red_para_lavadora"
      ],
      "values": [
       {
@@ -114709,6 +117545,22 @@
         "desinfectante"
        ],
        "ordinary": false
+      },
+      {
+       "key": "ropa",
+       "name": "Ropa",
+       "forms": [
+        "ropa"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "reutilizable",
+       "name": "Reutilizable",
+       "forms": [
+        "reutilizable"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "general"
@@ -114724,6 +117576,10 @@
       "perfumador_para_lavadora",
       "potenciador_de_fragancia_para_lavadora",
       "quitamanchas_para_ropa",
+      "quitamanchas",
+      "detergente"
+     ],
+     "widened": [
       "quitamanchas"
      ],
      "values": [
@@ -115318,6 +118174,9 @@
       "detergente",
       "quitamanchas"
      ],
+     "widened": [
+      "quitamanchas"
+     ],
      "values": [
       {
        "key": "normal",
@@ -115674,6 +118533,14 @@
         "sin especificar"
        ],
        "ordinary": true
+      },
+      {
+       "key": "bogavante",
+       "name": "Bogavante",
+       "forms": [
+        "bogavante"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -115704,7 +118571,13 @@
       "ensalada_salazones_ahumados",
       "salmon_salazones_ahumados",
       "sardina_salazones_ahumados",
-      "trucha_salazones_ahumados"
+      "trucha_salazones_ahumados",
+      "sucedaneo_caviar"
+     ],
+     "widened": [
+      "arenque",
+      "boquerones",
+      "sucedaneo_caviar"
      ],
      "values": [
       {
@@ -115851,6 +118724,10 @@
       "salmon_salazones_ahumados",
       "sardina_salazones_ahumados",
       "surimi_2"
+     ],
+     "widened": [
+      "arenque",
+      "boquerones"
      ],
      "values": [
       {
@@ -116105,6 +118982,9 @@
       "bacalao_3",
       "salmon_salazones_ahumados",
       "surimi_2"
+     ],
+     "widened": [
+      "arenque"
      ],
      "values": [
       {
@@ -116634,7 +119514,10 @@
       "sofrito",
       "tahini",
       "tomate_frito",
-      "salsa_cesar"
+      "salsa_cesar",
+      "salsa_rosa",
+      "mutabal",
+      "salsa_amatriciana"
      ],
      "values": [
       {
@@ -116654,7 +119537,11 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "salsa_rosa",
+      "mutabal"
+     ]
     },
     {
      "key": "sin_lactosa",
@@ -116672,7 +119559,8 @@
       "salsa_de_yogur",
       "salsa_gaucha",
       "salsa_picante",
-      "salsa_vegetal"
+      "salsa_vegetal",
+      "salsa_rosa"
      ],
      "values": [
       {
@@ -116692,7 +119580,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "salsa_rosa"
+     ]
     },
     {
      "key": "sin_huevo",
@@ -116702,6 +119593,9 @@
      "leaves": [
       "bienestar_salsa_sin_huevo",
       "mayonesa",
+      "salsa"
+     ],
+     "widened": [
       "salsa"
      ],
      "values": [
@@ -116846,7 +119740,8 @@
       "salsa_para_pescado",
       "salsa_picante",
       "tahini",
-      "tomate_frito"
+      "tomate_frito",
+      "pasta_para_sandwich"
      ],
      "values": [
       {
@@ -116916,6 +119811,14 @@
        "name": "En pasta",
        "forms": [
         "en pasta"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "relleno",
+       "name": "Relleno",
+       "forms": [
+        "relleno"
        ],
        "ordinary": false
       }
@@ -117006,7 +119909,8 @@
       "salsa_soja",
       "tahini",
       "tomate_frito",
-      "salsa_cesar"
+      "salsa_cesar",
+      "mutabal"
      ],
      "values": [
       {
@@ -117034,7 +119938,10 @@
        "ordinary": true
       }
      ],
-     "silent": "no"
+     "silent": "no",
+     "widened": [
+      "mutabal"
+     ]
     }
    ]
   },
@@ -117899,7 +120806,8 @@
       "estropajo",
       "fregona",
       "limpiacristales_utensilios",
-      "mango_utensilios"
+      "mango_utensilios",
+      "posavajillas"
      ],
      "values": [
       {
@@ -118081,7 +120989,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "posavajillas"
+     ]
     },
     {
      "key": "tipo",
@@ -118104,7 +121015,8 @@
       "bayeta",
       "cepillo",
       "estropajo",
-      "fregona"
+      "fregona",
+      "mango_utensilios"
      ],
      "values": [
       {
@@ -118274,7 +121186,8 @@
       "estropajo",
       "fregona",
       "limpiacristales_utensilios",
-      "rasqueta"
+      "rasqueta",
+      "calzado"
      ],
      "values": [
       {
@@ -118455,7 +121368,10 @@
        "ordinary": false
       }
      ],
-     "silent": "multiusos"
+     "silent": "multiusos",
+     "widened": [
+      "calzado"
+     ]
     },
     {
      "key": "tono",
@@ -118463,7 +121379,8 @@
      "role": "separates",
      "plain": "listed",
      "leaves": [
-      "calzado"
+      "calzado",
+      "crema_para_calzado"
      ],
      "values": [
       {
@@ -118546,7 +121463,8 @@
       "cepillo",
       "desatascador_utensilios",
       "limpiacristales_utensilios",
-      "rasqueta"
+      "rasqueta",
+      "mango_utensilios"
      ],
      "values": [
       {
@@ -119979,6 +122897,10 @@
       "patata",
       "preparado_de_cocido"
      ],
+     "widened": [
+      "patata",
+      "preparado_de_cocido"
+     ],
      "values": [
       {
        "key": "troceado",
@@ -120234,6 +123156,9 @@
       "sopa_juliana",
       "verduras_cocidas",
       "maiz",
+      "patata"
+     ],
+     "widened": [
       "patata"
      ],
      "values": [
@@ -121001,6 +123926,9 @@
       "ensalada",
       "tomate"
      ],
+     "widened": [
+      "tomate"
+     ],
      "values": [
       {
        "key": "si",
@@ -121131,7 +124059,12 @@
       "zanahoria",
       "zanahoria_rallada",
       "curcuma_verdura",
-      "lechuga"
+      "lechuga",
+      "brote_de_soja"
+     ],
+     "widened": [
+      "lechuga",
+      "brote_de_soja"
      ],
      "values": [
       {
@@ -121188,7 +124121,8 @@
       "vino_tinto_roble",
       "vino_2",
       "vino_frizzante",
-      "vino_generoso_2"
+      "vino_generoso_2",
+      "vino_espumoso"
      ],
      "values": [
       {
@@ -121599,7 +124533,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "vino_espumoso"
+     ]
     },
     {
      "key": "origen",
@@ -121632,7 +124569,8 @@
       "cava",
       "vino_2",
       "vino_frizzante",
-      "vino_generoso_2"
+      "vino_generoso_2",
+      "vino_espumoso"
      ],
      "values": [
       {
@@ -122647,7 +125585,10 @@
        "ordinary": false
       }
      ],
-     "silent": "sin_especificar"
+     "silent": "sin_especificar",
+     "widened": [
+      "vino_espumoso"
+     ]
     },
     {
      "key": "crianza",
@@ -122882,7 +125823,13 @@
       "blanco_de_verano",
       "sidra",
       "tinto_de_verano",
-      "vino_2"
+      "vino_2",
+      "vino_espumoso",
+      "vino_frizzante"
+     ],
+     "widened": [
+      "sidra",
+      "vino_espumoso"
      ],
      "values": [
       {
@@ -123113,6 +126060,14 @@
         "quinina"
        ],
        "ordinary": false
+      },
+      {
+       "key": "spritz",
+       "name": "Spritz",
+       "forms": [
+        "spritz"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "clasico"
@@ -123138,6 +126093,9 @@
       "sidra",
       "vino_2",
       "vino_frizzante"
+     ],
+     "widened": [
+      "sidra"
      ],
      "values": [
       {
@@ -123375,6 +126333,12 @@
       "zumo_de_zanahoria_y_naranja",
       "zumo_naranja"
      ],
+     "widened": [
+      "zumo",
+      "zumo_de_frutas_del_bosque",
+      "zumo_de_zanahoria_y_naranja",
+      "zumo_naranja"
+     ],
      "values": [
       {
        "key": "si",
@@ -123420,6 +126384,9 @@
       "zumo_pina",
       "zumo_de_frutas_del_bosque",
       "zumo_de_mango"
+     ],
+     "widened": [
+      "zumo_de_frutas_del_bosque"
      ],
      "values": [
       {
@@ -123590,6 +126557,10 @@
       "zumo_tomate_otros",
       "zumo",
       "zumo_de_maracuya",
+      "zumo_de_zanahoria_y_naranja"
+     ],
+     "widened": [
+      "zumo",
       "zumo_de_zanahoria_y_naranja"
      ],
      "values": [
@@ -123820,7 +126791,12 @@
       "zumo",
       "zumo_de_arandano",
       "zumo_de_limon",
-      "zumo_de_mango"
+      "zumo_de_mango",
+      "pure_de_fruta_2"
+     ],
+     "widened": [
+      "zumo",
+      "pure_de_fruta_2"
      ],
      "values": [
       {

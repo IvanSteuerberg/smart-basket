@@ -21,7 +21,7 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 #: The newest revision; every downgrade test comes back to it.
-HEAD = "0032"
+HEAD = "0033"
 
 
 @pytest.fixture(scope="module")
@@ -1851,7 +1851,8 @@ def test_downgrade_refuses_while_a_consolidation_is_active(engine):
         with pytest.raises(DBAPIError, match="active category consolidations"):
             command.downgrade(cfg, "0031")
         with engine.connect() as c:
-            assert scalar(c, "select version_num from alembic_version") == HEAD
+            # The later migrations were taken back before 0032 refused.
+            assert scalar(c, "select version_num from alembic_version") == "0032"
             assert _consolidation_tables(c) == CONSOLIDATION_TABLES
     finally:
         with engine.begin() as c:

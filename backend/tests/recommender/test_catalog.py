@@ -268,3 +268,38 @@ def test_a_bare_line_without_a_verdict_keeps_the_variant_key_rule(world):
         "Huevos frescos Hacendado",
         "Huevos camperos",
     }
+
+
+def test_a_variant_word_of_the_category_name_asks_for_nothing(world):
+    # «Dulce de membrillo» is the name of the category, not the sweet kind of it.
+    world.connection.execute(
+        text("update category set name = 'Dulce de huevo' where key = 'huevos'")
+    )
+    plain = names(entry(world, "huevos", "huevos", "1", "ud"))
+    assert plain
+    assert names(entry(world, "dulce de huevo", "huevos", "1", "ud")) == plain
+
+
+def test_a_product_without_a_size_does_not_stand_for_the_shelf(world):
+    # The only plain canonical of the leaf has no size, so nothing of it can be bought: the line
+    # takes the ones that can instead of staying empty.
+    sold = names(entry(world, "huevos", "huevos", "1", "ud"))
+    world.connection.execute(
+        text(
+            "update canonical_product c set ordinary = false "
+            "from category k where k.id = c.category_id and k.key = 'huevos'"
+        )
+    )
+    category = world.connection.execute(
+        text("select min(chain_category_id) from chain_product where name = any(:names)"),
+        {"names": sorted(sold)},
+    ).scalar_one()
+    add_egg(world, category, "huevo-sin-talla", "Huevos sin talla", "2.00", "")
+    mark_ordinary(world, "huevo-sin-talla", True)
+    world.connection.execute(
+        text(
+            "update chain_product set base_quantity = null, base_unit = null "
+            "where chain_sku = 'huevo-sin-talla'"
+        )
+    )
+    assert names(entry(world, "huevos", "huevos", "1", "ud")) >= sold

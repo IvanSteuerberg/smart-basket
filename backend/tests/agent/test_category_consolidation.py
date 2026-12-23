@@ -700,6 +700,60 @@ def test_a_leaf_kept_as_a_type_others_went_to_still_means_what_it_held(db: World
     assert not board.translated
 
 
+def test_a_canonical_that_arrived_is_not_what_the_kept_leaf_held(db: World) -> None:
+    # A review regrouped N into the board leaf before the consolidation. The board's line keeps
+    # to what the leaf held, and N is judged by all the type separates, the variety that only
+    # reached it with the leaves that joined it included.
+    session = db.session
+    arrival = _canonical(db, "N", "cons_tabla", "Tabla de gouda")
+    session.execute(
+        text("update chain_product set canonical_id = :canonical where id = :product"),
+        {"canonical": arrival, "product": db.products["p3"]},
+    )
+    session.execute(
+        text(
+            "update characteristic set leaf_keys = leaf_keys || '{cons_tabla}', "
+            "  widened_keys = '{cons_tabla}' "
+            "where key = 'variedad' and family_category_id = :family"
+        ),
+        {"family": db.categories["cons_quesos"]},
+    )
+    session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "select id, id, 0 from category where key like 'cons_%' "
+            "union all select parent_id, id, 1 from category "
+            "where key like 'cons_%' and parent_id is not null "
+            "on conflict do nothing"
+        )
+    )
+    table = mapping(
+        canonicals=[
+            {"id": db.canonicals["C"], "new": "cons_tabla"},
+            {"id": arrival, "new": "cons_tabla", "arrived": True},
+        ]
+    )
+    assert table.as_json()["canonicals"][1]["arrived"] is True
+    before = snapshot(db)
+    plan = plan_consolidation(session, table)
+    assert arrival not in plan.moved
+    assert plan.summary()["canonicals_arrived"] == 1
+
+    consolidation_id = apply(db, table)
+    board = load_categories(session, {"cons_tabla"})["cons_tabla"]
+    assert db.canonicals["T"] in board.members
+    assert arrival not in board.members
+    verdicts = dict(
+        session.execute(
+            text("select id, ordinary from canonical_product where id = any(:ids)"),
+            {"ids": [arrival, db.canonicals["T"]]},
+        ).all()
+    )
+    assert verdicts == {arrival: False, db.canonicals["T"]: None}
+    undo_consolidation(session, consolidation_id)
+    assert snapshot(db) == before
+
+
 def test_a_leaf_still_finds_a_linked_canonical_that_went_to_another_type(db: World) -> None:
     # B was linked to the sliced leaf; the table sends it to the board type, and the link goes
     # with the consolidation: the sliced leaf's line still finds B there.

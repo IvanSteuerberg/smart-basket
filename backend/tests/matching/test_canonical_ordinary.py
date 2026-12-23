@@ -318,7 +318,12 @@ def test_products_that_all_carry_unusual_values_make_it_not_ordinary(db: World) 
 
     assert report == OrdinaryReport(not_ordinary=2, unknown=1)
     assert verdicts(db) == {flavours: False, skimmed_or_not: False, incomplete: None}
-    assert unusual_values(db) == {flavours: None, skimmed_or_not: None, incomplete: None}
+    # What every product states is still what a line can ask for; two flavours are not one value.
+    assert unusual_values(db) == {
+        flavours: None,
+        skimmed_or_not: [value_id(db, "sabor", "fresa")],
+        incomplete: None,
+    }
 
 
 def test_not_applicable_counts_as_ordinary(db: World) -> None:
@@ -364,6 +369,28 @@ def test_a_characteristic_restricted_to_its_leaf_holds_any_value_when_plain_is_a
 
     assert refresh_canonical_ordinary(db.session) == OrdinaryReport(ordinary=1, not_ordinary=1)
     assert verdicts(db) == {any_value: True, skimmed: False}
+
+
+def test_a_characteristic_that_only_reached_the_leaf_by_consolidation_is_ignored(
+    db: World,
+) -> None:
+    # `grasa` came to the cheese leaf with leaves that joined it (decision 0036): what the leaf
+    # already held keeps its verdict.
+    canonical = add_canonical(db, "queso", "Queso desnatado")
+    product = add_product(db, "q1", canonical)
+    state(db, product, "sabor", "natural")
+    state(db, product, "grasa", "desnatada")
+    state(db, product, "curacion", "tierno")
+    refresh_canonical_ordinary(db.session)
+    assert verdicts(db) == {canonical: False}
+
+    db.session.connection().execute(
+        text("update characteristic set widened_keys = '{queso}' where key = 'grasa'")
+    )
+    refresh_canonical_ordinary(db.session)
+
+    assert verdicts(db) == {canonical: True}
+    assert unusual_values(db) == {canonical: []}
 
 
 def test_a_canonical_of_a_family_without_schema_is_unknown(db: World) -> None:

@@ -76,11 +76,16 @@ class CanonicalEntry:
 
     A catch-all leaf («Otras conservas de pescado») holds articles of several types: the table
     sends each of them where it belongs instead of moving the whole leaf to one type.
+
+    One that `arrived` was in another leaf until a review found it misplaced and regrouped it
+    into the type itself. It is recorded even when it does not move, so the type's own line
+    keeps reading what the leaf held and the verdict uses every characteristic of the type.
     """
 
     canonical_id: int
     new: str
     implied: tuple[tuple[str, str], ...] = ()
+    arrived: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +108,7 @@ class ConsolidationMapping:
         if self.canonicals:
             data["canonicals"] = [
                 {"id": entry.canonical_id, "new": entry.new, "implied": dict(entry.implied)}
+                | ({"arrived": True} if entry.arrived else {})
                 for entry in self.canonicals
             ]
         if self.resolved:
@@ -122,13 +128,14 @@ class PlannedLeaf:
 
 @dataclass(frozen=True, slots=True)
 class CanonicalChange:
-    """A canonical that changes leaf, `variant_key` or both."""
+    """A canonical that changes leaf, `variant_key` or both, or that `arrived` at the type."""
 
     canonical_id: int
     old_category_id: int
     new_category_id: int
     old_variant_key: str
     new_variant_key: str
+    arrived: bool = False
 
     @property
     def renamed(self) -> bool:
@@ -227,6 +234,7 @@ class ConsolidationPlan:
             "values_already": self.already,
             "conflicts": len(self.conflicts),
             "disagreements": len(self.disagreements),
+            "canonicals_arrived": sum(1 for change in self.changes if change.arrived),
             "links_removed": len(self.links),
             "cross_links": len(self.cross_links),
             "same_values": len(self.same_values),
@@ -309,7 +317,10 @@ def parse_mapping(data: object, where: str = "mapping") -> ConsolidationMapping:
         if any(single.canonical_id == canonical_id for single in singles):
             raise ValueError(f"{where}: canonical {canonical_id} appears twice")
         implied = _pairs(item.get("implied", {}), f"{where}: canonical {canonical_id}")
-        singles.append(CanonicalEntry(canonical_id, new, implied))
+        arrived = item.get("arrived", False)
+        if not isinstance(arrived, bool):
+            raise ValueError(f"{where}: canonical {canonical_id} has an invalid `arrived`")
+        singles.append(CanonicalEntry(canonical_id, new, implied, arrived))
     raw_resolved = data.get("resolved", [])
     if not isinstance(raw_resolved, list):
         raise ValueError(f"{where}: `resolved` must be a list")
@@ -422,7 +433,8 @@ def plan_consolidation(session: Session, mapping: ConsolidationMapping) -> Conso
         else destination.get(row.category_id, row.category_id)
         for row in canonicals
     }
-    changes, collisions = _plan_changes(canonicals, final_category)
+    arrived = {single.canonical_id for single in mapping.canonicals if single.arrived}
+    changes, collisions = _plan_changes(canonicals, final_category, arrived)
     errors.extend(
         f"canonicals {ids} would share name {name!r} and variant {variant!r} in "
         f"{key_of[category_id]}: merge the twins first"
@@ -552,7 +564,8 @@ def apply_consolidation(
         _apply_changes(session, consolidation_id, plan)
         _apply_values(session, consolidation_id, plan)
         _apply_links(session, consolidation_id, plan)
-        touched = set(plan.moved) | _canonicals_of(session, {w.product_id for w in plan.writes})
+        judged = {c.canonical_id for c in plan.changes if c.arrived} | set(plan.moved)
+        touched = judged | _canonicals_of(session, {w.product_id for w in plan.writes})
         _refresh(session, touched)
 
     return ConsolidationResult(consolidation_id, summary)
@@ -701,7 +714,7 @@ def _unknown_values(
 
 
 def _plan_changes(
-    canonicals: list[Any], final_category: dict[int, int]
+    canonicals: list[Any], final_category: dict[int, int], arrived: set[int]
 ) -> tuple[tuple[CanonicalChange, ...], list[tuple[int, str, str, list[int]]]]:
     """Moves to the new types, and the renames that keep `(leaf, name, variant)` unique there."""
     meeting: dict[tuple[int, str, str], list[Any]] = defaultdict(list)
@@ -727,9 +740,16 @@ def _plan_changes(
         variant = (
             RENAMED_VARIANT.format(canonical_id=row.id) if row.id in renamed else row.variant_key
         )
-        if final != row.category_id or variant != row.variant_key:
+        if final != row.category_id or variant != row.variant_key or row.id in arrived:
             changes.append(
-                CanonicalChange(row.id, row.category_id, final, row.variant_key, variant)
+                CanonicalChange(
+                    row.id,
+                    row.category_id,
+                    final,
+                    row.variant_key,
+                    variant,
+                    arrived=row.id in arrived,
+                )
             )
     return tuple(changes), collisions
 
@@ -953,8 +973,9 @@ def _apply_changes(session: Session, consolidation_id: int, plan: ConsolidationP
         session,
         "insert into category_consolidation_canonical "
         "  (consolidation_id, canonical_id, old_category_id, new_category_id, old_variant_key, "
-        "   new_variant_key) "
-        "values (:id, :canonical, :old_category, :new_category, :old_variant, :new_variant)",
+        "   new_variant_key, arrived) "
+        "values (:id, :canonical, :old_category, :new_category, :old_variant, :new_variant, "
+        "  :arrived)",
         [
             {
                 "id": consolidation_id,
@@ -963,6 +984,7 @@ def _apply_changes(session: Session, consolidation_id: int, plan: ConsolidationP
                 "new_category": change.new_category_id,
                 "old_variant": change.old_variant_key,
                 "new_variant": change.new_variant_key,
+                "arrived": change.arrived,
             }
             for change in plan.changes
         ],

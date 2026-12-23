@@ -165,7 +165,7 @@ _CONSOLIDATED = """
     select l.old_category_id, l.new_category_id, l.implied_values, c.family_category_id,
            array(select m.canonical_id from category_consolidation_canonical m
                  where m.consolidation_id = l.consolidation_id
-                   and m.old_category_id = l.old_category_id
+                   and m.old_category_id = l.old_category_id and not m.arrived
                  union
                  select k.canonical_id from category_consolidation_link k
                  where k.consolidation_id = l.consolidation_id
@@ -182,7 +182,8 @@ _SENT = """
     select mc.canonical_id, mc.new_category_id as category_id
     from category_consolidation_canonical mc
     join category_consolidation mk on mk.id = mc.consolidation_id and mk.undone_at is null
-    where mc.old_category_id = c.id and mc.new_category_id <> coalesce(m.new_category_id, c.id)
+    where mc.old_category_id = c.id and not mc.arrived
+      and mc.new_category_id <> coalesce(m.new_category_id, c.id)
     union
     select kl.canonical_id, lp.category_id
     from category_consolidation_link kl
@@ -219,14 +220,15 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
             "  select 1 from category_consolidation_canonical mi "
             "  join category_consolidation mk on mk.id = mi.consolidation_id "
             "   and mk.undone_at is null "
-            "  where mi.new_category_id = c.id and mi.old_category_id <> c.id) "
+            "  where mi.new_category_id = c.id "
+            "    and (mi.arrived or mi.old_category_id <> c.id)) "
             "then array(select cp.id from canonical_product cp "
             "  where cp.category_id = c.id and cp.merged_into is null and not exists ("
             "    select 1 from category_consolidation_canonical mi "
             "    join category_consolidation mk on mk.id = mi.consolidation_id "
             "     and mk.undone_at is null "
             "    where mi.canonical_id = cp.id and mi.new_category_id = c.id "
-            "      and mi.old_category_id <> c.id) "
+            "      and (mi.arrived or mi.old_category_id <> c.id)) "
             "  union select kl.canonical_id from category_consolidation_link kl "
             "  join category_consolidation mk on mk.id = kl.consolidation_id "
             "   and mk.undone_at is null "
@@ -636,6 +638,9 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
+    # A product without a size can never be chosen, so it does not make a shelf either: the only
+    # plain brush of its leaf would otherwise leave the line without the ones it can buy.
+    item_rows = [row for row in item_rows if row["base_quantity"] is not None and row["base_unit"]]
     if category.translated:
         # The line's leaf went to an article type (decision 0036): the values its name implied
         # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
@@ -670,6 +675,15 @@ def _generic_entry(
                 row["canonical_id"],
                 None if row.get("unusual") is None else frozenset(row["unusual"]),
             )
+        # A variant word of the category's own name that no canonical is keyed by asks for
+        # nothing: «dulce de membrillo» is not the sweet kind, as «pimentón dulce» is.
+        carried = frozenset[str]().union(*groups.values())
+        own_words = words(category.name)
+        canonical_keys = frozenset(
+            key
+            for key in canonical_keys
+            if key in carried or not _contains_any(own_words, terms[key].forms)
+        )
         # A value the category's own name says («chorizo» on the chorizo shelf) is what every
         # product there is, not something a line asks for: it is left out before choosing.
         held_ordinary = dict(ordinary)
@@ -735,7 +749,7 @@ def _generic_entry(
                 ):
                     chosen_ids = set(groups)
                 item_rows = _without_other_equivalences(
-                    [row for row in item_rows if row["canonical_id"] in chosen_ids], groups
+                    [row for row in item_rows if row["canonical_id"] in chosen_ids], groups, held
                 )
         item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
         # Variants that do not change the canonical still filter products by name.
@@ -1314,7 +1328,9 @@ def _keeps_plain(
 
 
 def _without_other_equivalences(
-    rows: Sequence[Mapping[str, Any]], groups: Mapping[int, frozenset[str]]
+    rows: Sequence[Mapping[str, Any]],
+    groups: Mapping[int, frozenset[str]],
+    held: frozenset[int] = frozenset(),
 ) -> list[Mapping[str, Any]]:
     """The rows a bare line takes, without the products of a minority equivalence.
 
@@ -1322,7 +1338,9 @@ def _without_other_equivalences(
     tomate), stated in the canonical's key or in its name, keeps its products out of a line
     that did not ask for it, even under a canonical keyed as plain ("Atún en salsa de tomate").
     It distinguishes only when it is a minority of the shelf: cocoa powder is mostly sugar-free
-    and tiger-nut milk lactose-free, and there it is what the product is.
+    and tiger-nut milk lactose-free, and there it is what the product is. On a consolidated leaf
+    (decision 0036) the shelf is what the leaf `held`: protein yogurt is mostly sugar-free, and
+    the type's other canonicals do not make that a minority.
     """
     marks: dict[int, frozenset[str]] = {}
     products: dict[int, frozenset[str]] = {}
@@ -1333,11 +1351,13 @@ def _without_other_equivalences(
                 groups.get(canonical_id, frozenset()), row.get("canonical_name")
             )
         products.setdefault(row["product_id"], marks[canonical_id])
+    own = {row["product_id"] for row in rows if row["canonical_id"] in held}
+    shelf = [keys for product_id, keys in products.items() if not own or product_id in own]
     counts: dict[str, int] = {}
-    for keys in products.values():
+    for keys in shelf:
         for key in keys:
             counts[key] = counts.get(key, 0) + 1
-    minority = {key for key, n in counts.items() if 2 * n < len(products)}
+    minority = {key for key, n in counts.items() if 2 * n < len(shelf)}
     if not minority:
         return list(rows)
     kept = [row for row in rows if not marks[row["canonical_id"]] & minority]

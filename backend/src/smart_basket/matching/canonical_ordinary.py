@@ -26,6 +26,11 @@ canonicals whose non-ordinary values are exactly the ones it named. That is why 
 writes `canonical_product.unusual`, the ids of the agreed values that are not ordinary, of the
 separating characteristics whose `plain` is `listed`. A value of a characteristic whose `plain` is
 `any` never makes a canonical unusual, since a line without variants already accepts it.
+
+A mixed canonical that is not ordinary anyway keeps in `unusual` the values every product of it
+states («recambio eléctrico» in several scents is electric and a refill), so the line naming them
+finds it. When one of the characteristics that make it not ordinary has two values («fresa» and
+«chocolate»), no value stands for it and `unusual` stays null.
 """
 
 from __future__ import annotations
@@ -101,13 +106,18 @@ _REFRESH = text(
         -- is judged by the characteristics of the leaf it came from: the lines and sections of
         -- that leaf still read the verdict, and a value only the type separates («molida» on
         -- every ground coffee, a `reserva` read from the name) would change what they take.
-        select canon.id, coalesce(moved.old_category_id, canon.category_id) as category_id
+        -- One that arrived from elsewhere belongs to the type and is judged by all of it.
+        select canon.id,
+               case when moved.arrived then canon.category_id
+                    else coalesce(moved.old_category_id, canon.category_id) end as category_id,
+               moved.old_category_id is not null as moved
         from canonical_product canon
         left join lateral (
-            select m.old_category_id
+            select m.old_category_id, m.arrived
             from category_consolidation_canonical m
             join category_consolidation k on k.id = m.consolidation_id and k.undone_at is null
-            where m.canonical_id = canon.id and m.old_category_id <> m.new_category_id
+            where m.canonical_id = canon.id
+              and (m.arrived or m.old_category_id <> m.new_category_id)
             order by k.id desc
             limit 1
         ) moved on true
@@ -130,7 +140,10 @@ _REFRESH = text(
         join characteristic on characteristic.family_category_id = family.id
                            and characteristic.role = 'separates'
         where cardinality(characteristic.leaf_keys) = 0
-           or leaf.key = any(characteristic.leaf_keys)
+           -- One that reached a kept leaf with the leaves that joined it says nothing about
+           -- what the leaf already held.
+           or (leaf.key = any(characteristic.leaf_keys)
+               and (scope.moved or not leaf.key = any(characteristic.widened_keys)))
     ),
     states as (
         select applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any,
@@ -167,6 +180,17 @@ _REFRESH = text(
                    not accepts_any and known = products and not without_value
                    and values_seen >= 1 and not any_ordinary
                ) as surely_unusual,
+               bool_or(
+                   not accepts_any and known = products and not without_value
+                   and values_seen > 1 and not any_ordinary
+               ) as several_unusual,
+               coalesce(
+                   array_agg(unusual_id order by unusual_id) filter (
+                       where not accepts_any and known = products and not without_value
+                         and values_seen = 1 and not any_ordinary and unusual_id is not null
+                   ),
+                   '{}'
+               ) as sure_values,
                coalesce(
                    array_agg(unusual_id order by unusual_id)
                        filter (where unusual_id is not null and not accepts_any),
@@ -185,6 +209,8 @@ _REFRESH = text(
                end as ordinary,
                case
                    when verdicts.agreed then verdicts.unusual
+                   when verdicts.surely_unusual and not verdicts.several_unusual
+                       then verdicts.sure_values
                end as unusual
         from scope
         left join verdicts on verdicts.canonical_id = scope.id
