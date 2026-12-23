@@ -1,18 +1,20 @@
-"""Froiz adapter: the `servicios.froiz.com` Hydra JSON-LD REST API, no login needed (decision 0006).
+"""Froiz adapter: the listing pages of its web shop, no login needed (decision 0006).
 
-Froiz resolves each Spanish postal code through
-`GET https://servicios.froiz.com/api/storescoverage/coverage/{code}`, serves its category tree
-from `GET /api/categories` and paginates the whole catalog at `GET /api/products?page&size` in
-the Hydra collection shape (`hydra:member` also answers flat, as `/api/products/families/{id}`
-does). All prices and quantities stay `Decimal` (decision 0016).
+In December 2026 Froiz rebuilt its shop and closed the REST API this adapter read. Its
+`robots.txt` keeps `/api/` out of bounds and invites crawlers to page the listings with
+`?page=`, so the catalog is read from there: `sitemap-catalog.xml` names the top categories, and
+each `/{category}?page={n}` carries in its Nuxt payload the same product rows the API gave, with
+the page count. The rows are archived without the page around them. All prices and quantities
+stay `Decimal` (decision 0016).
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -31,15 +33,25 @@ from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.offers import multibuy_offer
 
 BASE_WEB_URL = "https://supermercado.froiz.com"
+SITEMAP_URL = f"{BASE_WEB_URL}/sitemap-catalog.xml"
 IMAGE_CDN_BASE = "https://imagedelivery.net"
-COVERAGE_API_URL = "https://servicios.froiz.com/api/storescoverage/coverage"
-CATEGORIES_API_URL = "https://servicios.froiz.com/api/categories"
+#: Where the shop serves a product photo from its `image_id`.
+IMAGE_URL = "https://froiz.com/cdn-cgi/imagedelivery/laxGYDNZyT04iZVpzPzryw/{image_id}/public"
+#: The closed API: only the archived runs still carry its addresses.
 PRODUCTS_API_URL = "https://servicios.froiz.com/api/products"
 
-PAGE_SIZE = 100
+#: Tries of one page before it counts as an error, and the wait between them.
+PAGE_TRIES = 3
+RETRY_SECONDS = 5.0
+#: A category never has this many pages (the largest had 55); a runaway count stops here.
+MAX_PAGES = 400
+
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
 PERCENT_STEP = Decimal("0.01")
+
+_SITEMAP_LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
+_NUXT_DATA = re.compile(rb'<script[^>]*\bid="__NUXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
 
 #: Froiz `measurement_unit` spellings, normalized to the base units of the seed.
 UNIT_NAMES: dict[str, str] = {
@@ -52,35 +64,56 @@ UNIT_NAMES: dict[str, str] = {
 }
 
 
-def parse_froiz_categories(payload: Mapping[str, Any]) -> list[CategoryObservation]:
-    """Flatten the Hydra category collection into `cat:` roots and their `sec:` children."""
-    out: list[CategoryObservation] = []
-    members = payload.get("hydra:member")
-    if not isinstance(members, list):
-        return out
-    for category in members:
-        if not isinstance(category, Mapping):
+def froiz_category_urls(sitemap: str) -> list[str]:
+    """The top categories of the shop's sitemap: the addresses with a single path segment."""
+    prefix = f"{BASE_WEB_URL}/"
+    urls = [
+        url
+        for url in _SITEMAP_LOC.findall(sitemap)
+        if url.startswith(prefix) and url[len(prefix) :] and "/" not in url[len(prefix) :]
+    ]
+    return list(dict.fromkeys(urls))
+
+
+def parse_froiz_listing(html: bytes) -> tuple[list[Mapping[str, Any]], int] | None:
+    """The product rows of a listing page and its page count, or None without a listing.
+
+    Nuxt writes the page's state as one flat list where every value is the index of another
+    element (negative for undefined), so only the products are put together again.
+    """
+    match = _NUXT_DATA.search(html)
+    if match is None:
+        return None
+    try:
+        data = json.loads(match.group(1))
+    except ValueError:
+        return None
+    if not isinstance(data, list):
+        return None
+    for node in data:
+        if not isinstance(node, Mapping) or not {"products", "stats"} <= node.keys():
             continue
-        cat_id = category.get("id")
-        cat_name = str(category.get("name") or "").strip()
-        if cat_id is None or not cat_name:
-            continue
-        cat_code = f"cat:{cat_id}"
-        out.append(CategoryObservation(code=cat_code, name=cat_name, parent_code=None))
-        sections = category.get("sections")
-        if not isinstance(sections, list):
-            continue
-        for section in sections:
-            if not isinstance(section, Mapping):
-                continue
-            sec_id = section.get("id")
-            sec_name = str(section.get("name") or "").strip()
-            if sec_id is None or not sec_name:
-                continue
-            out.append(
-                CategoryObservation(code=f"sec:{sec_id}", name=sec_name, parent_code=cat_code)
-            )
-    return out
+        rows = _revive(data, node["products"])
+        stats = _revive(data, node["stats"])
+        if isinstance(rows, list) and isinstance(stats, Mapping):
+            pages = _int(stats.get("totalPages"))
+            if pages is not None:
+                return [row for row in rows if isinstance(row, Mapping)], pages
+    return None
+
+
+def _revive(data: Sequence[Any], index: object) -> Any:
+    """The value at `index` of a Nuxt payload with its references followed."""
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(data):
+        return None
+    value = data[index]
+    if isinstance(value, Mapping):
+        return {key: _revive(data, child) for key, child in value.items()}
+    if isinstance(value, list):
+        if len(value) == 2 and isinstance(value[0], str):  # ["Reactive", 12]: a wrapped value
+            return _revive(data, value[1])
+        return [_revive(data, child) for child in value]
+    return value
 
 
 def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
@@ -151,8 +184,11 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
     slug = str(raw.get("slug") or "").strip()
     url = f"{BASE_WEB_URL}/producto/{slug}" if slug else None
     image = str(raw.get("image") or "").strip()
-    if image.startswith("http"):
-        image_url: str | None = image
+    image_id = str(raw.get("image_id") or "").strip()
+    if not image and image_id:
+        image_url: str | None = IMAGE_URL.format(image_id=image_id)
+    elif image.startswith("http"):
+        image_url = image
     elif image.startswith("/"):
         image_url = f"{IMAGE_CDN_BASE}{image}"
     else:
@@ -222,7 +258,11 @@ def _iso_day(value: object) -> str | None:
 
 
 class FroizAdapter:
-    """Crawls the Froiz catalog for one Spanish postal code over plain HTTP."""
+    """Crawls the Froiz catalog for one Spanish postal code over plain HTTP.
+
+    The listings show the prices of the shop's default store, as the API did: Froiz gives no
+    page of its own to a postal code, so the zone only says where its products are offered.
+    """
 
     chain_code = "froiz"
     zone_kind = "postal_code"
@@ -232,18 +272,16 @@ class FroizAdapter:
         *,
         client: httpx.Client | None = None,
         delay: float = 0.25,
-        page_size: int = PAGE_SIZE,
     ) -> None:
         self._owns_client = client is None
         self._client = client or httpx.Client(
             timeout=30.0,
             headers={
                 "User-Agent": "Mozilla/5.0 (compatible; SmartBasket/0.1)",
-                "Accept": "application/ld+json, application/json",
+                "Accept": "text/html, application/xml",
             },
         )
         self._delay = delay
-        self._page_size = page_size
         self._requests = 0
 
     def close(self) -> None:
@@ -257,90 +295,66 @@ class FroizAdapter:
         self._requests += 1
 
     def crawl(self, zone_code: str, *, max_categories: int | None = None) -> Iterator[Observation]:
-        coverage_url = f"{COVERAGE_API_URL}/{zone_code}"
-        self._pause()
-        try:
-            resp = self._client.get(coverage_url)
-        except httpx.HTTPError as exc:
-            yield CrawlError(url=coverage_url, error=str(exc))
+        sitemap = self._get(SITEMAP_URL)
+        if isinstance(sitemap, CrawlError):
+            yield sitemap
             return
-        yield RawResponse(coverage_url, resp.status_code, resp.content)
-        payload = _json(resp.content)
-        data = payload.get("data") if isinstance(payload, Mapping) else None
-        if (
-            resp.status_code != 200
-            or not isinstance(data, Mapping)
-            or data.get("coverage") is not True
-        ):
-            yield CrawlError(url=coverage_url, error=f"postal code {zone_code} not covered")
+        yield RawResponse(SITEMAP_URL, sitemap.status_code, sitemap.content)
+        category_urls = froiz_category_urls(sitemap.text)
+        if not category_urls:
+            yield CrawlError(url=SITEMAP_URL, error="no categories in the sitemap")
             return
 
-        self._pause()
-        try:
-            cat_resp = self._client.get(CATEGORIES_API_URL)
-        except httpx.HTTPError as exc:
-            yield CrawlError(url=CATEGORIES_API_URL, error=str(exc))
-            return
-        yield RawResponse(CATEGORIES_API_URL, cat_resp.status_code, cat_resp.content)
-        if cat_resp.status_code != 200:
-            yield CrawlError(url=CATEGORIES_API_URL, error=f"HTTP {cat_resp.status_code}")
-            return
-        cat_payload = _json(cat_resp.content)
-        if cat_payload is None:
-            yield CrawlError(url=CATEGORIES_API_URL, error="invalid JSON")
-            return
-        categories = parse_froiz_categories(cat_payload)
-        yield from categories
-        known_category_codes = {category.code for category in categories}
-
+        known_category_codes: set[str] = set()
         seen_skus: set[str] = set()
-        page = 1
-        # `max_categories` limits the crawl to that many product pages, so `--max-categories 1`
-        # stays a quick probe and `collect` marks the run as not complete.
-        while max_categories is None or page <= max_categories:
-            url = f"{PRODUCTS_API_URL}?page={page}&size={self._page_size}"
+        for category_url in category_urls[:max_categories]:
+            page, pages = 1, 1
+            while page <= min(pages, MAX_PAGES):
+                url = f"{category_url}?page={page}"
+                page += 1
+                response = self._get(url)
+                if isinstance(response, CrawlError):
+                    yield response
+                    if pages == 1:
+                        break  # without its first page the category has no page count
+                    continue
+                listing = parse_froiz_listing(response.content)
+                if listing is None:
+                    yield RawResponse(url, response.status_code, response.content)
+                    yield CrawlError(url=url, error="no product listing in the page")
+                    break
+                rows, pages = listing
+                yield RawResponse(url, response.status_code, _archived(rows))
+                for row in rows:
+                    yield from _product_categories(row, known_category_codes)
+                    product = parse_froiz_product(row)
+                    if product is not None and product.sku not in seen_skus:
+                        seen_skus.add(product.sku)
+                        yield product
+
+    def _get(self, url: str) -> httpx.Response | CrawlError:
+        """One page, asked again when the shop fails to answer it."""
+        error = ""
+        for attempt in range(PAGE_TRIES):
+            if attempt and self._delay:
+                time.sleep(RETRY_SECONDS)
             self._pause()
             try:
-                prod_resp = self._client.get(url)
+                response = self._client.get(url)
             except httpx.HTTPError as exc:
-                yield CrawlError(url=url, error=str(exc))
-                return
-            yield RawResponse(url, prod_resp.status_code, prod_resp.content)
-            if prod_resp.status_code != 200:
-                yield CrawlError(url=url, error=f"HTTP {prod_resp.status_code}")
-                return
-            prod_payload = _json(prod_resp.content)
-            if prod_payload is None:
-                yield CrawlError(url=url, error="invalid JSON")
-                return
-            rows, total_pages = _products_page(prod_payload.get("hydra:member"))
-            for row in rows:
-                yield from _product_categories(row, known_category_codes)
-                product = parse_froiz_product(row)
-                if product is not None and product.sku not in seen_skus:
-                    seen_skus.add(product.sku)
-                    yield product
-            page += 1
-            if not rows or (total_pages is not None and page > total_pages):
-                return
+                error = str(exc) or type(exc).__name__
+                continue
+            if response.status_code == 200:
+                return response
+            error = f"HTTP {response.status_code}"
+            if response.status_code < 500:
+                break
+        return CrawlError(url=url, error=error)
 
 
-def _products_page(members: Any) -> tuple[list[Mapping[str, Any]], int | None]:
-    """The product rows of one Hydra answer, and its page count when it carries any.
-
-    `/api/products` wraps the page in a six-element `hydra:member` whose first element is the
-    product list and whose last element holds the pagination metadata; the family and section
-    endpoints answer a flat product list instead.
-    """
-    if not isinstance(members, list):
-        return [], None
-    if members and isinstance(members[0], list):
-        rows = [row for row in members[0] if isinstance(row, Mapping)]
-        total_pages = None
-        if len(members) >= 6 and isinstance(members[5], Mapping):
-            total_pages = _int(members[5].get("totalPages"))
-        return rows, total_pages
-    return [row for row in members if isinstance(row, Mapping)], None
+def _archived(rows: Sequence[Mapping[str, Any]]) -> bytes:
+    """The rows of a page in the envelope of the old API, which the backfills read."""
+    return json.dumps({"hydra:member": list(rows)}, ensure_ascii=False).encode("utf-8")
 
 
 def _product_categories(
@@ -365,14 +379,6 @@ def _int(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
-
-
-def _json(body: bytes) -> Mapping[str, Any] | None:
-    try:
-        data = json.loads(body)
-    except TypeError, ValueError:
-        return None
-    return data if isinstance(data, Mapping) else None
 
 
 def _decimal(value: object, step: Decimal) -> Decimal | None:

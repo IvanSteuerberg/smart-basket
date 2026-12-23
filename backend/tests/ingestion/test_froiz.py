@@ -1,15 +1,18 @@
-"""Unit tests for the Froiz Hydra JSON-LD REST adapter (synthetic payloads only, NFR-07)."""
+"""Unit tests for the Froiz listing-page adapter (synthetic payloads only, NFR-07)."""
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
 import httpx
 
+from smart_basket.ingestion.backfill import _froiz_observations
 from smart_basket.ingestion.base import collect
 from smart_basket.ingestion.froiz import (
     FroizAdapter,
-    parse_froiz_categories,
+    froiz_category_urls,
+    parse_froiz_listing,
     parse_froiz_product,
 )
 
@@ -35,40 +38,64 @@ def _product(sku: int, **fields: object) -> dict:
     return {**base, **fields}
 
 
-def _coverage() -> dict:
-    return {
-        "result": "success",
-        "data": {
-            "coverage": True,
-            "postalcode": "24001",
-            "store_info": {"cod_ent": 1, "cod_subent": 198},
-        },
-    }
+SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://supermercado.froiz.com/alimentacion</loc></url>
+  <url><loc>https://supermercado.froiz.com/alimentacion/aceites-y-vinagres</loc></url>
+  <url><loc>https://supermercado.froiz.com/bebidas</loc></url>
+</urlset>"""
 
 
-def test_parse_froiz_categories_flattens_categories_and_sections():
-    payload = {
-        "hydra:member": [
-            {
-                "id": 5,
-                "name": "Alimentación",
-                "sections": [
-                    {"id": 8, "name": "Aceites y vinagres"},
-                    {"id": 9, "name": "Arroz y pasta"},
-                ],
-            },
-            {"id": 6, "name": "Bebidas"},
-        ]
-    }
+def _page(rows: list[dict], total_pages: int) -> str:
+    """A listing page as Nuxt writes it: one flat list whose values are indices."""
+    data: list = []
 
-    cats = parse_froiz_categories(payload)
+    def put(value: object) -> int:
+        index = len(data)
+        data.append(None)
+        if isinstance(value, dict):
+            data[index] = {key: put(child) for key, child in value.items()}
+        elif isinstance(value, list):
+            data[index] = [put(child) for child in value]
+        else:
+            data[index] = value
+        return index
 
-    assert [(c.code, c.name, c.parent_code) for c in cats] == [
-        ("cat:5", "Alimentación", None),
-        ("sec:8", "Aceites y vinagres", "cat:5"),
-        ("sec:9", "Arroz y pasta", "cat:5"),
-        ("cat:6", "Bebidas", None),
+    listing = {"products": rows, "families": [], "stats": {"totalPages": total_pages}}
+    data.append(["ShallowReactive", 1])
+    put({"listing": listing, "error": None})
+    payload = json.dumps(data)
+    return (
+        "<html><body><p>Froiz</p>"
+        f'<script type="application/json" data-ssr="true" id="__NUXT_DATA__">{payload}</script>'
+        "</body></html>"
+    )
+
+
+def test_the_top_categories_come_from_the_sitemap():
+    assert froiz_category_urls(SITEMAP) == [
+        "https://supermercado.froiz.com/alimentacion",
+        "https://supermercado.froiz.com/bebidas",
     ]
+
+
+def test_a_listing_page_gives_its_rows_with_their_nested_values():
+    offer = {"price": 1.0, "quantity": None, "date_to": "2027-01-06"}
+    listing = parse_froiz_listing(_page([_product(1, offer=offer)], 3).encode())
+    assert listing is not None
+    rows, pages = listing
+    assert pages == 3
+    assert rows[0]["id"] == 1
+    assert rows[0]["offer"] == offer
+    assert parse_froiz_listing(b"<html>Mantenimiento</html>") is None
+
+
+def test_the_photo_comes_from_its_id_when_the_row_has_no_address():
+    product = parse_froiz_product(_product(1, image=None, image_id="abc-1"))
+    assert product is not None
+    assert product.image_url == (
+        "https://froiz.com/cdn-cgi/imagedelivery/laxGYDNZyT04iZVpzPzryw/abc-1/public"
+    )
 
 
 def test_parse_froiz_product_with_brand_size_and_offer():
@@ -217,120 +244,76 @@ def test_parse_froiz_product_drops_disabled_or_unusable_entries():
     assert parse_froiz_product(nameless) is None
 
 
-def test_froiz_adapter_checks_coverage_and_paginates_hydra_products():
-    seen: dict[str, list] = {"paths": [], "pages": []}
-
+def _shop(pages: dict[tuple[str, int], tuple[list[dict], int]], seen: list[str]):
     def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        seen["paths"].append(path)
-        if path == "/api/storescoverage/coverage/24001":
-            return httpx.Response(200, json=_coverage())
-        if path == "/api/categories":
-            return httpx.Response(
-                200,
-                json={
-                    "hydra:member": [
-                        {
-                            "id": 5,
-                            "name": "Alimentación",
-                            "sections": [{"id": 8, "name": "Aceites y vinagres"}],
-                        }
-                    ]
-                },
-            )
-        if path == "/api/products":
-            page = int(request.url.params["page"])
-            seen["pages"].append(page)
-            assert request.url.params["size"] == "100"
-            if page == 1:
-                rows = [_product(1001), _product(1002)]
-                meta = {
-                    "pageNumber": 1,
-                    "productTotal": 3,
-                    "productsPerPage": 100,
-                    "productsInPage": 2,
-                    "totalPages": 2,
-                }
-                return httpx.Response(200, json={"hydra:member": [rows, [], [], [], [], meta]})
-            if page == 2:
-                # A flat product list, as the family endpoints answer it, with a seen sku again.
-                rows = [
-                    _product(
-                        1003,
-                        section_id=9,
-                        section_name="Bebidas",
-                        category_id=6,
-                        category_name="Bebidas",
-                    ),
-                    _product(1001),
-                ]
-                return httpx.Response(200, json={"hydra:member": rows})
-            return httpx.Response(200, json={"hydra:member": []})
-        return httpx.Response(404)
+        seen.append(request.url.raw_path.decode())
+        if request.url.path == "/sitemap-catalog.xml":
+            return httpx.Response(200, text=SITEMAP)
+        key = (request.url.path, int(request.url.params.get("page", "1")))
+        if key not in pages:
+            return httpx.Response(404)
+        return httpx.Response(200, text=_page(*pages[key]))
 
-    adapter = FroizAdapter(client=_mock_client(handler), delay=0.0)
+    return handler
+
+
+def test_froiz_adapter_pages_each_category():
+    seen: list[str] = []
+    drinks = {
+        "section_id": 9,
+        "section_name": "Zumos",
+        "category_id": 6,
+        "category_name": "Bebidas",
+    }
+    pages = {
+        ("/alimentacion", 1): ([_product(1001)], 2),
+        ("/alimentacion", 2): ([_product(1002)], 2),
+        # A product listed in two categories counts once.
+        ("/bebidas", 1): ([_product(1003, **drinks), _product(1001)], 1),
+    }
+    adapter = FroizAdapter(client=_mock_client(_shop(pages, seen)), delay=0.0)
     result = collect(adapter, "24001")
 
-    assert seen["paths"][0] == "/api/storescoverage/coverage/24001"
-    assert seen["paths"][1] == "/api/categories"
-    assert seen["pages"] == [1, 2, 3]
-    assert result.status == "succeeded"
-    assert result.complete is True
+    assert seen == [
+        "/sitemap-catalog.xml",
+        "/alimentacion?page=1",
+        "/alimentacion?page=2",
+        "/bebidas?page=1",
+    ]
+    assert not any(path.startswith("/api/") for path in seen)
+    assert (result.status, result.complete, result.errors) == ("succeeded", True, ())
     assert [p.sku for p in result.products] == ["1001", "1002", "1003"]
     codes = {c.code: c for c in result.categories}
     assert codes["cat:5"].name == "Alimentación"
     assert codes["sec:8"].parent_code == "cat:5"
-    assert codes["cat:6"].name == "Bebidas"
     assert codes["sec:9"].parent_code == "cat:6"
-    assert len(result.raw) == 5  # coverage, categories and three product pages
-    assert result.errors == ()
+    # The archive keeps the rows, not the page, and the backfill reads them back.
+    archived = result.raw[1]
+    assert b"<html" not in archived.body
+    assert [p.sku for p in _froiz_observations(archived.url, archived.body)] == ["1001"]
 
 
-def test_froiz_adapter_reports_error_when_postal_code_not_covered():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/storescoverage/coverage/24001"
-        return httpx.Response(200, json={"result": "error", "data": {"coverage": False}})
-
-    adapter = FroizAdapter(client=_mock_client(handler), delay=0.0)
+def test_a_failed_page_makes_the_run_partial_and_the_rest_goes_on():
+    pages = {
+        ("/alimentacion", 1): ([_product(1001)], 3),
+        ("/alimentacion", 3): ([_product(1002)], 3),
+        ("/bebidas", 1): ([_product(1003)], 1),
+    }
+    adapter = FroizAdapter(client=_mock_client(_shop(pages, [])), delay=0.0)
     result = collect(adapter, "24001")
 
-    assert result.status == "partial"
-    assert result.categories == ()
-    assert result.products == ()
-    assert len(result.raw) == 1
-    assert result.errors[0].error == "postal code 24001 not covered"
+    assert (result.status, result.complete) == ("partial", False)
+    assert [p.sku for p in result.products] == ["1001", "1002", "1003"]
+    assert [e.error for e in result.errors] == ["HTTP 404"]
 
 
 def test_froiz_adapter_respects_max_categories():
-    seen: list[int] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if path == "/api/storescoverage/coverage/24001":
-            return httpx.Response(200, json=_coverage())
-        if path == "/api/categories":
-            return httpx.Response(
-                200, json={"hydra:member": [{"id": 5, "name": "Alimentación", "sections": []}]}
-            )
-        if path == "/api/products":
-            page = int(request.url.params["page"])
-            seen.append(page)
-            rows = [_product(1001), _product(1002)]
-            meta = {
-                "pageNumber": page,
-                "productTotal": 7106,
-                "productsPerPage": 100,
-                "productsInPage": 2,
-                "totalPages": 72,
-            }
-            return httpx.Response(200, json={"hydra:member": [rows, [], [], [], [], meta]})
-        return httpx.Response(404)
-
-    adapter = FroizAdapter(client=_mock_client(handler), delay=0.0)
+    pages = {
+        ("/alimentacion", 1): ([_product(1001)], 1),
+        ("/bebidas", 1): ([_product(1002)], 1),
+    }
+    adapter = FroizAdapter(client=_mock_client(_shop(pages, [])), delay=0.0)
     result = collect(adapter, "24001", max_categories=1)
 
-    assert seen == [1]
-    assert result.status == "succeeded"
-    assert result.complete is False
-    assert [p.sku for p in result.products] == ["1001", "1002"]
-    assert result.errors == ()
+    assert (result.status, result.complete) == ("succeeded", False)
+    assert [p.sku for p in result.products] == ["1001"]

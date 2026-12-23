@@ -34,7 +34,12 @@ from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.elcorteingles import STORE_PREFIX as ECI_STORE_PREFIX
 from smart_basket.ingestion.elcorteingles import parse_eci_products
-from smart_basket.ingestion.froiz import PRODUCTS_API_URL, parse_froiz_product
+from smart_basket.ingestion.froiz import (
+    BASE_WEB_URL,
+    PRODUCTS_API_URL,
+    SITEMAP_URL,
+    parse_froiz_product,
+)
 from smart_basket.ingestion.gadis import SEARCH_API_URL, parse_gadis_products
 from smart_basket.ingestion.lupa import STORE_PREFIX as LUPA_STORE_PREFIX
 from smart_basket.ingestion.lupa import parse_lupa_products
@@ -385,8 +390,8 @@ def _froiz_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _froiz_observations(url: str, body: bytes) -> list[ProductObservation]:
-    """The products of one archived Froiz page; coverage and categories carry none."""
-    if not url.startswith(PRODUCTS_API_URL):
+    """The products of one archived Froiz page; the sitemap, coverage and categories carry none."""
+    if url == SITEMAP_URL or not url.startswith((PRODUCTS_API_URL, BASE_WEB_URL)):
         raise ValueError("not a Froiz product page")
     products = [
         product
