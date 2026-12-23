@@ -38,6 +38,9 @@
 		# The page, the service worker and the manifest must not be cached, or updates never arrive.
 		@nocache path / /sw.js /registerSW.js /manifest.webmanifest /index.html
 		header @nocache Cache-Control "no-cache"
+		# The logos and icons keep their name between builds: used at once, renewed behind.
+		@marks path /logos/* *.png /favicon.svg
+		header @marks Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
 		try_files {path} /index.html
 		file_server
 	}

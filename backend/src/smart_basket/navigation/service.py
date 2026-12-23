@@ -26,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands
+from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.sections import (
     ARTICLE,
     FamilyNav,
@@ -276,9 +277,13 @@ class KeyedCache[Value]:
 
     def cached(self, key: int, load: Callable[[], Value]) -> Value:
         """The value of a key, read by `load` on first use or when the entry is older."""
+        entry = self._entries.get(key)
+        # Read without the lock first: a refresh holds it while it makes the next entry.
+        if entry is not None and not expired(entry[0], self.ttl_seconds, self._clock()):
+            return entry[1]
         with self._lock_for(key):
             entry = self._entries.get(key)
-            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+            if entry is None or expired(entry[0], self.ttl_seconds, self._clock()):
                 entry = (self._clock(), load())
                 self._entries[key] = entry
         return entry[1]

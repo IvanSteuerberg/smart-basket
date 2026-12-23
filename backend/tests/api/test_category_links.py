@@ -77,10 +77,11 @@ def test_a_link_turned_down_lists_nothing(client, session, catalog):
 
 def test_the_counts_include_a_linked_product_once(client, session, catalog):
     before = client.get("/api/categories").json()["sections"]
+    assert node(before, "bonito") is None
     _link(session, catalog.canonicals["atun"], "bonito")
     sections = client.get("/api/categories").json()["sections"]
 
-    assert node(sections, "bonito")["listed"] == node(before, "bonito")["listed"] + 1
+    assert node(sections, "bonito")["listed"] == 1
     assert node(sections, "atun")["listed"] == node(before, "atun")["listed"]
     # Under the group of both leaves the product counts once.
     assert node(sections, "conservas")["listed"] == node(before, "conservas")["listed"]

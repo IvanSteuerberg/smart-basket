@@ -44,7 +44,7 @@ compose.yaml          db, migrate, api, worker, routing (Valhalla), web (Caddy),
 .env.example          Configuration template (copy to .env, which is git-ignored)
 experiments/          One-off benchmarks (LLM benchmark of decision 0005)
 knowledge/            Engineering knowledge base (OKF v0.3): vision, architecture, decisions
-catalog/              Snapshot of the curated catalog (categories, canonicals, product fingerprints)
+catalog/              Snapshot of the curated catalog (categories, canonicals, characteristics, product fingerprints)
 docs/
   idea-base/          Concept document (LaTeX, Spanish)
   memoria-prompts/    Generative AI prompt log (LaTeX, Spanish)
@@ -93,20 +93,20 @@ Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull q
 
 ## Keeping the curated catalog
 
-Products and prices come back with a crawl; the canonical layer does not. Which product belongs to which canonical and leaf comes from batches of model judgements and reviews by hand, so it is saved apart from the database, in `catalog/catalog-snapshot.json`. The file holds the category tree and every canonical with its name, leaf, unit, usual quantity and products. A product is written as its chain and a fingerprint of its SKU and name, never the SKU or the name themselves, so nothing a chain publishes is in this repository.
+Products and prices come back with a crawl; the canonical layer does not. Which product belongs to which canonical and leaf comes from batches of model judgements and reviews by hand, so it is saved apart from the database, in two files. `catalog/catalog-snapshot.json` holds the category tree, every canonical with its name, leaf, unit, usual quantity and products, and the consolidations in force, which translate the old leaves to article types (decision 0036). `catalog/catalog-characteristics.json`, written and read next to it (`--characteristics` names another path), holds the characteristics of every product. A product is written as its chain and a fingerprint of its SKU and name, never the SKU or the name themselves, so nothing a chain publishes is in this repository.
 
 ```bash
-# Save it (from backend/, with DATABASE_URL set)
+# Save it, both files (from backend/, with DATABASE_URL set)
 uv run python ../scripts/catalog_snapshot.py export ../catalog/catalog-snapshot.json
 
-# Rebuild it on a database that was crawled again
+# Rebuild it on a database that was crawled again (after `alembic upgrade head`, `smart-basket-seed` and the crawl)
 uv run python ../scripts/catalog_snapshot.py restore ../catalog/catalog-snapshot.json --grouping grouping.json --apply
 smart-basket-catalog-agent regroup --grouping grouping.json
 uv run python ../scripts/catalog_snapshot.py finish ../catalog/catalog-snapshot.json --apply
 uv run python ../scripts/catalog_snapshot.py compare ../catalog/catalog-snapshot.json
 ```
 
-`restore` creates the categories the seed does not have, finds each product by chain and SKU and leaves the unmatched ones in a staging canonical, because the regroup only moves products that already have a canonical. The regroup is reversible (`undo-regroup`) and pins what it moves against the name rules. `finish` puts the withdrawn products with their group and gives each canonical back its usual quantity and its unit. Products the snapshot does not know stay as the crawl left them. Export the snapshot again after every session that changes the catalog; it has one entry per line, so the commit shows what changed.
+`restore` creates the categories the seed does not have, finds each product by chain and SKU and leaves the unmatched ones in a staging canonical, because the regroup only moves products that already have a canonical. The regroup is reversible (`undo-regroup`) and pins what it moves against the name rules. `finish` puts the withdrawn products with their group, gives each canonical back its variant key, usual quantity and unit, stores the characteristics and the consolidations, and refreshes the columns derived from them (`ordinary`, `unusual`, `facets`). A restored consolidation cannot be undone, because its undo trail is not in the files. Products the snapshot does not know stay as the crawl left them. Export the snapshot again after every session that changes the catalog; both files have one entry per line and the same catalog always gives the same bytes, so the commit shows what changed.
 
 ## Developing
 

@@ -7,7 +7,15 @@ import os
 
 import pytest
 
-from smart_basket.api.warmup import warm_catalog
+from smart_basket.api.warmup import (
+    BUSY_REFRESH_SECONDS,
+    CatalogWatcher,
+    catalog_state,
+    refresh_catalog,
+    warm_catalog,
+)
+from smart_basket.navigation.freshness import watch
+from smart_basket.navigation.service import KeyedCache
 
 pytestmark = [
     pytest.mark.db,
@@ -23,5 +31,59 @@ def test_the_warm_up_reads_every_section_the_web_opens(client):
         for section in sections
         for family in client.get("/api/families", params={"section": section}).json()
     ]
-    expected = 3 + len(sections) + 2 * len(families)
+    expected = 3 + 2 * 4 + len(sections) + 2 * len(families)
     assert asyncio.run(warm_catalog(client.app)) == expected
+
+
+@pytest.fixture
+def watched():
+    yield
+    watch.active = False
+
+
+def test_a_kept_answer_is_sent_again_until_the_catalog_is_refreshed(client, watched):
+    refresh_catalog(client.app)
+    first = client.get("/api/sections")
+    again = client.get("/api/sections")
+    assert again.content == first.content
+    assert again.headers["etag"] == first.headers["etag"]
+    seen = client.get("/api/sections", headers={"If-None-Match": first.headers["etag"]})
+    assert seen.status_code == 304
+    generation = watch.generation
+    refresh_catalog(client.app)
+    assert watch.generation == generation + 1
+    assert client.get("/api/sections").status_code == 200
+
+
+def test_an_entry_does_not_expire_while_the_catalog_is_watched(watched):
+    now = [0.0]
+    cache: KeyedCache[int] = KeyedCache(10.0, clock=lambda: now[0])
+    assert cache.cached(1, lambda: 1) == 1
+    now[0] = 100.0
+    watch.active = True
+    assert cache.cached(1, lambda: 2) == 1
+    watch.active = False
+    assert cache.cached(1, lambda: 2) == 2
+
+
+def test_the_watcher_waits_for_a_crawl_to_settle():
+    now, state, refreshed = [0.0], ["a"], []
+    watcher = CatalogWatcher(
+        lambda: refreshed.append(state[0]) or 1, state=lambda: state[0], clock=lambda: now[0]
+    )
+    assert watcher.check()
+    assert not watcher.check()
+    state[0] = "b"
+    assert not watcher.check()  # It has just changed: it may still be changing.
+    assert watcher.check()
+    for tick in range(3):
+        state[0] = f"c{tick}"
+        assert not watcher.check()
+    now[0] = BUSY_REFRESH_SECONDS + 1
+    state[0] = "c9"
+    assert watcher.check()
+    assert refreshed == ["a", "b", "c9"]
+
+
+def test_the_state_of_the_catalog_starts_with_the_day(client):
+    assert catalog_state()[4] == "-"

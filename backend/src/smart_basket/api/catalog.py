@@ -225,6 +225,8 @@ def _categories(session: Session) -> CategoriesResponse:
                             listed=leaf.listed,
                         )
                         for leaf in sorted(children[group.id], key=_order)
+                        # Most leaves were folded into article types and hold nothing.
+                        if leaf.products or leaf.listed
                     ],
                 )
                 for group in sorted(children[section.id], key=_order)

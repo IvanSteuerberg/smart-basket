@@ -27,7 +27,8 @@
   * **Bare words:** «queso», «yogur», «pollo» and 26 more buy the common article without asking (migration `0037`, `usual` in the taxonomy). A generic line used to take the cheapest thing of the family: a chicken carcass, a wafer, a flash ice pop. Their optional refinements are back: the options whose leaves were consolidated had stopped showing. The author's four lists cost the same.
   * **Navigation:** the sections of a family count what they list with the filters in force, and an order by unit price lists the prices by weight or volume and the prices by the piece one after the other, the commonest first.
   * **New family** «Papelería, libros y juguetes» (118 canonicals with stock, seven sections), out of the paper and household families (migration `0038`).
-* **Update** [Competitors](/product/competitors.md): the dependence on the shops' sites, with this month's three breakages, enters the SWOT notes.
+* **Creation** [0037 Small photo copies served by the app and catalog answers kept in memory](/decisions/0037-small-photo-copies-and-catalog-caches.md): the photos came from the chains' sites at full size (up to 2.6 MB from Aldi, seconds to start from RadarSuper). Migration `0039`.
+* **Update** [Competitors](/product/competitors.md): the dependence on the shops' sites, with this month's three breakages, enters the SWOT notes, with QuéFalta's affiliate link to Carrefour and its defence against bots.
 * **Deprecated** [0030 A canonical listed under sibling leaves as well as its own](/decisions/0030-canonical-listed-under-sibling-leaves.md), superseded by 0036. Its table stays as the trail of the canonicals moved across families.
 
 ## 2026-12-16

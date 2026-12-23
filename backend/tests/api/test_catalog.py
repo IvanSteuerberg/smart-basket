@@ -22,7 +22,8 @@ def node(nodes: list[dict], key: str) -> dict | None:
     return None
 
 
-def test_categories_are_sections_groups_and_leaves(client):
+def test_categories_are_sections_groups_and_leaves(client, add_product):
+    add_product("pan_molde", sku="pan-0")
     sections = client.get("/api/categories").json()["sections"]
     assert node(sections, "panaderia") is not None
     assert node(sections, "yogures") is not None
@@ -33,11 +34,12 @@ def test_categories_are_sections_groups_and_leaves(client):
     assert set(group) == {"key", "name", "vague", "products", "listed", "children"}
     assert group["vague"] is False
     assert node(sections, "yogures")["vague"] is True
+    # A leaf that holds nothing is not sent.
+    assert len(group["children"]) == 1
     leaf = node(group["children"], "pan_molde")
     assert set(leaf) == {"key", "name", "base_unit", "products", "listed"}
     assert leaf["base_unit"] == "kg"
-    assert leaf["products"] == 0
-    assert leaf["listed"] == 0
+    assert leaf["products"] == 1
 
 
 def test_stale_categories_are_left_out(client, session):

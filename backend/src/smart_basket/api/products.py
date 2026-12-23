@@ -25,6 +25,7 @@ from smart_basket.api.lexicon_cache import search_forms_for
 from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
+from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
 from smart_basket.photos import PhotoUrl
 from smart_basket.preprocessor.rules_es import CONNECTORS
@@ -877,7 +878,7 @@ class SectionsCache:
         with self._lock:
             if self._value is None or self._stored_at is None:
                 return None
-            if self._clock() - self._stored_at >= self.ttl_seconds:
+            if expired(self._stored_at, self.ttl_seconds, self._clock()):
                 return None
             return self._value
 
@@ -956,9 +957,13 @@ class CatalogOrderCache:
         load: Callable[[], Iterable[tuple[int, int, bool]]],
     ) -> tuple[array[int], array[int], frozenset[int]]:
         # The lock is held while loading so that concurrent requests sort the catalog once.
+        # Read without the lock first: a refresh holds it while it sorts the new catalog.
+        entry = self._entries.get(sort)
+        if entry is not None and not expired(entry[0], self.ttl_seconds, self._clock()):
+            return entry[1], entry[2], entry[3]
         with self._lock:
             entry = self._entries.get(sort)
-            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+            if entry is None or expired(entry[0], self.ttl_seconds, self._clock()):
                 ids, category_ids, by_piece = array("q"), array("q"), set[int]()
                 for row_id, category_id, piece in load():
                     ids.append(row_id)
