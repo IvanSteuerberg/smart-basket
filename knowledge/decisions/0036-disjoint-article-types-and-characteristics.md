@@ -6,7 +6,7 @@ tags: [decision, catalog, taxonomy, characteristics, migration]
 status: stable
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-23T12:00:00+01:00
+  at: 2026-12-23T16:20:00+01:00
 sources:
   - id: plan-i24
     resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
@@ -119,6 +119,8 @@ A vague leaf that held no products («Leche sin especificar») means, for a gene
 * A canonical's identity is its type plus its separating values everywhere: matching, merging, the entry agent, the recommender and navigation use one key.
 * Twins that lived in sibling leaves meet in one type and surface as plan errors or duplicate-guard candidates; the pilot measures how many.
 * Each family can be taken back with one command while no later merge or regroup touches its canonicals.
+* A bare general word means the common article, without a question: the seed says which leaves («usual»), so «queso» is sliced cheese and «pollo» a breast, and buys their ordinary products. The refinements stay as optional chips and a choice is remembered in the profile. A line that says more («queso de oveja», a brand) keeps its meaning, and a word whose usual leaves have nothing on sale takes the whole family.
+* A type can move to another family with its characteristics and keep its id: `papeleria_juguetes` took the stationery, books and toys that sat in the paper and household families (migration `0038`).
 * Filters over several characteristics replace a filter by leaf; `canonical_product.facets` (0031) is the materialized column, and a GIN index is added if p95 needs it.
 
 # Revisit when

@@ -23,6 +23,11 @@
   * **Froiz:** every product it sells by weight (`fractional`, 681 by the kilo) is priced per kilogram, also trays with a weight in the name and fish with a calibre («Salmón 4-5 kg»); 113 were read as a package at that price. They are now stored like the counter products of El Corte Inglés, one kilogram «al peso» ([0029](/decisions/0029-comparable-unit-and-product-measures.md), point 14).
   * **Placement:** 96 of the 108 Carrefour flyer products without a canonical placed (39 new); 100 active products still have none, on purpose.
   * **Known gap:** `scripts/catalog_snapshot.py` stores canonicals, types and products, not the characteristic values.
+* **Update** [0036](/decisions/0036-disjoint-article-types-and-characteristics.md), after the author's review of the app:
+  * **Bare words:** «queso», «yogur», «pollo» and 26 more buy the common article without asking (migration `0037`, `usual` in the taxonomy). A generic line used to take the cheapest thing of the family: a chicken carcass, a wafer, a flash ice pop. Their optional refinements are back: the options whose leaves were consolidated had stopped showing. The author's four lists cost the same.
+  * **Navigation:** the sections of a family count what they list with the filters in force, and an order by unit price lists the prices by weight or volume and the prices by the piece one after the other, the commonest first.
+  * **New family** «Papelería, libros y juguetes» (118 canonicals with stock, seven sections), out of the paper and household families (migration `0038`).
+* **Update** [Competitors](/product/competitors.md): the dependence on the shops' sites, with this month's three breakages, enters the SWOT notes.
 * **Deprecated** [0030 A canonical listed under sibling leaves as well as its own](/decisions/0030-canonical-listed-under-sibling-leaves.md), superseded by 0036. Its table stays as the trail of the canonicals moved across families.
 
 ## 2026-12-16
