@@ -104,6 +104,11 @@ def values(**given: tuple[str, str]) -> dict[str, Any]:
     return {"valores": {key: list(answer) for key, answer in given.items()}}
 
 
+def joins(canonical_id: int) -> dict[str, Any]:
+    """The «same article» judge says the item is this canonical."""
+    return {"decision": "ficha", "ficha": canonical_id, "hoja": 0, "nombre": "", "motivo": "m"}
+
+
 class FakeClient:
     """Answers each model from its own queue and keeps every prompt and system text.
 
@@ -308,7 +313,7 @@ def test_an_item_with_a_matching_signature_joins_without_asking_same_article(
     session: Session,
 ) -> None:
     ids = _seed(session)
-    product = ids["product"]("10", "Pizza margarita CADENA 400 g")
+    product = ids["product"]("10", "Pizza de jamón margarita CADENA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
@@ -316,7 +321,7 @@ def test_an_item_with_a_matching_signature_joins_without_asking_same_article(
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
-    placement = _placement(agent, _item(product, "Pizza margarita CADENA 400 g"))
+    placement = _placement(agent, _item(product, "Pizza de jamón margarita CADENA 400 g"))
 
     assert placement.lookup is not None
     assert agent.place(session, placement) == ids["canonical"]
@@ -384,7 +389,7 @@ def test_an_unknown_separating_value_leaves_the_item_waiting(session: Session) -
 
 def test_a_value_whose_evidence_is_not_in_the_name_is_unknown(session: Session) -> None:
     ids = _seed(session)
-    product = ids["product"]("10", "Pizza margarita CADENA 400 g")
+    product = ids["product"]("10", "Pizza de jamón margarita CADENA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
@@ -392,7 +397,7 @@ def test_a_value_whose_evidence_is_not_in_the_name_is_unknown(session: Session) 
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
-    placement = _placement(agent, _item(product, "Pizza margarita CADENA 400 g"))
+    placement = _placement(agent, _item(product, "Pizza de jamón margarita CADENA 400 g"))
 
     assert agent.place(session, placement) == ids["canonical"]
     assert _stored(session, product)["masa"] == ("unknown", None, "agreed")
@@ -400,8 +405,8 @@ def test_a_value_whose_evidence_is_not_in_the_name_is_unknown(session: Session) 
 
 def test_the_silent_value_stands_only_when_the_name_says_nothing(session: Session) -> None:
     ids = _seed(session)
-    stands = ids["product"]("10", "Pizza margarita CADENA 400 g")
-    written = ids["product"]("11", "Pizza barbacoa con trufa CADENA 400 g")
+    stands = ids["product"]("10", "Pizza de jamón margarita CADENA 400 g")
+    written = ids["product"]("11", "Pizza de jamón barbacoa con trufa CADENA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
@@ -413,8 +418,8 @@ def test_the_silent_value_stands_only_when_the_name_says_nothing(session: Sessio
     agent = _agent(client, load_index(session), schema_from_db(session))
     placements = agent.decide_all(
         [
-            _item(stands, "Pizza margarita CADENA 400 g"),
-            _item(written, "Pizza barbacoa con trufa CADENA 400 g"),
+            _item(stands, "Pizza de jamón margarita CADENA 400 g"),
+            _item(written, "Pizza de jamón barbacoa con trufa CADENA 400 g"),
         ]
     )
 
@@ -466,7 +471,7 @@ def test_a_rule_value_wins_over_a_different_model_value(session: Session) -> Non
 
 def test_a_different_filter_value_does_not_prevent_the_join(session: Session) -> None:
     ids = _seed(session)
-    product = ids["product"]("10", "Pizza margarita masa fina CADENA 400 g")
+    product = ids["product"]("10", "Pizza de jamón margarita masa fina CADENA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
@@ -474,7 +479,7 @@ def test_a_different_filter_value_does_not_prevent_the_join(session: Session) ->
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
-    placement = _placement(agent, _item(product, "Pizza margarita masa fina CADENA 400 g"))
+    placement = _placement(agent, _item(product, "Pizza de jamón margarita masa fina CADENA 400 g"))
 
     assert agent.place(session, placement) == ids["canonical"]
     assert _stored(session, product)["masa"] == ("value", "fina", "rule")
@@ -505,7 +510,7 @@ def test_values_are_stored_with_their_sources_and_undo_takes_them_away(
     session: Session,
 ) -> None:
     ids = _seed(session)
-    product = ids["product"]("10", "Pizza margarita masa fina CADENA 400 g")
+    product = ids["product"]("10", "Pizza de jamón margarita masa fina CADENA 400 g")
     _set_value(session, product, "sabor", "trufa", source="author")
     client = FakeClient(
         haiku=[
@@ -514,7 +519,7 @@ def test_values_are_stored_with_their_sources_and_undo_takes_them_away(
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
-    placement = _placement(agent, _item(product, "Pizza margarita masa fina CADENA 400 g"))
+    placement = _placement(agent, _item(product, "Pizza de jamón margarita masa fina CADENA 400 g"))
 
     assert agent.place(session, placement) == ids["canonical"]
     stored = _stored(session, product)
@@ -566,7 +571,7 @@ def test_canonicals_that_share_every_value_are_judged_by_the_name(session: Sessi
         text("select reason from catalog_entry where chain_product_id = :id"), {"id": product}
     ).scalar_one()
     duplicates = ", ".join(str(cid) for cid in sorted((ids["canonical"], second)))
-    assert f"duplicates: {duplicates}" in reason
+    assert f"judged against: {duplicates}" in reason
     judged = client.prompts[2][1]
     assert f"{ids['canonical']}" in judged
     assert f"{second}" in judged
@@ -675,8 +680,8 @@ def test_when_every_candidate_name_is_taken_the_item_waits(session: Session) -> 
 
 def test_after_a_name_clash_the_next_item_joins_the_new_canonical(session: Session) -> None:
     ids = _seed(session)
-    first = ids["product"]("20", "Pizza barbacoa MARCA 400 g")
-    second = ids["product"]("21", "Pizza barbacoa OTRA 400 g")
+    first = ids["product"]("20", "Pizza de jamón barbacoa MARCA 400 g")
+    second = ids["product"]("21", "Pizza de jamón barbacoa OTRA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza de jamón"),
@@ -688,8 +693,8 @@ def test_after_a_name_clash_the_next_item_joins_the_new_canonical(session: Sessi
     agent = _agent(client, load_index(session), schema_from_db(session))
     placements = agent.decide_all(
         [
-            _item(first, "Pizza barbacoa MARCA 400 g"),
-            _item(second, "Pizza barbacoa OTRA 400 g"),
+            _item(first, "Pizza de jamón barbacoa MARCA 400 g"),
+            _item(second, "Pizza de jamón barbacoa OTRA 400 g"),
         ]
     )
 
@@ -734,7 +739,7 @@ def test_a_canonical_a_flyer_item_created_is_not_reused_for_other_values(
     assert agent.summary.created == 2
 
 
-def test_a_compatible_incomplete_canonical_makes_the_item_wait(session: Session) -> None:
+def test_an_unfinished_canonical_that_could_be_the_item_is_judged(session: Session) -> None:
     ids = _seed(session)
     incomplete = _new_canonical(session, ids["pizza_especial"], "Pizza especial")
     held = ids["product"]("holder", "Pizza especial antigua", incomplete)
@@ -745,17 +750,18 @@ def test_a_compatible_incomplete_canonical_makes_the_item_wait(session: Session)
         haiku=[
             leaf(ids["pizza_especial"], "Pizza especial"),
             values(sabor=("natural", ""), aroma=("albahaca", "albahaca")),
+            joins(incomplete),
+            {"mismo": "si", "motivo": "r"},
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
     placement = _placement(agent, _item(product, "Pizza especial albahaca CADENA 400 g"))
 
-    assert agent.place(session, placement) is None
-    assert agent.summary.unplaced == 1
+    assert agent.place(session, placement) == incomplete
     reason = session.execute(
         text("select reason from catalog_entry where chain_product_id = :id"), {"id": product}
     ).scalar_one()
-    assert f"waiting: possible match {incomplete} not complete" in reason
+    assert f"judged against: {incomplete}" in reason
 
 
 def test_an_incompatible_incomplete_canonical_does_not_block(session: Session) -> None:
@@ -783,9 +789,15 @@ def test_an_incompatible_incomplete_canonical_does_not_block(session: Session) -
 
 def test_the_fits_guard_stops_a_join(session: Session) -> None:
     ids = _seed(session)
-    product = ids["product"]("20", "Pizza margarita CADENA 1 l")
+    product = ids["product"]("20", "Pizza de jamón margarita CADENA 1 l")
     item = EntryItem(
-        "cadena", "Pizza margarita CADENA 1 l", D("1"), "l", 1, D("3.20"), product_id=product
+        "cadena",
+        "Pizza de jamón margarita CADENA 1 l",
+        D("1"),
+        "l",
+        1,
+        D("3.20"),
+        product_id=product,
     )
     client = FakeClient(
         haiku=[
@@ -809,7 +821,7 @@ def test_all_not_applicable_values_follow_decide_and_a_model_error_is_recorded(
 ) -> None:
     ids = _seed(session)
     broken = ids["product"]("20", "Pizza margarita CADENA 400 g")
-    good = ids["product"]("21", "Pizza margarita OTRA 400 g")
+    good = ids["product"]("21", "Pizza de jamón OTRA 400 g")
     client = FakeClient(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
@@ -823,7 +835,7 @@ def test_all_not_applicable_values_follow_decide_and_a_model_error_is_recorded(
     placements = agent.decide_all(
         [
             _item(broken, "Pizza margarita CADENA 400 g"),
-            _item(good, "Pizza margarita OTRA 400 g"),
+            _item(good, "Pizza de jamón OTRA 400 g"),
         ]
     )
 
@@ -934,7 +946,7 @@ def test_a_flyer_item_stores_no_product_characteristic_row(session: Session) -> 
     ids = _seed(session)
     item = EntryItem(
         "cadena",
-        "Pizza margarita CADENA 400 g",
+        "Pizza de jamón margarita CADENA 400 g",
         D("0.4"),
         "kg",
         1,
@@ -979,3 +991,70 @@ def test_undo_keeps_a_row_that_existed_before_the_run(session: Session) -> None:
 
     # Only the run's own rows go.
     assert _stored(session, product) == {"sabor": ("value", "natural", "agreed")}
+
+
+def test_the_words_sin_mencion_are_read_as_silence(session: Session) -> None:
+    # The prompt says «sin mención = natural» and models answer the label itself.
+    _seed(session)
+    family = schema_from_db(session).families["pizzas"]
+    readings = resolve_readings(
+        "Pizza margarita CADENA 400 g",
+        "pizza_jamon",
+        family,
+        {},
+        {"sabor": ("sin mención", ""), "masa": ("Sin mención", "")},
+    )
+    silent = {c.key: c.silent for c in family.for_leaf("pizza_jamon")}
+    assert readings["sabor"].value == silent["sabor"]
+    assert readings["sabor"].status == "value"
+
+
+def test_equal_values_do_not_join_an_item_the_canonical_s_name_contradicts(
+    session: Session,
+) -> None:
+    # «Salmón ahumado noruego» is not «Salmón salvaje de Alaska ahumado», whatever the values.
+    ids = _seed(session)
+    product = ids["product"]("20", "Pizza margarita CADENA 400 g")
+    new = {
+        "decision": "nueva",
+        "ficha": 0,
+        "hoja": ids["pizza_jamon"],
+        "nombre": "Pizza margarita",
+        "motivo": "no lleva jamón",
+    }
+    client = FakeClient(
+        haiku=[
+            leaf(ids["pizza_jamon"], "Pizza margarita"),
+            values(sabor=("natural", ""), masa=("desconocido", "")),
+            new,
+        ],
+        opus=[new],
+    )
+    agent = _agent(client, load_index(session), schema_from_db(session))
+    placed = agent.place(session, _placement(agent, _item(product, "Pizza margarita CADENA 400 g")))
+    assert placed not in (None, ids["canonical"])
+    assert str(ids["canonical"]) in client.prompts[2][1]
+
+
+def test_a_canonical_that_says_more_than_the_item_is_judged_and_not_duplicated(
+    session: Session,
+) -> None:
+    # «Miel de azahar» exists with the origin another chain printed; the new one is silent.
+    ids = _seed(session)
+    fuller = _new_canonical(session, ids["pizza_especial"], "Pizza especial")
+    held = ids["product"]("holder", "Pizza especial antigua", fuller)
+    _set_value(session, held, "sabor", "barbacoa")
+    _set_value(session, held, "aroma", "ajo")
+    product = ids["product"]("item", "Pizza especial CADENA 400 g")
+    client = FakeClient(
+        haiku=[
+            leaf(ids["pizza_especial"], "Pizza especial"),
+            values(sabor=("natural", ""), aroma=("no_aplica", "")),
+            joins(fuller),
+            {"mismo": "si", "motivo": "r"},
+        ]
+    )
+    agent = _agent(client, load_index(session), schema_from_db(session))
+    placed = agent.place(session, _placement(agent, _item(product, "Pizza especial CADENA 400 g")))
+    assert placed == fuller
+    assert agent.summary.created == 0

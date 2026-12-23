@@ -58,6 +58,7 @@ from smart_basket.matching.characteristics import (
     family_category_id,
     schema_from_db,
 )
+from smart_basket.matching.links import name_words as stems
 from smart_basket.preprocessor.text import fold as fold_text
 
 log = logging.getLogger(__name__)
@@ -199,7 +200,8 @@ con su lista cerrada de valores. Lee del nombre del producto el valor de cada ca
 Reglas:
 1. Responde cada característica con el valor que el nombre diga y copia en la evidencia las \
 palabras exactas del nombre que lo dicen.
-2. Si el nombre no menciona la característica, responde el valor de «sin mención».
+2. Si el nombre no menciona la característica, responde el valor que va detrás de «sin \
+mención =», no las palabras «sin mención».
 3. Si el nombre menciona la característica pero no puedes leer su valor, responde "desconocido".
 4. Si la característica no se aplica al producto, responde "no_aplica".
 5. Si el valor no está en la lista cerrada, responde "nuevo:" seguido del texto leído.
@@ -848,6 +850,8 @@ DUPLICATES_OFFERED = 6
 #: Answers of `VALUES_SYSTEM` that are not a value key.
 NOT_APPLICABLE_ANSWER = "no_aplica"
 UNKNOWN_ANSWER = "desconocido"
+#: The label of the silent value in the prompt, which models also answer literally.
+UNMENTIONED_ANSWER = "sin mencion"
 NEW_VALUE_PREFIX = "nuevo:"
 
 
@@ -890,7 +894,7 @@ def _reading(characteristic: Characteristic, name: str, answer: str, evidence: s
     answer = answer.strip().lower()
     if answer == NOT_APPLICABLE_ANSWER:
         return Reading(key, "not_applicable")
-    if answer == UNKNOWN_ANSWER or not answer:
+    if answer == UNKNOWN_ANSWER or not answer or _folded(answer) == UNMENTIONED_ANSWER:
         if characteristic.silent is None or _mentions_any_form(name, characteristic):
             return Reading(key, "unknown")
         return Reading(key, "value", characteristic.silent)
@@ -1199,6 +1203,22 @@ def _compatible(signature: Signature, values: Mapping[str, str | None]) -> bool:
     return all(values[key] == signature.values[key] for key in known)
 
 
+def _says_more(signature: Signature, lookup: Lookup) -> bool:
+    """Whether a canonical only differs from the item in what the item's name does not say.
+
+    A value read from silence is the most likely one, not a statement: «Miel de azahar» says
+    nothing of its origin, and the canonical holds one because another chain printed it.
+    """
+    silent = {
+        characteristic.key: characteristic.silent
+        for characteristic in lookup.family.for_leaf(lookup.leaf_key)
+    }
+    return all(
+        value is None or value == silent.get(key) or signature.values.get(key) == value
+        for key, value in lookup.values.items()
+    )
+
+
 def _values_note(readings: Mapping[str, Reading]) -> str:
     """What was read, for the record of an item that waits."""
     parts = []
@@ -1438,7 +1458,7 @@ class EntryAgent:
         return canonical_id
 
     def _place_lookup(self, session: Session, placement: Placement) -> int | None:
-        """Place an item by the values of its leaf; a join or a creation, never a judgement."""
+        """Place an item by the values of its leaf; the models judge what those do not settle."""
         lookup = placement.lookup
         if lookup is None:  # pragma: no cover - guarded by `place`
             return None
@@ -1456,49 +1476,33 @@ class EntryAgent:
             and _has_identity(signature)
             and dict(signature.values) == dict(lookup.values)
         ]
-        if len(matches) > 1 or not any(value is not None for value in lookup.values.values()):
-            # The values carry no identity (all `not_applicable`), or several canonicals share
-            # them all, so something no characteristic holds tells those apart («Néctar de piña
-            # y uva», «… de mango y manzana»): judge it the old way, those canonicals first. A
-            # model failure here is recorded and the run goes on with the next item.
-            duplicates = sorted(
-                (signature.canonical_id for signature in matches),
-                key=lambda cid: (-self.index.held(item, cid), -active.get(cid, 0), cid),
-            )[:DUPLICATES_OFFERED]
-            try:
-                fallback = decide(
-                    self.client,
-                    item,
-                    self.index,
-                    model=self.model,
-                    escalation_model=self.escalation_model,
-                    effort=self.effort,
-                    also=[cid for cid in duplicates if cid in self.index.cards],
-                )
-            except LLMQuotaError:
-                raise
-            except LLMError as exc:
-                self.summary.errors.append(f"{item.name}: {exc}")
-                return None
-            if duplicates:
-                shared = ", ".join(str(cid) for cid in sorted(duplicates))
-                fallback = replace(fallback, note=f"{fallback.note}; duplicates: {shared}")
-            return self._apply(session, fallback)
+        if not any(value is not None for value in lookup.values.values()):
+            # The values carry no identity (all `not_applicable`).
+            return self._judge(session, item, matches, active)
+        if len(matches) > 1:
+            # Several canonicals share every value, so something no characteristic holds tells
+            # those apart («Néctar de piña y uva», «… de mango y manzana»).
+            return self._judge(session, item, matches, active)
+        if matches and not self._named_in(item, matches[0].canonical_id):
+            # Same values, but its name says something the item's does not: «Salmón salvaje de
+            # Alaska ahumado» is not the «Salmón ahumado noruego».
+            return self._judge(session, item, matches, active)
 
         created = False
         if matches:
             canonical_id = matches[0].canonical_id
         else:
-            # A no-match is only safe when no unfinished canonical could be the item.
-            possible = [
+            # A no-match is only a new article when no canonical could be the item: neither one
+            # whose values are unfinished, nor one the item's name spells out whose values say
+            # more than it does («Queso maasdam», read as cow's milk from another product).
+            could_be = [
                 signature
                 for signature in signed
-                if not signature.complete and _compatible(signature, lookup.values)
+                if (not signature.complete and _compatible(signature, lookup.values))
+                or (_says_more(signature, lookup) and self._named_in(item, signature.canonical_id))
             ]
-            if possible:
-                ids = sorted(signature.canonical_id for signature in possible)
-                note = f"waiting: possible match {', '.join(str(cid) for cid in ids)} not complete"
-                return self._leave(session, placement, note)
+            if could_be:
+                return self._judge(session, item, could_be, active)
             name, reused, clash = self._name_for(session, lookup)
             if name is None:
                 note = f"waiting: name clash {', '.join(str(cid) for cid in clash)}"
@@ -1532,6 +1536,54 @@ class EntryAgent:
             self.summary.joined += 1
         self._line(placement, canonical_id, created=created)
         return canonical_id
+
+    def _named_in(self, item: EntryItem, canonical_id: int) -> bool:
+        """Whether the item's name says every word of the canonical's."""
+        card = self.index.cards.get(canonical_id)
+        # What stands in brackets only sets apart canonicals of the same name.
+        words = stems(re.sub(r"\([^()]*\)", " ", card.name)) if card is not None else frozenset()
+        return bool(words) and words <= stems(item.name)
+
+    def _judge(
+        self,
+        session: Session,
+        item: EntryItem,
+        signed: Sequence[Signature],
+        active: Mapping[int, int],
+    ) -> int | None:
+        """Let the models compare the item with the canonicals the values alone cannot settle.
+
+        The ones its name spells out go first, then the ones that hold most. A model failure is
+        recorded and the run goes on with the next item.
+        """
+        offered = sorted(
+            (signature.canonical_id for signature in signed),
+            key=lambda cid: (
+                not self._named_in(item, cid),
+                -self.index.held(item, cid),
+                -active.get(cid, 0),
+                cid,
+            ),
+        )[:DUPLICATES_OFFERED]
+        try:
+            judged = decide(
+                self.client,
+                item,
+                self.index,
+                model=self.model,
+                escalation_model=self.escalation_model,
+                effort=self.effort,
+                also=[cid for cid in offered if cid in self.index.cards],
+            )
+        except LLMQuotaError:
+            raise
+        except LLMError as exc:
+            self.summary.errors.append(f"{item.name}: {exc}")
+            return None
+        if offered:
+            shared = ", ".join(str(cid) for cid in sorted(offered))
+            judged = replace(judged, note=f"{judged.note}; judged against: {shared}")
+        return self._apply(session, judged)
 
     def _leave(self, session: Session, placement: Placement, note: str) -> None:
         """Record an item that waits, and stop: nothing is joined or created for it."""
