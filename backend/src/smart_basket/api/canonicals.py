@@ -385,6 +385,7 @@ active_products as (
         pc.price,
         count(*) over (partition by cp.canonical_id) as product_count,
         min(pc.price) over (partition by cp.canonical_id) as from_price,
+        min(cp.image_url) over (partition by cp.canonical_id) as any_image_url,
         bool_or({_PROMO_ACTIVE_SQL}) over (partition by cp.canonical_id) as on_promo,
         row_number() over (
             partition by cp.canonical_id
@@ -413,7 +414,7 @@ select
     ec.key as category_key,
     ec.name as category_name,
     ec.exact_only,
-    cheap.image_url,
+    coalesce(cheap.image_url, cheap.any_image_url) as image_url,
     cheap.price as best_price,
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
@@ -706,7 +707,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         name=best["canonical_name"],
         category_key=best["category_key"],
         category_name=best["category_name"],
-        image_url=best["image_url"],
+        image_url=next((row["image_url"] for row in rows if row["image_url"]), None),
         from_price=decimal_text(min(row["price"] for row in rows)),
         from_unit_price=unit_price,
         base_unit=best["base_unit"],

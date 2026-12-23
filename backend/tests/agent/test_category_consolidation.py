@@ -419,15 +419,6 @@ def test_a_consolidated_leaf_resolves_to_its_type_and_values(db: World) -> None:
 def test_a_moved_canonical_weighs_where_it_was(db: World) -> None:
     # The lexicon gives a word to the leaf with most products: a type gathering leaves must not
     # take the words of leaves of other families, and an old leaf keeps its weight.
-    db.session.execute(
-        text(
-            "insert into category_closure (ancestor_id, descendant_id, depth) "
-            "select id, id, 0 from category where key like 'cons_%' "
-            "union all select parent_id, id, 1 from category "
-            "where key like 'cons_%' and parent_id is not null "
-            "on conflict do nothing"
-        )
-    )
     keys = ["cons_queso", "cons_queso_gouda", "cons_queso_lonchas", "cons_quesos"]
 
     def weights() -> dict[str, int]:
@@ -479,15 +470,6 @@ def test_a_moved_canonical_is_judged_by_the_characteristics_of_its_old_leaf(db: 
             "ripening": ripening,
             "variety": db.characteristics["variedad"],
         },
-    )
-    session.execute(
-        text(
-            "insert into category_closure (ancestor_id, descendant_id, depth) "
-            "select id, id, 0 from category where key like 'cons_%' "
-            "union all select parent_id, id, 1 from category "
-            "where key like 'cons_%' and parent_id is not null "
-            "on conflict do nothing"
-        )
     )
     sliced = db.canonicals["C"]
 
@@ -752,15 +734,6 @@ def test_a_canonical_that_arrived_is_not_what_the_kept_leaf_held(db: World) -> N
         ),
         {"family": db.categories["cons_quesos"]},
     )
-    session.execute(
-        text(
-            "insert into category_closure (ancestor_id, descendant_id, depth) "
-            "select id, id, 0 from category where key like 'cons_%' "
-            "union all select parent_id, id, 1 from category "
-            "where key like 'cons_%' and parent_id is not null "
-            "on conflict do nothing"
-        )
-    )
     table = mapping(
         canonicals=[
             {"id": db.canonicals["C"], "new": "cons_tabla"},
@@ -977,6 +950,15 @@ def _seed(session: Session) -> World:
     category("cons_queso_lonchas", "Queso en lonchas", 3, "cons_quesos")
     category("cons_tabla", "Tabla de quesos", 3, "cons_quesos")
     category("cons_vacia", "Hoja vacía", 3, "cons_quesos")
+    session.execute(
+        text(
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "select id, id, 0 from category where key like 'cons_%' "
+            "union all select parent_id, id, 1 from category "
+            "where key like 'cons_%' and parent_id is not null "
+            "on conflict do nothing"
+        )
+    )
 
     for key, values in (("variedad", ("gouda", "edam")), ("presentacion", ("lonchas", "bloque"))):
         characteristic_id = session.execute(

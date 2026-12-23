@@ -56871,7 +56871,9 @@
        "name": "Frutas y frutos secos",
        "forms": [
         "frutas y frutos secos",
-        "fruta y frutos secos"
+        "fruta y frutos secos",
+        "fruta con frutos secos",
+        "frutas con frutos secos"
        ],
        "ordinary": false
       },
@@ -57035,7 +57037,10 @@
         "plátano y chocolate",
         "platano y chocolate",
         "plátano y cacao",
-        "platano y cacao"
+        "platano y cacao",
+        "platanos y chocolate",
+        "plátanos y chocolate",
+        "banana y chocolate"
        ],
        "ordinary": false
       },
@@ -57316,15 +57321,6 @@
        "ordinary": false
       },
       {
-       "key": "fruta_y_frutos_secos",
-       "name": "fruta y frutos secos",
-       "forms": [
-        "fruta con frutos secos",
-        "frutas con frutos secos"
-       ],
-       "ordinary": false
-      },
-      {
        "key": "arandano_muffin",
        "name": "arándano muffin",
        "forms": [
@@ -57344,16 +57340,6 @@
         "cacahuete, almendras y chocolate",
         "cacahuetes, almendras y chocolate",
         "cacahuete y almendra con chocolate"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "platano_y_chocolate",
-       "name": "plátano y chocolate",
-       "forms": [
-        "platanos y chocolate",
-        "plátanos y chocolate",
-        "banana y chocolate"
        ],
        "ordinary": false
       },
@@ -76818,7 +76804,9 @@
        "key": "nata_y_chocolate",
        "name": "nata y chocolate",
        "forms": [
-        "nata y chocolate"
+        "nata y chocolate",
+        "chocolate y nata",
+        "chocolate y de nata"
        ],
        "ordinary": false
       },
@@ -76863,14 +76851,6 @@
        "name": "lemon cheesecake",
        "forms": [
         "lemon cheesecake"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "nata_y_caramelo",
-       "name": "nata y caramelo",
-       "forms": [
-        "nata y caramelo"
        ],
        "ordinary": false
       },
@@ -76959,19 +76939,11 @@
        "ordinary": false
       },
       {
-       "key": "chocolate_y_nata",
-       "name": "Chocolate y nata",
-       "forms": [
-        "chocolate y nata",
-        "chocolate y de nata"
-       ],
-       "ordinary": false
-      },
-      {
        "key": "nata_con_caramelo",
        "name": "Nata con caramelo",
        "forms": [
-        "nata con caramelo"
+        "nata con caramelo",
+        "nata y caramelo"
        ],
        "ordinary": false
       },
@@ -85094,7 +85066,15 @@
         "cacao y cafe",
         "cacao y café",
         "mocca",
-        "moka"
+        "moka",
+        "chocolate y café",
+        "chocolate y cafe",
+        "café mocha",
+        "cafe mocha",
+        "chocolate mocha",
+        "mocha",
+        "con café mocha",
+        "con cafe mocha"
        ],
        "ordinary": false
       },
@@ -85114,21 +85094,6 @@
         "chocolate y caramelo",
         "con chocolate y caramelo",
         "sabor chocolate y caramelo"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "chocolate_y_cafe",
-       "name": "chocolate y café",
-       "forms": [
-        "chocolate y café",
-        "chocolate y cafe",
-        "café mocha",
-        "cafe mocha",
-        "chocolate mocha",
-        "mocha",
-        "con café mocha",
-        "con cafe mocha"
        ],
        "ordinary": false
       },

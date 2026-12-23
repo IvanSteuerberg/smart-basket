@@ -231,6 +231,29 @@ def test_a_canonical_whose_products_hold_no_value_gets_an_empty_object(db: World
 
 
 @pytest.mark.db
+def test_a_canonical_that_moved_leaves_the_values_of_its_old_family(db: World) -> None:
+    moved = add_canonical(db, "yogur", "Yogur de fresa")
+    state(db, add_product(db, "p1", moved), "sabor", "fresa")
+    refresh_canonical_facets(db.session)
+    assert stored_facets(db) == {moved: {"sabor": ["fresa"]}}
+
+    other = _scalar(
+        db.session.connection(),
+        "insert into category (key, name, level) values ('otra', 'Otra', 2) returning id",
+    )
+    db.session.connection().execute(
+        text(
+            "with moved as (update canonical_product set category_id = :other) "
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "values (:other, :other, 0)"
+        ),
+        {"other": other},
+    )
+    refresh_canonical_facets(db.session)
+    assert stored_facets(db) == {moved: {}}
+
+
+@pytest.mark.db
 def test_a_full_run_clears_the_facets_of_a_merged_canonical(db: World) -> None:
     target = add_canonical(db, "yogur", "Yogur natural")
     state(db, add_product(db, "p1", target), "sabor", "natural")

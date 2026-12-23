@@ -578,6 +578,10 @@ def _with_own_values(
         text(
             "select pc.chain_product_id, ch.key, pc.value_key from product_characteristic pc "
             "join characteristic ch on ch.id = pc.characteristic_id "
+            "join chain_product p on p.id = pc.chain_product_id "
+            "join canonical_product canon on canon.id = p.canonical_id "
+            "join category_closure cl on cl.descendant_id = canon.category_id "
+            " and cl.ancestor_id = ch.family_category_id "
             "where pc.chain_product_id = any(:products) and ch.key = any(:characteristics) "
             "and pc.status = 'value'"
         ),

@@ -21,7 +21,7 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 #: The newest revision; every downgrade test comes back to it.
-HEAD = "0035"
+HEAD = "0036"
 
 
 @pytest.fixture(scope="module")
@@ -1191,6 +1191,11 @@ def test_search_indexes_answer_the_folded_name_search_and_downgrade(engine):
         "chain_product": "chain_product_folded_name_trgm_idx",
         "canonical_product": "canonical_product_folded_name_trgm_idx",
     }
+    # A new index over rows that other tests updated in place stays out of the plans until they
+    # are vacuumed.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+        for table in indexes:
+            c.execute(text(f"vacuum full {table}"))
     with engine.connect() as c:
         assert set(c.execute(text(index_sql)).scalars()) == set(indexes.values())
         # The planner only uses an index whose expression is the one the search folds names

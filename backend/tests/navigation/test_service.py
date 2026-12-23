@@ -223,8 +223,8 @@ def test_labels_fall_back_to_the_value_key():
 
     assert facets["tipo"].label == "Tipo"
     assert {value.key: value.label for value in facets["tipo"].values} == {
-        "griego": "griego",
-        "natural": "natural",
+        "griego": "Griego",
+        "natural": "Natural",
     }
 
 

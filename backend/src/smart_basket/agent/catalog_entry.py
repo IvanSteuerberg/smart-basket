@@ -1058,7 +1058,15 @@ def load_index(session: Session) -> CatalogIndex:
             )
         ).scalars()
     )
-    leaves = [row.id for row in categories if row.id not in parents and row.id not in translated]
+    # Nor are the ones a flyer's own sections left («FOLLETO ALIMENTACIÓN 23/11»): they name a
+    # leaflet and not an article, and a new product sent there is lost to every line.
+    leaves = [
+        row.id
+        for row in categories
+        if row.id not in parents
+        and row.id not in translated
+        and not row.key.startswith(("folleto_", "revista_"))
+    ]
 
     def path(category_id: int) -> str:
         names: list[str] = []
@@ -1203,6 +1211,17 @@ def _compatible(signature: Signature, values: Mapping[str, str | None]) -> bool:
     return all(values[key] == signature.values[key] for key in known)
 
 
+def _same_values(signed: Sequence[Signature], lookup: Lookup) -> list[Signature]:
+    """The canonicals of the leaf whose complete values are those of the item."""
+    return [
+        signature
+        for signature in signed
+        if signature.complete
+        and _has_identity(signature)
+        and dict(signature.values) == dict(lookup.values)
+    ]
+
+
 def _says_more(signature: Signature, lookup: Lookup) -> bool:
     """Whether a canonical only differs from the item in what the item's name does not say.
 
@@ -1286,6 +1305,8 @@ class EntryAgent:
         self.summary = EntrySummary(run_id or uuid.uuid4())
         self._schema = schema
         self._created: list[int] = []
+        #: The comparisons asked ahead for the chunk being placed (`judge_ahead`).
+        self._judged: dict[tuple[EntryItem, tuple[int, ...]], Placement] = {}
         #: Leaf -> the signatures of its canonicals, read once; joins and creations update them.
         self._signatures: dict[int, list[Signature]] = {}
         #: Leaf -> canonical -> active products, for the duplicate choice.
@@ -1469,40 +1490,15 @@ class EntryAgent:
         if lookup.unknown:
             note = f"waiting: unknown {', '.join(lookup.unknown)}; {_values_note(lookup.readings)}"
             return self._leave(session, placement, note)
-        matches = [
-            signature
-            for signature in signed
-            if signature.complete
-            and _has_identity(signature)
-            and dict(signature.values) == dict(lookup.values)
-        ]
-        if not any(value is not None for value in lookup.values.values()):
-            # The values carry no identity (all `not_applicable`).
-            return self._judge(session, item, matches, active)
-        if len(matches) > 1:
-            # Several canonicals share every value, so something no characteristic holds tells
-            # those apart («Néctar de piña y uva», «… de mango y manzana»).
-            return self._judge(session, item, matches, active)
-        if matches and not self._named_in(item, matches[0].canonical_id):
-            # Same values, but its name says something the item's does not: «Salmón salvaje de
-            # Alaska ahumado» is not the «Salmón ahumado noruego».
-            return self._judge(session, item, matches, active)
+        doubtful = self._doubtful(item, lookup, signed)
+        if doubtful is not None:
+            return self._judge(session, item, doubtful, active)
+        matches = _same_values(signed, lookup)
 
         created = False
         if matches:
             canonical_id = matches[0].canonical_id
         else:
-            # A no-match is only a new article when no canonical could be the item: neither one
-            # whose values are unfinished, nor one the item's name spells out whose values say
-            # more than it does («Queso maasdam», read as cow's milk from another product).
-            could_be = [
-                signature
-                for signature in signed
-                if (not signature.complete and _compatible(signature, lookup.values))
-                or (_says_more(signature, lookup) and self._named_in(item, signature.canonical_id))
-            ]
-            if could_be:
-                return self._judge(session, item, could_be, active)
             name, reused, clash = self._name_for(session, lookup)
             if name is None:
                 note = f"waiting: name clash {', '.join(str(cid) for cid in clash)}"
@@ -1537,6 +1533,91 @@ class EntryAgent:
         self._line(placement, canonical_id, created=created)
         return canonical_id
 
+    def _doubtful(
+        self, item: EntryItem, lookup: Lookup, signed: Sequence[Signature]
+    ) -> list[Signature] | None:
+        """The canonicals the models must compare the item with, or None if its values settle it."""
+        matches = _same_values(signed, lookup)
+        if not any(value is not None for value in lookup.values.values()):
+            # The values carry no identity (all `not_applicable`).
+            return matches
+        if len(matches) > 1:
+            # Several canonicals share every value, so something no characteristic holds tells
+            # those apart («Néctar de piña y uva», «… de mango y manzana»).
+            return matches
+        if matches:
+            # Same values, but its name says something the item's does not: «Salmón salvaje de
+            # Alaska ahumado» is not the «Salmón ahumado noruego».
+            return None if self._named_in(item, matches[0].canonical_id) else matches
+        # A no-match is only a new article when no canonical could be the item: neither one
+        # whose values are unfinished, nor one the item's name spells out whose values say
+        # more than it does («Queso maasdam», read as cow's milk from another product).
+        could_be = [
+            signature
+            for signature in signed
+            if (not signature.complete and _compatible(signature, lookup.values))
+            or (_says_more(signature, lookup) and self._named_in(item, signature.canonical_id))
+        ]
+        return could_be or None
+
+    def judge_ahead(self, session: Session, placements: Sequence[Placement | None]) -> None:
+        """Ask side by side what `place` would otherwise ask one item at a time.
+
+        Placing is sequential, since each item sees the canonicals the ones before it created.
+        An answer is only used when those left its candidates as they were here.
+        """
+        self._judged.clear()
+        pending: set[tuple[EntryItem, tuple[int, ...]]] = set()
+        for placement in placements:
+            if placement is None or placement.lookup is None or placement.lookup.unknown:
+                continue
+            signed, active = self._leaf_signatures(session, placement.lookup.leaf_id)
+            doubtful = self._doubtful(placement.item, placement.lookup, signed)
+            if doubtful is not None:
+                offered = self._offered(placement.item, doubtful, active)
+                pending.add((placement.item, offered))
+        with ThreadPoolExecutor(max_workers=max(1, self.workers)) as pool:
+            futures = {
+                (item, offered): pool.submit(self._compare, item, offered)
+                for item, offered in pending
+            }
+            for key, future in futures.items():
+                try:
+                    self._judged[key] = future.result()
+                except LLMQuotaError:
+                    raise
+                except LLMError:
+                    # `place` asks again and records the failure if there is one.
+                    continue
+
+    def _offered(
+        self, item: EntryItem, signed: Sequence[Signature], active: Mapping[int, int]
+    ) -> tuple[int, ...]:
+        """The candidates in the order they are shown: the ones the item's name spells out go
+        first, then the ones that hold most."""
+        return tuple(
+            sorted(
+                (signature.canonical_id for signature in signed),
+                key=lambda cid: (
+                    not self._named_in(item, cid),
+                    -self.index.held(item, cid),
+                    -active.get(cid, 0),
+                    cid,
+                ),
+            )[:DUPLICATES_OFFERED]
+        )
+
+    def _compare(self, item: EntryItem, offered: Sequence[int]) -> Placement:
+        return decide(
+            self.client,
+            item,
+            self.index,
+            model=self.model,
+            escalation_model=self.escalation_model,
+            effort=self.effort,
+            also=[cid for cid in offered if cid in self.index.cards],
+        )
+
     def _named_in(self, item: EntryItem, canonical_id: int) -> bool:
         """Whether the item's name says every word of the canonical's."""
         card = self.index.cards.get(canonical_id)
@@ -1553,28 +1634,11 @@ class EntryAgent:
     ) -> int | None:
         """Let the models compare the item with the canonicals the values alone cannot settle.
 
-        The ones its name spells out go first, then the ones that hold most. A model failure is
-        recorded and the run goes on with the next item.
+        A model failure is recorded and the run goes on with the next item.
         """
-        offered = sorted(
-            (signature.canonical_id for signature in signed),
-            key=lambda cid: (
-                not self._named_in(item, cid),
-                -self.index.held(item, cid),
-                -active.get(cid, 0),
-                cid,
-            ),
-        )[:DUPLICATES_OFFERED]
+        offered = self._offered(item, signed, active)
         try:
-            judged = decide(
-                self.client,
-                item,
-                self.index,
-                model=self.model,
-                escalation_model=self.escalation_model,
-                effort=self.effort,
-                also=[cid for cid in offered if cid in self.index.cards],
-            )
+            judged = self._judged.get((item, offered)) or self._compare(item, offered)
         except LLMQuotaError:
             raise
         except LLMError as exc:
@@ -1909,6 +1973,7 @@ def run_entry(
     for start in range(0, len(items), max(1, chunk)):
         placements = agent.decide_all(items[start : start + max(1, chunk)])
         with sessions() as session:
+            agent.judge_ahead(session, placements)
             for placement in placements:
                 if placement is not None:
                     agent.place(session, placement)

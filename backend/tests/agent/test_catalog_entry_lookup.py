@@ -764,6 +764,45 @@ def test_an_unfinished_canonical_that_could_be_the_item_is_judged(session: Sessi
     assert f"judged against: {incomplete}" in reason
 
 
+def test_the_comparisons_asked_ahead_are_not_asked_again(session: Session) -> None:
+    ids = _seed(session)
+    incomplete = _new_canonical(session, ids["pizza_especial"], "Pizza especial")
+    held = ids["product"]("holder", "Pizza especial antigua", incomplete)
+    _set_value(session, held, "sabor", "natural")
+    _set_value(session, held, "aroma", None, status="unknown")
+    product = ids["product"]("item", "Pizza especial albahaca CADENA 400 g")
+    client = FakeClient(
+        haiku=[
+            leaf(ids["pizza_especial"], "Pizza especial"),
+            values(sabor=("natural", ""), aroma=("albahaca", "albahaca")),
+            joins(incomplete),
+            {"mismo": "si", "motivo": "r"},
+        ]
+    )
+    agent = _agent(client, load_index(session), schema_from_db(session))
+    placement = _placement(agent, _item(product, "Pizza especial albahaca CADENA 400 g"))
+
+    agent.judge_ahead(session, [placement, None])
+    asked = len(client.prompts)
+    assert agent.place(session, placement) == incomplete
+    assert len(client.prompts) == asked
+
+
+def test_a_leaflet_section_is_not_a_leaf_to_place_in(session: Session) -> None:
+    ids = _seed(session)
+    leaflet = session.execute(
+        text(
+            "insert into category (key, name, level, parent_id) "
+            "select 'folleto_alimentacion_23_11', 'FOLLETO', 3, parent_id "
+            "from category where id = :leaf returning id"
+        ),
+        {"leaf": ids["pizza_especial"]},
+    ).scalar_one()
+    offered = load_index(session).leaf_ids
+    assert ids["pizza_especial"] in offered
+    assert leaflet not in offered
+
+
 def test_an_incompatible_incomplete_canonical_does_not_block(session: Session) -> None:
     ids = _seed(session)
     incomplete = _new_canonical(session, ids["pizza_especial"], "Pizza especial")

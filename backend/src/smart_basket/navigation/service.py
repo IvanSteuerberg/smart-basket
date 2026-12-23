@@ -60,6 +60,15 @@ SILENT_VALUES = frozenset(
         "sin_preparacion",
         "sin_denominacion",
         "dop_sin_especificar",
+        "aceite_sin_especificar",
+        "productos_corporales_sin_especificar",
+        "no_especificado",
+        "no_especificada",
+        "sin_calidad_regulada",
+        "sin_sabor",
+        "habitual",
+        "general",
+        "uso_general",
         "normal",
         "no",
         "sin_inclusiones",
@@ -458,8 +467,18 @@ def characteristic_labels(session: Session, family_id: int) -> dict[str, dict[st
     """Characteristic key → value key → written label, from `characteristic_value`."""
     labels: dict[str, dict[str, str]] = {}
     for row in session.execute(_LABELS_SQL, {"family_id": family_id}).mappings():
-        labels.setdefault(row["characteristic"], {})[row["value"]] = row["label"]
+        labels.setdefault(row["characteristic"], {})[row["value"]] = shown_label(row["label"])
     return labels
+
+
+def shown_label(name: str) -> str:
+    """A value's name as a shopper reads it: values the models proposed are named with their key
+    («fresa_y_sandia») or in lower case. A word with its own capitals («iO») stays."""
+    label = " ".join(name.replace("_", " ").split())
+    if label.lower() == "si":
+        return "Sí"
+    first = label.split(" ")[0] if label else ""
+    return label[:1].upper() + label[1:] if first == first.lower() else label
 
 
 def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
@@ -589,7 +608,7 @@ def facet_counts(
                         values=[
                             FacetValueOut(
                                 key=spec.value,
-                                label=known.get(spec.value, spec.value),
+                                label=known.get(spec.value) or shown_label(spec.value),
                                 count=count,
                             )
                         ],
@@ -613,7 +632,9 @@ def facet_counts(
                 label=spec.label,
                 kind=spec.kind,
                 values=[
-                    FacetValueOut(key=value, label=known.get(value, value), count=count)
+                    FacetValueOut(
+                        key=value, label=known.get(value) or shown_label(value), count=count
+                    )
                     for value, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
                 ],
             )
