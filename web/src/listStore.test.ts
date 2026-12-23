@@ -227,10 +227,10 @@ describe("toDraftItems", () => {
 });
 
 describe("unifiedLineCount", () => {
-  it("adds packs and counts a weighed line once", () => {
+  it("counts products, not their units", () => {
     expect(unifiedLineCount([])).toBe(0);
     expect(
       unifiedLineCount([line({ quantity: "3" }), line({ id: "l2", unit: "kg", quantity: "1.5" })]),
-    ).toBe(4);
+    ).toBe(2);
   });
 });

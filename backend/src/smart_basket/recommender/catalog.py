@@ -819,6 +819,9 @@ def _generic_entry(
         ]
     # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
     usual = category.default_quantity if measure in (None, category.base_unit) else None
+    pieces = _by_the_piece(item, chosen) if measure is not None else []
+    if pieces:
+        chosen, measure, usual = pieces, None, None
     default_quantity = _default_quantity(item, usual, measure, chosen)
     chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
@@ -1353,6 +1356,50 @@ def _line_measure(
         ("kg", "l"),
         key=lambda m: (len(chains[m]), len(products[m]), m == category_unit),
     )
+
+
+#: Words that count the piece whatever the shelf sells: «2 latas de atún».
+_PIECE_WORDS = frozenset({"lata", "latas", "unidad", "unidades", "ud", "uds"})
+#: A piece this much smaller than the usual one is another thing: a 52 g tin next to one of 80 g.
+_PIECE_MIN = Decimal("0.75")
+
+
+def _written_count(line: str) -> tuple[int, str] | None:
+    """The number a line starts with and the word after it: «8 yogures» is (8, "yogures")."""
+    said = words(line)
+    if len(said) < 2 or not said[0].isdigit():
+        return None
+    return int(said[0]), said[1]
+
+
+def _by_the_piece(
+    item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]]
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """The packs a line counts by the piece, sized in pieces; empty when it counts packs.
+
+    «8 yogures» is one pack of eight, not eight packs of four. The shopper says so by writing the
+    number, on a shelf sold mostly in packs of several pieces and with packs that small. A line
+    from the catalog has no number written and its stepper keeps adding packs.
+    """
+    written = _written_count(item.text) if item.unit is Unit.UD else None
+    if written is None or written[0] < 2:
+        return []
+    several = {row["product_id"]: product for row, product in rows if product.pack_count > 1}
+    if not several:
+        return []
+    if written[1] not in _PIECE_WORDS:
+        # The lower quartile: yoghurts come in fours and eights, and «4 yogures» is one pack.
+        counts = sorted(product.pack_count for product in several.values())
+        mostly = 2 * len(several) >= len({row["product_id"] for row, _ in rows})
+        if not mostly or written[0] < counts[(len(counts) - 1) // 4]:
+            return []
+    sizes = sorted(product.base_quantity for product in several.values())
+    smallest = sizes[(len(sizes) - 1) // 2] * _PIECE_MIN
+    return [
+        (row, replace(product, base_quantity=Decimal(1), base_unit=BaseUnit.UD))
+        for row, product in rows
+        if product.pack_count > 1 and product.base_quantity >= smallest
+    ]
 
 
 def _requested(item: Item, measure: str | None, default: Decimal | None) -> Decimal | None:

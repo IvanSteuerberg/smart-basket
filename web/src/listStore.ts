@@ -228,11 +228,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
   });
 }
 
-/** Units in the list, the number the header shows; a line by weight or volume counts as one. */
+/** Products in the list, the number the header shows: two dozen eggs are one of them. */
 export function unifiedLineCount(lines: UnifiedLine[]): number {
-  return lines.reduce((total, line) => {
-    if (line.unit !== "ud") return total + 1;
-    const parsed = parseQuantity(line.quantity);
-    return total + (Number.isFinite(parsed) && parsed >= MIN_QUANTITY ? Math.round(parsed) : 1);
-  }, 0);
+  return lines.length;
 }

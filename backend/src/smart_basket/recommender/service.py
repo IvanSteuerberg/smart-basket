@@ -520,6 +520,10 @@ def _reference_savings(
     """
     if not basket.stores or travel is None:
         return None, None
+    if len(basket.stores) == 1:
+        # The plan already buys everything in one store. The stores are ranked by the price of the
+        # same quantity, so another one may cost more at the till and that is not a saving.
+        return cents(basket.total_cost), Decimal("0.00")
     bought_ids = {line.line_id for store in basket.stores for line in store.lines}
     if not bought_ids:
         return None, None
