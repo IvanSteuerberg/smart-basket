@@ -11,6 +11,7 @@ import {
   type TravelMode,
 } from "./api";
 import { familyPageQuery, listingQuery } from "./catalogQuery";
+import { isOwnCopy } from "./components/ProductImage";
 import { parseRoute, type Route } from "./router";
 import type { StoredOrigin } from "./storage";
 
@@ -81,7 +82,7 @@ export function firstPhotos(answer: unknown): string[] {
   return items
     .slice(0, FIRST_PHOTOS)
     .map((item) => item.image_url)
-    .filter((url): url is string => typeof url === "string" && url.startsWith("/api/photos/"));
+    .filter((url) => isOwnCopy(url ?? null)) as string[];
 }
 
 function loadPhotos(answer: unknown): void {

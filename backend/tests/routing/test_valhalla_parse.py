@@ -10,7 +10,13 @@ import httpx
 import pytest
 
 from smart_basket.routing import GeoPoint, RoutingError, StoreLocation, TravelMode, ValhallaClient
-from smart_basket.routing.valhalla import decode_polyline
+from smart_basket.routing.valhalla import decode_polyline, recent_matrices
+
+
+@pytest.fixture(autouse=True)
+def forget_recent_matrices():
+    recent_matrices.clear()
+
 
 ORIGIN = GeoPoint(42.5987, -5.5671)
 STORES = [StoreLocation(7, GeoPoint(42.60, -5.57)), StoreLocation(9, GeoPoint(42.59, -5.56))]
@@ -116,3 +122,19 @@ def test_route_shape_errors_become_routing_errors():
         client(lambda r: httpx.Response(200, json={"trip": {"legs": [{}]}})).route_shape(
             [GeoPoint(42.6, -5.57), GeoPoint(42.61, -5.56)], TravelMode.WALK
         )
+
+
+def test_the_same_trip_is_asked_once_and_another_mode_is_another_trip():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content)["costing"])
+        cells = [[{"from_index": i, "to_index": j, "time": 60} for j in range(2)] for i in range(2)]
+        return httpx.Response(200, json={"sources_to_targets": cells})
+
+    origin, stores = GeoPoint(42.6, -5.57), [StoreLocation(7, GeoPoint(42.61, -5.56))]
+    first = client(handler).travel_times(origin, stores, TravelMode.WALK)
+    again = client(handler).travel_times(origin, stores, TravelMode.WALK)
+    client(handler).travel_times(origin, stores, TravelMode.CAR)
+    assert again == first
+    assert asked == ["pedestrian", "auto"]

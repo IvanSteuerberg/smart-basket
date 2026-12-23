@@ -45,7 +45,7 @@ vi.mock("../api", async (importOriginal) => {
 
 const sections: NavSection[] = [
   { key: "curados", name: "Curados", count: 12, image_url: null },
-  { key: "frescos", name: "Frescos", count: 8, image_url: "https://cdn.test/frescos.jpg" },
+  { key: "frescos", name: "Frescos", count: 8, image_url: "/api/photos/ab/frescos.webp" },
 ];
 
 describe("countedSections", () => {
@@ -185,7 +185,7 @@ describe("FamilyView", () => {
     expect(html.indexOf(">Todo<")).toBeLessThan(html.indexOf(">Curados<"));
     expect(html).toContain('href="#/catalogo/lacteos/quesos"');
     expect(html).toContain('href="#/catalogo/lacteos/quesos/frescos"');
-    expect(html).toContain("https://cdn.test/frescos.jpg");
+    expect(html).toContain("/api/photos/ab/frescos.webp");
     expect(html).toContain('aria-current="true"');
   });
 
@@ -301,7 +301,7 @@ describe("adding the whole view to the list", () => {
     nav: "curados",
     navName: "Curados",
     values: viewValueChips(facets, ["tipo:curado", "sin_lactosa:si"]),
-    imageUrl: "https://cdn.test/frescos.jpg",
+    imageUrl: "/api/photos/ab/frescos.webp",
   };
 
   it("hands the active view, with its section and both values, to onAddView", () => {
@@ -319,7 +319,7 @@ describe("adding the whole view to the list", () => {
       nav: "curados",
       values: ["tipo:curado", "sin_lactosa:si"],
       name: "Quesos · Curados · Curado · Sin lactosa",
-      image_url: "https://cdn.test/frescos.jpg",
+      image_url: "/api/photos/ab/frescos.webp",
     });
   });
 

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useReducer, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import {
   answerAgentRun,
   ApiError,
@@ -483,11 +483,20 @@ export default function App() {
         scrollPositionsRef.current.set(key, window.scrollY);
       }
     }
+    // The browser would move the screen being left before the next one is drawn. It still keeps the
+    // position of a reload.
+    const keep = () => { window.history.scrollRestoration = "auto"; };
+    window.history.scrollRestoration = "manual";
+    window.addEventListener("pagehide", keep);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
-  useEffect(() => {
+  // Before the paint: the screen is seen once, already in its place.
+  useLayoutEffect(() => {
     const previousName = previousRouteNameRef.current;
     previousRouteNameRef.current = route.name;
     committedKeyRef.current = currentKey;
@@ -505,7 +514,9 @@ export default function App() {
     }
     const savedY = route.name === "catalog" ? scrollPositionsRef.current.get(currentKey) : undefined;
     if (savedY !== undefined) {
-      requestAnimationFrame(() => window.scrollTo(0, savedY));
+      window.scrollTo(0, savedY);
+      // A screen still loading was too short to reach the place.
+      if (Math.abs(window.scrollY - savedY) > 1) requestAnimationFrame(() => window.scrollTo(0, savedY));
     } else {
       window.scrollTo(0, 0);
     }

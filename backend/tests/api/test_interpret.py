@@ -76,10 +76,14 @@ def test_rule_lines_are_interpreted_without_the_llm(client):
 
 
 def test_a_general_word_marks_the_line_as_generic(client):
-    with_provider(client, FakeProvider())
+    provider = FakeProvider()
+    with_provider(client, provider)
     body = client.post("/api/interpret", json={"text": "yogur"}).json()
 
     (item,) = body["items"]
+    # The catalog knows what a general word buys: there is nothing to ask the model.
+    assert provider.calls == []
+    assert body["degraded"] is False
     assert item["category_key"] == "yogures"
     assert item["resolved"] is False
     assert item["generic"] is True

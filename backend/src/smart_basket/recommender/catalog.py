@@ -1183,10 +1183,9 @@ def _product_rows(
     """
     if not zone_ids or not (category_ids or canonical_ids or product_ids):
         return []
-    rows = (
-        session.execute(
-            text(
-                """
+    result = session.execute(
+        text(
+            """
                 with wanted as (
                     select descendant_id from category_closure
                     where ancestor_id = any(cast(:category_ids as bigint[]))
@@ -1267,18 +1266,18 @@ def _product_rows(
                 left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
                 order by m.product_id, m.zone_id
                 """
-            ).bindparams(bindparam("zones", expanding=True)),
-            {
-                "zones": sorted(zone_ids),
-                "category_ids": sorted(category_ids),
-                "canonical_ids": sorted(canonical_ids),
-                "product_ids": sorted(product_ids),
-                "fresh_roots": list(_FRESH_ROOTS),
-            },
-        )
-        .mappings()
-        .all()
+        ).bindparams(bindparam("zones", expanding=True)),
+        {
+            "zones": sorted(zone_ids),
+            "category_ids": sorted(category_ids),
+            "canonical_ids": sorted(canonical_ids),
+            "product_ids": sorted(product_ids),
+            "fresh_roots": list(_FRESH_ROOTS),
+        },
     )
+    # Plain dictionaries: a row mapping reads the names of its columns again on every copy.
+    names = tuple(result.keys())
+    rows = [dict(zip(names, row, strict=True)) for row in result]
     # The values of a canonical are read once and not with every product and zone it is sold in.
     facets: dict[int, Mapping[str, Any]] = {
         found.id: found.facets
@@ -1287,7 +1286,9 @@ def _product_rows(
             {"ids": sorted({row["canonical_id"] for row in rows if row["canonical_id"]})},
         )
     }
-    return [{**row, "canonical_facets": facets.get(row["canonical_id"])} for row in rows]
+    for row in rows:
+        row["canonical_facets"] = facets.get(row["canonical_id"])
+    return rows
 
 
 def _product(
@@ -1778,11 +1779,10 @@ def _without_own_values(
             any(same_word(word, category_word) for category_word in category_words) for word in form
         )
 
+    # The canonicals of a category repeat the same few values: each one is read once.
+    values = {value_id for unusual in unusual_by_canonical.values() for value_id in unusual or ()}
     own_ids = {
-        value_id
-        for unusual in unusual_by_canonical.values()
-        for value_id in unusual or ()
-        if any(own(form) for form in forms.get(value_id, ()))
+        value_id for value_id in values if any(own(form) for form in forms.get(value_id, ()))
     }
     return {
         canonical_id: None if unusual is None else unusual - own_ids

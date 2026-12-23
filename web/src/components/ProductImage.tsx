@@ -25,13 +25,20 @@ export interface ProductImageProps {
   priority?: boolean;
   /** The large photo, laid over the small one once it has loaded. */
   full?: string | null;
+  /** A tiny picture inside a button: almost no margin around the photo. */
+  thumb?: boolean;
+}
+
+/** Whether the app serves its own small copy of a photo; the chains' originals may be megabytes. */
+export function isOwnCopy(src: string | null): src is string {
+  return src !== null && src.startsWith("/api/photos/");
 }
 
 /**
  * Square product photo with lazy loading and an inline fallback when it fails. Supermarket photos
  * are cut out on white, so the frame stays light in dark mode too (`--logo-plate`).
  */
-export function ProductImage({ src, alt, className = "", priority = false, full = null }: ProductImageProps) {
+export function ProductImage({ src, alt, className = "", priority = false, full = null, thumb = false }: ProductImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [loadedFull, setLoadedFull] = useState<string | null>(null);
   const box = `block aspect-square overflow-hidden ${className}`;
@@ -62,7 +69,7 @@ export function ProductImage({ src, alt, className = "", priority = false, full 
         fetchPriority={priority ? "high" : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
-        className="h-full w-full object-contain p-2"
+        className={`h-full w-full object-contain ${thumb ? "p-0.5" : "p-2"}`}
         onError={() => setFailedSrc(src)}
       />
       {full !== null && full !== src && (

@@ -3,6 +3,9 @@
 Not exercised by unit tests: it needs the `routing` service with the León extract.
 """
 
+import threading
+import time
+from collections import OrderedDict
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -16,6 +19,8 @@ COSTING = {TravelMode.WALK: "pedestrian", TravelMode.CAR: "auto"}
 MINUTE_STEP = Decimal("0.01")
 #: Valhalla encodes its route shapes with six decimals of precision.
 SHAPE_PRECISION = 6
+
+Minutes = tuple[tuple[Decimal | None, ...], ...]
 
 
 def decode_polyline(encoded: str, precision: int = SHAPE_PRECISION) -> list[tuple[float, float]]:
@@ -45,6 +50,40 @@ def decode_polyline(encoded: str, precision: int = SHAPE_PRECISION) -> list[tupl
     return coordinates
 
 
+class _RecentMatrices:
+    """The last travel matrices, for a few minutes and only in memory.
+
+    The same shopper asks again after changing a line of the list: the way there is the same.
+    """
+
+    def __init__(self, ttl_seconds: float = 600, size: int = 256) -> None:
+        self._ttl, self._size = ttl_seconds, size
+        self._entries: OrderedDict[tuple[Any, ...], tuple[float, Minutes]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple[Any, ...]) -> Minutes | None:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or time.monotonic() - entry[0] > self._ttl:
+                return None
+            self._entries.move_to_end(key)
+            return entry[1]
+
+    def put(self, key: tuple[Any, ...], minutes: Minutes) -> None:
+        with self._lock:
+            self._entries[key] = (time.monotonic(), minutes)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._size:
+                self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+recent_matrices = _RecentMatrices()
+
+
 class ValhallaClient:
     def __init__(
         self, base_url: str, timeout: float = 10.0, client: httpx.Client | None = None
@@ -58,6 +97,15 @@ class ValhallaClient:
         self, origin: GeoPoint, stores: Sequence[StoreLocation], mode: TravelMode
     ) -> TravelTimes:
         nodes = [origin, *(s.point for s in stores)]
+        store_ids = tuple(s.store_id for s in stores)
+        key = (
+            str(self._client.base_url),
+            mode,
+            tuple((point.latitude, point.longitude) for point in nodes),
+        )
+        known = recent_matrices.get(key)
+        if known is not None:
+            return TravelTimes(store_ids=store_ids, minutes=known)
         locations = [{"lat": p.latitude, "lon": p.longitude} for p in nodes]
         body = {
             "sources": locations,
@@ -72,10 +120,9 @@ class ValhallaClient:
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise RoutingError(f"valhalla matrix request failed: {exc}") from exc
-        return TravelTimes(
-            store_ids=tuple(s.store_id for s in stores),
-            minutes=self._parse(data, len(nodes)),
-        )
+        minutes = self._parse(data, len(nodes))
+        recent_matrices.put(key, minutes)
+        return TravelTimes(store_ids=store_ids, minutes=minutes)
 
     def route_shape(
         self, points: Sequence[GeoPoint], mode: TravelMode

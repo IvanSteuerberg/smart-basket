@@ -7,8 +7,9 @@ surface as a bare 500.
 
 from __future__ import annotations
 
+import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Any, Literal
@@ -30,8 +31,9 @@ from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
 from smart_basket.llm.base import LLMError, LLMProvider, provider_from_settings
 from smart_basket.llm.interpret import Interpretation, interpret_unresolved
+from smart_basket.navigation.freshness import expired, watch
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import PhotoUrl
+from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
 from smart_basket.preprocessor.text import fold
 from smart_basket.recommender.catalog import load_categories
@@ -406,10 +408,10 @@ def _source_items(
     """
     if not interpretation.llm_used:
         return [(item, item.line) for item in result.items]
-    first = next(index for index, item in enumerate(result.items) if not item.resolved)
+    first = next(index for index, item in enumerate(result.items) if item.needs_llm)
     before = [(item, item.line) for item in result.items[:first]]
-    after = [(item, item.line) for item in result.items[first:] if item.resolved]
-    unresolved = [item for item in result.items if not item.resolved]
+    after = [(item, item.line) for item in result.items[first:] if not item.needs_llm]
+    unresolved = [item for item in result.items if item.needs_llm]
     count = max(len(interpretation.items) - len(before) - len(after), 0)
     block = [(None, unresolved[min(k, len(unresolved) - 1)].line) for k in range(count)]
     return before + block + after
@@ -514,12 +516,57 @@ def _child_counts(session: Session, parent_ids: Sequence[int]) -> dict[int, list
     return grouped
 
 
+class _ByCategory[Value]:
+    """What a list shows of each category (its price and photo, its options), kept in memory.
+
+    It changes with the catalog, not with the list: only the categories nobody has written yet
+    are read. None is an answer too: the category has nothing on sale.
+    """
+
+    def __init__(self) -> None:
+        self._entries: dict[str, tuple[float, int, Value | None]] = {}
+
+    def read(
+        self, keys: set[str], load: Callable[[set[str]], dict[str, Value]]
+    ) -> dict[str, Value]:
+        now, generation = time.monotonic(), watch.generation
+        found: dict[str, Value | None] = {}
+        for key in keys:
+            entry = self._entries.get(key)
+            if (
+                entry is not None
+                and entry[1] == generation
+                and not expired(entry[0], SECTIONS_TTL_SECONDS, now)
+            ):
+                found[key] = entry[2]
+        missing = keys - found.keys()
+        if missing:
+            loaded = load(missing)
+            for key in missing:
+                found[key] = loaded.get(key)
+                self._entries[key] = (now, generation, found[key])
+        return {key: value for key, value in found.items() if value is not None}
+
+    def reset(self) -> None:
+        """Forget every category; tests call it between databases."""
+        self._entries.clear()
+
+
+default_option_prices: _ByCategory[dict[str, Any]] = _ByCategory()
+default_category_options: _ByCategory[list[OptionOut]] = _ByCategory()
+
+
 def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]]:
+    return default_option_prices.read(keys, lambda missing: _read_option_prices(session, missing))
+
+
+def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]]:
     """Cheapest priced product per category (and descendants): unit price, photo and base unit.
 
     Prices per kilo, per litre and per unit do not compare: the cheapest is taken among the
     products in the unit most chains sell the category in (then the one most products use,
-    then the category's own), and that unit labels the price, as on a canonical's card.
+    then the category's own), and that unit labels the price, as on a canonical's card. The
+    photo is of the cheapest one the app has a copy of, when there is any.
     """
     if not keys:
         return {}
@@ -561,6 +608,7 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
         if price is not None and row["base_unit"] is not None:
             priced[row["option_key"]].append((row, price))
     best: dict[str, dict[str, Any]] = {}
+    photos: dict[str, tuple[Decimal, int, str]] = {}
     for key, options in priced.items():
         unit = _prevailing_unit(options)
         for row, price in options:
@@ -574,12 +622,17 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
                 "name": row["option_name"],
                 "from_unit_price": price,
             }
+            if row["image_url"] and copied(row["image_url"]):
+                photo = (candidate["price"], row["product_id"], row["image_url"])
+                photos[key] = min(photos.get(key, photo), photo)
             current = best.get(key)
             if current is None or (candidate["price"], candidate["product_id"]) < (
                 current["price"],
                 current["product_id"],
             ):
                 best[key] = candidate
+    for key, (_, _, image_url) in photos.items():
+        best[key]["image_url"] = image_url
     return best
 
 
@@ -595,6 +648,12 @@ def _prevailing_unit(options: Sequence[tuple[Row, str]]) -> str:
 
 
 def _category_options(session: Session, keys: set[str]) -> dict[str, list[OptionOut]]:
+    return default_category_options.read(
+        keys, lambda missing: _read_category_options(session, missing)
+    )
+
+
+def _read_category_options(session: Session, keys: set[str]) -> dict[str, list[OptionOut]]:
     """The options each vague category offers, with the cheapest unit price and its photo.
 
     An explicit `options` list keeps its order; a vague node without one offers at most eight
@@ -645,6 +704,18 @@ def _category_options(session: Session, keys: set[str]) -> dict[str, list[Option
             )
         options[key] = offered
     return options
+
+
+def prefill_lists(session: Session, batch: int = 50) -> int:
+    """Read what a list shows of every category with something on sale; how many categories."""
+    rows, _ = default_category_rows.read(session)
+    vague = [row.key for row in rows if row.is_vague and (row.listed or row.products)]
+    keys = [row.key for row in rows if row.parent_id is not None and (row.listed or row.products)]
+    for start in range(0, len(vague), batch):
+        _category_options(session, set(vague[start : start + batch]))
+    for start in range(0, len(keys), batch):
+        _option_prices(session, set(keys[start : start + batch]))
+    return len(keys)
 
 
 def _usual_leaves(session: Session, keys: set[str]) -> dict[str, list[tuple[str, str]]]:

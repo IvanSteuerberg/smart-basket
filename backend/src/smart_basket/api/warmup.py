@@ -22,6 +22,7 @@ import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from smart_basket.api.catalog import prefill_lists
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.navigation.freshness import refresh_now, refresh_started, watch
@@ -144,6 +145,8 @@ async def prefill_catalog(app: FastAPI, stop: threading.Event) -> int:
                 if stop.is_set():
                     return made
                 await read(path, params)
+        with session_scope() as session:
+            made += prefill_lists(session)
         # The names of the articles are what people type.
         for section in (await read("/api/categories"))["sections"]:
             for group in section["children"]:

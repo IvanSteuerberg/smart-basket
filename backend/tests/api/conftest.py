@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.app import create_app
 from smart_basket.api.canonicals import default_catalog_order_cache
-from smart_basket.api.catalog import default_categories_body, default_category_rows
+from smart_basket.api.catalog import (
+    default_categories_body,
+    default_category_options,
+    default_category_rows,
+    default_option_prices,
+)
 from smart_basket.api.chains import default_chains
 from smart_basket.api.lexicon_cache import default_cache
 from smart_basket.api.products import (
@@ -70,6 +75,8 @@ def forget_category_caches() -> None:
     default_leaf_meaning.reset()
     default_category_rows.reset()
     default_categories_body.reset()
+    default_option_prices.reset()
+    default_category_options.reset()
 
 
 @pytest.fixture

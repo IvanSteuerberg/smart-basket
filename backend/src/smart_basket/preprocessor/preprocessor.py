@@ -54,7 +54,12 @@ class PreprocessedItem:
 
     @property
     def needs_llm(self) -> bool:
-        return not self.resolved
+        """Whether the rules left something unexplained.
+
+        A general word («queso») is not resolved, because it can mean several articles, but there
+        is nothing in it to interpret: the catalog knows what it buys and what else it offers.
+        """
+        return not self.resolved and self.reasons != ("vague_item",)
 
     def to_item(self) -> dict[str, Any]:
         """The item in the shape of the LLM item schema (experiments/llm-benchmark)."""

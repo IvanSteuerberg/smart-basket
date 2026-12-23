@@ -67,7 +67,7 @@ import {
   clearedFilters,
   type FilterPatch,
 } from "./CatalogFilters";
-import { ProductImage } from "./ProductImage";
+import { isOwnCopy, ProductImage } from "./ProductImage";
 import { changeLineQuantity, findCanonicalLine, lineQuantity } from "./ProductCard";
 
 export { familyListingQuery };
@@ -689,11 +689,14 @@ export function FamilyView({
                 aria-current={nav === candidate.key ? "true" : undefined}
                 className={chipClass(nav === candidate.key)}
               >
-                <ProductImage
-                  src={candidate.image_url}
-                  alt=""
-                  className="h-8 w-8 shrink-0 rounded-lg"
-                />
+                {isOwnCopy(candidate.image_url) && (
+                  <ProductImage
+                    src={candidate.image_url}
+                    alt=""
+                    thumb
+                    className="h-8 w-8 shrink-0 rounded-lg"
+                  />
+                )}
                 <span>{candidate.name}</span>
                 <span className="tabular-nums text-[0.8125rem] opacity-80">
                   ({candidate.count})

@@ -12,6 +12,15 @@
 
 @import "tailwindcss";
 
+/* Variable font, Latin letters only (SIL Open Font License, see assets/fonts/OFL.txt). */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+}
+
 @theme {
   /* Backward-compatible aliases of the pre-I17 palette, now mapped to the semantic tokens. */
   --color-brand: var(--accent-primary);
