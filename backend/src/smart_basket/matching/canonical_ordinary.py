@@ -145,6 +145,25 @@ _REFRESH = text(
            or (leaf.key = any(characteristic.leaf_keys)
                and (scope.moved or not leaf.key = any(characteristic.widened_keys)))
     ),
+    stated as (
+        -- A product whose name nobody has read yet (new, or back on sale after months away) says
+        -- nothing: without this, one of them turns its canonical's verdict unknown, the variant
+        -- key decides, and the bare line keeps only that canonical. It counts once most of its
+        -- characteristics are stated; while no product of the canonical is, all of them do.
+        select per_product.*,
+               bool_or(per_product.known) over (partition by canonical_id) as any_known
+        from (
+            select applicable.canonical_id, product.id as product_id,
+                   2 * count(state.status) >= count(*) as known
+            from applicable
+            join chain_product product
+              on product.canonical_id = applicable.canonical_id and product.is_active
+            left join product_characteristic state
+                   on state.chain_product_id = product.id
+                  and state.characteristic_id = applicable.characteristic_id
+            group by applicable.canonical_id, product.id
+        ) per_product
+    ),
     states as (
         select applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any,
                count(distinct product.id) as products,
@@ -159,8 +178,10 @@ _REFRESH = text(
                min(value.id) filter (where state.status = 'value' and not value.ordinary)
                    as unusual_id
         from applicable
-        join chain_product product
-          on product.canonical_id = applicable.canonical_id and product.is_active
+        join (
+            select canonical_id, product_id as id from stated where known or not any_known
+        ) product
+          on product.canonical_id = applicable.canonical_id
         left join product_characteristic state
                on state.chain_product_id = product.id
               and state.characteristic_id = applicable.characteristic_id

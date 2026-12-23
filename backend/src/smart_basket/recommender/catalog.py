@@ -27,6 +27,7 @@ from smart_basket.navigation.sections import (
     Rule,
     UnknownNavSection,
     default_sections_path,
+    has_values,
     load_sections,
     matches,
     parse_view_values,
@@ -599,10 +600,7 @@ def _view_canonical_ids(
             facets=facets,
         ):
             continue
-        if wanted and not all(
-            not names.isdisjoint(facets.get(characteristic) or ())
-            for characteristic, names in wanted.items()
-        ):
+        if not has_values(wanted, leaf=row.get("canonical_leaf") or "", facets=facets):
             continue
         chosen.add(row["canonical_id"])
     return chosen

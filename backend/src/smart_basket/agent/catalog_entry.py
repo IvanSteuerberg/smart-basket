@@ -842,6 +842,9 @@ def check(
     return "the model was in doubt"
 
 
+#: Canonicals that share every value of an item, offered first to the «same article» judgement.
+DUPLICATES_OFFERED = 6
+
 #: Answers of `VALUES_SYSTEM` that are not a value key.
 NOT_APPLICABLE_ANSWER = "no_aplica"
 UNKNOWN_ANSWER = "desconocido"
@@ -1446,9 +1449,22 @@ class EntryAgent:
         if lookup.unknown:
             note = f"waiting: unknown {', '.join(lookup.unknown)}; {_values_note(lookup.readings)}"
             return self._leave(session, placement, note)
-        if not any(value is not None for value in lookup.values.values()):
-            # The values carry no identity (all `not_applicable`): judge it the old way. A model
-            # failure here is recorded and the run goes on with the next item.
+        matches = [
+            signature
+            for signature in signed
+            if signature.complete
+            and _has_identity(signature)
+            and dict(signature.values) == dict(lookup.values)
+        ]
+        if len(matches) > 1 or not any(value is not None for value in lookup.values.values()):
+            # The values carry no identity (all `not_applicable`), or several canonicals share
+            # them all, so something no characteristic holds tells those apart («Néctar de piña
+            # y uva», «… de mango y manzana»): judge it the old way, those canonicals first. A
+            # model failure here is recorded and the run goes on with the next item.
+            duplicates = sorted(
+                (signature.canonical_id for signature in matches),
+                key=lambda cid: (-self.index.held(item, cid), -active.get(cid, 0), cid),
+            )[:DUPLICATES_OFFERED]
             try:
                 fallback = decide(
                     self.client,
@@ -1457,30 +1473,20 @@ class EntryAgent:
                     model=self.model,
                     escalation_model=self.escalation_model,
                     effort=self.effort,
+                    also=[cid for cid in duplicates if cid in self.index.cards],
                 )
             except LLMQuotaError:
                 raise
             except LLMError as exc:
                 self.summary.errors.append(f"{item.name}: {exc}")
                 return None
+            if duplicates:
+                shared = ", ".join(str(cid) for cid in sorted(duplicates))
+                fallback = replace(fallback, note=f"{fallback.note}; duplicates: {shared}")
             return self._apply(session, fallback)
 
-        matches = [
-            signature
-            for signature in signed
-            if signature.complete
-            and _has_identity(signature)
-            and dict(signature.values) == dict(lookup.values)
-        ]
         created = False
-        if len(matches) > 1:
-            duplicates = sorted(signature.canonical_id for signature in matches)
-            canonical_id = max(duplicates, key=lambda cid: (active.get(cid, 0), -cid))
-            placement = replace(
-                placement,
-                note=f"{placement.note}; duplicates: {', '.join(str(cid) for cid in duplicates)}",
-            )
-        elif matches:
+        if matches:
             canonical_id = matches[0].canonical_id
         else:
             # A no-match is only safe when no unfinished canonical could be the item.

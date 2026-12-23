@@ -535,11 +535,9 @@ def test_values_are_stored_with_their_sources_and_undo_takes_them_away(
     assert _stored(session, product) == {"sabor": ("value", "trufa", "author")}
 
 
-def test_two_duplicate_canonicals_join_the_one_with_most_active_products(
-    session: Session,
-) -> None:
+def test_canonicals_that_share_every_value_are_judged_by_the_name(session: Session) -> None:
     ids = _seed(session)
-    second = _new_canonical(session, ids["pizza_jamon"], "Pizza de jamón (extra)")
+    second = _new_canonical(session, ids["pizza_jamon"], "Pizza de jamón de Aragón")
     for sku, name in (("20", "Pizza jamón A"), ("21", "Pizza jamón B")):
         held = ids["product"](sku, name, second)
         _set_value(session, held, "sabor", "natural")
@@ -548,18 +546,30 @@ def test_two_duplicate_canonicals_join_the_one_with_most_active_products(
         haiku=[
             leaf(ids["pizza_jamon"], "Pizza margarita"),
             values(sabor=("natural", ""), masa=("desconocido", "")),
+            {
+                "decision": "ficha",
+                "ficha": ids["canonical"],
+                "hoja": 0,
+                "nombre": "",
+                "motivo": "m",
+            },
+            {"mismo": "si", "motivo": "r"},
         ]
     )
     agent = _agent(client, load_index(session), schema_from_db(session))
     placement = _placement(agent, _item(product, "Pizza margarita CADENA 400 g"))
 
-    assert agent.place(session, placement) == second
+    # The largest of the two does not win by its size: the judge names the article.
+    assert agent.place(session, placement) == ids["canonical"]
     assert agent.summary.joined == 1
     reason = session.execute(
         text("select reason from catalog_entry where chain_product_id = :id"), {"id": product}
     ).scalar_one()
     duplicates = ", ".join(str(cid) for cid in sorted((ids["canonical"], second)))
     assert f"duplicates: {duplicates}" in reason
+    judged = client.prompts[2][1]
+    assert f"{ids['canonical']}" in judged
+    assert f"{second}" in judged
 
 
 def test_a_same_name_with_a_different_signature_gets_a_suffixed_name(

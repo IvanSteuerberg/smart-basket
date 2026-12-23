@@ -84,6 +84,68 @@ def test_the_counts_include_a_linked_product_once(client, session, catalog):
     assert node(sections, "conservas")["listed"] == node(before, "conservas")["listed"]
 
 
+def _consolidate(session: Session, canonical_id: int, old: str, new: str) -> int:
+    """Move a canonical from its leaf to an article type, as a consolidation leaves it."""
+    ids = {
+        key: _scalar(session, "select id from category where key = :key", key=key)
+        for key in (old, new)
+    }
+    consolidation_id = _scalar(
+        session,
+        "insert into category_consolidation (family_category_id, source, mapping) "
+        "select parent_id, 'test', '{}' from category where key = :key returning id",
+        key=old,
+    )
+    params = {"id": consolidation_id, "old": ids[old], "new": ids[new], "canonical": canonical_id}
+    session.execute(
+        text(
+            "insert into category_consolidation_leaf "
+            "  (consolidation_id, old_category_id, new_category_id, implied_values) "
+            "values (:id, :old, :new, '{}')"
+        ),
+        params,
+    )
+    session.execute(
+        text(
+            "insert into category_consolidation_canonical (consolidation_id, canonical_id, "
+            "  old_category_id, new_category_id, old_variant_key, new_variant_key) "
+            "select :id, c.id, :old, :new, c.variant_key, c.variant_key "
+            "from canonical_product c where c.id = :canonical"
+        ),
+        params,
+    )
+    session.execute(
+        text("update canonical_product set category_id = :new where id = :canonical"), params
+    )
+    session.flush()
+    return consolidation_id
+
+
+def test_a_leaf_that_went_to_a_type_still_answers_with_what_it_held(client, session, catalog):
+    consolidation = _consolidate(session, catalog.canonicals["atun"], "atun", "bonito")
+
+    # An old address and a search with the old name find it; the type lists it as its own.
+    assert _names(client, "/api/canonicals", category="atun") == [ATUN]
+    assert _names(client, "/api/products", category="atun", chains="mercadona") == [ATUN]
+    assert ATUN in _names(client, "/api/products", q="atun")
+    assert _names(client, "/api/canonicals", category="bonito") == [ATUN]
+    # The filters offer the type only.
+    sections = client.get("/api/categories").json()["sections"]
+    assert node(sections, "atun")["listed"] == 0
+    assert node(sections, "bonito")["listed"] >= 1
+
+    # A type stands for what it holds: the link of another leaf adds nothing to it.
+    other = next(id_ for key, id_ in catalog.canonicals.items() if key != "atun")
+    _link(session, other, "bonito")
+    assert _names(client, "/api/canonicals", category="bonito", chains="mercadona") == [ATUN]
+
+    session.execute(
+        text("update category_consolidation set undone_at = now() where id = :id"),
+        {"id": consolidation},
+    )
+    assert _names(client, "/api/canonicals", category="atun", chains="mercadona") == []
+
+
 def test_a_generic_line_of_the_leaf_takes_the_linked_canonical(session, catalog):
     zone = _scalar(
         session,

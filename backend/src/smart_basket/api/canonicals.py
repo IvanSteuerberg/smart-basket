@@ -446,10 +446,9 @@ def _canonicals_order(sort: str) -> str:
 
 default_catalog_order_cache = CatalogOrderCache()
 
-#: The canonicals linked to the categories of a listing besides their own leaf (decision 0030).
+#: The canonicals the categories of a listing stood for besides their own (decision 0036).
 _LINKED_CANONICALS_SQL = text(
-    "select canonical_id from canonical_category_link"
-    " where accepted and category_id = any(:categories)"
+    "select canonical_id from leaf_meaning where category_id = any(:categories)"
 )
 
 
@@ -525,8 +524,8 @@ def canonicals(
     brands = brands_for(session)
     params: dict[str, Any] = {}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
-    # A canonical is listed under its own leaf and under the leaves it is linked to (0030).
-    # For a navigation family, `nav_ids` already holds that exact set (own + accepted links).
+    # A canonical is listed under its article type; an old leaf lists what it stood for (0036).
+    # For a navigation family, `nav_ids` already holds the exact set.
     narrowed = taxonomy_with_links(taxonomy, "canon.id") if taxonomy else ""
     where_parts = [] if family_row is not None else ([narrowed] if narrowed else [])
 

@@ -13,6 +13,7 @@ translate query parameters into these calls.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import Counter
@@ -26,11 +27,13 @@ from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands
 from smart_basket.navigation.sections import (
+    ARTICLE,
     FamilyNav,
     NavCatalog,
     NavSection,
     default_sections_path,
     fold_name,
+    has_values,
     load_sections,
     matches,
 )
@@ -42,6 +45,9 @@ if TYPE_CHECKING:
 #: How long the listable canonicals of a family and the mosaic of a section are reused. The
 #: catalog changes overnight, so a cold load every minute only makes the shopper wait.
 FAMILY_ROWS_TTL_SECONDS = 600.0
+
+#: The name on screen of the filter over the article types.
+ARTICLE_LABEL = "Tipo de producto"
 
 #: Values that only say a characteristic is unspecified: a facet never offers them.
 SILENT_VALUES = frozenset(
@@ -131,6 +137,7 @@ class CanonicalRow:
 
     id: int
     leaf: str
+    leaf_name: str
     name: str
     folded_name: str
     facets: Mapping[str, Sequence[str]]
@@ -155,13 +162,10 @@ def _family_rows_sql() -> str:
         # One row per listable canonical of a family. It reads the same active, available and
         # priced products the listing reads (`_PRICED_PRODUCT_FROM_TEMPLATE`) and keeps only those
         # with a size, as its `listed_products` does, so the counts match its cards; it keeps the
-        # names of those products to deduce the brands in Python. A canonical counts when its own
-        # leaf is below the family or when it is linked to a leaf of the family (decision 0030),
-        # as the listing shows it under the family. Materializing `family_canonicals` first lets
-        # the planner start from the family's canonicals via the index on `chain_product` instead
-        # of scanning the whole catalog. A canonical an active consolidation moved to its article
-        # type keeps the key of the leaf it came from (decision 0036): the `leaves` rules of the
-        # sections still name the old leaves until the families are migrated (I24 F3).
+        # names of those products to deduce the brands in Python. A canonical counts in the family
+        # of its article type and nowhere else (decision 0036). Materializing `family_canonicals`
+        # first lets the planner start from the family's canonicals via the index on
+        # `chain_product` instead of scanning the whole catalog.
         priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
             products="chain_product",
             chain="join family_canonicals fc on fc.canonical_id = cp.canonical_id",
@@ -169,35 +173,19 @@ def _family_rows_sql() -> str:
         _family_rows_sql_cache = (
             _CHAIN_ZONE
             + f""",
-moved_from as materialized (
-    select m.canonical_id, oc.key
-    from category_consolidation_canonical m
-    join category_consolidation k on k.id = m.consolidation_id and k.undone_at is null
-    join category oc on oc.id = m.old_category_id
-    where k.family_category_id = :family_id and m.old_category_id <> m.new_category_id
-),
 family_canonicals as materialized (
-    select canon.id as canonical_id, coalesce(mf.key, ec.key) as leaf, canon.name, canon.facets
+    select canon.id as canonical_id, ec.key as leaf, ec.name as leaf_name,
+           canon.name, canon.facets
     from category_closure closure
     join canonical_product canon on canon.category_id = closure.descendant_id
     join category ec on ec.id = canon.category_id
-    left join moved_from mf on mf.canonical_id = canon.id
-    where closure.ancestor_id = :family_id
-      and canon.merged_into is null
-    union
-    select canon.id, coalesce(mf.key, ec.key), canon.name, canon.facets
-    from category_closure closure
-    join canonical_category_link link
-        on link.category_id = closure.descendant_id and link.accepted
-    join canonical_product canon on canon.id = link.canonical_id
-    join category ec on ec.id = canon.category_id
-    left join moved_from mf on mf.canonical_id = canon.id
     where closure.ancestor_id = :family_id
       and canon.merged_into is null
 )
 select
     fc.canonical_id as id,
     fc.leaf,
+    fc.leaf_name,
     fc.name,
     fc.facets,
     count(*) as product_count,
@@ -207,11 +195,19 @@ select
 {priced_from}
 where cp.is_active
   and cp.base_quantity is not null
-group by fc.canonical_id, fc.leaf, fc.name, fc.facets
+group by fc.canonical_id, fc.leaf, fc.leaf_name, fc.name, fc.facets
 order by fc.name, fc.canonical_id
 """
         )
     return _family_rows_sql_cache
+
+
+def _article_name(name: str) -> str:
+    """The name of a type without the aisle that tells it apart from its namesakes.
+
+    Inside «Congelados», «Pollo (congelados)» is just «Pollo».
+    """
+    return re.sub(r"\s*\([^()]*\)$", "", name) or name
 
 
 def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
@@ -225,6 +221,7 @@ def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[C
             CanonicalRow(
                 id=row["id"],
                 leaf=row["leaf"],
+                leaf_name=_article_name(row["leaf_name"]),
                 name=row["name"],
                 folded_name=fold_name(row["name"]),
                 facets=facets,
@@ -313,8 +310,8 @@ def _section_families_sql() -> str:
     One row per family of the section with how many canonicals it lists and the photo of the
     one with the most products, read in a single statement: the mosaic needs no row of each
     family. A canonical counts with the same products and the same leaves as
-    `_family_rows_sql` (active, available, priced and sized, own leaf or accepted link of
-    decision 0030), so a card agrees with the family's own page and with the listing.
+    `_family_rows_sql` (active, available, priced and sized, in the family of its
+    article type), so a card agrees with the family's own page and with the listing.
     """
     global _section_families_sql_cache
     if _section_families_sql_cache is None:
@@ -340,14 +337,6 @@ family_canonicals as materialized (
     from section_families fam
     join category_closure closure on closure.ancestor_id = fam.id
     join canonical_product canon on canon.category_id = closure.descendant_id
-    where canon.merged_into is null
-    union
-    select fam.id, link.canonical_id
-    from section_families fam
-    join category_closure closure on closure.ancestor_id = fam.id
-    join canonical_category_link link
-        on link.category_id = closure.descendant_id and link.accepted
-    join canonical_product canon on canon.id = link.canonical_id
     where canon.merged_into is null
 ),
 canonical_cards as materialized (
@@ -494,10 +483,7 @@ def _in_section(row: CanonicalRow, section: NavSection) -> bool:
 
 def _keeps(row: CanonicalRow, values: Mapping[str, set[str]]) -> bool:
     """Whether the row has one of the requested values of every requested characteristic."""
-    return all(
-        not wanted.isdisjoint(row.facets.get(characteristic) or ())
-        for characteristic, wanted in values.items()
-    )
+    return has_values(values, leaf=row.leaf, facets=row.facets)
 
 
 def _wanted(values: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:
@@ -526,6 +512,39 @@ def select(
     ]
 
 
+def _article_facet(
+    members: Sequence[CanonicalRow], wanted: Mapping[str, set[str]]
+) -> FacetOut | None:
+    """The article types on screen as one more filter; one type alone is nothing to choose.
+
+    They are not written down in the sections file: they come from the catalog, so a new type
+    is a filter from the day it holds something.
+    """
+    from smart_basket.api.navigation import FacetOut, FacetValueOut
+
+    names = {row.leaf: row.leaf_name for row in members}
+    requested = wanted.get(ARTICLE, set())
+    if len(names) < 2 and not requested:
+        return None
+    others = {key: found for key, found in wanted.items() if key != ARTICLE}
+    counts = Counter(row.leaf for row in members if _keeps(row, others))
+    for leaf in requested:
+        counts.setdefault(leaf, 0)
+    if not counts:
+        return None
+    return FacetOut(
+        key=ARTICLE,
+        label=ARTICLE_LABEL,
+        kind="pick",
+        values=[
+            FacetValueOut(key=leaf, label=names.get(leaf, leaf), count=count)
+            for leaf, count in sorted(
+                counts.items(), key=lambda item: (-item[1], names.get(item[0], item[0]))
+            )
+        ],
+    )
+
+
 def facet_counts(
     rows: Sequence[CanonicalRow],
     family_nav: FamilyNav | None,
@@ -549,6 +568,8 @@ def facet_counts(
     members = [row for row in rows if section is None or _in_section(row, section)]
     wanted = _wanted(values)
     facets: list[FacetOut] = []
+    if (articles := _article_facet(members, wanted)) is not None:
+        facets.append(articles)
     for spec in family_nav.facets:
         others = {key: found for key, found in wanted.items() if key != spec.characteristic}
         kept = [row for row in members if _keeps(row, others)]

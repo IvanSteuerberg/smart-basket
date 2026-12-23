@@ -306,10 +306,10 @@ def nav_catalog(session: Session) -> NavCatalog:
 
 @pytest.fixture
 def nav_linked_families(session: Session, nav_catalog: NavCatalog) -> dict[str, int]:
-    """Two more families of the section, one of them reached through a link of decision 0030.
+    """Two more families of the section, with a link of decision 0030 between them.
 
-    `e2_bebidas` lists a water of its own leaf and a cola whose canonical lives in
-    `e2_otros` but is linked to its leaf, so both families count that canonical.
+    The canonical of the cola lives in `e2_otros` and is linked to the leaf of `e2_bebidas`:
+    a family lists what its article types hold and nothing else (decision 0036).
     """
     chain_id, zone_id = _mercadona(session)
     section_id = _scalar(session, "select id from category where key = :key", key=SECTION)
@@ -328,7 +328,6 @@ def nav_linked_families(session: Session, nav_catalog: NavCatalog) -> dict[str, 
         "agua": _canonical(session, "e2_bebidas_hoja", "Agua mineral"),
         "cola": _canonical(session, "e2_otros_hoja", "Refresco de cola"),
     }
-    # The cola is also listed under the drinks family, as decision 0030 allows.
     session.execute(
         text(
             "insert into canonical_category_link (canonical_id, category_id, accepted, source)"
@@ -411,10 +410,10 @@ def test_every_card_of_the_mosaic_counts_what_its_family_page_counts(
     mosaic = client.get("/api/families", params={"section": SECTION})
 
     assert mosaic.status_code == 200, mosaic.text
-    # Most canonicals first, the empty family nowhere, and the link of 0030 counted for both.
+    # Most canonicals first and the empty family nowhere; a tie goes by name.
     assert [(card["key"], card["count"]) for card in mosaic.json()] == [
         (FAMILY, 3),
-        ("e2_bebidas", 2),
+        ("e2_bebidas", 1),
         ("e2_otros", 1),
     ]
     for card in mosaic.json():
@@ -424,14 +423,14 @@ def test_every_card_of_the_mosaic_counts_what_its_family_page_counts(
         assert card["image_url"] == page["image_url"]
 
 
-def test_a_family_lists_the_canonicals_linked_to_its_leaves(
+def test_a_family_lists_only_what_its_own_types_hold(
     client, nav_catalog, nav_linked_families, nav_sections
 ):
     listed = client.get("/api/canonicals", params={"family": "e2_bebidas", "size": 5})
     others = client.get("/api/canonicals", params={"family": "e2_otros", "size": 5})
 
     assert listed.status_code == others.status_code == 200
-    assert {item["name"] for item in listed.json()["items"]} == {"Agua mineral", "Refresco de cola"}
+    assert [item["name"] for item in listed.json()["items"]] == ["Agua mineral"]
     assert [item["name"] for item in others.json()["items"]] == ["Refresco de cola"]
 
 
@@ -513,72 +512,30 @@ def test_family_navigation_with_sections_and_unfiltered_facets(client, nav_catal
     ]
 
 
-def test_a_canonical_moved_to_its_article_type_stays_in_the_section_of_its_old_leaf(
-    client, session, nav_catalog, monkeypatch, tmp_path
+def test_what_no_section_expects_falls_in_the_one_that_takes_the_rest(
+    client, session, nav_catalog, tmp_path, monkeypatch
 ):
-    """Decision 0036, hybrid mode: the `leaves` rules name the old leaves until I24 F3."""
-    by_leaf = {
+    by_type = {
         "version": 1,
         "families": [
             {
                 "family": FAMILY,
                 "sections": [
                     {"key": "hoja_a", "name": "Hoja A", "rule": {"leaves": ["e2_hoja_a"]}},
-                    {"key": "hoja_b", "name": "Hoja B", "rule": {"leaves": ["e2_hoja_b"]}},
+                    {"key": "raros", "name": "Raros", "rule": {"name": "no existe"}},
                 ],
+                "rest": {"raros": ["e2_hoja_b"]},
             }
         ],
     }
     path = tmp_path / "sections.json"
-    path.write_text(json.dumps(by_leaf), encoding="utf-8")
+    path.write_text(json.dumps(by_type), encoding="utf-8")
     monkeypatch.setattr(service, "default_catalog", service.NavCatalogCache(path))
-    moved = nav_catalog.canonicals["natural_entero"]
-    leaf = {
-        key: _scalar(session, "select id from category where key = :key", key=key)
-        for key in ("e2_hoja_a", "e2_hoja_b")
-    }
-    consolidation_id = _scalar(
-        session,
-        "insert into category_consolidation (family_category_id, source, mapping) "
-        "values (:family, 'test', '{}') returning id",
-        family=nav_catalog.family_id,
-    )
-    session.execute(
-        text(
-            "insert into category_consolidation_canonical (consolidation_id, canonical_id, "
-            "  old_category_id, new_category_id, old_variant_key, new_variant_key) "
-            "select :id, c.id, :old, :new, c.variant_key, c.variant_key "
-            "from canonical_product c where c.id = :canonical"
-        ),
-        {
-            "id": consolidation_id,
-            "old": leaf["e2_hoja_a"],
-            "new": leaf["e2_hoja_b"],
-            "canonical": moved,
-        },
-    )
-    session.execute(
-        text("update canonical_product set category_id = :new where id = :canonical"),
-        {"new": leaf["e2_hoja_b"], "canonical": moved},
-    )
 
-    counts = {
-        section["key"]: section["count"]
-        for section in client.get(f"/api/families/{FAMILY}").json()["sections"]
-    }
-    assert counts == {"hoja_a": 2, "hoja_b": 1}
-
-    # Undone, the canonical is listed by the leaf it is in.
-    session.execute(
-        text("update category_consolidation set undone_at = now() where id = :id"),
-        {"id": consolidation_id},
-    )
-    service.default_family_rows.reset()
-    counts = {
-        section["key"]: section["count"]
-        for section in client.get(f"/api/families/{FAMILY}").json()["sections"]
-    }
-    assert counts == {"hoja_a": 1, "hoja_b": 2}
+    data = client.get(f"/api/families/{FAMILY}").json()
+    counts = {section["key"]: section["count"] for section in data["sections"]}
+    assert counts == {"hoja_a": 2, "raros": 1}
+    assert sum(counts.values()) == data["count"]
 
 
 def test_a_family_without_navigation_answers_with_empty_sections_and_facets(

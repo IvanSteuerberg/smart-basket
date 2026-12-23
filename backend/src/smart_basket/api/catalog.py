@@ -64,7 +64,8 @@ _CATEGORIES_SQL = text(
     # What the catalog lists under a category: a product lives in the leaf of its canonical,
     # else in the one its chain category maps to (the effective category of `products.py`), and
     # is also listed under the leaves its canonical is linked to (decision 0030); a product
-    # counts once under a category it reaches both ways.
+    # counts once under a category it reaches both ways. A leaf that went to an article type
+    # lists nothing of its own: it is not a place to browse any more (decision 0036).
     " left join ("
     "   select cc.ancestor_id as category_id, count(distinct placed.id) as listed"
     "   from ("
@@ -78,7 +79,11 @@ _CATEGORIES_SQL = text(
     "     from chain_product cp"
     "     join canonical_category_link link"
     "       on link.canonical_id = cp.canonical_id and link.accepted"
-    "     where cp.is_active"
+    "     where cp.is_active and not exists ("
+    "       select 1 from category_consolidation_leaf gone"
+    "       join category_consolidation k on k.id = gone.consolidation_id"
+    "         and k.undone_at is null"
+    "       where gone.old_category_id = link.category_id)"
     "   ) placed"
     "   join category_closure cc on cc.descendant_id = placed.category_id"
     "   group by cc.ancestor_id"

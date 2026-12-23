@@ -303,7 +303,7 @@ function ChipRow({ label, chips }: { label: string; chips: Chip[] }) {
   return (
     <div className="min-w-0">
       <p className="text-[0.8125rem] font-semibold text-[var(--ink-secondary)]">{label}</p>
-      <div role="group" aria-label={label} className="mt-1 flex gap-2 overflow-x-auto pb-1">
+      <div role="group" aria-label={label} className={`mt-1 flex gap-2 pb-1 ${expanded ? "flex-wrap" : "overflow-x-auto"}`}>
         {visible.map((chip) => (
           <button
             key={chip.key}

@@ -398,7 +398,7 @@ def _relevance_rank_sql(
     Level 0 is an exact name match or a category-form match whose name starts with the query;
     level 1 is a canonical prefix match of the whole normalized phrase; level 2 is a category
     subtree match or a prefix match of the first word; level 3 is a plain all-words match.
-    A canonical linked to a category the query names (`canonical_column`, decision 0030) ranks
+    A canonical that a leaf the query names stood for (`canonical_column`, decision 0036) ranks
     as one below it.
     """
     folded = [_fold_sql(column) for column in name_columns]
@@ -486,7 +486,7 @@ def _search_restriction(query: tuple[str, ...], category_ids: list[int]) -> str:
 
 def _products_in_categories_sql(categories: str) -> str:
     """Ids of the active products whose effective category is one of `categories` (a query), or
-    whose canonical is linked to one of them (decision 0030)."""
+    whose canonical one of them stood for (decision 0036)."""
     return (
         "select cp.id from chain_product cp where cp.is_active and cp.canonical_id in ("
         f"select canon.id from canonical_product canon where canon.category_id in ({categories}))"
@@ -501,35 +501,34 @@ def _products_in_categories_sql(categories: str) -> str:
 
 
 def linked_canonicals_sql(categories: str) -> str:
-    """The canonicals linked to one of `categories` (a query of category ids) besides their own
-    leaf: `canonical_category_link` rows that were accepted (decision 0030)."""
+    """The canonicals one of `categories` (a query of category ids) stands for besides the ones
+    it holds: what a leaf that went to an article type meant (`leaf_meaning`, decision 0036)."""
     return (
-        "select link.canonical_id from canonical_category_link link"
-        f" where link.accepted and link.category_id in ({categories})"
+        f"select link.canonical_id from leaf_meaning link where link.category_id in ({categories})"
     )
 
 
 def taxonomy_with_links(taxonomy: Sequence[str], canonical_column: str) -> str:
     """The section and category conditions on `ec`, met by the row's own category or by a
-    category its canonical (`canonical_column`) is linked to (decision 0030)."""
+    leaf that stood for its canonical (`canonical_column`, decision 0036)."""
     own = " and ".join(taxonomy)
     return (
         f"(({own}) or {canonical_column} in (select link.canonical_id"
-        " from canonical_category_link link join category ec on ec.id = link.category_id"
-        f" where link.accepted and {own}))"
+        " from leaf_meaning link join category ec on ec.id = link.category_id"
+        f" where {own}))"
     )
 
 
 _LINKED_PRODUCTS_SQL = text(
     "select cp.id from chain_product cp"
-    " join canonical_category_link link on link.canonical_id = cp.canonical_id and link.accepted"
+    " join leaf_meaning link on link.canonical_id = cp.canonical_id"
     " where cp.is_active and link.category_id = any(:categories)"
 )
 
 
 def linked_rows(session: Session, statement: Any, categories: Collection[int] | None) -> set[int]:
-    """Ids `statement` gives for the categories of a listing: the rows listed there through a
-    link of their canonical (decision 0030); none when the listing is not narrowed."""
+    """Ids `statement` gives for the categories of a listing: the rows listed there because
+    a leaf stood for their canonical (decision 0036); none when the listing is not narrowed."""
     if not categories:
         return set()
     return set(session.execute(statement, {"categories": sorted(categories)}).scalars())
