@@ -12371,7 +12371,7 @@
       {
        "key": "gases_digestivo",
        "name": "Complemento para gases",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "capsulas para gases"
        ]
@@ -12403,8 +12403,8 @@
       },
       {
        "key": "colageno",
-       "name": "Colageno",
-       "base_unit": "ud",
+       "name": "Colágeno",
+       "base_unit": "kg",
        "forms": [
         "capsulas de colageno",
         "colageno"

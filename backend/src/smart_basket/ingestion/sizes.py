@@ -265,6 +265,8 @@ _GRADE = re.compile(
     r"|\bintensidad\s+\d{1,2}\b"
     r"|(?<![\d/.,])(?![13]\s*/\s*[24]\b)\d+\s*/\s*\d+(?=\s*(?:kg|kilos?)\b)"
     r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)"
+    # `"langostino cocido, 40 a 50 piezas el kilo"`.
+    r"|(?<![\d.,-])\d+\s+a\s+\d+\s+piezas\s+(?=el\s+kilo\b)"
     # `"langostino cocido 40-60 piezas/kg"`, `"carabinero 6-7 pzas/kg"`: pieces per kilo.
     r"|(?<![\d.,-])\d+(?:\s*-\s*\d+)?\s*(?:piezas|pzas|pzs)\s*/\s*(?=kg\b|kilos?\b)",
     re.IGNORECASE,
@@ -341,9 +343,10 @@ _DIGIT = re.compile(r"\d")
 _INTEGER = re.compile(r"\d+")
 # A name that ends in its selling unit (`"rodaballo 1-2 el kilo"`, `"nuez calibre 32mm+ kilo"`,
 # `"tomate al peso."`, `"pimiento rojo kg"`) is priced per kilogram even when it carries other
-# numbers. A `kg` right after a number (`"naranja 3 kg"`) is the size of the package instead.
+# numbers. A `kg` right after a number (`"naranja 3 kg"`) is the size of the package instead,
+# and one after a comma (`"pescadilla 700-900,kg."`) is the selling unit.
 _BULK_TAIL = re.compile(
-    r"(?:\bkilos?|\bal peso|(?<![\d.,/])(?<![\d.,]\s)\bkg)\s*\.?\s*$", re.IGNORECASE
+    r"(?:\bkilos?|\bal peso|(?<![\d./])(?<![\d.]\s)\bkg)\s*\.?\s*$", re.IGNORECASE
 )
 
 
@@ -434,6 +437,15 @@ def parse_size(
     return (None, None, 1)
 
 
+#: `"lata | 250 cl"` is a can of 250 ml, `"botella | 500 cl"` one of half a litre, `"vino …
+#: botella | 75 ml"` a bottle of 75 cl and `"azafrán 4x40 g"` four sachets of 0.40 g.
+_CAN_CENTILITRES = re.compile(
+    r"(\blata\W+[1-9]\d\d|\bbotella\W+(?:[27]50|330|500|700))\s*cl\b", re.IGNORECASE
+)
+_SAFFRON_GRAMS = re.compile(r"(\bazafr[aá]n\b.*\d\s*x\s*)(\d\d)\s*g\b", re.IGNORECASE)
+_BOTTLE_MILLILITRES = re.compile(r"(\bvino\b.*\bbotella\W+75)\s*ml\b", re.IGNORECASE)
+
+
 def _tidied(name: str) -> str:
     """The name with its size written the way the rules expect."""
     name = _UNITS_TYPO.sub("uds", name.replace("×", "x"))
@@ -442,6 +454,9 @@ def _tidied(name: str) -> str:
     name = _PACK_COMMA.sub(r"\1 ", name)
     name = _THOUSANDS.sub(r"\1\2", name)
     name = _TINY_CENTILITRES.sub(r"\1 l", name)
+    name = _CAN_CENTILITRES.sub(r"\1 ml", name)
+    name = _BOTTLE_MILLILITRES.sub(r"\1 cl", name)
+    name = _SAFFRON_GRAMS.sub(r"\g<1>0,\2 g", name)
     name = _FREE_EXTRA.sub(" ", name)
     name = _PIECES_CALIBRE.sub(" ", name)
     name = _WASHES_SUM.sub(lambda m: f"{int(m.group(1)) + int(m.group(2))} lavados", name)
@@ -501,33 +516,113 @@ def _late_size(text: str) -> tuple[Decimal, str, int] | None:
     return None
 
 
+#: Words of a label that say the package holds several units: a plural container, or a gift.
+_SEVERAL = re.compile(
+    r"\b(?:latas|botellas|botellines|briks|sobres|bolsas|bolsitas|(?<!\d )unidades|envases|tarrinas"
+    r"|tarros|tarritos|frascos|paquetes|pastillas|tabletas|raciones|medallones|porciones|packs?"
+    r"|variedades|surtid[oa]s?)\b|\+",
+    re.IGNORECASE,
+)
+#: A number of a label that may count units: not a measure, a share, an age or a decimal.
+_UNIT_COUNT = re.compile(
+    r"(?<![\d.,/])(\d{1,2})(?![\d%]|[.,/]\d|\s*(?:%|años?\b|meses\b|k?g\b|gr\b|[cm]?l\b|cm\b))",
+    re.IGNORECASE,
+)
+_DRAINED = re.compile(r"\bescurrido\b", re.IGNORECASE)
+_MEASURE = re.compile(r"(?<![\d.,/])(\d+(?:[.,]\d+)?)\s*(kg|gr?|l|cl|ml)\b", re.IGNORECASE)
+#: An outer package: the measure next to it is the one of everything inside.
+_OUTER_TOTAL = re.compile(
+    r"\b(?:envase|estuche|caja|bolsa|paquete)\W+\d+(?:[.,]\d+)?\s*(?:kg|gr?|l|cl|ml)\s*$",
+    re.IGNORECASE,
+)
+#: No package of a supermarket holds this many kilos or litres; ten times more is grams.
+_PACKAGE_LIMIT = Decimal(25)
+#: Nor this many litres when the label says nothing about its size (a whole turkey does weigh so).
+_UNLABELLED_LIMIT = Decimal(5)
+
+
 def checked_by_unit_price(
     size: tuple[Decimal | None, str | None, int],
     price: Decimal,
     unit_price: Decimal | None,
     unit: str,
+    label: str = "",
 ) -> tuple[Decimal | None, str | None, int]:
-    """The size read from a name, held against the price per kilogram or litre the shop prints.
+    """The size read from a label, held against the price per kilogram or litre the shop prints.
 
-    A name with a misprint (`"740 kg"` of honey), with no size or with a count alone takes the
-    package total that price gives; a pack whose name keeps its count quiet takes the count.
+    A label with a misprint (`"740 kg"` of honey), with no size or with a count alone takes the
+    package total that price gives; a pack whose label keeps its count quiet takes the count.
+    The printed price has its own mistakes, a bottle of 70 cl at the price of seven litres or a
+    pack of twelve at the price of one can, so it only adds units to a label that speaks of
+    several, never takes away the ones a pack states and never outweighs a sane label by more
+    than drained weight or a rounded piece explains.
     """
+    size = _checked(size, price, unit_price, unit, label)
+    quantity, read_unit, pack_count = size
+    if quantity is None or read_unit not in ("kg", "l") or quantity < _PACKAGE_LIMIT:
+        return size
+    if quantity < 4 * _PACKAGE_LIMIT:
+        return (None, None, 1)
+    return ((quantity / 1000).quantize(SIZE_STEP), read_unit, pack_count)
+
+
+def _checked(
+    size: tuple[Decimal | None, str | None, int],
+    price: Decimal,
+    unit_price: Decimal | None,
+    unit: str,
+    label: str,
+) -> tuple[Decimal | None, str | None, int]:
     if unit_price is None or unit_price <= 0:
         return size
     quantity, read_unit, pack_count = size
     if quantity is not None and read_unit not in ("ud", unit):
         return size
     total = price / unit_price
-    if quantity is not None and read_unit == unit:
-        slack = Decimal("0.03") + Decimal("0.005") / unit_price
-        if abs(quantity * pack_count / total - 1) <= slack:
-            return size
-        packs = (total / quantity).to_integral_value(rounding=ROUND_HALF_UP)
-        if 2 <= packs <= 48 and abs(quantity * packs / total - 1) <= slack:
-            return (quantity, unit, int(packs))
     step = Decimal("0.001") if total >= Decimal("0.05") else SIZE_STEP
     rounded = total.quantize(step, rounding=ROUND_HALF_UP)
-    return size if rounded <= 0 else (rounded.quantize(SIZE_STEP), unit, 1)
+    if rounded <= 0:
+        return size
+    printed = (rounded, unit, 1)
+    if quantity is None and unit == "l" and total > _UNLABELLED_LIMIT:
+        return size
+    if quantity is None or read_unit != unit:
+        return printed
+    slack = Decimal("0.03") + Decimal("0.005") / unit_price
+    ratio = total / (quantity * pack_count)
+    if abs(ratio - 1) <= slack:
+        return size
+    if quantity >= _PACKAGE_LIMIT or ratio >= 900:
+        return printed
+    several = _SEVERAL.search(label) is not None
+    units = total / quantity
+    if pack_count == 1 and ratio > 1 and _states(label, total, unit):
+        return printed
+    if pack_count == 1 and units >= 2 - slack:
+        counts = [int(m.group(1)) for m in _UNIT_COUNT.finditer(label)]
+        near = [n for n in counts if n > 1 and abs(units / n - 1) <= max(slack, Decimal("0.08"))]
+        if near:
+            return (quantity, unit, min(near, key=lambda n: abs(units - n)))
+        packs = units.to_integral_value(rounding=ROUND_HALF_UP)
+        if several and packs <= 60 and abs(units / packs - 1) <= slack:
+            return (quantity, unit, int(packs))
+    if pack_count > 1 and abs(units - 1) <= slack:
+        outer = _OUTER_TOTAL.search(label)
+        return printed if outer is not None and _states(outer.group(), total, unit) else size
+    if ratio < Decimal("0.5"):
+        return size
+    if several or _DRAINED.search(label):
+        return printed if ratio <= 60 else size
+    return printed if ratio <= Decimal("1.9") else size
+
+
+def _states(label: str, total: Decimal, unit: str) -> bool:
+    """Whether a measure written in the label is the total the printed price gives."""
+    for match in _MEASURE.finditer(label):
+        quantity, read_unit = _normalized_new_size(match.group(1), match.group(2))
+        if quantity and read_unit == unit and abs(quantity / total - 1) <= Decimal("0.03"):
+            return True
+    return False
 
 
 def one_package() -> tuple[Decimal, str, int]:

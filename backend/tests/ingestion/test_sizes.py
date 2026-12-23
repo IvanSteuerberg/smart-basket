@@ -657,7 +657,6 @@ def test_a_product_weighed_at_the_counter_is_one_kilogram() -> None:
     [
         ((D("0.4"), "kg", 1), "23.95", "59.88", "kg", (D("0.4"), "kg", 1)),
         ((D(740), "kg", 1), "10.75", "14.53", "kg", (D("0.74"), "kg", 1)),
-        ((D("0.33"), "l", 1), "7.92", "4.00", "l", (D("0.33"), "l", 6)),
         ((None, None, 1), "3.00", "12.00", "kg", (D("0.25"), "kg", 1)),
         ((D(4), "ud", 1), "2.00", "4.00", "kg", (D("0.5"), "kg", 1)),
         ((D("0.5"), "l", 1), "2.00", "4.00", "kg", (D("0.5"), "l", 1)),
@@ -673,3 +672,64 @@ def test_an_assumed_package_is_told_apart_from_a_stated_unit() -> None:
     one = (D(1), "ud", 1)
     assert states_no_size(one, "lupa", "Fregona Marca", None)
     assert not states_no_size(one, "lupa", "Lechuga Marca unidad", None)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Sardina Mediana Fresca, Kg.",
+        "Filete De Merluza,Kg.",
+        "Pescadilla De Costa 700-900,Kg.",
+        "Merluza De Costa Del Cantabrico De 1 A 2 Kg/Pza.,Kg.",
+        "Langostino cocido, 40 a 50 piezas el kilo",
+        "Queso Semicurado Mahon Dop, Kg",
+    ],
+)
+def test_a_name_that_ends_in_its_selling_unit_is_one_kilo(name: str) -> None:
+    assert parse_size(name) == (D("1.0000"), "kg", 1)
+
+
+@pytest.mark.parametrize(
+    ("label", "price", "unit_price", "unit", "checked"),
+    [
+        ("Cerveza rubia pack 6 1906 | botellas | 33 cl", "7.92", "4.00", "l", ("0.33", "l", 6)),
+        ("Surtido de tés | sobres | 20 g", "2.00", "20.00", "kg", ("0.02", "kg", 5)),
+        (
+            "Dental Care stick 25 g | caja | 28 unidades",
+            "10.99",
+            "15.16",
+            "kg",
+            ("0.025", "kg", 28),
+        ),
+        ("Whisky de malta | botella | 70 cl", "27.45", "3.92", "l", ("0.7", "l", 1)),
+        ("Vino tinto crianza | botella | 75 cl", "19.95", "4.43", "l", ("0.75", "l", 1)),
+        ("Cerveza rubia pack 12 | latas | 33 cl", "10.75", "32.58", "l", ("0.33", "l", 12)),
+        ("Barrita pack 4 unidades | envase | 146 g", "3.79", "25.96", "kg", ("0.146", "kg", 1)),
+        (
+            "Salsa fresca alioli pack 3 x 55 ml CHOVI | envase | 165 ml",
+            "2.10",
+            "38.18",
+            "l",
+            ("0.055", "l", 3),
+        ),
+        ("Atún claro | lata | 52 g neto escurrido", "2.00", "25.00", "kg", ("0.08", "kg", 1)),
+        ("Azúcar (168 terrones de 5,9 g) | caja | 1 kg", "3.00", "3.00", "kg", ("1", "kg", 1)),
+        ("Tónica sabor limón | botella | 1 l", "1.95", "19.50", "l", ("1", "l", 1)),
+        ("Griego natural | envase | 950 kg", "7.35", "0.01", "kg", ("0.95", "kg", 1)),
+        ("Lavavajillas a mano | pistola | 300 ml", "2.99", "0.10", "l", ("0.3", "l", 1)),
+    ],
+)
+def test_the_printed_unit_price_does_not_outweigh_a_sane_label(
+    label, price, unit_price, unit, checked
+) -> None:
+    size = read_size("elcorteingles", *label.split(" | ", 1))
+    quantity, read_unit, packs = checked_by_unit_price(size, D(price), D(unit_price), unit, label)
+    assert (quantity, read_unit, packs) == (D(checked[0]), checked[1], checked[2])
+
+
+def test_a_can_in_centilitres_and_a_wine_in_millilitres_are_slips() -> None:
+    assert parse_size("Celsius Energy Drink mango lata 355 cl") == (D("0.355"), "l", 1)
+    assert parse_size("Vino blanco joven botella | 75 ml") == (D("0.75"), "l", 1)
+    assert parse_size("Cerveza de trigo botella | 500 cl") == (D("0.5"), "l", 1)
+    assert parse_size("Refresco de cola botella | 200 cl") == (D(2), "l", 1)
+    assert parse_size("Azafrán molido estuche 4x40 g") == (D("0.0004"), "kg", 4)

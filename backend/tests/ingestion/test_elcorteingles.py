@@ -333,3 +333,22 @@ def test_parse_eci_products_corrects_a_size_with_the_printed_unit_price() -> Non
     (product,) = parse_eci_products(page, category_code="alimentacion/general")
 
     assert (product.base_quantity, product.base_unit) == (Decimal("0.74"), "kg")
+
+
+@pytest.mark.parametrize(
+    ("name", "price", "packaging", "loose"),
+    [
+        ("Caramelos sabor menta SMINT", "2,49 € / Kg", "lata | 35 g", False),
+        ("Estuche con jamón de bellota", "850,00 € / Kg", "pieza | 8 kg", False),
+        ("Queso gran reserva de oveja", "23,90 € / Kg", "pieza | 3,2 kg", True),
+        ("Longaniza peso aproximado", "17,90 € / Kg", "pieza | 150 g", True),
+    ],
+)
+def test_a_closed_package_priced_by_the_kilo_by_mistake_is_not_weighed(
+    name: str, price: str, packaging: str, loose: bool
+) -> None:
+    page = _card("B3", "producto", name, price, packaging)
+
+    (product,) = parse_eci_products(page, category_code="alimentacion/general")
+
+    assert (product.packaging == "al peso") is loose

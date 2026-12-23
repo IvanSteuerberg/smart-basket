@@ -895,7 +895,7 @@ def _generic_entry(
                 }
                 held = category.members if category.translated else frozenset()
                 if _held_no_plain(groups, held_ordinary, held) or not _keeps_plain(
-                    item_rows, chosen_ids, held
+                    _measured(item_rows, category.base_unit), chosen_ids, held
                 ):
                     chosen_ids = set(groups)
                 item_rows = _without_other_equivalences(
@@ -1318,19 +1318,27 @@ def _requested_variants(item: Item) -> frozenset[str]:
     return frozenset(term.key for term in _variant_terms() if _contains_any(line_words, term.forms))
 
 
+_FRESH = "fresco"
+
+
 def _with_variant_names(
     rows: Sequence[Mapping[str, Any]], requested: Sequence[str]
 ) -> list[Mapping[str, Any]]:
     """Keep the products matching every non-canonical variant named in the line, when sold.
 
     "pasta integral" keeps the wholemeal pasta; a variant no product carries ("huevos eco")
-    filters nothing.
+    filters nothing. Fish or meat of the fresh departments is fresh whether its name says so
+    or not, so «atún fresco» does not leave out «Lomo de atún».
     """
     terms = _term_by_key()
     kept = list(rows)
     for key in sorted(requested):
         forms = terms[key].forms
-        matching = [row for row in kept if _contains_any(words(row["name"]), forms)]
+        matching = [
+            row
+            for row in kept
+            if (key == _FRESH and row.get("fresh")) or _contains_any(words(row["name"]), forms)
+        ]
         kept = matching or kept
     return kept
 
@@ -1474,6 +1482,20 @@ def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> b
     chains = {row["chain_id"] for row in rows}
     with_plain = {row["chain_id"] for row in rows if row["canonical_id"] in plain_ids}
     return 5 * len(with_plain) >= 3 * len(chains)
+
+
+def _measured(
+    rows: Sequence[Mapping[str, Any]], category_unit: str | None
+) -> Sequence[Mapping[str, Any]]:
+    """The rows that say what a shelf sells: those with a weight or volume where it goes by one.
+
+    A product taken as one package because its chain states no size («Atún entero fresco») cannot
+    be compared by the kilo, so on such a shelf it does not decide what the ordinary product is.
+    A shelf where nothing states a measure keeps every row.
+    """
+    if category_unit not in ("kg", "l"):
+        return rows
+    return [row for row in rows if row["base_unit"] in ("kg", "l")] or rows
 
 
 def _held_no_plain(

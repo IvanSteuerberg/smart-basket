@@ -5,8 +5,8 @@ description: A canonical holds the products of one item whatever measure each ch
 tags: [decision, catalog, matching, sizes, optimizer]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-11T03:00:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-23T11:09:00+01:00
 sources:
   - id: adr0010
     resource: /decisions/0010-covering-quantities-with-packs.md
@@ -41,6 +41,10 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 7. **The size repair reads the same text as the ingestion** (`size_text`: name plus packaging for El Corte Inglés), so a size the chain writes in the packaging is no longer lost.
 8. **A pack with free units or extra content is its whole contents** (`sizes.promo_pack_size`, applied to every observation before it is stored). The price pays for all of it: «30 uds + 30 uds gratis» is 60 tablets, «4+2 rollos» 6 rolls, «330+70 ml» 400 ml, «600 g + 33% gratis» 798 g, «2 x 192 gr + 145 g» 529 g. Free units of an item measured by weight or volume add to the pack only when they are cans or bottles («18 + 6 latas»), follow a lot («lote 2 + 1 und.») or a size printed just before them («90 ml 3+1»); an ice cream box «3 + 1 gratis 384 g» already prints the whole weight. Two different things («16 u + 2 toallitas»), a grade («talla 5+»), an age («45+ 50 ml») and a dose under 10 g («1,25 g + 0,56 g collar») are not gifts.
 9. **An item a chain names «… kilo» and prices per kilogram is one kilogram**, whatever weight the name gives a piece (Gadis «Chirimoya (peso pieza 250-350 g) kilo» at 4,49 €/kg).
+10. **A product without a stated size is one package** (2026-12-23, `sizes.one_package`). A lipstick, a mop or a cheese with no weight is `1 ud` instead of nothing, so it can be listed and bought. It is still no estimate: it never becomes a weight, it stays apart from the products that state one, and on a shelf sold by weight or volume it does not decide which product is the ordinary one (`_measured`).
+11. **A name that ends in its selling unit is one kilogram** whatever other numbers it gives («Pescadilla 700-900, Kg.», «40 a 50 piezas el kilo»), and so is a counter product a chain prices «al peso».
+12. **A box counts its units, not its box** when the chain's own unit price says so (Mercadona's bags, toothbrushes), and paper is counted by the roll, never by its sheets.
+13. **The unit price follows the size.** A printed unit price that contradicts price over size (more than 5 % and one cent) is replaced by it; one that agrees is kept as printed, so correcting sizes opens no new interval in the price history.
 
 ## Consequences
 

@@ -264,7 +264,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         return None
 
     packaging = _card_packaging(chunk)
-    if _LOOSE_PRICE_RE.search(chunk):
+    if _LOOSE_PRICE_RE.search(chunk) and not _closed_package(name, packaging, price):
         packaging = LOOSE_PACKAGING
     base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
     stated = _UNIT_PRICE_RE.search(chunk)
@@ -274,6 +274,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
             price,
             _decimal(stated.group(1), PRICE_STEP),
             "kg" if stated.group(2).lower() == "kg" else "l",
+            f"{name} {packaging or ''}",
         )
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity = base_unit = None
@@ -382,6 +383,18 @@ def _extract_sku(chunk: str, url: str) -> str | None:
 def _card_price(chunk: str) -> Decimal | None:
     match = _PRICE_RE.search(chunk) or _PRICE_FALLBACK_RE.search(chunk)
     return None if match is None else _decimal(match.group(1), PRICE_STEP)
+
+
+def _closed_package(name: str, packaging: str | None, price: Decimal) -> bool:
+    """Whether a card priced «/ Kg» is a closed package after all, by the size it states.
+
+    A 35 g tin of mints is not weighed at the counter and no ham costs 850 € a kilo: that is the
+    price of its case. What is really weighed says «peso aproximado» or is a whole piece.
+    """
+    weight, unit, packs = read_size("elcorteingles", "", packaging)
+    if weight is None or unit != "kg" or "aproximado" in name.lower():
+        return False
+    return weight * packs < Decimal("0.2") or price >= 300
 
 
 def _card_packaging(chunk: str) -> str | None:

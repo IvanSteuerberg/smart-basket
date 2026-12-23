@@ -15,11 +15,13 @@ from smart_basket.recommender.catalog import (
     _held_no_plain,
     _is_plain,
     _keeps_plain,
+    _measured,
     _named_choice,
     _named_values,
     _ordinary_shelf,
     _view_canonical_ids,
     _with_line_words,
+    _with_variant_names,
     _without_other_equivalences,
     _without_own_values,
 )
@@ -394,3 +396,25 @@ def test_a_consolidated_leaf_that_held_no_plain_canonical_keeps_its_whole_shelf(
     # A line that is not a consolidated leaf's, or whose leaf held nothing here, is not touched.
     assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset())
     assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset({9}))
+
+
+def test_a_package_without_a_measure_does_not_decide_a_shelf_sold_by_the_kilo() -> None:
+    rows = [
+        {"product_id": 1, "chain_id": 1, "canonical_id": 10, "base_unit": "ud"},
+        {"product_id": 2, "chain_id": 1, "canonical_id": 20, "base_unit": "kg"},
+    ]
+    assert _keeps_plain(rows, {10}, frozenset())
+    assert not _keeps_plain(_measured(rows, "kg"), {10}, frozenset())
+    # A shelf counted by the piece, or where nothing states a weight, keeps every product.
+    assert _measured(rows, "ud") == rows
+    assert _measured(rows[:1], "kg") == rows[:1]
+
+
+def test_fresh_departments_answer_a_line_that_says_fresh() -> None:
+    rows = [
+        {"product_id": 1, "name": "Atún entero fresco, Kg.", "fresh": True},
+        {"product_id": 2, "name": "Lomo de atún", "fresh": True},
+        {"product_id": 3, "name": "Atún congelado", "fresh": False},
+    ]
+    kept = _with_variant_names(rows, ["fresco"])
+    assert [row["product_id"] for row in kept] == [1, 2]
