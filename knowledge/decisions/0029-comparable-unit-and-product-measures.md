@@ -45,6 +45,7 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 11. **A name that ends in its selling unit is one kilogram** whatever other numbers it gives («Pescadilla 700-900, Kg.», «40 a 50 piezas el kilo»), and so is a counter product a chain prices «al peso».
 12. **A box counts its units, not its box** when the chain's own unit price says so (Mercadona's bags, toothbrushes), and paper is counted by the roll, never by its sheets.
 13. **The unit price follows the size.** A printed unit price that contradicts price over size (more than 5 % and one cent) is replaced by it; one that agrees is kept as printed, so correcting sizes opens no new interval in the price history. El Corte Inglés's printed unit price is trusted less, because it has mistakes of its own (a bottle at the price of ten, a pack of 12 beers at the price of one can, a yoghurt of «950 kg»): it adds units to a size only when the label speaks of several units.
+14. **Weighed goods of Froiz.** Its rows mark what is sold by weight (`fractional`, measured in kilograms with a ratio of 1) and their price is always the one of a kilogram. They are stored as one kilogram with the packaging «al peso», whatever weight the name gives: that is the tray's approximate weight or the calibre of the fish.
 
 ## Consequences
 

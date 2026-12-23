@@ -31,6 +31,7 @@ from smart_basket.ingestion.base import (
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.offers import multibuy_offer
+from smart_basket.ingestion.sizes import LOOSE_PACKAGING
 
 BASE_WEB_URL = "https://supermercado.froiz.com"
 SITEMAP_URL = f"{BASE_WEB_URL}/sitemap-catalog.xml"
@@ -158,20 +159,24 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
     else:
         category_code = "cat:0"
 
-    base_quantity, base_unit, pack_count = parse_dia_size(name_raw)
-    if base_quantity is None:
-        mapped_unit = UNIT_NAMES.get(str(raw.get("measurement_unit") or "").strip().lower())
-        per_unit_weight = _decimal(raw.get("per_unit_weight"), PER_UNIT_STEP)
-        ratio = _decimal(raw.get("measurement_unit_ratio"), PER_UNIT_STEP)
-        if (
-            raw.get("fractional") is True
-            and per_unit_weight is not None
-            and per_unit_weight > 0
-            and mapped_unit == "kg"
-        ):
-            base_quantity, base_unit, pack_count = per_unit_weight, "kg", 1
-        elif mapped_unit in ("kg", "l", "ud") and ratio is not None and ratio > 0:
-            base_quantity, base_unit, pack_count = ratio, mapped_unit, 1
+    mapped_unit = UNIT_NAMES.get(str(raw.get("measurement_unit") or "").strip().lower())
+    ratio = _decimal(raw.get("measurement_unit_ratio"), PER_UNIT_STEP)
+    packaging = None
+    if raw.get("fractional") is True and mapped_unit == "kg" and ratio == 1:
+        # Weighed at the counter or in the tray, and always priced by the kilo: the weight in
+        # its name is the tray's or the size of the fish («Salmón 4-5 kg», 12,99 € a kilo), and
+        # `per_unit_weight` is only what one of them weighs.
+        base_quantity, base_unit, pack_count = Decimal("1.0000"), "kg", 1
+        packaging = LOOSE_PACKAGING
+    else:
+        base_quantity, base_unit, pack_count = parse_dia_size(name_raw)
+    if (
+        base_quantity is None
+        and mapped_unit in ("kg", "l", "ud")
+        and ratio is not None
+        and ratio > 0
+    ):
+        base_quantity, base_unit, pack_count = ratio, mapped_unit, 1
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity, base_unit = None, None
 
@@ -197,7 +202,7 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
     return ProductObservation(
         sku=sku,
         name=name,
-        packaging=None,
+        packaging=packaging,
         url=url,
         category_code=category_code,
         base_quantity=base_quantity,

@@ -12,6 +12,7 @@ from smart_basket.optimizer import Unit
 from smart_basket.recommender.catalog import (
     Item,
     UnknownProduct,
+    _category,
     _remnants,
     build_catalog,
     load_categories,
@@ -167,6 +168,32 @@ def test_a_kept_leaf_that_held_a_remnant_means_the_type_it_names(world):
 
     assert share(0) == set()
     assert share(20) == {category}
+
+
+def test_a_vague_leaf_that_held_nothing_means_the_type_it_went_to():
+    row = {
+        "id": 94,
+        "parent_id": 93,
+        "name": "Leche sin especificar",
+        "default_quantity": None,
+        "base_unit": "l",
+        "is_vague": True,
+        "exact_only": False,
+        "translated": True,
+        "option_ids": [94, 95],
+    }
+
+    question = _category(row)
+    assert not question.translated  # no product is left out for not having been in the leaf
+    assert question.option_ids == ()  # and the soya drinks its options offer are not milk
+
+    # A vague leaf with products of its own, or not consolidated, keeps reading as before.
+    held = _category(row | {"members": [7]})
+    assert held.translated
+    assert held.option_ids == (94, 95)
+    apart = _category(row | {"translated": False})
+    assert not apart.translated
+    assert apart.option_ids == (94, 95)
 
 
 def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):

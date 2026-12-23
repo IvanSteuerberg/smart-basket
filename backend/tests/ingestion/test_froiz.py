@@ -15,6 +15,7 @@ from smart_basket.ingestion.froiz import (
     parse_froiz_listing,
     parse_froiz_product,
 )
+from smart_basket.ingestion.sizes import LOOSE_PACKAGING
 
 
 def _mock_client(handler) -> httpx.Client:
@@ -189,11 +190,12 @@ def test_parse_froiz_product_reads_the_offer_window_and_the_offers_apart():
     ]
 
 
-def test_parse_froiz_product_fractional_weight_and_unit_ratio_fallback():
+def test_parse_froiz_product_weighed_goods_are_priced_by_the_kilo():
     fractional = {
         "id": 2001,
-        "name": "Queso tetilla",
-        "order_price": 1.8,
+        "name": "Chuletas de conejo bandeja peso aproximado 250 g",
+        "order_price": 13.99,
+        "unit_price": 13.99,
         "fractional": True,
         "measurement_unit": "kilogramo",
         "per_unit_weight": 0.25,
@@ -203,10 +205,17 @@ def test_parse_froiz_product_fractional_weight_and_unit_ratio_fallback():
     product = parse_froiz_product(fractional)
 
     assert product is not None
-    assert product.base_quantity == Decimal("0.2500")
+    assert product.base_quantity == 1
     assert product.base_unit == "kg"
     assert product.pack_count == 1
-    assert product.price_per_unit == Decimal("7.2000")
+    assert product.packaging == LOOSE_PACKAGING
+    assert product.price_per_unit == Decimal("13.9900")
+
+    # The same words on a tray with a price of its own are its size.
+    closed = parse_froiz_product(fractional | {"fractional": False})
+    assert closed is not None
+    assert closed.base_quantity == Decimal("0.2500")
+    assert closed.packaging is None
 
     by_ratio = {
         "id": 2002,

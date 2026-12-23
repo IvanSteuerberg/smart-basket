@@ -18,6 +18,11 @@
   * **Inherited values:** 552 of 18,505 values a product took from its old leaf name another value of the same characteristic; most are compatible, and 108 clear ones (colognes stored as eau de toilette, «masa brisa» as shortcrust, an aromatic rice as basmati) now follow the name.
   * **Blind audit (F4):** 580 canonicals, ten per family, judged by Claude Haiku 5.5 from product names only and its flags read one by one: 3 held a wrong product (99.5 % pure) and a few names carried a brand or a false «especial»; all corrected. Haiku was the only auditor, so its misses are not counted.
 * **Update** Ingestion: Froiz rebuilt its site and closed its API; its reader now uses the public listing pages (its `robots.txt` disallows `/api/`). All twelve chains were read into the clone and, at the author's request, into production, for the price history of the BI. Flyer pages and «no picture» placeholders are no longer stored as product photos (migration `0036`).
+* **Update** After the move, browser QA of the app and a replay of the author's lists against it:
+  * **Vague leaves:** «leche» and «detergente» bought nothing. Their leaves («… sin especificar») never held products, only a question and its options, so the filter of what a consolidated leaf held left out everything. They now mean the whole type they went to, and only it: among the options of milk, a soya drink is the cheapest ([0036](/decisions/0036-disjoint-article-types-and-characteristics.md)).
+  * **Froiz:** every product it sells by weight (`fractional`, 681 by the kilo) is priced per kilogram, also trays with a weight in the name and fish with a calibre («Salmón 4-5 kg»); 113 were read as a package at that price. They are now stored like the counter products of El Corte Inglés, one kilogram «al peso» ([0029](/decisions/0029-comparable-unit-and-product-measures.md), point 14).
+  * **Placement:** 96 of the 108 Carrefour flyer products without a canonical placed (39 new); 100 active products still have none, on purpose.
+  * **Known gap:** `scripts/catalog_snapshot.py` stores canonicals, types and products, not the characteristic values.
 * **Deprecated** [0030 A canonical listed under sibling leaves as well as its own](/decisions/0030-canonical-listed-under-sibling-leaves.md), superseded by 0036. Its table stays as the trail of the canonicals moved across families.
 
 ## 2026-12-16

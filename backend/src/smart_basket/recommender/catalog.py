@@ -317,6 +317,15 @@ def _remnants(session: Session, rows: Sequence[Mapping[str, Any]]) -> set[int]:
 
 
 def _category(row: Mapping[str, Any]) -> CategoryInfo:
+    implied = _implied(row)
+    # A vague leaf that held no products was only a question («Leche sin especificar»). Once
+    # its family is consolidated it means the whole type it went to, and only that one: among
+    # its options, a soya drink is the cheapest and nobody who writes «leche» wants it.
+    question = bool(
+        row["is_vague"]
+        and row.get("translated")
+        and not (implied or row.get("members") or row.get("sent"))
+    )
     return CategoryInfo(
         category_id=row["id"],
         parent_id=row["parent_id"],
@@ -325,12 +334,12 @@ def _category(row: Mapping[str, Any]) -> CategoryInfo:
         base_unit=row["base_unit"],
         is_vague=row["is_vague"],
         exact_only=row["exact_only"],
-        option_ids=tuple(row.get("option_ids") or ()),
+        option_ids=() if question else tuple(row.get("option_ids") or ()),
         ancestor_names=tuple(row.get("ancestor_names") or ()),
         # A leaf kept as the type other leaves went to still means what it held: its line
         # reads like a translated one whose members are its own and its linked canonicals.
-        translated=bool(row.get("translated") or row.get("kept_own")),
-        implied=_implied(row),
+        translated=bool((row.get("translated") and not question) or row.get("kept_own")),
+        implied=implied,
         members=frozenset(row.get("members") or row.get("kept_own") or ()),
         own_value_ids=frozenset(row.get("own_value_ids") or ()),
         gathers=bool(row.get("gathers")),
