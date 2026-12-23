@@ -28,6 +28,7 @@ from smart_basket.ingestion.sizes import (
     comparable_size,
     product_measures,
     size_text,
+    states_no_size,
 )
 
 _UNITS = ("kg", "l", "ud")
@@ -119,6 +120,9 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
     measures_of: dict[int, dict[str, Decimal]] = {}
     measure_updates: list[dict[str, Any]] = []
     by_canonical: dict[int, list[tuple[dict[str, Decimal], str | None]]] = defaultdict(list)
+    # Products that state no size count as one package, which says nothing about the unit the
+    # others are compared by: they decide it only where nobody states one.
+    packages: dict[int, list[tuple[dict[str, Decimal], str | None]]] = defaultdict(list)
     for row in rows:
         measures = product_measures(
             row.stated_quantity,
@@ -132,7 +136,10 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
         if stored != (row.measures or {}):
             measure_updates.append({"product": row.id, "measures": json.dumps(stored)})
         if row.canonical_id is not None and row.is_active:
-            by_canonical[row.canonical_id].append((measures, row.stated_unit))
+            stated = (row.stated_quantity, row.stated_unit, row.stated_pack_count)
+            assumed = states_no_size(stated, row.chain, row.name, row.packaging)
+            voters = packages if assumed else by_canonical
+            voters[row.canonical_id].append((measures, row.stated_unit))
     if measure_updates:
         session.execute(
             text(
@@ -152,7 +159,7 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
         unit = canonical.base_unit
         if canonical.merged_into is None and products is None:
             unit = comparable_unit(
-                by_canonical.get(canonical.id, []),
+                by_canonical.get(canonical.id) or packages.get(canonical.id, []),
                 leaf_unit=canonical.leaf_unit,
                 current=canonical.base_unit,
             )

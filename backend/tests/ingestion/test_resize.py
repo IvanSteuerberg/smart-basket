@@ -167,26 +167,25 @@ def test_resize_does_not_touch_a_product_that_already_had_a_size(db):
 
 @pytest.mark.db
 @needs_db
-def test_resize_counts_a_name_without_size_as_still_missing(db):
+def test_resize_takes_a_name_without_size_as_one_package(db):
     add_product(db, "bolsa", "Bolsa reutilizable", price="0.10")
 
     summary = resize_missing_sizes(db.url)
 
-    assert stored(db, "bolsa")[0:3] == (None, None, 1)
+    assert stored(db, "bolsa") == (D("1"), "ud", 1, D("0.10"), D("0.1000"))
     assert summary.filled == {}
     assert summary.still_missing == {"lupa": 1}
 
 
 @pytest.mark.db
 @needs_db
-def test_resize_rejects_an_implausible_size_and_writes_nothing(db):
+def test_resize_rejects_an_implausible_size_and_takes_one_package(db):
     # 100 kg for 5 € is 0.05 €/kg, below the guard's floor, so the size is not believable.
     add_product(db, "aceite", "Aceite Marca 100 Kg", price="5.00")
 
     summary = resize_missing_sizes(db.url)
 
-    assert stored(db, "aceite")[0:3] == (None, None, 1)
-    assert stored(db, "aceite")[4] is None
+    assert stored(db, "aceite") == (D("1"), "ud", 1, D("5.00"), D("5.0000"))
     assert summary.filled == {}
     assert summary.rejected == {"lupa": 1}
 
@@ -202,7 +201,7 @@ def test_resize_is_idempotent(db):
 
     assert sum(first.filled.values()) == 1
     assert sum(second.filled.values()) == 0
-    assert second.still_missing == {"lupa": 1}
+    assert second.still_missing == {}
     assert stored(db, "galletas") == (D("0.3000"), "kg", 1, D("1.80"), D("6.0000"))
 
 

@@ -41,6 +41,7 @@ from smart_basket.ingestion.quality import (
 )
 from smart_basket.ingestion.sizes import (
     comparable_size,
+    one_package,
     product_measures,
     promo_pack_size,
     size_text,
@@ -248,7 +249,8 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
     A corrupted size or unit price is re-derived from the multipack expression in the name
     when that expression is sane, and cleared otherwise, so no impossible `price_per_unit`
     ever reaches `price_current`. A pack with free units or extra content («30 + 30 uds»,
-    «330+70 ml») is sized whole first: the price pays for all of it.
+    «330+70 ml») is sized whole first: the price pays for all of it. A product left without a
+    size is one package.
     """
     whole = promo_pack_size(
         product.name, (product.base_quantity, product.base_unit, product.pack_count)
@@ -275,7 +277,17 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
         product.base_unit,
         product.pack_count,
         price_per_unit=product.price_per_unit,
+        packaging=product.packaging,
     )
+    if pricing.base_quantity is None or pricing.base_unit is None:
+        quantity, unit, pack_count = one_package()
+        return replace(
+            product,
+            base_quantity=quantity,
+            base_unit=unit,
+            pack_count=pack_count,
+            price_per_unit=product.price,
+        )
     if not pricing.repaired:
         return product
     return replace(

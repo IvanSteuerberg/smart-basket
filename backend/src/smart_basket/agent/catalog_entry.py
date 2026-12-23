@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from smart_basket.agent.characteristic_audit import Signature, signatures
 from smart_basket.flyers.matcher import fold
 from smart_basket.flyers.twins import name_score, name_words
-from smart_basket.ingestion.sizes import product_measures
+from smart_basket.ingestion.sizes import product_measures, states_no_size
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import complete
 from smart_basket.matching.characteristic_rules import extract_by_rules
@@ -1133,7 +1133,7 @@ def load_products(
     """The products on sale that have no canonical, but not the flyers' (they get theirs from
     the flyer reader)."""
     sql = (
-        "select p.id, c.code, p.name, p.base_quantity, p.base_unit, p.pack_count, "
+        "select p.id, c.code, p.name, p.packaging, p.base_quantity, p.base_unit, p.pack_count, "
         "min(pc.price) as price, coalesce(cc.name, '') as section "
         "from chain_product p join chain c on c.id = p.chain_id "
         "left join chain_category cc on cc.id = p.chain_category_id "
@@ -1146,21 +1146,27 @@ def load_products(
         + "group by p.id, c.code, cc.name order by p.id"
         + (" limit :limit" if limit else "")
     )
-    return [
-        EntryItem(
-            chain=row.code,
-            name=row.name,
-            quantity=row.base_quantity,
-            unit=row.base_unit,
-            pack_count=int(row.pack_count or 1),
-            price=row.price,
-            section=row.section,
-            product_id=row.id,
+    items = []
+    for row in session.execute(
+        text(sql), {key: value for key, value in (("chain", chain), ("limit", limit)) if value}
+    ):
+        size = (row.base_quantity, row.base_unit, int(row.pack_count or 1))
+        # A package assumed for a product that states no size says nothing about how its
+        # canonical is sold.
+        assumed = states_no_size(size, row.code, row.name, row.packaging)
+        items.append(
+            EntryItem(
+                chain=row.code,
+                name=row.name,
+                quantity=None if assumed else row.base_quantity,
+                unit=None if assumed else row.base_unit,
+                pack_count=size[2],
+                price=row.price,
+                section=row.section,
+                product_id=row.id,
+            )
         )
-        for row in session.execute(
-            text(sql), {key: value for key, value in (("chain", chain), ("limit", limit)) if value}
-        )
-    ]
+    return items
 
 
 def _has_identity(signature: Signature) -> bool:

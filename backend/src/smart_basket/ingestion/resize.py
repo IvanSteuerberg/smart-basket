@@ -26,6 +26,7 @@ from smart_basket.ingestion.sizes import (
     grade_numbers,
     has_sized_pack,
     has_weight_range,
+    one_package,
     parse_size,
     read_size,
     size_text,
@@ -134,18 +135,23 @@ def resize_missing_sizes(
             first = price_rows[0]
             chain = first.chain_code
             size_name = _size_text(first)
-            quantity, unit, pack_count = parse_size(size_name)
-            if quantity is None or unit is None:
-                _bump(summary.still_missing, chain)
-                continue
-            rejected, updates, size = _zone_updates(
-                size_name, quantity, unit, pack_count, price_rows
-            )
-            if rejected:
-                _bump(summary.rejected, chain)
-                continue
-            quantity, unit, pack_count = size
-            _bump(summary.filled, chain)
+            quantity, unit, pack_count = read_size(chain, first.name, first.packaging)
+            updates: list[tuple[int, Decimal | None]] = []
+            rejected = False
+            if quantity is not None and unit is not None:
+                rejected, updates, size = _zone_updates(
+                    size_name, quantity, unit, pack_count, price_rows
+                )
+                quantity, unit, pack_count = size
+            if quantity is None or unit is None or rejected:
+                # Nothing to read, or nothing to believe: one package, as the crawl stores it.
+                _bump(summary.rejected if rejected else summary.still_missing, chain)
+                quantity, unit, pack_count = one_package()
+                updates = [
+                    (row.zone_id, row.price) for row in price_rows if row.zone_id is not None
+                ]
+            else:
+                _bump(summary.filled, chain)
             _add_example(summary, chain, first.name, quantity, unit, pack_count)
             if dry_run:
                 continue

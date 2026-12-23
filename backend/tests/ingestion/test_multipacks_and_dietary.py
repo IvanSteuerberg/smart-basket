@@ -540,3 +540,13 @@ def test_store_fills_dietary_tags_and_sanitizes_unit_prices_on_crawls(db, tmp_pa
 )
 def test_normalize_image_url(url, expected):
     assert normalize_image_url(url) == expected
+
+
+def test_sanitize_keeps_a_tiny_package_its_text_states() -> None:
+    saffron = sanitize_unit_pricing(
+        "Azafrán molido", D("3.75"), D("0.0005"), "kg", 1, packaging="caja | 0,5 g"
+    )
+    unstated = sanitize_unit_pricing("Azafrán molido", D("3.75"), D("0.0005"), "kg", 1)
+
+    assert (saffron.base_quantity, saffron.price_per_unit) == (D("0.0005"), D("7500"))
+    assert unstated.base_quantity is None

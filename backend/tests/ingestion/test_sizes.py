@@ -6,7 +6,9 @@ from decimal import Decimal as D
 import pytest
 
 from smart_basket.ingestion.sizes import (
+    LOOSE_PACKAGING,
     _legacy_parse,
+    checked_by_unit_price,
     comparable_size,
     grade_numbers,
     has_sized_pack,
@@ -17,6 +19,7 @@ from smart_basket.ingestion.sizes import (
     read_size,
     size_text,
     sold_by_the_kilo,
+    states_no_size,
 )
 
 
@@ -577,3 +580,65 @@ def test_a_name_without_a_gift_pack_keeps_its_size(
 
 def test_pack_of_boxes_keeps_per_unit_size_and_pack_count() -> None:
     assert parse_size("Cereales surtidos Marca pack 8 cajas de 25 g.") == (D("0.0250"), "kg", 8)
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    [
+        ("Leche Marca Desnatada Litro", (D(1), "l", 1)),
+        ("Leche Marca Entera Bot.litro", (D(1), "l", 1)),
+        ("Aceite Marca Oliva Virgen Lt.", (D(1), "l", 1)),
+        ("Agua Marca Mineral 1,5 Lt.", (D("1.5"), "l", 1)),
+        ("Bebida Marca Almendras 1.Lt", (D(1), "l", 1)),
+        ("Cerveza Marca Lata 33.Cl.", (D("0.33"), "l", 1)),
+        ("Bebida Marca botella de 70 centilitros", (D("0.7"), "l", 1)),
+        ("Patata Marca Bolsa 1,5 Kgs", (D("1.5"), "kg", 1)),
+        ("Azafrán en hebra 400 mg.", (D("0.0004"), "kg", 1)),
+        ("Huevos Marca talla M docena", (D(12), "ud", 1)),
+        ("Huevos Marca xl la decena", (D(10), "ud", 1)),
+        ("Huevo Marca Ecologico M/L 1/2 Docena", (D(6), "ud", 1)),
+        ("Detergente Marca polvo 40 cacitos", (D(40), "ud", 1)),
+        ("Chicle Marca menta 4x10 grageas", (D(40), "ud", 1)),
+        ("Cafe Marca Espresso 10 Caps.x 5,2 Gr.", (D("0.0052"), "kg", 10)),
+        # The litres of a bin bag are the size of the bin.
+        ("Bolsas basura 30 l Marca Eco 12 unidades", (D(12), "ud", 1)),
+        ("Bolsa de basura grande 50 l MARCA", (None, None, 1)),
+        # A shade or a protection factor before L'OREAL is not a number of litres.
+        ("Tinte castaño nº 515 L'OREAL", (None, None, 1)),
+        ("Crema de día SPF-20 L'OREAL 50 ml", (D("0.05"), "l", 1)),
+    ],
+)
+def test_parse_size_reads_the_rarer_spellings(name, size) -> None:
+    assert parse_size(name) == size
+
+
+def test_a_product_weighed_at_the_counter_is_one_kilogram() -> None:
+    name = "Calabacín (peso aproximado de la unidad 250 g)"
+
+    assert read_size("elcorteingles", name, LOOSE_PACKAGING) == (D(1), "kg", 1)
+    assert product_measures(D(1), "kg", 1, name, LOOSE_PACKAGING) == {"kg": D(1)}
+    assert sold_by_the_kilo(name, LOOSE_PACKAGING)
+    assert not sold_by_the_kilo(name)
+
+
+@pytest.mark.parametrize(
+    ("size", "price", "unit_price", "unit", "checked"),
+    [
+        ((D("0.4"), "kg", 1), "23.95", "59.88", "kg", (D("0.4"), "kg", 1)),
+        ((D(740), "kg", 1), "10.75", "14.53", "kg", (D("0.74"), "kg", 1)),
+        ((D("0.33"), "l", 1), "7.92", "4.00", "l", (D("0.33"), "l", 6)),
+        ((None, None, 1), "3.00", "12.00", "kg", (D("0.25"), "kg", 1)),
+        ((D(4), "ud", 1), "2.00", "4.00", "kg", (D("0.5"), "kg", 1)),
+        ((D("0.5"), "l", 1), "2.00", "4.00", "kg", (D("0.5"), "l", 1)),
+        ((D(4), "ud", 1), "2.00", None, "kg", (D(4), "ud", 1)),
+    ],
+)
+def test_the_printed_unit_price_checks_the_size(size, price, unit_price, unit, checked) -> None:
+    stated = None if unit_price is None else D(unit_price)
+    assert checked_by_unit_price(size, D(price), stated, unit) == checked
+
+
+def test_an_assumed_package_is_told_apart_from_a_stated_unit() -> None:
+    one = (D(1), "ud", 1)
+    assert states_no_size(one, "lupa", "Fregona Marca", None)
+    assert not states_no_size(one, "lupa", "Lechuga Marca unidad", None)

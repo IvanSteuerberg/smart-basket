@@ -1099,7 +1099,7 @@ def _product_rows(
                     where cp.is_active and cp.id = any(cast(:product_ids as bigint[]))
                 ),
                 matched as (
-                    select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
+                    select cp.id as product_id, cp.chain_id, cp.name, cp.packaging, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            canon.ordinary, canon.unusual,
@@ -1133,7 +1133,7 @@ def _product_rows(
                       and link.canonical_id in (select canonical_id from matched)
                     group by link.canonical_id
                 )
-                select m.product_id, m.chain_id, m.name, m.image_url,
+                select m.product_id, m.chain_id, m.name, m.packaging, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
                        m.canonical_leaf,
@@ -1264,7 +1264,7 @@ def _weighed_to_order(
             row.get("fresh")
             and product.base_unit is BaseUnit.KG
             and product.net_quantity == 1
-            and sold_by_the_kilo(row["name"])
+            and sold_by_the_kilo(row["name"], row.get("packaging"))
         ):
             price = (product.price * weight).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             product = replace(product, price=price, base_quantity=weight, pack_count=1)
@@ -1295,7 +1295,10 @@ def _default_quantity(
     if item.unit is not Unit.UD or measure not in (BaseUnit.KG.value, BaseUnit.L.value):
         return None
     weighed = {
-        row["product_id"]: (product.net_quantity, sold_by_the_kilo(row["name"]))
+        row["product_id"]: (
+            product.net_quantity,
+            sold_by_the_kilo(row["name"], row.get("packaging")),
+        )
         for row, product in rows
         if product.base_unit.value == measure
     }

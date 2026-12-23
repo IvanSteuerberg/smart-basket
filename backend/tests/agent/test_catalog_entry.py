@@ -416,6 +416,22 @@ def _seed(session: Session) -> dict[str, int]:
     }
 
 
+def test_a_package_assumed_for_a_product_without_a_size_does_not_say_how_it_is_sold(
+    session: Session,
+) -> None:
+    _seed(session)
+    session.execute(
+        text(
+            "update chain_product set name = 'Pizza de jamón york OTRA', packaging = null, "
+            "base_quantity = 1, base_unit = 'ud', pack_count = 1 where name like '%york OTRA%'"
+        )
+    )
+
+    york = next(entry for entry in load_products(session) if "york" in entry.name)
+
+    assert (york.quantity, york.unit) == (None, None)
+
+
 def test_the_agent_joins_creates_and_shares_a_new_canonical_and_a_run_is_undone(
     session: Session,
 ) -> None:
