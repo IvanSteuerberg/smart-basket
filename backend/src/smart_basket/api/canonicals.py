@@ -78,8 +78,11 @@ FAMILY_CATEGORY_ERROR = "No se pueden combinar family y category."
 NAV_FAMILY_ERROR = "El parámetro nav requiere una familia."
 NAV_VALUE_ERROR = "Cada valor debe tener la forma característica:valor."
 
-#: Order by chain coverage first (how many chains sell it), then by product count.
-_COVERAGE_ORDER = "chain_count desc, product_count desc, length(name), name, id"
+#: Order by chain coverage first (how many chains sell it), then by product count. The plain
+#: article of its shelf counts half as much again: «pan de molde» opens with the white loaf that
+#: nine chains sell and not with the wholemeal one of ten. One that came to an article type from
+#: another leaf is plain for that leaf alone: condensed milk is not the plain milk.
+_COVERAGE_ORDER = "reach desc, product_count desc, length(name), name, id"
 #: Popularity: most products first, then the canonical sold by more chains.
 _POPULAR_ORDER = "product_count desc, chain_count desc, name, id"
 #: Unit price of the cheapest product of each canonical.
@@ -314,7 +317,14 @@ listed as (
         cs.product_count,
         cs.from_price,
         {unit_price_of_canonical} as unit_price,
-        cs.chain_count
+        cs.chain_count,
+        cs.chain_count * case when canon.ordinary and not exists (
+            select 1 from category_consolidation_canonical moved
+            join category_consolidation active
+              on active.id = moved.consolidation_id and active.undone_at is null
+            where moved.canonical_id = canon.id
+              and (moved.arrived or moved.old_category_id <> moved.new_category_id)
+        ) then 1.5 else 1 end as reach
         {f", {rank} as rank" if rank else ""}
     from canonical_stats cs
     join canonical_product canon on canon.id = cs.canonical_id

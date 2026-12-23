@@ -18,6 +18,8 @@ The verdict of one canonical, computed from the values of its active products:
 * one characteristic settled as not ordinary makes the canonical `false`, whatever the others say;
 * all of them settled as ordinary, or with a `plain` of `any` (a bare line accepts every value of
   it), make it `true`;
+* a value that only repeats the name of the canonical's category («tipo: molde» on «Pan de molde»)
+  counts as ordinary there;
 * otherwise → null: the products disagree, or nobody has read them.
 
 A line may name a value that is not ordinary itself («nata para cocinar»): such a line wants the
@@ -87,24 +89,28 @@ def refresh_canonical_ordinary(
     )
 
 
+#: A name in lower case and without accents, as names and forms are compared.
+_FOLDED = "translate(lower({}), 'áàäâãéèëêíìïîóòöôõúùüûñç', 'aaaaaeeeeiiiiooooouuuunc')"
+
 #: The verdict of every canonical in scope, in one statement. Each product of the canonical is
 #: joined once per separating characteristic that applies to its leaf, and `states` counts how
 #: many products state each side of it. A characteristic whose `plain` is `any` settles nothing,
 #: since a bare line already accepts its values. `unusual` collects, of the characteristics that
 #: make the canonical not ordinary, the value that nearly all its products share.
 _REFRESH = text(
-    """
+    r"""
     with scope as (
         -- While its family is consolidated (decision 0036), a canonical moved to an article type
         -- is judged by the characteristics of the leaf it came from: the lines and sections of
         -- that leaf still read the verdict, and a value only the type separates («molida» on
         -- every ground coffee, a `reserva` read from the name) would change what they take.
         -- One that arrived from elsewhere belongs to the type and is judged by all of it.
-        select canon.id,
+        select canon.id, shelf.name as shelf_name,
                case when moved.arrived then canon.category_id
                     else coalesce(moved.old_category_id, canon.category_id) end as category_id,
                moved.old_category_id is not null as moved
         from canonical_product canon
+        join category shelf on shelf.id = canon.category_id
         left join lateral (
             select m.old_category_id, m.arrived
             from category_consolidation_canonical m
@@ -124,7 +130,7 @@ _REFRESH = text(
           )
     ),
     applicable as (
-        select scope.id as canonical_id, characteristic.id as characteristic_id,
+        select scope.id as canonical_id, characteristic.id as characteristic_id, scope.shelf_name,
                characteristic.plain = 'any' as accepts_any
         from scope
         join category leaf on leaf.id = scope.category_id
@@ -137,6 +143,26 @@ _REFRESH = text(
            -- what the leaf already held.
            or (leaf.key = any(characteristic.leaf_keys)
                and (scope.moved or not leaf.key = any(characteristic.widened_keys)))
+    ),
+    shelf as materialized (
+        select distinct shelf_name, characteristic_id, ' ' || __shelf__ || ' ' as folded
+        from applicable
+        where shelf_name !~ '( y | e |,|/)'
+    ),
+    own as materialized (
+        -- What the shelf is called is no distinction on it: «molde» on «Pan de molde». A name that
+        -- joins two articles («Zumo y bebida multifrutas») does not say which one is the plain.
+        select shelf.shelf_name, value.id as value_id
+        from shelf
+        join characteristic_value value on value.characteristic_id = shelf.characteristic_id
+         and not value.ordinary
+         and exists (
+            select 1 from unnest(value.forms) form
+            where form ~ '^[[:alpha:]]'
+              and (strpos(shelf.folded, ' ' || __form__ || ' ') > 0
+                   or strpos(shelf.folded, ' ' || __form__ || 's ') > 0
+                   or strpos(shelf.folded, ' ' || __form__ || 'es ') > 0)
+        )
     ),
     stated as (
         -- A product whose name nobody has read yet (new, or back on sale after months away) says
@@ -161,10 +187,11 @@ _REFRESH = text(
         select applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any,
                count(*) as products,
                count(*) filter (where state.status in ('not_applicable', 'unknown')
-                                   or value.ordinary) as ordinary,
-               count(*) filter (where state.status = 'value' and not value.ordinary) as unusual,
-               mode() within group (order by value.id) filter (where not value.ordinary)
-                   as unusual_id
+                                   or value.ordinary or own.value_id is not null) as ordinary,
+               count(*) filter (where state.status = 'value' and not value.ordinary
+                                  and own.value_id is null) as unusual,
+               mode() within group (order by value.id)
+                   filter (where not value.ordinary and own.value_id is null) as unusual_id
         from applicable
         join (
             select canonical_id, product_id as id from stated where known or not any_known
@@ -176,6 +203,7 @@ _REFRESH = text(
         left join characteristic_value value
                on value.characteristic_id = applicable.characteristic_id
               and value.key = state.value_key
+        left join own on own.shelf_name = applicable.shelf_name and own.value_id = value.id
         group by applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any
     ),
     settled as (
@@ -222,7 +250,9 @@ _REFRESH = text(
     from verdict
     where canon.id = verdict.canonical_id
     returning canon.ordinary
-    """
+    """.replace("__shelf__", _FOLDED.format("shelf_name")).replace(
+        "__form__", _FOLDED.format("form")
+    )
 )
 
 
