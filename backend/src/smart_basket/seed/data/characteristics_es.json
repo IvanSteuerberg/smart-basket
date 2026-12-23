@@ -93754,64 +93754,6 @@
      "silent": "sin_especificar"
     },
     {
-     "key": "tipo_juguete",
-     "name": "Tipo de juguete",
-     "role": "separates",
-     "plain": "any",
-     "leaves": [
-      "juguete_de_madera"
-     ],
-     "values": [
-      {
-       "key": "sin_especificar",
-       "name": "Sin especificar",
-       "forms": [
-        "sin especificar"
-       ],
-       "ordinary": true
-      },
-      {
-       "key": "arcoiris",
-       "name": "Arcoíris",
-       "forms": [
-        "arcoiris",
-        "arcoíris",
-        "arco iris"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "alimentos",
-       "name": "Alimentos",
-       "forms": [
-        "alimento",
-        "alimentos",
-        "comida",
-        "comidas"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "figuras",
-       "name": "Figuras",
-       "forms": [
-        "figura",
-        "figuras"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "teledirigido",
-       "name": "Teledirigido",
-       "forms": [
-        "teledirigido"
-       ],
-       "ordinary": false
-      }
-     ],
-     "silent": "sin_especificar"
-    },
-    {
      "key": "tamano_pila",
      "name": "Tamaño de pila",
      "role": "separates",
@@ -97977,6 +97919,96 @@
      "silent": "general"
     },
     {
+     "key": "ecologico",
+     "name": "ecológico",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "papel_higienico",
+      "rollo_cocina",
+      "servilletas",
+      "panuelos",
+      "papel_higienico_humedo"
+     ],
+     "values": [
+      {
+       "key": "si",
+       "name": "ecológico",
+       "forms": [
+        "ecológico",
+        "ecológica",
+        "ecologico",
+        "ecologica",
+        "bio",
+        "eco",
+        "organic",
+        "orgánico",
+        "orgánica"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "no",
+       "name": "no ecológico",
+       "forms": [
+        "no ecológico"
+       ],
+       "ordinary": true
+      }
+     ],
+     "silent": "no"
+    },
+    {
+     "key": "tipo_panuelo",
+     "name": "Tipo de pañuelo",
+     "role": "separates",
+     "plain": "listed",
+     "leaves": [
+      "panuelos"
+     ],
+     "values": [
+      {
+       "key": "clasico",
+       "name": "Clásico",
+       "forms": [
+        "pañuelos de papel",
+        "panuelos de papel",
+        "pañuelo de papel",
+        "panuelo de papel",
+        "pañuelos faciales",
+        "panuelos faciales"
+       ],
+       "ordinary": true
+      },
+      {
+       "key": "hot_dog",
+       "name": "Hot dog",
+       "forms": [
+        "hot dog",
+        "hot dogs",
+        "hotdog",
+        "hotdogs",
+        "tipo hot dog"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "bolsillo",
+       "name": "Bolsillo",
+       "forms": [
+        "bolsillo"
+       ],
+       "ordinary": false
+      }
+     ],
+     "silent": "clasico"
+    }
+   ]
+  },
+  {
+   "family": "papeleria_juguetes",
+   "characteristics": [
+    {
      "key": "formato_venta",
      "name": "formato de venta",
      "role": "separates",
@@ -98155,91 +98187,6 @@
      "silent": "clasico"
     },
     {
-     "key": "ecologico",
-     "name": "ecológico",
-     "role": "separates",
-     "plain": "listed",
-     "leaves": [
-      "papel_higienico",
-      "rollo_cocina",
-      "servilletas",
-      "panuelos",
-      "papel_higienico_humedo"
-     ],
-     "values": [
-      {
-       "key": "si",
-       "name": "ecológico",
-       "forms": [
-        "ecológico",
-        "ecológica",
-        "ecologico",
-        "ecologica",
-        "bio",
-        "eco",
-        "organic",
-        "orgánico",
-        "orgánica"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "no",
-       "name": "no ecológico",
-       "forms": [
-        "no ecológico"
-       ],
-       "ordinary": true
-      }
-     ],
-     "silent": "no"
-    },
-    {
-     "key": "tipo_panuelo",
-     "name": "Tipo de pañuelo",
-     "role": "separates",
-     "plain": "listed",
-     "leaves": [
-      "panuelos"
-     ],
-     "values": [
-      {
-       "key": "clasico",
-       "name": "Clásico",
-       "forms": [
-        "pañuelos de papel",
-        "panuelos de papel",
-        "pañuelo de papel",
-        "panuelo de papel",
-        "pañuelos faciales",
-        "panuelos faciales"
-       ],
-       "ordinary": true
-      },
-      {
-       "key": "hot_dog",
-       "name": "Hot dog",
-       "forms": [
-        "hot dog",
-        "hot dogs",
-        "hotdog",
-        "hotdogs",
-        "tipo hot dog"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "bolsillo",
-       "name": "Bolsillo",
-       "forms": [
-        "bolsillo"
-       ],
-       "ordinary": false
-      }
-     ],
-     "silent": "clasico"
-    },
-    {
      "key": "tipo_libro_infantil",
      "name": "Tipo de libro infantil",
      "role": "separates",
@@ -98407,6 +98354,64 @@
       }
      ],
      "silent": "clasico"
+    },
+    {
+     "key": "tipo_juguete",
+     "name": "Tipo de juguete",
+     "role": "separates",
+     "plain": "any",
+     "leaves": [
+      "juguete_de_madera"
+     ],
+     "values": [
+      {
+       "key": "sin_especificar",
+       "name": "Sin especificar",
+       "forms": [
+        "sin especificar"
+       ],
+       "ordinary": true
+      },
+      {
+       "key": "arcoiris",
+       "name": "Arcoíris",
+       "forms": [
+        "arcoiris",
+        "arcoíris",
+        "arco iris"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "alimentos",
+       "name": "Alimentos",
+       "forms": [
+        "alimento",
+        "alimentos",
+        "comida",
+        "comidas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "figuras",
+       "name": "Figuras",
+       "forms": [
+        "figura",
+        "figuras"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "teledirigido",
+       "name": "Teledirigido",
+       "forms": [
+        "teledirigido"
+       ],
+       "ordinary": false
+      }
+     ],
+     "silent": "sin_especificar"
     }
    ]
   },

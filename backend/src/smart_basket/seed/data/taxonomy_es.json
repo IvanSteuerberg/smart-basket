@@ -13690,14 +13690,6 @@
         "toallitas desinfectantes",
         "toallitas de limpieza"
        ]
-      },
-      {
-       "key": "rotulador",
-       "name": "Rotulador",
-       "base_unit": "ud",
-       "forms": [
-        "rotulador"
-       ]
       }
      ]
     },
@@ -14416,6 +14408,21 @@
        "base_unit": "ud",
        "forms": [
         "tijeras de costura"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "papeleria_juguetes",
+     "name": "Papelería, libros y juguetes",
+     "vague": true,
+     "children": [
+      {
+       "key": "rotulador",
+       "name": "Rotulador",
+       "base_unit": "ud",
+       "forms": [
+        "rotulador"
        ]
       }
      ]

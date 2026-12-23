@@ -173,7 +173,14 @@ class VariantTerm:
 #: leaf -> (type, values) while the families coexist. Only the leaves a request names, and the
 #: options they offer, are translated: working all of them out took a second per request.
 _CONSOLIDATED = """
-    select l.old_category_id, l.new_category_id, l.implied_values, c.family_category_id,
+    select l.old_category_id, l.new_category_id, l.implied_values,
+           -- The type may have moved to another family with its characteristics since.
+           coalesce(
+               (select ch.family_category_id from category_closure up
+                join characteristic ch on ch.family_category_id = up.ancestor_id
+                where up.descendant_id = l.new_category_id
+                  and jsonb_exists(l.implied_values, ch.key) limit 1),
+               c.family_category_id) as family_category_id,
            array(select m.canonical_id from category_consolidation_canonical m
                  where m.consolidation_id = l.consolidation_id
                    and m.old_category_id = l.old_category_id and not m.arrived

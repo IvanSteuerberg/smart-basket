@@ -11384,6 +11384,7 @@
       "leaves": [
        "caja_de_carton",
        "caja_organizadora",
+       "cesta_de_organizacion_infantil",
        "cinta_adhesiva",
        "cuerda_y_cordel",
        "donacion_solidaria",
@@ -11391,12 +11392,12 @@
        "funda_para_ropa",
        "gancho_adhesivo",
        "manta",
+       "mobiliario_infantil",
        "paraguas",
        "pegamentos_y_adhesivos",
        "pellet",
        "perchas",
        "reloj_inteligente",
-       "sacapuntas",
        "soporte_de_coche_para_movil",
        "sustrato_y_tierra",
        "toallitas_limpia_gafas"
@@ -11432,40 +11433,6 @@
          }
         ]
        }
-      ]
-     }
-    },
-    {
-     "key": "juguetes_infantiles",
-     "name": "Juguetes infantiles",
-     "rule": {
-      "leaves": [
-       "cesta_de_organizacion_infantil",
-       "coche_de_juguete",
-       "colgante_de_peluche",
-       "dron_y_cuadricoptero",
-       "electrodomestico_de_juguete",
-       "figuras_de_juguete",
-       "juego_de_clasificacion",
-       "juego_de_mesa_educativo",
-       "juego_de_motricidad",
-       "juguete_antiestres",
-       "juguete_de_construccion",
-       "juguete_de_imitacion_de_cocina",
-       "juguete_de_madera",
-       "juguete_educativo_2",
-       "juguete_electronico",
-       "juguetes_montessori_y_sensoriales",
-       "libro_de_actividades_infantil",
-       "libro_infantil_interactivo",
-       "marioneta",
-       "mascota_de_juguete",
-       "mesa_de_juego_infantil",
-       "mobiliario_infantil",
-       "pelota_de_juguete",
-       "peluche",
-       "piscina_de_bolas",
-       "set_de_juego"
       ]
      }
     }
@@ -11542,6 +11509,133 @@
      "value": "perfumada",
      "label": "Perfumada",
      "kind": "flag"
+    }
+   ]
+  },
+  {
+   "family": "papeleria_juguetes",
+   "sections": [
+    {
+     "key": "juguetes",
+     "name": "Juguetes",
+     "rule": {
+      "leaves": [
+       "coche_de_juguete",
+       "colgante_de_peluche",
+       "dron_y_cuadricoptero",
+       "electrodomestico_de_juguete",
+       "escenario_de_juego",
+       "figuras_de_juguete",
+       "globo_de_agua",
+       "juguete_antiestres",
+       "juguete_de_equilibrio",
+       "juguete_de_imitacion_de_cocina",
+       "juguete_electronico",
+       "juguete_musical",
+       "marioneta",
+       "mascota_de_juguete",
+       "mesa_de_juego_infantil",
+       "muneca",
+       "pelota_de_juguete",
+       "peluche",
+       "piscina_de_bolas",
+       "set_de_juego"
+      ]
+     }
+    },
+    {
+     "key": "juguetes_educativos",
+     "name": "Construcción y juguetes educativos",
+     "rule": {
+      "leaves": [
+       "juego_de_clasificacion",
+       "juego_de_motricidad",
+       "juguete_de_construccion",
+       "juguete_educativo_2",
+       "juguetes_montessori_y_sensoriales"
+      ]
+     }
+    },
+    {
+     "key": "puzles",
+     "name": "Puzles",
+     "rule": {
+      "leaves": [
+       "puzle_2"
+      ]
+     }
+    },
+    {
+     "key": "juegos_de_mesa",
+     "name": "Juegos de mesa y cartas",
+     "rule": {
+      "leaves": [
+       "baraja_de_cartas",
+       "juego_de_mesa",
+       "juego_de_mesa_educativo"
+      ]
+     }
+    },
+    {
+     "key": "libros_infantiles",
+     "name": "Libros infantiles",
+     "rule": {
+      "leaves": [
+       "cuento_infantil",
+       "libro_de_actividades_infantil",
+       "libro_de_actividades_navideno",
+       "libro_infantil",
+       "libro_infantil_interactivo",
+       "libro_y_laminas_para_colorear"
+      ]
+     }
+    },
+    {
+     "key": "dibujo_y_manualidades",
+     "name": "Dibujo y manualidades",
+     "rule": {
+      "leaves": [
+       "ceras_de_colores",
+       "juguete_de_manualidades",
+       "lapices_de_colores",
+       "pizarra_infantil",
+       "plastilina_y_masas"
+      ]
+     }
+    },
+    {
+     "key": "escritura_y_papeleria",
+     "name": "Escritura y papelería",
+     "rule": {
+      "leaves": [
+       "boligrafo",
+       "cinta_correctora",
+       "cuaderno",
+       "goma_de_borrar",
+       "lapiz_de_grafito",
+       "papel_de_impresora",
+       "rotulador_permanente",
+       "sacapuntas",
+       "sobre"
+      ]
+     }
+    }
+   ],
+   "rest": {
+    "escritura_y_papeleria": [
+     "rotulador"
+    ]
+   },
+   "facets": [
+    {
+     "characteristic": "variante_puzle",
+     "label": "Tipo de puzle",
+     "kind": "pick"
+    },
+    {
+     "characteristic": "formato_venta",
+     "label": "Formato",
+     "kind": "pick"
     }
    ]
   },
@@ -12296,76 +12390,9 @@
        }
       ]
      }
-    },
-    {
-     "key": "escritura_y_papeleria",
-     "name": "Escritura y papelería",
-     "rule": {
-      "leaves": [
-       "boligrafo",
-       "cinta_correctora",
-       "cuaderno",
-       "goma_de_borrar",
-       "lapiz_de_grafito",
-       "papel_de_impresora",
-       "rotulador_permanente",
-       "sobre"
-      ]
-     }
-    },
-    {
-     "key": "puzles",
-     "name": "Puzles",
-     "rule": {
-      "leaves": [
-       "puzle_2"
-      ]
-     }
-    },
-    {
-     "key": "juegos_y_juguetes",
-     "name": "Juegos y juguetes",
-     "rule": {
-      "leaves": [
-       "baraja_de_cartas",
-       "escenario_de_juego",
-       "globo_de_agua",
-       "juego_de_mesa",
-       "juguete_de_equilibrio",
-       "juguete_musical",
-       "muneca"
-      ]
-     }
-    },
-    {
-     "key": "dibujo_y_manualidades",
-     "name": "Dibujo y manualidades",
-     "rule": {
-      "leaves": [
-       "ceras_de_colores",
-       "juguete_de_manualidades",
-       "lapices_de_colores",
-       "pizarra_infantil",
-       "plastilina_y_masas"
-      ]
-     }
-    },
-    {
-     "key": "libros_infantiles",
-     "name": "Libros infantiles",
-     "rule": {
-      "leaves": [
-       "libro_de_actividades_navideno",
-       "libro_infantil",
-       "libro_y_laminas_para_colorear"
-      ]
-     }
     }
    ],
    "rest": {
-    "escritura_y_papeleria": [
-     "rotulador"
-    ],
     "papel_de_cocina": [
      "rollo_cocina"
     ]
