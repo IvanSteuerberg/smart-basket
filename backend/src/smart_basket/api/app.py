@@ -10,6 +10,7 @@ from smart_basket.api.catalog import router as catalog_router
 from smart_basket.api.chains import router as chains_router
 from smart_basket.api.health import router as health_router
 from smart_basket.api.http_cache import CatalogHttpCache
+from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.navigation import router as navigation_router
 from smart_basket.api.photos import router as photos_router
 from smart_basket.api.products import router as products_router
@@ -28,7 +29,8 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
     )
-    app.add_middleware(CatalogHttpCache)
+    app.state.answers = KeptAnswers()
+    app.add_middleware(CatalogHttpCache, answers=app.state.answers)
     app.include_router(health_router, prefix="/api")
     app.include_router(catalog_router, prefix="/api")
     app.include_router(products_router, prefix="/api")

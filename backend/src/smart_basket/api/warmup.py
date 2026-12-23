@@ -16,11 +16,12 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 
 from smart_basket.api.catalog import prefill_lists
 from smart_basket.config import get_settings
@@ -159,14 +160,18 @@ async def prefill_catalog(app: FastAPI, stop: threading.Event) -> int:
     return made
 
 
-def refresh_catalog(app: FastAPI) -> int:
-    """Replace every entry the warm-up reaches, and drop the answers made with the old ones."""
+def refresh_catalog(app: FastAPI, unchanged: bool = False) -> int:
+    """Replace every entry the warm-up reaches, and drop the answers made with the old ones.
+
+    With `unchanged`, the answers brought from the last run are of this same catalog and stay.
+    """
     token = refresh_started.set(refresh_now())
     try:
         answered = asyncio.run(warm_catalog(app))
     finally:
         refresh_started.reset(token)
-    watch.generation += 1
+    if not unchanged:
+        watch.generation += 1
     watch.active = True
     return answered
 
@@ -184,7 +189,8 @@ class CatalogWatcher:
         self._state = state
         self._clock = clock
         self._warmed: str | None = None
-        self._seen: str | None = None
+        #: The state of the catalog at the last look.
+        self.seen: str | None = None
         self._warmed_at = 0.0
         #: The last look found the catalog as the one before did.
         self.settled = False
@@ -192,9 +198,9 @@ class CatalogWatcher:
     def check(self) -> bool:
         """One look at the catalog; whether it was refreshed."""
         state = self._state()
-        settled = self._seen is None or state == self._seen
+        settled = self.seen is None or state == self.seen
         self.settled = settled
-        self._seen = state
+        self.seen = state
         if state == self._warmed:
             return False
         busy_for = self._clock() - self._warmed_at
@@ -206,12 +212,39 @@ class CatalogWatcher:
         return True
 
 
-def _watch(app: FastAPI, stop: threading.Event) -> None:
-    watcher = CatalogWatcher(lambda: refresh_catalog(app))
+def answers_file() -> Path:
+    return get_settings().data_dir / "answers.jsonl.gz"
+
+
+def _database() -> str:
+    return make_url(get_settings().database_url).database or ""
+
+
+def restore_answers(app: FastAPI) -> str | None:
+    """Open with the answers of the last run, shown until the first refresh ends."""
+    state: str | None = app.state.answers.restore(answers_file(), watch.generation, _database())
+    if state is not None:
+        watch.active = True
+        log.info("answers of the last run: %d", len(app.state.answers))
+    return state
+
+
+def _watch(app: FastAPI, stop: threading.Event, restored: str | None = None) -> None:
+    watcher: CatalogWatcher
+
+    def refresh() -> int:
+        nonlocal restored
+        unchanged, restored = restored is not None and restored == watcher.seen, None
+        return refresh_catalog(app, unchanged)
+
+    watcher = CatalogWatcher(refresh)
     while not stop.is_set():
         try:
-            if watcher.check() and watcher.settled:
-                log.info("catalog prefilled: %d", asyncio.run(prefill_catalog(app, stop)))
+            if watcher.check() and watcher.settled and watcher.seen is not None:
+                made, state = asyncio.run(prefill_catalog(app, stop)), watcher.seen
+                if not stop.is_set():
+                    app.state.answers.save(answers_file(), watch.generation, _database(), state)
+                log.info("catalog prefilled: %d", made)
         except Exception:
             # Without a watcher the entries go back to expiring by themselves.
             watch.active = False
@@ -224,7 +257,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stop = threading.Event()
     if get_settings().warm_catalog:
         # Its own thread: the API answers from the first moment.
-        threading.Thread(target=_watch, args=(app, stop), name="catalog-watch", daemon=True).start()
+        restored = restore_answers(app)
+        threading.Thread(
+            target=_watch, args=(app, stop, restored), name="catalog-watch", daemon=True
+        ).start()
     yield
     stop.set()
     watch.active = False

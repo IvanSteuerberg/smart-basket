@@ -12,19 +12,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-import threading
-from collections import OrderedDict
-from typing import NamedTuple
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from smart_basket.api.kept_answers import Answer, KeptAnswers
 from smart_basket.navigation.freshness import refresh_started, watch
 
 CACHE_CONTROL = "private, max-age=60, stale-while-revalidate=60"
-
-#: Answers kept at most; one is about 10 KB, and the oldest unused one leaves first.
-MAX_ANSWERS = 8000
 
 _CATALOG_PATH = re.compile(
     r"/api/(sections|categories|chains|search|(families|canonicals|products)(/[^/]+)?)"
@@ -39,39 +34,15 @@ def _matches(if_none_match: str | None, etag: str) -> bool:
     return "*" in tags or etag.removeprefix("W/") in tags
 
 
-class _Answer(NamedTuple):
-    generation: int
-    etag: str
-    headers: list[tuple[bytes, bytes]]
-    body: bytes
-
-
 class CatalogHttpCache:
     """Adds `Cache-Control` and a weak `ETag` to the 200 answers of the catalog, or a 304."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, answers: KeptAnswers) -> None:
         self.app = app
-        # The watcher fills it from its own thread while the server answers from another.
-        self._lock = threading.Lock()
-        self._answers: OrderedDict[tuple[str, bytes], _Answer] = OrderedDict()
-
-    def _kept(self, key: tuple[str, bytes], generation: int) -> _Answer | None:
-        with self._lock:
-            answer = self._answers.get(key)
-            if answer is None or answer.generation != generation:
-                return None
-            self._answers.move_to_end(key)
-            return answer
-
-    def _keep(self, key: tuple[str, bytes], answer: _Answer) -> None:
-        with self._lock:
-            self._answers[key] = answer
-            self._answers.move_to_end(key)
-            while len(self._answers) > MAX_ANSWERS:
-                self._answers.popitem(last=False)
+        self._answers = answers
 
     @staticmethod
-    async def _send(scope: Scope, send: Send, answer: _Answer) -> None:
+    async def _send(scope: Scope, send: Send, answer: Answer) -> None:
         headers = MutableHeaders(raw=list(answer.headers))
         status, body = 200, answer.body
         if _matches(Headers(scope=scope).get("if-none-match"), answer.etag):
@@ -95,7 +66,7 @@ class CatalogHttpCache:
         generation = watch.generation
         keep = watch.active and refresh_started.get() is None and b"near_l" not in query
         if keep:
-            kept = self._kept(key, generation)
+            kept = self._answers.get(key, generation)
             if kept is not None:
                 await self._send(scope, send, kept)
                 return
@@ -118,9 +89,9 @@ class CatalogHttpCache:
             headers = MutableHeaders(raw=start["headers"])
             headers["Cache-Control"] = CACHE_CONTROL
             headers["ETag"] = etag
-            answer = _Answer(generation, etag, headers.raw, body)
+            answer = Answer(generation, etag, headers.raw, body)
             if keep:
-                self._keep(key, answer)
+                self._answers.keep(key, answer)
             await self._send(scope, send, answer)
 
         await self.app(scope, receive, tagged)

@@ -8,6 +8,7 @@ import threading
 
 import pytest
 
+from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.warmup import (
     BUSY_REFRESH_SECONDS,
     CatalogWatcher,
@@ -102,3 +103,32 @@ def test_the_listings_one_tap_away_are_made_before_anybody_asks(client, session,
     stopped.set()
     # Told to stop, it leaves before the families.
     assert 3 < asyncio.run(prefill_catalog(client.app, stopped)) < made
+
+
+def test_a_restarted_api_opens_with_the_answers_it_had(client, session, watched, tmp_path):
+    seed_filter_catalog(session)
+    forget_category_caches()
+    refresh_catalog(client.app)
+    made = client.get("/api/sections")
+    path = tmp_path / "answers.jsonl.gz"
+    assert client.app.state.answers.save(path, watch.generation, "shop", "monday:1") >= 1
+
+    restarted = KeptAnswers()
+    assert restarted.restore(path, 5, "another") is None
+    assert len(restarted) == 0
+    assert restarted.restore(path, 5, "shop") == "monday:1"
+    kept = restarted.get(("/api/sections", b""), 5)
+    assert kept is not None
+    assert (kept.body, kept.etag) == (made.content, made.headers["etag"])
+
+
+def test_a_broken_copy_of_the_answers_is_ignored(tmp_path):
+    path = tmp_path / "answers.jsonl.gz"
+    path.write_bytes(b"half a file")
+    assert KeptAnswers().restore(path, 0, "shop") is None
+
+
+def test_the_same_catalog_keeps_the_answers_of_the_last_run(client, watched):
+    generation = watch.generation
+    refresh_catalog(client.app, unchanged=True)
+    assert watch.generation == generation
