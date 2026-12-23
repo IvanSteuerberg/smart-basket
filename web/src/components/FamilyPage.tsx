@@ -799,9 +799,9 @@ export function FamilyView({
                   key={card.id}
                   card={card}
                   onAdd={onAddCanonical}
-                  quantityInList={lineQuantity(findCanonicalLine(lines, card.category_key))}
+                  quantityInList={lineQuantity(findCanonicalLine(lines, card))}
                   onQuantityChange={(target, quantity) => {
-                    const line = findCanonicalLine(lines, target.category_key);
+                    const line = findCanonicalLine(lines, target);
                     if (line) changeLineQuantity(line, quantity, onUpdateLineQuantity, onRemoveLine);
                   }}
                 />

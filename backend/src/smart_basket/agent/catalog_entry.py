@@ -59,6 +59,7 @@ from smart_basket.matching.characteristics import (
     schema_from_db,
 )
 from smart_basket.matching.links import name_words as stems
+from smart_basket.navigation.service import SILENT_VALUES
 from smart_basket.preprocessor.text import fold as fold_text
 
 log = logging.getLogger(__name__)
@@ -1167,8 +1168,15 @@ def _has_identity(signature: Signature) -> bool:
     return any(value is not None for value in signature.values.values())
 
 
-def _value_names(lookup: Lookup, *, non_ordinary_only: bool) -> list[str]:
-    """The names of the item's separating values, skipping `not_applicable` (no value)."""
+def _value_names(
+    lookup: Lookup, *, non_ordinary_only: bool = False, silent: bool = False
+) -> list[str]:
+    """The item's separating values as a shopper reads them, without what its name already says.
+
+    A yes is named by its characteristic («sin gluten»). A value that says nothing (a no, a
+    «sin especificar») is left out unless `silent` asks for everything that tells it apart.
+    """
+    said = f" {_folded(lookup.name)} "
     names: list[str] = []
     for key in sorted(lookup.values):
         value_key = lookup.values[key]
@@ -1178,7 +1186,17 @@ def _value_names(lookup: Lookup, *, non_ordinary_only: bool) -> list[str]:
         )
         if value is None or (non_ordinary_only and value.ordinary):
             continue
-        names.append(value.name)
+        if value.key in SILENT_VALUES and not silent:
+            continue
+        if value.key == "si":
+            name = characteristic.name
+        elif value.key == "no":
+            name = f"no {characteristic.name}"
+        else:
+            name = value.name
+        name = " ".join(name.replace("_", " ").lower().split())
+        if f" {_folded(name)} " not in said and name not in names:
+            names.append(name)
     return names
 
 
@@ -1186,16 +1204,17 @@ def _candidate_names(lookup: Lookup) -> list[str]:
     """The names to try for a new canonical, most specific last, without repeats.
 
     The model's name first; then the name with the non-ordinary values, which is what usually
-    tells two articles apart; then with every value, so a leaf with only ordinary values still
-    gets a distinct name when the first two clash.
+    tells two articles apart; then with every value that says something, and last with all of
+    them, so an article that differs from another only in what it lacks still gets its own name.
     """
     names = [lookup.name]
     for suffix in (
         _value_names(lookup, non_ordinary_only=True),
-        _value_names(lookup, non_ordinary_only=False),
+        _value_names(lookup),
+        _value_names(lookup, silent=True),
     ):
         if suffix:
-            names.append(f"{lookup.name} ({' / '.join(suffix)})")
+            names.append(f"{lookup.name} ({', '.join(suffix)})")
     return list(dict.fromkeys(names))
 
 

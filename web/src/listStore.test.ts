@@ -79,6 +79,15 @@ describe("listReducer", () => {
     expect(twice[0].quantity).toBe("3");
   });
 
+  it("keeps two articles of the same category apart", () => {
+    const one = listReducer([], { type: "add", line: line({ text: "Yogur natural" }) });
+    const two = listReducer(one, {
+      type: "add",
+      line: line({ id: "l2", text: "Yogur griego natural" }),
+    });
+    expect(two.map((item) => item.text)).toEqual(["Yogur natural", "Yogur griego natural"]);
+  });
+
   it("merges the same view and keeps views of the same family with other values apart", () => {
     const view = line({
       categoryKey: "quesos",

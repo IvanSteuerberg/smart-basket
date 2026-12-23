@@ -3,7 +3,7 @@
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
 import type { InterpretOption, Unit } from "./api";
-import { MAX_QUANTITY, MIN_QUANTITY, sameValues, type CartLine } from "./cart";
+import { MAX_QUANTITY, MIN_QUANTITY, sameName, sameValues, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
 
 export interface UnifiedLine {
@@ -83,7 +83,8 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
     );
   }
   // Text lines without a category are never merged: the user has not resolved them yet.
-  return a.categoryKey !== null && a.categoryKey === b.categoryKey;
+  // A category holds many articles (white and wholemeal bread), so the name decides.
+  return a.categoryKey !== null && a.categoryKey === b.categoryKey && sameName(a.text, b.text);
 }
 
 export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLine[] {

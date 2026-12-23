@@ -111,11 +111,15 @@ describe("ProductCard", () => {
 
 describe("list helpers", () => {
   it("finds the line of a concrete product and of a generic one", () => {
-    const lines = [line({ id: "a", productId: 7 }), line({ id: "b", categoryKey: "yogur" })];
+    const lines = [line({ id: "a", productId: 7 }), line({ id: "b", text: "Yogur natural", categoryKey: "yogur" }),
+      line({ id: "c", text: "Yogur griego", categoryKey: "yogur", family: "yogures" }),
+    ];
     expect(findProductLine(lines, 7)?.id).toBe("a");
     expect(findProductLine(lines, 8)).toBeNull();
-    expect(findCanonicalLine(lines, "yogur")?.id).toBe("b");
-    expect(findCanonicalLine(lines, "leche")).toBeNull();
+    expect(findCanonicalLine(lines, { category_key: "yogur", name: "Yogur Natural" })?.id).toBe("b");
+    // The same category holds other articles, and a view line is none of them.
+    expect(findCanonicalLine(lines, { category_key: "yogur", name: "Yogur griego" })).toBeNull();
+    expect(findCanonicalLine(lines, { category_key: "leche", name: "Leche" })).toBeNull();
   });
 
   it("reads the quantity as whole units", () => {

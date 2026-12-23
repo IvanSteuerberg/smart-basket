@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Product } from "../api";
+import type { CanonicalCard, Product } from "../api";
+import { sameName } from "../cart";
 import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { productHash } from "../router";
@@ -22,11 +23,20 @@ export function findProductLine(lines: UnifiedLine[], productId: number): Unifie
   return lines.find((line) => line.productId === productId && line.unit === "ud") ?? null;
 }
 
-/** The generic line of «Tu lista» for a generic product (same category), or null. */
-export function findCanonicalLine(lines: UnifiedLine[], categoryKey: string): UnifiedLine | null {
+/** The generic line of «Tu lista» for a generic product, or null. Its category is not enough:
+ * white and wholemeal bread share it. */
+export function findCanonicalLine(
+  lines: UnifiedLine[],
+  card: Pick<CanonicalCard, "category_key" | "name">,
+): UnifiedLine | null {
   return (
     lines.find(
-      (line) => line.productId === null && line.categoryKey === categoryKey && line.unit === "ud",
+      (line) =>
+        line.productId === null &&
+        line.family === null &&
+        line.categoryKey === card.category_key &&
+        sameName(line.text, card.name) &&
+        line.unit === "ud",
     ) ?? null
   );
 }

@@ -76,6 +76,11 @@ export function sameValues(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((value) => b.includes(value));
 }
 
+/** Same article name, whatever its capitals and spaces. */
+export function sameName(a: string, b: string): boolean {
+  return a.trim().toLocaleLowerCase("es") === b.trim().toLocaleLowerCase("es");
+}
+
 function sameLine(a: CartLine, b: CartLine): boolean {
   if (a.product_id !== null || b.product_id !== null) return a.product_id === b.product_id;
   // Two view lines are the same only when they name the same view; a view line and a canonical
@@ -88,7 +93,8 @@ function sameLine(a: CartLine, b: CartLine): boolean {
       (a.brand ?? null) === (b.brand ?? null)
     );
   }
-  return a.category_key === b.category_key;
+  // A category holds many articles (white and wholemeal bread), so the name decides.
+  return a.category_key === b.category_key && sameName(a.name, b.name);
 }
 
 export function cartReducer(lines: CartLine[], action: CartAction): CartLine[] {

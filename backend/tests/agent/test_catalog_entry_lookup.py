@@ -600,7 +600,7 @@ def test_a_same_name_with_a_different_signature_gets_a_suffixed_name(
         text("select name, category_id from canonical_product where id = :id"), {"id": placed}
     ).one()
     assert (created.name, created.category_id) == (
-        "Pizza de jamón (Barbacoa)",
+        "Pizza de jamón (barbacoa)",
         ids["pizza_jamon"],
     )
 
@@ -650,8 +650,8 @@ def test_when_every_candidate_name_is_taken_the_item_waits(session: Session) -> 
     taken = {}
     for name, sku in (
         ("Pizza especial", "b1"),
-        ("Pizza especial (Albahaca)", "b2"),
-        ("Pizza especial (Albahaca / Natural)", "b3"),
+        ("Pizza especial (albahaca)", "b2"),
+        ("Pizza especial (albahaca, natural)", "b3"),
     ):
         canonical = _new_canonical(session, ids["pizza_especial"], name)
         held = ids["product"](sku, "Pizza especial antigua", canonical)
