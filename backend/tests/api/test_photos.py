@@ -1,0 +1,116 @@
+"""The small copies of the product photos."""
+
+from __future__ import annotations
+
+import io
+import os
+import time
+
+import httpx
+import pytest
+from PIL import Image
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from smart_basket.api.photos import get_photo_store
+from smart_basket.photos import PhotoStore, PhotoUrl, photo_key, photo_path, warm
+
+RADAR = "https://radarsuper.com/img/p/leche?v=5"
+ALDI = "https://prd.an-pcm.com/dam/leche.png"
+
+
+def _png(size: tuple[int, int] = (900, 600)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGBA", size, (200, 0, 0, 0)).save(out, "PNG")
+    return out.getvalue()
+
+
+def _store(tmp_path, answer, asked: list[str] | None = None) -> PhotoStore:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if asked is not None:
+            asked.append(str(request.url))
+        return answer(request)
+
+    return PhotoStore(tmp_path, httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_answers_name_the_copy_only_where_the_app_keeps_one():
+    class Card(BaseModel):
+        image_url: PhotoUrl
+
+    key = photo_key(RADAR)
+    assert Card(image_url=RADAR).model_dump(mode="json") == {
+        "image_url": f"/api/photos/{key[:2]}/{key}.webp"
+    }
+    # Aldi's robots.txt says no: its photo stays where it is.
+    assert photo_path(ALDI) == ALDI
+    assert photo_path(None) is None
+    assert photo_path("https://radarsuper.com.evil.test/x") == "https://radarsuper.com.evil.test/x"
+
+
+def test_a_copy_is_small_and_white_where_the_photo_is_transparent(tmp_path):
+    asked: list[str] = []
+    store = _store(tmp_path, lambda _: httpx.Response(200, content=_png()), asked)
+    assert store.make(RADAR)
+    assert store.make(RADAR)
+    assert asked == [RADAR]
+    with Image.open(store.file(photo_key(RADAR))) as copy:
+        assert (copy.format, copy.size) == ("WEBP", (320, 213))
+        assert min(copy.convert("RGB").getpixel((5, 5))) > 250
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(404),
+        httpx.Response(200, content=b"<html>"),
+        httpx.Response(302, headers={"location": "http://db:5432/"}),
+    ],
+)
+def test_what_is_not_a_photo_leaves_no_file_and_is_not_asked_again(tmp_path, answer):
+    asked: list[str] = []
+    store = _store(tmp_path, lambda _: answer, asked)
+    assert not store.make(RADAR)
+    assert not store.make(RADAR)
+    assert len(asked) == 1
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
+
+
+def test_a_server_that_only_fails_is_left_alone(tmp_path):
+    asked: list[str] = []
+    store = _store(tmp_path, lambda _: httpx.Response(503), asked)
+    urls = [f"https://froiz.com/{n}" for n in range(9)]
+    assert warm(store, [*urls, ALDI], delay=0, give_up_after=3) == {"froiz.com": (0, 3)}
+    assert len(asked) == 3
+
+
+@pytest.mark.db
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
+def test_the_route_sends_the_browser_to_the_original_until_the_copy_exists(
+    client, session, tmp_path
+):
+    store = _store(tmp_path, lambda _: httpx.Response(200, content=_png()))
+    client.app.dependency_overrides[get_photo_store] = lambda: store
+    session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name, image_url) "
+            "select id, 'photo-1', 'Leche', :url from chain where code = 'alcampo'"
+        ),
+        {"url": RADAR},
+    )
+    path = photo_path(RADAR)
+
+    first = client.get(path, follow_redirects=False)
+    assert (first.status_code, first.headers["location"]) == (302, RADAR)
+    assert first.headers["cache-control"] == "no-store"
+
+    copied = store.file(photo_key(RADAR))
+    deadline = time.monotonic() + 10
+    while not copied.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    copy = client.get(path, follow_redirects=False)
+    assert copy.status_code == 200
+    assert "immutable" in copy.headers["cache-control"]
+
+    # An address that is not in the catalog is nobody's photo.
+    assert client.get(photo_path(RADAR + "9"), follow_redirects=False).status_code == 404

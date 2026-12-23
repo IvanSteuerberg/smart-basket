@@ -33,7 +33,9 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
+            // The photos are left to the browser's own cache: they are immutable files.
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/photos/"),
             handler: "NetworkOnly",
           },
         ],

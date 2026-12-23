@@ -45,6 +45,8 @@ x-backend: &backend
     WATCHER_MAX_OBSERVATIONS: ${WATCHER_MAX_OBSERVATIONS:-200}
     VALHALLA_URL: http://routing:8002
     DATA_DIR: /data
+    PHOTOS_DIR: /photos
+    WARM_CATALOG: "true"
     MATCH_DECISIONS_FILE: ${MATCH_DECISIONS_FILE:-}
     MATCH_AFTER_INGEST: ${MATCH_AFTER_INGEST:-true}
     MERCADONA_WAREHOUSES: ${MERCADONA_WAREHOUSES:-3683}
@@ -54,6 +56,7 @@ x-backend: &backend
   # Raw responses of each ingestion run, compressed (decision 0016); never in the repository.
   volumes:
     - ingest-data:/data
+    - photo-data:/photos
 
 services:
   db:
@@ -151,6 +154,9 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
       - "${WEB_PORT:-8080}:80"
+    # The small copies of the product photos, made by the api and the worker.
+    volumes:
+      - photo-data:/photos:ro
     depends_on:
       api:
         condition: service_healthy
@@ -181,4 +187,5 @@ services:
 volumes:
   db-data:
   ingest-data:
+  photo-data:
   routing-data:

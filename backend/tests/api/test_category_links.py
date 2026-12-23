@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.matching.links import Verdict, coverage, store_verdicts, undo_batch
 from smart_basket.recommender.catalog import _product_rows, _RowIndex
+from tests.api.conftest import forget_category_caches
 from tests.api.test_catalog import node
 from tests.api.test_catalog_filters import ATUN, FilterCatalog, seed_filter_catalog
 from tests.api.test_products import _scalar
@@ -38,6 +39,7 @@ def _link(session: Session, canonical_id: int, key: str, *, accepted: bool = Tru
         {"canonical": canonical_id, "category": category_id, "accepted": accepted},
     )
     session.flush()
+    forget_category_caches()
     return category_id
 
 
@@ -118,6 +120,7 @@ def _consolidate(session: Session, canonical_id: int, old: str, new: str) -> int
         text("update canonical_product set category_id = :new where id = :canonical"), params
     )
     session.flush()
+    forget_category_caches()
     return consolidation_id
 
 
@@ -143,6 +146,7 @@ def test_a_leaf_that_went_to_a_type_still_answers_with_what_it_held(client, sess
         text("update category_consolidation set undone_at = now() where id = :id"),
         {"id": consolidation},
     )
+    forget_category_caches()
     assert _names(client, "/api/canonicals", category="atun", chains="mercadona") == []
 
 

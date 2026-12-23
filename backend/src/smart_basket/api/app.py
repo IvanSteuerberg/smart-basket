@@ -9,9 +9,12 @@ from smart_basket.api.canonicals import router as canonicals_router
 from smart_basket.api.catalog import router as catalog_router
 from smart_basket.api.chains import router as chains_router
 from smart_basket.api.health import router as health_router
+from smart_basket.api.http_cache import CatalogHttpCache
 from smart_basket.api.navigation import router as navigation_router
+from smart_basket.api.photos import router as photos_router
 from smart_basket.api.products import router as products_router
 from smart_basket.api.recommendations import router as recommendations_router
+from smart_basket.api.warmup import lifespan
 from smart_basket.llm.usage import install_db_usage_sink
 
 
@@ -23,10 +26,13 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
+    app.add_middleware(CatalogHttpCache)
     app.include_router(health_router, prefix="/api")
     app.include_router(catalog_router, prefix="/api")
     app.include_router(products_router, prefix="/api")
+    app.include_router(photos_router, prefix="/api")
     app.include_router(canonicals_router, prefix="/api")
     app.include_router(navigation_router, prefix="/api")
     app.include_router(chains_router, prefix="/api")

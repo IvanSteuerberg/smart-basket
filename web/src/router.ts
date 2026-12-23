@@ -200,7 +200,9 @@ export function navigate(hash: string): void {
 /** Updates the hash without adding a history entry (filters changing while typing). */
 export function replaceHash(hash: string): void {
   const url = `${window.location.pathname}${window.location.search}${hash}`;
-  window.history.replaceState(window.history.state, "", url);
+  // Another screen in the same entry: it is not a return to a visited one (see the scroll in App).
+  const state = window.history.state;
+  window.history.replaceState(state === null ? null : { ...state, visited: false }, "", url);
   // `replaceState` fires no `hashchange`, so tell the router subscribers by hand.
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }

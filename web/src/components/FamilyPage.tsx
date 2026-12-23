@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   describeError,
   getCanonicals,
   getFamilyNav,
+  peekCanonicals,
+  peekFamilyNav,
   type ActiveChain,
   type BrandCount,
   type CanonicalCard as CanonicalCardData,
-  type CanonicalsQuery,
-  type CatalogFilterQuery,
+  type CanonicalsPage,
   type CatalogSection,
   type Facet,
   type FamilyNav,
@@ -15,8 +16,15 @@ import {
   type TravelMode,
 } from "../api";
 import { viewLine, type CartLine, type ViewLineInput } from "../cart";
-import { PAGE_SIZE, filterQuery } from "../catalogQuery";
+import {
+  familyListingQuery,
+  familyPageQuery,
+  filterQuery,
+  rememberPages,
+  restoreListing,
+} from "../catalogQuery";
 import type { UnifiedLine } from "../listStore";
+import { useNearViewport } from "../prefetch";
 import {
   catalogHash,
   replaceHash,
@@ -52,7 +60,7 @@ import {
   FAMILY_SEE_MORE_VALUES,
   FAMILY_VIEW_COUNT,
 } from "../texts";
-import { CanonicalCard } from "./CanonicalCard";
+import { CanonicalCard, PRIORITY_CARDS } from "./CanonicalCard";
 import {
   activeFilterChips,
   CatalogFilters,
@@ -61,6 +69,8 @@ import {
 } from "./CatalogFilters";
 import { ProductImage } from "./ProductImage";
 import { changeLineQuantity, findCanonicalLine, lineQuantity } from "./ProductCard";
+
+export { familyListingQuery };
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
@@ -139,21 +149,6 @@ function locationHash(
     { ...filters, page: 1 },
     { family: location.family, nav, values },
   );
-}
-
-/**
- * The listing of a family: the family is enough, and the section comes back in the navigation
- * answer, so the one in the URL is never sent (it may name another section).
- */
-export function familyListingQuery(
-  family: string,
-  nav: string | null,
-  values: string[],
-  query: string,
-  sort: Filters["sort"],
-  apiFilters: CatalogFilterQuery,
-): CanonicalsQuery {
-  return { family, nav, values, q: query, sort, ...apiFilters };
 }
 
 /** The URL of a family with the section the server named; null when it already matches. */
@@ -433,6 +428,8 @@ export interface FamilyViewProps {
   onClearAll: () => void;
   onRetry: () => void;
   onLoadMore: () => void;
+  /** The foot of the list is about a screen away. */
+  onNearEnd?: () => void;
   onAddCanonical: (card: CanonicalCardData) => void;
   onAddView: (line: CartLine) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
@@ -470,6 +467,7 @@ export function FamilyView({
   onClearAll,
   onRetry,
   onLoadMore,
+  onNearEnd,
   onAddCanonical,
   onAddView,
   onUpdateLineQuantity,
@@ -477,6 +475,7 @@ export function FamilyView({
 }: FamilyViewProps) {
   const location: FamilyLocation = { section, family, nav, values, view, filters };
   const [search, setSearch] = useState(query);
+  const footRef = useNearViewport(() => onNearEnd?.());
   // Name of the line just added, while the notice confirms it.
   const [added, setAdded] = useState<string | null>(null);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -808,11 +807,15 @@ export function FamilyView({
               ))}
             </div>
           ) : (
-            <div className="mt-4 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-              {cards.map((card) => (
+            <div
+              aria-busy={loading}
+              className={`mt-4 grid min-w-0 grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 xl:grid-cols-4 ${loading ? "opacity-60" : ""}`}
+            >
+              {cards.map((card, index) => (
                 <CanonicalCard
                   key={card.id}
                   card={card}
+                  priority={index < PRIORITY_CARDS}
                   onAdd={onAddCanonical}
                   quantityInList={lineQuantity(findCanonicalLine(lines, card))}
                   onQuantityChange={(target, quantity) => {
@@ -825,7 +828,7 @@ export function FamilyView({
           )}
 
           {cards.length > 0 && cards.length < total && (
-            <div className="mt-6 flex justify-center">
+            <div ref={footRef} className="mt-6 flex justify-center">
               <button
                 type="button"
                 onClick={onLoadMore}
@@ -892,6 +895,20 @@ export function FamilyPage({
     attempt,
   ]);
 
+  // Another family starts from scratch: the sections, the filters and the cards of the previous
+  // one say nothing of it, and showing them under the new name would be a lie. These are layout
+  // effects so that what is already in memory is painted at once, without a skeleton in between.
+  useLayoutEffect(() => {
+    setNav(peekFamilyNav(family) ?? null);
+    setListingFacets(null);
+    setListingBrands(null);
+    setSectionCounts(null);
+    setFamilyTotal(null);
+    setCards([]);
+    setTotal(0);
+    setLoading(true);
+  }, [family]);
+
   useEffect(() => {
     const controller = new AbortController();
     setNavError(null);
@@ -920,40 +937,35 @@ export function FamilyPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav, family, section, requestKey]);
 
-  // Another family starts from scratch: the sections, the filters and the cards of the previous
-  // one say nothing of it, and showing them under the new name would be a lie.
-  useEffect(() => {
-    setNav(null);
-    setListingFacets(null);
-    setListingBrands(null);
-    setSectionCounts(null);
-    setFamilyTotal(null);
-    setCards([]);
-    setTotal(0);
-    setLoading(true);
-  }, [family]);
+  const firstPage = familyPageQuery(family, navKey, values, query, filters, origin, mode);
+  const listingRef = useRef(requestKey);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    listingRef.current = requestKey;
     setError(null);
-    getCanonicals(
-      {
-        ...familyListingQuery(family, navKey, values, trimmedQuery, filters.sort, apiFilters),
-        size: PAGE_SIZE,
-        page: 1,
-      },
-      controller.signal,
-    )
+    setLoadingMore(false);
+    function show(result: CanonicalsPage) {
+      setCards(result.items);
+      setTotal(result.total);
+      setPage(result.page);
+      if (result.facets !== undefined) setListingFacets(result.facets);
+      if (result.brands !== undefined) setListingBrands(result.brands);
+      setSectionCounts(result.section_counts ?? null);
+      setFamilyTotal(result.family_count ?? null);
+    }
+    const stored = restoreListing(requestKey, (page) => peekCanonicals({ ...firstPage, page }));
+    if (stored !== undefined) {
+      show(stored);
+      setLoading(false);
+      // Renews an old answer for the next visit; a recent one makes no request.
+      getCanonicals(firstPage).catch(() => undefined);
+      return;
+    }
+    setLoading(true);
+    getCanonicals(firstPage, controller.signal)
       .then((result) => {
-        if (controller.signal.aborted) return;
-        setCards(result.items);
-        setTotal(result.total);
-        setPage(result.page);
-        if (result.facets !== undefined) setListingFacets(result.facets);
-        if (result.brands !== undefined) setListingBrands(result.brands);
-        setSectionCounts(result.section_counts ?? null);
-        setFamilyTotal(result.family_count ?? null);
+        if (!controller.signal.aborted) show(result);
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -974,18 +986,17 @@ export function FamilyPage({
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const result = await getCanonicals({
-        ...familyListingQuery(family, navKey, values, trimmedQuery, filters.sort, apiFilters),
-        size: PAGE_SIZE,
-        page: page + 1,
-      });
+      const result = await getCanonicals({ ...firstPage, page: page + 1 });
+      // A filter changed meanwhile: these cards belong to the previous listing.
+      if (listingRef.current !== requestKey) return;
+      rememberPages(requestKey, result.page);
       setCards((current) => [...current, ...result.items]);
       setTotal(result.total);
       setPage(result.page);
     } catch (cause) {
-      setError(describeError(cause));
+      if (listingRef.current === requestKey) setError(describeError(cause));
     } finally {
-      setLoadingMore(false);
+      if (listingRef.current === requestKey) setLoadingMore(false);
     }
   }
 
@@ -1023,6 +1034,9 @@ export function FamilyPage({
       onRetry={() => setAttempt((current) => current + 1)}
       onLoadMore={() => {
         void loadMore();
+      }}
+      onNearEnd={() => {
+        if (!loading) getCanonicals({ ...firstPage, page: page + 1 }).catch(() => undefined);
       }}
       onAddCanonical={onAddCanonical}
       onAddView={onAddView}

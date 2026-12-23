@@ -17,7 +17,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,8 @@ from smart_basket.api.lexicon_cache import search_forms_for
 from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
+from smart_basket.navigation.service import KeyedCache
+from smart_basket.photos import PhotoUrl
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import tokenize
 from smart_basket.recommender.explanation import decimal_text
@@ -142,6 +144,41 @@ or exists (
 )
 """
 
+#: The same answer as `_PROMO_ACTIVE_SQL` for the few products of a page or a detail: each one
+#: looks its own promotions up by index instead of reading every active promotion first.
+#: Requires `_PROMO_GROUP_CTE` in the WITH clause and `cz`, the chosen zone, in the FROM.
+_PROMO_VALID_SQL = """
+pr.valid @> current_date
+and (
+    not exists (select 1 from promotion_zone pz where pz.promotion_id = pr.id)
+    or exists (
+        select 1 from promotion_zone pz where pz.promotion_id = pr.id and pz.zone_id = cz.zone_id
+    )
+)
+"""
+_PROMO_GROUP_CTE = f"""
+promo_groups as materialized (
+    select pr.chain_id, pt.canonical_id, pt.category_id
+    from promotion_target pt
+    join promotion pr on pr.id = pt.promotion_id
+    join chosen cz on cz.chain_id = pr.chain_id
+    where (pt.canonical_id is not null or pt.category_id is not null) and {_PROMO_VALID_SQL}
+)
+"""
+_PROMO_LOOKUP_SQL = f"""
+exists (
+    select 1
+    from promotion_target pt
+    join promotion pr on pr.id = pt.promotion_id
+    where pt.chain_product_id = cp.id and pr.chain_id = cp.chain_id and {_PROMO_VALID_SQL}
+)
+or exists (
+    select 1 from promo_groups pg
+    where pg.chain_id = cp.chain_id
+      and (pg.canonical_id = cp.canonical_id or pg.category_id = ec.id)
+)
+"""
+
 #: Superset check over `chain_product` alone (before joining categories) to pre-narrow
 #: `listed_products` via index lookup when `on_promo=true`.
 _PROMO_PREFILTER_SQL = """
@@ -172,7 +209,7 @@ _PRODUCT_COLUMNS = f"""
     cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
-    ({_PROMO_ACTIVE_SQL}) as on_promo
+    ({_PROMO_LOOKUP_SQL}) as on_promo
 """
 #: The effective category of a product: its canonical's one, else its chain category's one.
 _PRODUCT_CATEGORY_JOINS = """
@@ -308,7 +345,7 @@ class SectionSummary(BaseModel):
     key: str
     name: str
     products: int
-    image_url: str | None
+    image_url: PhotoUrl
 
 
 class SectionsResponse(BaseModel):
@@ -330,7 +367,7 @@ class ProductOut(BaseModel):
     brand: str | None
     private_label: bool
     packaging: str | None
-    image_url: str | None
+    image_url: PhotoUrl
     chain: str
     price: str
     unit_price: str | None
@@ -352,6 +389,12 @@ class ProductsResponse(BaseModel):
 
 class ProductDetail(ProductOut):
     alternatives: list[ProductOut]
+
+    @computed_field
+    @property
+    def image_full_url(self) -> str | None:
+        """The photo as the chain publishes it: a page of its own shows it large."""
+        return self.image_url
 
 
 # Helpers -------------------------------------------------------------------
@@ -411,7 +454,7 @@ def _relevance_rank_sql(
     if has_categories:
         in_categories = (
             f"(ec.id in ({_QUERY_CATEGORIES_SQL})"
-            f" or {canonical_column} in ({linked_canonicals_sql(_QUERY_CATEGORIES_SQL)}))"
+            f" or {canonical_column} in ({linked_canonicals_sql(QUERY_LINKS)}))"
         )
         level_zero = f"({exact}) or ({in_categories} and ({starts}))"
         level_two = f"({in_categories}) or ({starts})"
@@ -483,13 +526,13 @@ def _search_restriction(query: tuple[str, ...], category_ids: list[int]) -> str:
     return (
         "cp.id in (select cp.id from chain_product cp"
         f" where cp.is_active and ({_name_match_sql(query)})"
-        f" union all {_products_in_categories_sql(_QUERY_CATEGORIES_SQL)})"
+        f" union all {_products_in_categories_sql(_QUERY_CATEGORIES_SQL, QUERY_LINKS)})"
     )
 
 
-def _products_in_categories_sql(categories: str) -> str:
+def _products_in_categories_sql(categories: str, links: str) -> str:
     """Ids of the active products whose effective category is one of `categories` (a query), or
-    whose canonical one of them stood for (decision 0036)."""
+    whose canonical one of them stood for (`links`, decision 0036)."""
     return (
         "select cp.id from chain_product cp where cp.is_active and cp.canonical_id in ("
         f"select canon.id from canonical_product canon where canon.category_id in ({categories}))"
@@ -499,42 +542,85 @@ def _products_in_categories_sql(categories: str) -> str:
         f"select ccat.id from chain_category ccat where ccat.category_id in ({categories}))"
         " union all"
         " select cp.id from chain_product cp where cp.is_active"
-        f" and cp.canonical_id in ({linked_canonicals_sql(categories)})"
+        f" and cp.canonical_id in ({linked_canonicals_sql(links)})"
     )
 
 
-def linked_canonicals_sql(categories: str) -> str:
-    """The canonicals one of `categories` (a query of category ids) stands for besides the ones
-    it holds: what a leaf that went to an article type meant (`leaf_meaning`, decision 0036)."""
-    return (
-        f"select link.canonical_id from leaf_meaning link where link.category_id in ({categories})"
-    )
+#: The parameters with the canonicals that the categories a query names, and the section and
+#: category asked for, stand for besides the ones they hold (`LeafMeaningCache`).
+QUERY_LINKS = "q_linked"
+TAXONOMY_LINKS = "taxonomy_linked"
+
+
+def linked_canonicals_sql(links: str) -> str:
+    """The canonicals in the parameter `links`: what the leaves that went to an article type
+    meant (`leaf_meaning`, decision 0036)."""
+    return f"select unnest(cast(:{links} as bigint[]))"
+
+
+def bind_query_links(session: Session, category_ids: list[int], params: dict[str, Any]) -> None:
+    """Set `QUERY_LINKS` for a query that names categories."""
+    if category_ids:
+        below = set(session.execute(text(_QUERY_CATEGORIES_SQL), params).scalars())
+        params[QUERY_LINKS] = sorted(default_leaf_meaning.canonicals(session, below))
+
+
+def bind_taxonomy_links(session: Session, taxonomy: Sequence[str], params: dict[str, Any]) -> None:
+    """Set `TAXONOMY_LINKS` for a listing narrowed to a section or a category."""
+    if taxonomy:
+        categories = _taxonomy_categories(session, taxonomy, params)
+        params[TAXONOMY_LINKS] = sorted(default_leaf_meaning.canonicals(session, categories))
 
 
 def taxonomy_with_links(taxonomy: Sequence[str], canonical_column: str) -> str:
     """The section and category conditions on `ec`, met by the row's own category or by a
     leaf that stood for its canonical (`canonical_column`, decision 0036)."""
     own = " and ".join(taxonomy)
-    return (
-        f"(({own}) or {canonical_column} in (select link.canonical_id"
-        " from leaf_meaning link join category ec on ec.id = link.category_id"
-        f" where {own}))"
-    )
+    return f"(({own}) or {canonical_column} in ({linked_canonicals_sql(TAXONOMY_LINKS)}))"
 
 
+#: The active products of the canonicals a listing holds through a leaf that stood for them.
 _LINKED_PRODUCTS_SQL = text(
-    "select cp.id from chain_product cp"
-    " join leaf_meaning link on link.canonical_id = cp.canonical_id"
-    " where cp.is_active and link.category_id = any(:categories)"
+    "select cp.id from chain_product cp where cp.is_active and cp.canonical_id = any(:canonicals)"
 )
 
 
-def linked_rows(session: Session, statement: Any, categories: Collection[int] | None) -> set[int]:
-    """Ids `statement` gives for the categories of a listing: the rows listed there because
-    a leaf stood for their canonical (decision 0036); none when the listing is not narrowed."""
-    if not categories:
+class LeafMeaningCache(KeyedCache[dict[int, array[int]]]):
+    """The view `leaf_meaning` (decision 0036): category id → the canonicals it stood for.
+
+    The view joins every consolidation, and a search read it twice, so it is read whole once and
+    reused like the order of the catalog, which changes with it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(CATALOG_ORDER_TTL_SECONDS)
+
+    @staticmethod
+    def _load(session: Session) -> dict[int, array[int]]:
+        links: dict[int, array[int]] = {}
+        for category_id, canonical_id in session.execute(
+            text("select category_id, canonical_id from leaf_meaning")
+        ):
+            links.setdefault(category_id, array("q")).append(canonical_id)
+        return links
+
+    def canonicals(self, session: Session, categories: Collection[int] | None) -> set[int]:
+        """The canonicals any of `categories` stood for; none when the listing is not narrowed."""
+        if not categories:
+            return set()
+        links = self.cached(0, lambda: self._load(session))
+        return {canonical for category in categories for canonical in links.get(category, ())}
+
+
+default_leaf_meaning = LeafMeaningCache()
+
+
+def _linked_products(session: Session, categories: Collection[int] | None) -> set[int]:
+    """The products listed under `categories` because one of them stood for their canonical."""
+    canonicals = default_leaf_meaning.canonicals(session, categories)
+    if not canonicals:
         return set()
-    return set(session.execute(statement, {"categories": sorted(categories)}).scalars())
+    return set(session.execute(_LINKED_PRODUCTS_SQL, {"canonicals": sorted(canonicals)}).scalars())
 
 
 def _taxonomy_categories(
@@ -1074,9 +1160,11 @@ def products(
             categories,
             offset,
             size,
-            linked_rows(session, _LINKED_PRODUCTS_SQL, categories),
+            _linked_products(session, categories),
         )
     else:
+        bind_query_links(session, category_ids, params)
+        bind_taxonomy_links(session, taxonomy, params)
         if query:
             rank = _relevance_rank_sql(("cp.name", "canon.name"), bool(category_ids))
             order_clause = f"{rank}, {order_clause}"
@@ -1088,7 +1176,8 @@ def products(
             # Only narrows what is read: the section is checked again below. A brand is more
             # selective than a section and has its own index.
             in_categories = _products_in_categories_sql(
-                f"select ec.id from category ec where {' and '.join(taxonomy)}"
+                f"select ec.id from category ec where {' and '.join(taxonomy)}",
+                TAXONOMY_LINKS,
             )
             restrict = f" and cp.id in ({in_categories})"
         else:
@@ -1127,7 +1216,7 @@ def products(
                 text(
                     _CHAIN_ZONE
                     + ","
-                    + _PROMO_CTES
+                    + _PROMO_GROUP_CTE
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM
@@ -1154,7 +1243,7 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
             text(
                 _CHAIN_ZONE
                 + ","
-                + _PROMO_CTES
+                + _PROMO_GROUP_CTE
                 + "select "
                 + _PRODUCT_COLUMNS
                 + _PRODUCT_FROM
@@ -1176,7 +1265,7 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
                 text(
                     _CHAIN_ZONE
                     + ","
-                    + _PROMO_CTES
+                    + _PROMO_GROUP_CTE
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM

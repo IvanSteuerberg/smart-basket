@@ -35,6 +35,8 @@ from smart_basket.matching.embeddings import (
     embed_missing_products,
     refresh_centroids,
 )
+from smart_basket.photos import PhotoStore, warm
+from smart_basket.photos_cli import shown_photos
 from smart_basket.stores.directory import run_directory_sync
 
 log = logging.getLogger(__name__)
@@ -214,7 +216,19 @@ def daily_pipeline() -> None:
     refresh_flyers()
     watch_prices()
     refresh_bi()
+    copy_photos()
     _pipeline_mark(get_settings()).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+
+
+def copy_photos() -> None:
+    """Copy the photos of the products the crawl brought, so no card waits for a chain's site."""
+    try:
+        with session_scope() as session:
+            urls = shown_photos(session)
+        done = warm(PhotoStore(get_settings().photos_dir), urls)
+        log.info("copy_photos: %d copied", sum(made for made, _ in done.values()))
+    except Exception:
+        log.exception("copy_photos failed; the web keeps loading the originals")
 
 
 def _pipeline_mark(settings: Settings) -> Path:

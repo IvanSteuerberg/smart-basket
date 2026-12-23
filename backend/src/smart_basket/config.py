@@ -113,6 +113,10 @@ class Settings(BaseSettings):
     car_radius_m: int = 20000
 
     data_dir: Path = Path("data")
+    #: Fill the catalog caches when the API starts, before the first shopper asks.
+    warm_catalog: bool = False
+    #: The small copies of the product photos, which the web server also reads.
+    photos_dir: Path = Path("data/photos")
     match_decisions_file: Path | None = None
     #: Classify the new products after the daily ingestion. Turned off, prices and offers still
     #: refresh and the new products wait unmatched, which keeps a curated catalog from gaining

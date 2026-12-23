@@ -102,6 +102,8 @@ export interface ProductCardProps {
   /** Units already in «Tu lista»; above 0 the add button becomes a stepper. */
   quantityInList?: number;
   onQuantityChange?: (product: Product, quantity: number) => void;
+  /** The card is on the first screen, so its photo does not wait. */
+  priority?: boolean;
 }
 
 export function ProductCard({
@@ -109,6 +111,7 @@ export function ProductCard({
   onAdd,
   quantityInList = 0,
   onQuantityChange,
+  priority = false,
 }: ProductCardProps) {
   const [announcement, setAnnouncement] = useState("");
   const inList = quantityInList > 0 && onQuantityChange !== undefined;
@@ -130,7 +133,7 @@ export function ProductCard({
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] transition-shadow hover:shadow-md">
       <a href={productHash(product.id)} aria-label={product.name}>
-        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" />
+        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" priority={priority} />
       </a>
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">

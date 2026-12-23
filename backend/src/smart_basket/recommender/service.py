@@ -35,6 +35,7 @@ from smart_basket.optimizer import (
     TravelTimes,
     optimize,
 )
+from smart_basket.photos import PhotoUrl
 from smart_basket.recommender.candidates import CandidateStore, candidate_stores
 from smart_basket.recommender.catalog import (
     CatalogEntry,
@@ -93,7 +94,7 @@ class LineResponse(BaseModel):
     product_id: int
     canonical_id: int | None
     brand: str | None
-    image_url: str | None
+    image_url: PhotoUrl
     product_name: str
     #: The product has shades: it is never swapped for another one of its canonical product.
     exact_only: bool

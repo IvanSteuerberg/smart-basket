@@ -27,6 +27,7 @@ from smart_basket.navigation.service import (
     family_nav,
     section_counts,
 )
+from smart_basket.photos import PhotoUrl
 
 router = APIRouter(tags=["navigation"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -39,7 +40,7 @@ class NavSectionOut(BaseModel):
     key: str
     name: str
     count: int
-    image_url: str | None
+    image_url: PhotoUrl
 
 
 class FacetValueOut(BaseModel):
@@ -66,7 +67,7 @@ class FamilyNavOut(BaseModel):
     section_key: str
     section_name: str
     count: int
-    image_url: str | None
+    image_url: PhotoUrl
     sections: list[NavSectionOut]
     facets: list[FacetOut]
 
@@ -75,7 +76,7 @@ class FamilySummaryOut(BaseModel):
     key: str
     name: str
     count: int
-    image_url: str | None
+    image_url: PhotoUrl
 
 
 @router.get("/families", response_model=list[FamilySummaryOut])

@@ -79,12 +79,13 @@ class Rule:
     children: tuple[Rule, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class NavSection:
     """One navigation section of a family: a name and the rule that fills it.
 
     An `across` section gathers a trait of the whole family («Sin lactosa»): being in it does not
     say what an article is, so it does not count when the rest of a leaf is worked out.
+    Compared by identity, so a section is a cheap key for what each canonical remembers.
     """
 
     key: str

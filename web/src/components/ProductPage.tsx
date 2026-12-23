@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { describeError, getProduct, type Product, type ProductDetail } from "../api";
+import { useLayoutEffect, useState } from "react";
+import { describeError, getProduct, peekProduct, type Product, type ProductDetail } from "../api";
 import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
@@ -39,11 +39,13 @@ export function ProductPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // A layout effect, so what is already in memory is painted at once.
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const stored = peekProduct(id) ?? null;
+    setLoading(stored === null);
     setError(null);
-    setProduct(null);
+    setProduct(stored);
     getProduct(id, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setProduct(result);
@@ -77,6 +79,7 @@ export function ProductPage({
         <div className="mt-4 grid min-w-0 gap-6 md:grid-cols-2">
           <ProductImage
             src={product.image_url}
+            full={product.image_full_url}
             alt={product.name}
             className="rounded-3xl"
           />

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from smart_basket.api.lexicon_cache import LexiconCache, default_cache
-from tests.api.conftest import FakeClock
+from tests.api.conftest import FakeClock, forget_category_caches
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -209,10 +209,12 @@ def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session
         text("update chain_product set is_active = false where id = :p"), {"p": product}
     )
     session.flush()
+    forget_category_caches()
     assert "pan_molde" not in keys()
     # Its products come back, and so does the category.
     session.execute(text("update chain_product set is_active = true where id = :p"), {"p": product})
     session.flush()
+    forget_category_caches()
     assert keys()[0] == "pan_molde"
 
 

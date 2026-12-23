@@ -18,7 +18,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,6 +37,7 @@ from smart_basket.navigation.sections import (
     load_sections,
     matches,
 )
+from smart_basket.photos import HEAVY
 
 if TYPE_CHECKING:
     # Imported for the annotations only: `api.navigation` imports this module for its routes.
@@ -153,6 +154,9 @@ class CanonicalRow:
     image_url: str | None
     product_count: int
     brands: frozenset[str]
+    #: Whether the row falls in each section asked for so far: the rules are the dearest part of
+    #: a family page, and the answer cannot change while the row is kept.
+    in_section: dict[NavSection, bool] = field(default_factory=dict, compare=False, repr=False)
 
 
 _family_rows_sql_cache: str | None = None
@@ -199,7 +203,7 @@ select
     fc.facets,
     count(*) as product_count,
     array_agg(cp.name) as product_names,
-    (array_agg(cp.image_url order by pc.price, cp.id)
+    (array_agg(cp.image_url order by cp.image_url like '{HEAVY}', pc.price, cp.id)
         filter (where cp.image_url is not null))[1] as image_url
 {priced_from}
 where cp.is_active
@@ -383,7 +387,7 @@ best_image as materialized (
         on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
     join price_current pc
         on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
-    order by bc.family_id, pc.price, cp.id
+    order by bc.family_id, cp.image_url like '{HEAVY}', pc.price, cp.id
 )
 select
     fam.id,
@@ -491,18 +495,21 @@ def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
 
 
 def _in_section(row: CanonicalRow, section: NavSection) -> bool:
-    return matches(
-        section.rule,
-        leaf=row.leaf,
-        name=row.name,
-        facets=row.facets,
-        folded_name=row.folded_name,
-    )
+    found = row.in_section.get(section)
+    if found is None:
+        found = row.in_section[section] = matches(
+            section.rule,
+            leaf=row.leaf,
+            name=row.name,
+            facets=row.facets,
+            folded_name=row.folded_name,
+        )
+    return found
 
 
 def _keeps(row: CanonicalRow, values: Mapping[str, set[str]]) -> bool:
     """Whether the row has one of the requested values of every requested characteristic."""
-    return has_values(values, leaf=row.leaf, facets=row.facets)
+    return not values or has_values(values, leaf=row.leaf, facets=row.facets)
 
 
 def _wanted(values: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:

@@ -21,14 +21,19 @@ export interface ProductImageProps {
   alt: string;
   /** Extra classes for the aspect box (rounding, margins). */
   className?: string;
+  /** On the first screen: requested at once and before the rest. */
+  priority?: boolean;
+  /** The large photo, laid over the small one once it has loaded. */
+  full?: string | null;
 }
 
 /**
  * Square product photo with lazy loading and an inline fallback when it fails. Supermarket photos
  * are cut out on white, so the frame stays light in dark mode too (`--logo-plate`).
  */
-export function ProductImage({ src, alt, className = "" }: ProductImageProps) {
+export function ProductImage({ src, alt, className = "", priority = false, full = null }: ProductImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedFull, setLoadedFull] = useState<string | null>(null);
   const box = `block aspect-square overflow-hidden ${className}`;
 
   // A new photo gets a fresh chance even if the previous one failed.
@@ -49,16 +54,29 @@ export function ProductImage({ src, alt, className = "" }: ProductImageProps) {
   }
 
   return (
-    <span className={`${box} border border-[var(--border-subtle)] bg-[var(--logo-plate,#ffffff)]`}>
+    <span className={`${box} relative border border-[var(--border-subtle)] bg-[var(--logo-plate,#ffffff)]`}>
       <img
         src={src}
         alt={alt}
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
         className="h-full w-full object-contain p-2"
         onError={() => setFailedSrc(src)}
       />
+      {full !== null && full !== src && (
+        <img
+          src={full}
+          alt=""
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className={`absolute inset-0 h-full w-full bg-[var(--logo-plate,#ffffff)] object-contain p-2 transition-opacity ${
+            loadedFull === full ? "opacity-100" : "opacity-0"
+          }`}
+          onLoad={() => setLoadedFull(full)}
+        />
+      )}
     </span>
   );
 }

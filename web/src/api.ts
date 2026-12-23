@@ -1,5 +1,7 @@
 // Thin client of the HTTP API, the only contract with the backend (decision 0008).
 
+import { RequestCache } from "./requestCache";
+
 export type Unit = "ud" | "kg" | "g" | "l" | "ml";
 export type SearchKind = "leaf" | "group";
 export type TravelMode = "walk" | "car";
@@ -136,6 +138,8 @@ export interface Product {
 }
 
 export interface ProductDetail extends Product {
+  /** The photo as its chain publishes it, for the page of the product. */
+  image_full_url?: string | null;
   /** Other products of the same canonical, cheapest per unit first. */
   alternatives: Product[];
 }
@@ -218,6 +222,8 @@ export interface CanonicalCard {
 }
 
 export interface CanonicalDetail extends CanonicalCard {
+  /** The photo as its chain publishes it, for the page of the article. */
+  image_full_url?: string | null;
   /** Its concrete products, cheapest per unit first. */
   products: Product[];
 }
@@ -674,6 +680,17 @@ export async function getHealth(signal?: AbortSignal): Promise<Health> {
   return (await response.json()) as Health;
 }
 
+const catalogCache = new RequestCache((path, signal) => request<unknown>(path, { signal }));
+
+/** Only for the catalog reads: never the profile, the health, the plans or anything personal. */
+function cachedRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return catalogCache.get<T>(path, signal);
+}
+
+export function clearCatalogCache(): void {
+  catalogCache.clear();
+}
+
 let categoriesRequest: Promise<CategoriesResponse> | null = null;
 
 /**
@@ -703,7 +720,7 @@ export function getCategories(signal?: AbortSignal): Promise<CategoriesResponse>
 
 export function searchProducts(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const path = `/api/search?q=${encodeURIComponent(query)}`;
-  return request<SearchResponse>(path, { signal }).then((body) => body.results);
+  return cachedRequest<SearchResponse>(path, signal).then((body) => body.results);
 }
 
 export function interpretText(text: string, signal?: AbortSignal): Promise<InterpretResponse> {
@@ -724,20 +741,38 @@ export function getSections(signal?: AbortSignal): Promise<SectionsResponse> {
   return request<SectionsResponse>("/api/sections", { signal });
 }
 
+function familiesPath(section: string): string {
+  return `/api/families?section=${encodeURIComponent(section)}`;
+}
+
 /** The families of a section, with their photo and how many canonicals each one groups. */
 export async function getFamilies(
   section: string,
   signal?: AbortSignal,
 ): Promise<FamilySummary[]> {
-  const path = `/api/families?section=${encodeURIComponent(section)}`;
+  const path = familiesPath(section);
   // The listing is a bare array; a wrapped one is accepted too, like the rest of the catalog.
-  const body = await request<FamilySummary[] | FamiliesResponse>(path, { signal });
+  const body = await cachedRequest<FamilySummary[] | FamiliesResponse>(path, signal);
   return Array.isArray(body) ? body : body.families;
+}
+
+/** The families already in memory, to paint them without a skeleton. */
+export function peekFamilies(section: string): FamilySummary[] | undefined {
+  const body = catalogCache.peek<FamilySummary[] | FamiliesResponse>(familiesPath(section));
+  return body === undefined || Array.isArray(body) ? body : body.families;
 }
 
 /** The sections and the filters of a family, for its navigation screen. */
 export function getFamilyNav(key: string, signal?: AbortSignal): Promise<FamilyNav> {
-  return request<FamilyNav>(`/api/families/${encodeURIComponent(key)}`, { signal });
+  return cachedRequest<FamilyNav>(familyNavPath(key), signal);
+}
+
+function familyNavPath(key: string): string {
+  return `/api/families/${encodeURIComponent(key)}`;
+}
+
+export function peekFamilyNav(key: string): FamilyNav | undefined {
+  return catalogCache.peek<FamilyNav>(familyNavPath(key));
 }
 
 /** Serializes the filters shared by the product and canonical listings. */
@@ -770,10 +805,7 @@ export function getChains(signal?: AbortSignal): Promise<ChainsResponse> {
   return request<ChainsResponse>("/api/chains", { signal });
 }
 
-export function getProducts(
-  query: ProductsQuery = {},
-  signal?: AbortSignal,
-): Promise<ProductsPage> {
+function productsPath(query: ProductsQuery): string {
   const params = new URLSearchParams();
   if (query.section) params.set("section", query.section);
   if (query.category) params.set("category", query.category);
@@ -783,17 +815,29 @@ export function getProducts(
   if (query.page !== undefined) params.set("page", String(query.page));
   if (query.size !== undefined) params.set("size", String(query.size));
   const search = params.toString();
-  return request<ProductsPage>(`/api/products${search === "" ? "" : `?${search}`}`, { signal });
+  return `/api/products${search === "" ? "" : `?${search}`}`;
+}
+
+export function getProducts(
+  query: ProductsQuery = {},
+  signal?: AbortSignal,
+): Promise<ProductsPage> {
+  return cachedRequest<ProductsPage>(productsPath(query), signal);
+}
+
+export function peekProducts(query: ProductsQuery): ProductsPage | undefined {
+  return catalogCache.peek<ProductsPage>(productsPath(query));
 }
 
 export function getProduct(id: number, signal?: AbortSignal): Promise<ProductDetail> {
-  return request<ProductDetail>(`/api/products/${id}`, { signal });
+  return cachedRequest<ProductDetail>(`/api/products/${id}`, signal);
 }
 
-export function getCanonicals(
-  query: CanonicalsQuery = {},
-  signal?: AbortSignal,
-): Promise<CanonicalsPage> {
+export function peekProduct(id: number): ProductDetail | undefined {
+  return catalogCache.peek<ProductDetail>(`/api/products/${id}`);
+}
+
+function canonicalsPath(query: CanonicalsQuery): string {
   const params = new URLSearchParams();
   if (query.section) params.set("section", query.section);
   if (query.category) params.set("category", query.category);
@@ -808,13 +852,26 @@ export function getCanonicals(
   if (query.page !== undefined) params.set("page", String(query.page));
   if (query.size !== undefined) params.set("size", String(query.size));
   const search = params.toString();
-  return request<CanonicalsPage>(`/api/canonicals${search === "" ? "" : `?${search}`}`, {
-    signal,
-  });
+  return `/api/canonicals${search === "" ? "" : `?${search}`}`;
+}
+
+export function getCanonicals(
+  query: CanonicalsQuery = {},
+  signal?: AbortSignal,
+): Promise<CanonicalsPage> {
+  return cachedRequest<CanonicalsPage>(canonicalsPath(query), signal);
+}
+
+export function peekCanonicals(query: CanonicalsQuery): CanonicalsPage | undefined {
+  return catalogCache.peek<CanonicalsPage>(canonicalsPath(query));
 }
 
 export function getCanonical(id: number, signal?: AbortSignal): Promise<CanonicalDetail> {
-  return request<CanonicalDetail>(`/api/canonicals/${id}`, { signal });
+  return cachedRequest<CanonicalDetail>(`/api/canonicals/${id}`, signal);
+}
+
+export function peekCanonical(id: number): CanonicalDetail | undefined {
+  return catalogCache.peek<CanonicalDetail>(`/api/canonicals/${id}`);
 }
 
 export function requestRecommendation(

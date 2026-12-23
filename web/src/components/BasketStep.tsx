@@ -19,7 +19,7 @@ import {
 import type { StoredOrigin } from "../storage";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
-import { MapView } from "./MapView";
+import { MapView } from "./LazyMap";
 import { ProductAlternativesModal } from "./ProductAlternativesModal";
 import { ProductImage } from "./ProductImage";
 

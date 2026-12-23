@@ -13,7 +13,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from rapidfuzz import fuzz
 from sqlalchemy import Row, bindparam, text
@@ -24,12 +24,14 @@ from smart_basket.api.lexicon_cache import (
     preprocessor_for,
     search_forms_for,
 )
-from smart_basket.api.products import _unit_price
+from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
 from smart_basket.llm.base import LLMError, LLMProvider, provider_from_settings
 from smart_basket.llm.interpret import Interpretation, interpret_unresolved
+from smart_basket.navigation.service import KeyedCache
+from smart_basket.photos import PhotoUrl
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
 from smart_basket.preprocessor.text import fold
 from smart_basket.recommender.catalog import load_categories
@@ -158,14 +160,44 @@ _MEANINGLESS_LEAVES_SQL = text(
 )
 
 
-def _category_rows(session: Session) -> list[Row]:
-    return [row for row in session.execute(_CATEGORIES_SQL) if not _is_stale(row.name, row.forms)]
+class CategoryRowsCache(KeyedCache[tuple[list[Row], frozenset[int]]]):
+    """The categories with their product counts, and the ids of the meaningless leaves.
+
+    Both statements count over the whole catalog and every key typed in the search box needs
+    them, so they are reused like the sections summary.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(SECTIONS_TTL_SECONDS)
+
+    @staticmethod
+    def _load(session: Session) -> tuple[list[Row], frozenset[int]]:
+        rows = session.execute(_CATEGORIES_SQL)
+        return (
+            [row for row in rows if not _is_stale(row.name, row.forms)],
+            frozenset(session.execute(_MEANINGLESS_LEAVES_SQL).scalars()),
+        )
+
+    def read(self, session: Session) -> tuple[list[Row], frozenset[int]]:
+        return self.cached(0, lambda: self._load(session))
+
+
+default_category_rows = CategoryRowsCache()
+#: The taxonomy already written as JSON: it is near a megabyte and the same for everyone.
+default_categories_body: KeyedCache[bytes] = KeyedCache(SECTIONS_TTL_SECONDS)
 
 
 @router.get("/categories", response_model=CategoriesResponse)
-def categories(session: SessionDep) -> CategoriesResponse:
+def categories(session: SessionDep) -> Response:
     """The taxonomy as sections, groups and leaves, with product counts."""
-    rows = _category_rows(session)
+    body = default_categories_body.cached(
+        0, lambda: _categories(session).model_dump_json().encode()
+    )
+    return Response(body, media_type="application/json")
+
+
+def _categories(session: Session) -> CategoriesResponse:
+    rows, _ = default_category_rows.read(session)
     by_id = {row.id: row for row in rows}
     children: dict[int, list[Row]] = defaultdict(list)
     for row in rows:
@@ -248,13 +280,11 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     A category that never held a canonical stays, so a catalog not yet ingested is
     still searchable, and so does a vague node («Pollo»): what it offers is its options."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
-    rows = _category_rows(session)
+    rows, meaningless = default_category_rows.read(session)
     by_id = {row.id: row for row in rows}
     with_children = {row.parent_id for row in rows}
     folded = search_forms_for(session)
-    hidden = hidden_categories_for(session) | set(
-        session.execute(_MEANINGLESS_LEAVES_SQL).scalars()
-    )
+    hidden = hidden_categories_for(session) | meaningless
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
         if row.id in hidden or (row.held and not row.listed and not row.is_vague):
@@ -297,7 +327,7 @@ class OptionOut(BaseModel):
 
     category_key: str
     name: str
-    image_url: str | None
+    image_url: PhotoUrl
     from_unit_price: str
     base_unit: str | None
     #: Only concrete products are bought here (shades): choosing it needs a product.
@@ -319,7 +349,7 @@ class InterpretedItem(BaseModel):
     #: The category's products are never interchangeable (shades): the shopper picks a product.
     exact_only: bool
     #: Photo of the cheapest product per unit of its category and descendants, if any.
-    image_url: str | None
+    image_url: PhotoUrl
     #: The line names a general product ("yogur"): any canonical below its category is accepted;
     #: `options` stay as refinements.
     generic: bool = False

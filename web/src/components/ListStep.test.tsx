@@ -5,7 +5,7 @@ import { DEFAULT_ROUTE_OPTIONS } from "../storage";
 import { anyChoiceLabel, ListStep, optionPatch, wholeQuantity, type ListStepProps } from "./ListStep";
 
 // Leaflet needs a browser; the list screen only embeds the origin bar.
-vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
+vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 // ProductImage is restyled in another delivery; keep its markup out of the design checks here.
 vi.mock("./ProductImage", () => ({ ProductImage: () => <span data-image="" /> }));
 

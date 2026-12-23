@@ -14,7 +14,7 @@ import {
 } from "./BasketStep";
 
 // Leaflet needs a browser; the step only embeds the map.
-vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
+vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 
 const ORIGIN: StoredOrigin = { lat: 42.5987, lon: -5.5671, label: "Av. de Ordoño II 10, León" };
 

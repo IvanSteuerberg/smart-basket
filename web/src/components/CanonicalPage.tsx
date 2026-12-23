@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   describeError,
   getCanonical,
+  peekCanonical,
   type CanonicalDetail,
   type Product,
 } from "../api";
@@ -49,11 +50,13 @@ export function CanonicalPage({
   const [error, setError] = useState<string | null>(null);
   const [visible, setVisible] = useState(PRODUCTS_PAGE_SIZE);
 
-  useEffect(() => {
+  // A layout effect, so what is already in memory is painted at once.
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const stored = peekCanonical(id) ?? null;
+    setLoading(stored === null);
     setError(null);
-    setCanonical(null);
+    setCanonical(stored);
     setVisible(PRODUCTS_PAGE_SIZE);
     getCanonical(id, controller.signal)
       .then((result) => {
@@ -87,7 +90,7 @@ export function CanonicalPage({
       {canonical && (
         <>
           <div className="mt-4 grid min-w-0 gap-6 md:grid-cols-2">
-            <ProductImage src={canonical.image_url} alt={canonical.name} className="rounded-3xl" />
+            <ProductImage src={canonical.image_url} full={canonical.image_full_url} alt={canonical.name} className="rounded-3xl" />
 
             <div className="min-w-0 text-[var(--ink-primary)]">
               <h1 className="text-[1.375rem] font-extrabold">{canonical.name}</h1>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ApiError,
   describeError,
@@ -6,11 +6,16 @@ import {
   getCategories,
   getFamilies,
   getProducts,
+  peekCanonicals,
+  peekFamilies,
+  peekProducts,
   type ActiveChain,
   type CanonicalCard as CanonicalCardData,
+  type CanonicalsPage,
   type CatalogSection,
   type FamilySummary,
   type Product,
+  type ProductsPage,
   type SectionCategory,
   type TravelMode,
 } from "../api";
@@ -33,7 +38,7 @@ import {
   CATALOG_SEE_ALL,
   FAMILY_COUNT,
 } from "../texts";
-import { CanonicalCard } from "./CanonicalCard";
+import { CanonicalCard, PRIORITY_CARDS } from "./CanonicalCard";
 import { FamilyPage } from "./FamilyPage";
 import { FamilyTiles } from "./FamilyTiles";
 import {
@@ -51,7 +56,14 @@ import {
   ProductCard,
 } from "./ProductCard";
 
-import { PAGE_SIZE, filterQuery } from "../catalogQuery";
+import {
+  PAGE_SIZE,
+  filterQuery,
+  listingQuery,
+  rememberPages,
+  restoreListing,
+} from "../catalogQuery";
+import { useNearViewport } from "../prefetch";
 
 export { PAGE_SIZE, filterQuery };
 
@@ -153,6 +165,8 @@ function CatalogListings({
   const showFamilies = section !== null && trimmedQuery === "";
 
   useEffect(() => {
+    // The tree is heavy and only names the sub-categories, so the listing goes first.
+    if (loading && filters.sub === null) return;
     const controller = new AbortController();
     getCategories(controller.signal)
       .then((result) => setCategories(result.sections))
@@ -160,9 +174,10 @@ function CatalogListings({
         // The sub-category list is optional: the rest of the filters still work.
       });
     return () => controller.abort();
-  }, []);
+  }, [loading, filters.sub]);
 
-  useEffect(() => {
+  // Layout effects, so that what is already in memory is painted at once, without a skeleton.
+  useLayoutEffect(() => {
     if (section === null) {
       setFamilies([]);
       setFamiliesError(null);
@@ -170,8 +185,9 @@ function CatalogListings({
       return;
     }
     const controller = new AbortController();
-    setFamilies([]);
-    setFamiliesLoading(true);
+    const storedFamilies = peekFamilies(section);
+    setFamilies(storedFamilies ?? []);
+    setFamiliesLoading(storedFamilies === undefined);
     setFamiliesError(null);
     getFamilies(section, controller.signal)
       .then((result) => {
@@ -187,28 +203,41 @@ function CatalogListings({
     return () => controller.abort();
   }, [section]);
 
-  useEffect(() => {
+  const firstPage = listingQuery(section, query, filters, origin, mode);
+  const listingRef = useRef(requestKey);
+
+  function requestPage(page: number, signal?: AbortSignal): Promise<CanonicalsPage | ProductsPage> {
+    const pageQuery = { ...firstPage, page };
+    return byProduct ? getCanonicals(pageQuery, signal) : getProducts(pageQuery, signal);
+  }
+
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    const common = {
-      section: effectiveSection,
-      q: trimmedQuery,
-      sort: filters.sort,
-      size: PAGE_SIZE,
-      ...apiFilters,
-    };
-    setLoading(true);
+    listingRef.current = requestKey;
     setError(null);
     setSectionMissing(false);
-    const request = byProduct
-      ? getCanonicals({ ...common, page: 1 }, controller.signal)
-      : getProducts({ ...common, page: 1 }, controller.signal);
-    request
+    setLoadingMore(false);
+    function show(result: CanonicalsPage | ProductsPage) {
+      setProducts(byProduct ? [] : (result.items as Product[]));
+      setCanonicals(byProduct ? (result.items as CanonicalCardData[]) : []);
+      setTotal(result.total);
+      setPage(result.page);
+    }
+    const stored = restoreListing<CanonicalsPage | ProductsPage>(requestKey, (page) => {
+      const pageQuery = { ...firstPage, page };
+      return byProduct ? peekCanonicals(pageQuery) : peekProducts(pageQuery);
+    });
+    if (stored !== undefined) {
+      show(stored);
+      setLoading(false);
+      // Renews an old answer for the next visit; a recent one makes no request.
+      requestPage(1).catch(() => undefined);
+      return;
+    }
+    setLoading(true);
+    requestPage(1, controller.signal)
       .then((result) => {
-        if (controller.signal.aborted) return;
-        setProducts(byProduct ? [] : (result.items as Product[]));
-        setCanonicals(byProduct ? (result.items as CanonicalCardData[]) : []);
-        setTotal(result.total);
-        setPage(result.page);
+        if (!controller.signal.aborted) show(result);
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -233,32 +262,28 @@ function CatalogListings({
   async function loadMore() {
     setLoadingMore(true);
     setError(null);
-    const common = {
-      section: effectiveSection,
-      q: trimmedQuery,
-      sort: filters.sort,
-      size: PAGE_SIZE,
-      page: page + 1,
-      ...apiFilters,
-    };
     try {
+      const result = await requestPage(page + 1);
+      // A filter changed meanwhile: these cards belong to the previous listing.
+      if (listingRef.current !== requestKey) return;
+      rememberPages(requestKey, result.page);
       if (byProduct) {
-        const result = await getCanonicals(common);
-        setCanonicals((current) => [...current, ...result.items]);
-        setTotal(result.total);
-        setPage(result.page);
+        setCanonicals((current) => [...current, ...(result.items as CanonicalCardData[])]);
       } else {
-        const result = await getProducts(common);
-        setProducts((current) => [...current, ...result.items]);
-        setTotal(result.total);
-        setPage(result.page);
+        setProducts((current) => [...current, ...(result.items as Product[])]);
       }
+      setTotal(result.total);
+      setPage(result.page);
     } catch (cause) {
-      setError(describeError(cause));
+      if (listingRef.current === requestKey) setError(describeError(cause));
     } finally {
-      setLoadingMore(false);
+      if (listingRef.current === requestKey) setLoadingMore(false);
     }
   }
+
+  const footRef = useNearViewport(() => {
+    if (!loading) requestPage(page + 1).catch(() => undefined);
+  });
 
   // Every filter change rewrites the URL (page back to 1), so F5 and «Volver» keep the view.
   const updateFilters = useCallback(
@@ -469,12 +494,16 @@ function CatalogListings({
             </p>
           )}
 
-          <div className="mt-4 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div
+            aria-busy={loading && itemCount > 0}
+            className={`mt-4 grid min-w-0 grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 xl:grid-cols-4 ${loading && itemCount > 0 ? "opacity-60" : ""}`}
+          >
             {byProduct
-              ? canonicals.map((card) => (
+              ? canonicals.map((card, index) => (
                   <CanonicalCard
                     key={card.id}
                     card={card}
+                    priority={index < PRIORITY_CARDS && !showFamilies}
                     onAdd={onAddCanonical}
                     quantityInList={lineQuantity(findCanonicalLine(lines, card))}
                     onQuantityChange={(target, quantity) => {
@@ -483,10 +512,11 @@ function CatalogListings({
                     }}
                   />
                 ))
-              : products.map((product) => (
+              : products.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    priority={index < PRIORITY_CARDS && !showFamilies}
                     onAdd={onAdd}
                     quantityInList={lineQuantity(findProductLine(lines, product.id))}
                     onQuantityChange={(target, quantity) => {
@@ -498,7 +528,7 @@ function CatalogListings({
           </div>
 
           {itemCount > 0 && itemCount < total && (
-            <div className="mt-6 flex justify-center">
+            <div ref={footRef} className="mt-6 flex justify-center">
               <button
                 type="button"
                 onClick={loadMore}

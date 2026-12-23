@@ -6,7 +6,7 @@ import {
   type StoredRouteOptions,
 } from "../storage";
 import { maxStoresLabel } from "../texts";
-import { MapView } from "./MapView";
+import { MapView } from "./LazyMap";
 import { SearchBox } from "./SearchBox";
 
 export type RouteOptions = StoredRouteOptions;
