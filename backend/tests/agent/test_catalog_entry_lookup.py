@@ -764,6 +764,32 @@ def test_an_unfinished_canonical_that_could_be_the_item_is_judged(session: Sessi
     assert f"judged against: {incomplete}" in reason
 
 
+def test_a_canonical_of_the_same_name_is_judged_when_the_values_say_nothing_new(
+    session: Session,
+) -> None:
+    # «Pizza especial de ajo» read with garlic as an aroma is no other article than the one whose
+    # products nobody read that aroma on.
+    ids = _seed(session)
+    twin = _new_canonical(session, ids["pizza_especial"], "Pizza especial de ajo")
+    held = ids["product"]("holder", "Pizza especial de ajo antigua", twin)
+    _set_value(session, held, "sabor", "natural")
+    _set_value(session, held, "aroma", None, status="not_applicable")
+    product = ids["product"]("item", "Pizza especial de ajo CADENA 400 g")
+    client = FakeClient(
+        haiku=[
+            leaf(ids["pizza_especial"], "Pizza especial de ajo"),
+            values(sabor=("natural", ""), aroma=("ajo", "ajo")),
+            joins(twin),
+            {"mismo": "si", "motivo": "r"},
+        ]
+    )
+    agent = _agent(client, load_index(session), schema_from_db(session))
+    placement = _placement(agent, _item(product, "Pizza especial de ajo CADENA 400 g"))
+
+    assert agent.place(session, placement) == twin
+    assert agent.summary.created == 0
+
+
 def test_the_comparisons_asked_ahead_are_not_asked_again(session: Session) -> None:
     ids = _seed(session)
     incomplete = _new_canonical(session, ids["pizza_especial"], "Pizza especial")

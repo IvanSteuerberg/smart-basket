@@ -595,7 +595,7 @@ export function FamilyView({
   const empty = !loading && error === null && cards.length === 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:pb-6">
+    <main className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:pb-6">
       <nav aria-label={FAMILY_BREADCRUMB_LABEL} className="mb-2">
         <ol className="flex flex-wrap items-center gap-1 text-[0.8125rem] text-[var(--ink-secondary)]">
           <li>
@@ -823,7 +823,7 @@ export function FamilyView({
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 

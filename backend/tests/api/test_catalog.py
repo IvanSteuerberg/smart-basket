@@ -216,6 +216,23 @@ def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session
     assert keys()[0] == "pan_molde"
 
 
+def test_search_leaves_out_a_leaf_that_joined_a_type_and_means_nothing(client, session):
+    # «Pan de molde» went to the type of the loaves and nothing it held is on sale (0036).
+    session.execute(
+        text(
+            "with k as (insert into category_consolidation (family_category_id, source, mapping) "
+            "  select parent_id, 'test', '{}' from category where key = 'pan_molde' returning id) "
+            "insert into category_consolidation_leaf "
+            "  (consolidation_id, old_category_id, new_category_id, implied_values) "
+            "select k.id, o.id, n.id, '{}' from k, category o, category n "
+            "where o.key = 'pan_molde' and n.key = 'molde'"
+        )
+    )
+    session.flush()
+    results = client.get("/api/search", params={"q": "pan de molde"}).json()["results"]
+    assert "pan_molde" not in [result["key"] for result in results]
+
+
 def test_search_keeps_a_vague_node_that_lists_nothing_itself(client, session):
     # «Yogures» held a canonical once; what it offers is its options, not products of its own.
     session.execute(

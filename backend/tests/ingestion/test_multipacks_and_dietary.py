@@ -533,6 +533,7 @@ def test_store_fills_dietary_tags_and_sanitizes_unit_prices_on_crawls(db, tmp_pa
         ("https://cdn.example.com/default_product.jpg", None),
         ("https://cdn.example.com/sin-imagen.jpg", None),
         ("https://cdn.example.com/not-found.jpg", None),
+        ("https://cdn.example.com/images/general/default.png", None),
         ("https://cdn.example.com/with space.jpg", None),
         ("https://", None),
     ],

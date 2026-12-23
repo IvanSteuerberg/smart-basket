@@ -79,7 +79,8 @@ _ECO_FALSE_POSITIVE = re.compile(r"\bahorro eco\b")
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
 _PLACEHOLDER_IMAGE = re.compile(
-    r"no[-_]?image|placeholder|default[-_]?product|sin[-_]?imagen|not[-_]?found", re.IGNORECASE
+    r"no[-_]?image|placeholder|default[-_]?product|/default\.png|sin[-_]?imagen|not[-_]?found",
+    re.IGNORECASE,
 )
 
 

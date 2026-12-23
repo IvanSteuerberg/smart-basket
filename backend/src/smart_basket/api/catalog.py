@@ -145,6 +145,19 @@ def _checked_query(q: str, minimum: int, error: str) -> str:
     return query
 
 
+#: Leaves that went to an article type (decision 0036) and mean nothing on sale today: neither
+#: what they held or were linked to, nor a value their name implies.
+_MEANINGLESS_LEAVES_SQL = text(
+    "select l.old_category_id from category_consolidation_leaf l"
+    " join category_consolidation k on k.id = l.consolidation_id and k.undone_at is null"
+    " where l.old_category_id <> l.new_category_id and l.implied_values = '{}'"
+    "   and not exists ("
+    "     select 1 from leaf_meaning m"
+    "     join chain_product p on p.canonical_id = m.canonical_id and p.is_active"
+    "     where m.category_id = l.old_category_id)"
+)
+
+
 def _category_rows(session: Session) -> list[Row]:
     return [row for row in session.execute(_CATEGORIES_SQL) if not _is_stale(row.name, row.forms)]
 
@@ -231,14 +244,17 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
     leaves before groups and by name. A category a regroup or a merge emptied, or one never
     filled, is left out: nothing would be found under it (`hidden_category_ids`). So is one that
     held canonicals and lists nothing on sale today, its own or linked: it comes back with its
-    products. A category that never held a canonical stays, so a catalog not yet ingested is
+    products. The same goes for a leaf that joined an article type and means nothing on sale.
+    A category that never held a canonical stays, so a catalog not yet ingested is
     still searchable, and so does a vague node («Pollo»): what it offers is its options."""
     query = fold(_checked_query(q, SEARCH_MIN_LENGTH, SEARCH_SHORT_ERROR))
     rows = _category_rows(session)
     by_id = {row.id: row for row in rows}
     with_children = {row.parent_id for row in rows}
     folded = search_forms_for(session)
-    hidden = hidden_categories_for(session)
+    hidden = hidden_categories_for(session) | set(
+        session.execute(_MEANINGLESS_LEAVES_SQL).scalars()
+    )
     scored: list[tuple[int, float, Row]] = []
     for row in rows:
         if row.id in hidden or (row.held and not row.listed and not row.is_vague):

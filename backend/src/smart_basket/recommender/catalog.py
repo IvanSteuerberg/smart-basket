@@ -271,7 +271,49 @@ def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]
         ).bindparams(bindparam("keys", expanding=True)),
         {"keys": sorted(keys)},
     ).mappings()
-    return {row["key"]: _category(row) for row in rows}
+    found = [dict(row) for row in rows]
+    remnants = _remnants(session, found)
+    for row in found:
+        if row["id"] in remnants:
+            row["kept_own"] = ()
+    return {row["key"]: _category(row) for row in found}
+
+
+#: A leaf that held less than one in this many products of the type that took its name was the
+#: drawer of what fitted nowhere else.
+_REMNANT_SHARE = 10
+
+
+def _remnants(session: Session, rows: Sequence[Mapping[str, Any]]) -> set[int]:
+    """The kept leaves whose own canonicals are a remnant of the type they now name.
+
+    «Café» held 6 odd products next to the leaves of ground coffee, beans and capsules, and now
+    names the type with the 1,641: a line on it means the type, as on one that held nothing.
+    """
+    kept = [(row["id"], canonical) for row in rows for canonical in row["kept_own"] or ()]
+    if not kept:
+        return set()
+    return set(
+        session.execute(
+            text(
+                "with kept as ("
+                "  select * from unnest(cast(:types as bigint[]), cast(:canonicals as bigint[])) "
+                "  as k(category_id, canonical_id)), "
+                "own as (select kept.category_id, count(p.id) as products from kept "
+                "  left join chain_product p on p.canonical_id = kept.canonical_id "
+                "   and p.is_active group by 1) "
+                "select own.category_id from own where own.products * :share < ("
+                "  select count(*) from canonical_product k "
+                "  join chain_product p on p.canonical_id = k.id and p.is_active "
+                "  where k.category_id = own.category_id)"
+            ),
+            {
+                "types": [pair[0] for pair in kept],
+                "canonicals": [pair[1] for pair in kept],
+                "share": _REMNANT_SHARE,
+            },
+        ).scalars()
+    )
 
 
 def _category(row: Mapping[str, Any]) -> CategoryInfo:

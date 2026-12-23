@@ -12,6 +12,7 @@ from smart_basket.optimizer import Unit
 from smart_basket.recommender.catalog import (
     Item,
     UnknownProduct,
+    _remnants,
     build_catalog,
     load_categories,
     with_live_canonicals,
@@ -138,6 +139,34 @@ def test_a_saved_card_follows_the_merges_of_its_canonical(world):
     with Session(bind=world.connection) as session:
         live = with_live_canonicals(session, items)
     assert [item.canonical_id for item in live] == [kept, None, kept, None]
+
+
+def test_a_kept_leaf_that_held_a_remnant_means_the_type_it_names(world):
+    # «Café» held a handful of odd products and names the type of every coffee. A fair part of a
+    # small shelf is what the leaf means; one product next to twenty more is its drawer.
+    category = world.ids["leche"]
+    connection = world.connection
+    odd = canonical_of(world, "Leche sin lactosa Dia")
+    row = {"id": category, "kept_own": [odd]}
+
+    def share(more: int) -> set[int]:
+        for number in range(more):
+            connection.execute(
+                text(
+                    "insert into chain_product (chain_id, chain_sku, name, chain_category_id, "
+                    "canonical_id, match_method) select chain_id, :sku, name, chain_category_id, "
+                    "canonical_id, match_method from chain_product where canonical_id = :id limit 1"
+                ),
+                {
+                    "sku": f"remnant-{more}-{number}",
+                    "id": canonical_of(world, "Leche entera Pascual"),
+                },
+            )
+        with Session(bind=connection) as session:
+            return _remnants(session, [row, {"id": category, "kept_own": []}])
+
+    assert share(0) == set()
+    assert share(20) == {category}
 
 
 def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):

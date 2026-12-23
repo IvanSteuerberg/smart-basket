@@ -1570,14 +1570,42 @@ class EntryAgent:
             return None if self._named_in(item, matches[0].canonical_id) else matches
         # A no-match is only a new article when no canonical could be the item: neither one
         # whose values are unfinished, nor one the item's name spells out whose values say
-        # more than it does («Queso maasdam», read as cow's milk from another product).
+        # more than it does («Queso maasdam», read as cow's milk from another product), nor one
+        # called the same whose other values say nothing new («Mango», read once as a flavour).
         could_be = [
             signature
             for signature in signed
             if (not signature.complete and _compatible(signature, lookup.values))
             or (_says_more(signature, lookup) and self._named_in(item, signature.canonical_id))
+            or self._called(signature, lookup)
         ]
         return could_be or None
+
+    def _called(self, signature: Signature, lookup: Lookup) -> bool:
+        """Whether a canonical has the item's very name and no value really sets them apart.
+
+        A difference counts when one side says something its name does not: «barbacoa» does on
+        a «Pizza de jamón», «naranja» does not on a «Refresco de naranja».
+        """
+        card = self.index.cards.get(signature.canonical_id)
+        if card is None:
+            return False
+        own = stems(re.sub(r"\s*\(.*\)$", "", card.name))
+        if own != stems(lookup.name):
+            return False
+
+        def silent(key: str, value_key: str | None) -> bool:
+            if value_key is None or value_key in SILENT_VALUES:
+                return True
+            characteristic = lookup.family.characteristic(key)
+            value = None if characteristic is None else characteristic.value(value_key)
+            return value is None or value.ordinary or stems(value.name) <= own
+
+        return all(
+            silent(key, value) and silent(key, signature.values[key])
+            for key, value in lookup.values.items()
+            if key in signature.values and signature.values[key] != value
+        )
 
     def judge_ahead(self, session: Session, placements: Sequence[Placement | None]) -> None:
         """Ask side by side what `place` would otherwise ask one item at a time.
