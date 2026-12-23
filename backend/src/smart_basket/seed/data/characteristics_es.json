@@ -64659,27 +64659,13 @@
        "ordinary": false
       },
       {
-       "key": "para_postres",
-       "name": "Para postres",
-       "forms": [
-        "para postres"
-       ],
-       "ordinary": false
-      },
-      {
-       "key": "para_reposteria",
-       "name": "Para repostería",
-       "forms": [
-        "para reposteria",
-        "para repostería"
-       ],
-       "ordinary": false
-      },
-      {
        "key": "para_fundir",
        "name": "Para fundir",
        "forms": [
-        "para fundir"
+        "para fundir",
+        "para postres",
+        "para reposteria",
+        "para repostería"
        ],
        "ordinary": false
       },

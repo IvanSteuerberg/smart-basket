@@ -261,7 +261,7 @@
       },
       {
        "key": "nectarina",
-       "name": "Nectarina",
+       "name": "Melocotón y nectarina",
        "base_unit": "kg",
        "forms": [
         "nectarina"
@@ -527,7 +527,7 @@
       {
        "key": "hierbas_frescas",
        "name": "Hierbas aromáticas frescas",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "perejil",
         "cilantro",
@@ -1550,7 +1550,7 @@
       {
        "key": "cachopo_carne_fresca",
        "name": "Cachopo",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -1568,7 +1568,7 @@
       {
        "key": "filete_ruso",
        "name": "Filete ruso",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -1838,7 +1838,7 @@
       {
        "key": "cabra_pescado_fresco",
        "name": "Cabra (pescado fresco)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -1922,7 +1922,7 @@
       {
        "key": "rosada_pescado_fresco",
        "name": "Rosada",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2345,7 +2345,7 @@
       {
        "key": "almeja_pescado_congelado",
        "name": "Almeja",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2369,7 +2369,7 @@
       {
        "key": "buey_de_mar_pescado_congelado",
        "name": "Buey de mar (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2381,13 +2381,13 @@
       {
        "key": "carabinero_pescado_congelado",
        "name": "Carabinero (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
        "key": "cigala_pescado_congelado",
        "name": "Cigala (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2459,13 +2459,13 @@
       {
        "key": "mejillon_pescado_congelado",
        "name": "Mejillon (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
        "key": "merluza_pescado_congelado",
        "name": "Merluza",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2477,7 +2477,7 @@
       {
        "key": "necora_pescado_congelado",
        "name": "Necora (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2513,7 +2513,7 @@
       {
        "key": "preparado_de_paella",
        "name": "Preparado de paella",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -2549,7 +2549,7 @@
       {
        "key": "salpicon_de_marisco_pescado_congelado",
        "name": "Salpicon de marisco (pescado congelado)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -3798,7 +3798,7 @@
       {
        "key": "bebida_lactea_yogures",
        "name": "Bebida láctea",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": []
       },
       {
@@ -3810,7 +3810,7 @@
       {
        "key": "petit_suisse",
        "name": "Petit suisse",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -3972,7 +3972,7 @@
       {
        "key": "snack_postres",
        "name": "Snack (postres lácteos)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       }
      ]
@@ -3993,7 +3993,7 @@
       {
        "key": "barra_pan",
        "name": "Barra de pan",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "barra de pan",
         "barra",
@@ -4003,7 +4003,7 @@
       {
        "key": "pan_chapata",
        "name": "Pan chapata",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "barra chapata",
         "pan chapata"
@@ -4021,7 +4021,7 @@
       {
        "key": "pan_bocadillo",
        "name": "Pan de bocadillo y panecillos",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "pan de bocadillo",
         "panecillos",
@@ -4487,7 +4487,7 @@
       {
        "key": "bollo",
        "name": "Bollo",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4517,7 +4517,7 @@
       {
        "key": "chapela",
        "name": "Chapela",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4583,7 +4583,7 @@
       {
        "key": "lazo",
        "name": "Lazo",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4655,7 +4655,7 @@
       {
        "key": "palmera",
        "name": "Palmera",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4673,7 +4673,7 @@
       {
        "key": "pastelito",
        "name": "Pastelito",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4721,7 +4721,7 @@
       {
        "key": "tartaleta_bolleria",
        "name": "Tartaleta (bollería y pastelería)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4775,7 +4775,7 @@
       {
        "key": "bocadito",
        "name": "Bocadito",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4793,7 +4793,7 @@
       {
        "key": "bulgaro",
        "name": "Búlgaro",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4811,13 +4811,13 @@
       {
        "key": "concha",
        "name": "Concha",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
        "key": "cortadillo",
        "name": "Cortadillo",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4829,7 +4829,7 @@
       {
        "key": "delicia",
        "name": "Delicia",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4847,7 +4847,7 @@
       {
        "key": "flaminguito",
        "name": "Flaminguito",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4865,7 +4865,7 @@
       {
        "key": "lengua",
        "name": "Lengua",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -4931,7 +4931,7 @@
       {
        "key": "teja",
        "name": "Teja",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -5494,7 +5494,7 @@
       {
        "key": "cebolla_aceite_condimentos",
        "name": "Cebolla (aceite, vinagre y condimentos)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -5512,7 +5512,7 @@
       {
        "key": "cilantro",
        "name": "Cilantro",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -5718,7 +5718,7 @@
       {
        "key": "salsa_pasta",
        "name": "Salsas para pasta",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": [
         "salsa boloñesa",
         "salsa carbonara",
@@ -5784,7 +5784,7 @@
       {
        "key": "salsa_amatriciana",
        "name": "Salsa amatriciana",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -5868,13 +5868,13 @@
       {
        "key": "salsa_para_patatas_fritas",
        "name": "Salsa para patatas fritas",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": []
       },
       {
        "key": "salsa_para_tacos",
        "name": "Salsa para tacos",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -6080,7 +6080,7 @@
       {
        "key": "macedonia_de_legumbres",
        "name": "Macedonia de legumbres",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -6666,7 +6666,7 @@
       {
        "key": "delicias_del_mar",
        "name": "Delicias del mar",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -6914,7 +6914,7 @@
       {
        "key": "brotes_de_ajo_en_conserva",
        "name": "Brotes de ajo en conserva",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "brotes de ajo en conserva"
        ]
@@ -6922,7 +6922,7 @@
       {
        "key": "brocoli_en_conserva",
        "name": "Brócoli en conserva",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "brócoli en conserva"
        ]
@@ -6930,7 +6930,7 @@
       {
        "key": "col_en_conserva",
        "name": "Col en conserva",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "col en conserva"
        ]
@@ -6938,7 +6938,7 @@
       {
        "key": "coliflor_en_conserva",
        "name": "Coliflor en conserva",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "coliflor en conserva"
        ]
@@ -6946,7 +6946,7 @@
       {
        "key": "fresas_en_almibar",
        "name": "Fresas en almíbar",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "fresas en almíbar"
        ]
@@ -7061,7 +7061,7 @@
       {
        "key": "consome",
        "name": "Consomé",
-       "base_unit": "kg",
+       "base_unit": "l",
        "forms": []
       },
       {
@@ -7115,7 +7115,7 @@
       {
        "key": "vichyssoise",
        "name": "Vichyssoise",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": []
       }
      ]
@@ -7479,7 +7479,7 @@
       {
        "key": "guindillas",
        "name": "Guindillas",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -7491,7 +7491,7 @@
       {
        "key": "jalapenos",
        "name": "Jalapeños",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -7503,7 +7503,7 @@
       {
        "key": "orejones_de_albaricoque",
        "name": "Orejones de albaricoque",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -7521,7 +7521,7 @@
       {
        "key": "pina_deshidratada",
        "name": "Piña deshidratada",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -7533,13 +7533,13 @@
       {
        "key": "coctel_de_encurtidos_aperitivos",
        "name": "Coctel de encurtidos",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
        "key": "jengibre_aperitivos",
        "name": "Jengibre",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -9632,7 +9632,7 @@
       {
        "key": "arandano_congelados",
        "name": "Arándano",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -9704,7 +9704,7 @@
       {
        "key": "cereza_congelados",
        "name": "Cereza (congelados)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -9806,7 +9806,7 @@
       {
        "key": "frutos_rojos_congelados",
        "name": "Frutos rojos",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -9902,7 +9902,7 @@
       {
        "key": "mango_congelados",
        "name": "Mango",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -9938,7 +9938,7 @@
       {
        "key": "mora_congelados",
        "name": "Mora",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -10022,7 +10022,7 @@
       {
        "key": "perejil_congelados",
        "name": "Perejil (congelados)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -10040,7 +10040,7 @@
       {
        "key": "pina_congelados",
        "name": "Piña (congelados)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -10166,7 +10166,7 @@
       {
        "key": "zanahoria_congelados",
        "name": "Zanahoria (congelados)",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -10372,7 +10372,7 @@
       {
        "key": "tortilla",
        "name": "Tortilla de patata",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "tortilla",
         "tortilla de patata",
@@ -10524,7 +10524,7 @@
       {
        "key": "seitan",
        "name": "Seitán",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": [
         "seitan",
         "seitán"
@@ -10645,13 +10645,13 @@
       {
        "key": "chili_con_carne",
        "name": "Chili con carne",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
        "key": "cochinita_pibil",
        "name": "Cochinita pibil",
-       "base_unit": "ud",
+       "base_unit": "kg",
        "forms": []
       },
       {
@@ -11090,7 +11090,7 @@
       {
        "key": "spray_peinado",
        "name": "Spray y agua de peinado",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": [
         "agua de peinado",
         "spray de peinado"
@@ -11126,7 +11126,7 @@
       {
        "key": "desenredante_capilar",
        "name": "Desenredante capilar",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": []
       }
      ]
@@ -11305,7 +11305,7 @@
       {
        "key": "exfoliante_corporal",
        "name": "Exfoliante corporal",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": [
         "exfoliante corporal"
        ]
@@ -11784,7 +11784,7 @@
       {
        "key": "crema_depilatoria",
        "name": "Crema depilatoria",
-       "base_unit": "ud",
+       "base_unit": "l",
        "forms": [
         "crema depilatoria"
        ]
