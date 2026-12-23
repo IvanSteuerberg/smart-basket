@@ -48,28 +48,38 @@ PIPELINE_MINUTE = 7
 PIPELINE_DONE = "daily_pipeline.done"
 
 
+def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool:
+    """One chain's catalog for one zone; whether it was read, at least in part."""
+    adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
+    try:
+        summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
+        log_ingest_summary(summary)
+        return summary.status != "failed"
+    except Exception:
+        log.exception(
+            "catalog ingestion failed for zone %s of chain %s; other chains keep running",
+            zone_code,
+            chain_code,
+        )
+        return False
+    finally:
+        adapter.close()
+
+
 def ingest_catalogs() -> None:
     """Collect every registered chain's catalog for its configured zones (decision 0006).
 
-    A failing zone is logged and skipped so the other zones and chains keep running (NFR-09).
+    A failing zone is logged and skipped so the other zones and chains keep running (NFR-09), and
+    asked once more when all of them are done: a site that did not answer for a minute would
+    otherwise lose its prices of the day.
     """
     settings = get_settings()
-    ingested = False
-    for chain_code, entry in ADAPTERS.items():
-        for zone_code in entry.zones(settings):
-            adapter = entry.adapter(delay=settings.ingest_delay_seconds)
-            try:
-                summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
-                log_ingest_summary(summary)
-                ingested = ingested or summary.status == "succeeded"
-            except Exception:
-                log.exception(
-                    "catalog ingestion failed for zone %s of chain %s; other chains keep running",
-                    zone_code,
-                    chain_code,
-                )
-            finally:
-                adapter.close()
+    zones = [(code, zone) for code, entry in ADAPTERS.items() for zone in entry.zones(settings)]
+    failed = [target for target in zones if not _ingest_zone(settings, *target)]
+    ingested = len(failed) < len(zones)
+    for target in failed:
+        log.info("asking chain %s, zone %s, once more", *target)
+        ingested = _ingest_zone(settings, *target) or ingested
     if ingested:
         _follow_merges_step()
     if ingested and not settings.match_after_ingest:

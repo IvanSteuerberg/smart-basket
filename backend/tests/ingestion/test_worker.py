@@ -94,7 +94,8 @@ def test_ingest_catalogs_swallows_a_failing_zone(monkeypatch):
 
     jobs.ingest_catalogs()
 
-    assert calls == ["W1", "W2"]
+    # The failing one is asked once more when the rest are done, and only once.
+    assert calls == ["W1", "W2", "W1"]
 
 
 def test_every_registered_chain_ingests_its_configured_zones(monkeypatch):
@@ -112,7 +113,7 @@ def test_a_failing_chain_does_not_stop_the_next(monkeypatch):
 
     jobs.ingest_catalogs()
 
-    assert calls == ["W1", "W2", "24001"]
+    assert calls == ["W1", "W2", "24001", "W1", "W2"]
 
 
 def test_the_classifier_runs_once_after_every_chain_and_zone(monkeypatch):
