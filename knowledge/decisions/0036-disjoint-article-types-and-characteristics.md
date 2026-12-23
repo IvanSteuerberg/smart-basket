@@ -112,6 +112,8 @@ Built and checked on `smart_basket_i24dev`. With the author's approval the catal
 
 Characteristic coverage of the active products stays ≥ 99 % after every family: every distinction an old leaf made exists as a characteristic with values.
 
+A vague leaf that held no products («Leche sin especificar») means, for a general line, the whole type it went to and not the types of its other options.
+
 # Consequences
 
 * A canonical's identity is its type plus its separating values everywhere: matching, merging, the entry agent, the recommender and navigation use one key.
