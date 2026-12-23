@@ -256,15 +256,34 @@ def test_a_canonical_of_a_flavour_is_not_ordinary(db: World) -> None:
     assert verdicts(db) == {canonical: False}
 
 
-def test_a_product_with_an_unknown_value_leaves_it_unknown(db: World) -> None:
-    with_unknown = add_canonical(db, "yogur", "Yogur con duda")
-    natural(db, with_unknown, "p3")
-    state(db, add_product(db, "p4", with_unknown), "sabor", status="unknown")
+def test_a_name_that_says_nothing_of_a_value_is_what_a_bare_line_asks_for(db: World) -> None:
+    # A soap whose name gives no scent is the ordinary soap; read, it is not the same as unread.
+    silent = add_canonical(db, "yogur", "Yogur sin decir")
+    natural(db, silent, "p3")
+    state(db, add_product(db, "p4", silent), "sabor", status="unknown")
 
     report = refresh_canonical_ordinary(db.session)
 
-    assert report == OrdinaryReport(unknown=1)
-    assert verdicts(db) == {with_unknown: None}
+    assert report == OrdinaryReport(ordinary=1)
+    assert verdicts(db) == {silent: True}
+
+
+def test_one_misread_product_in_five_does_not_change_the_verdict(db: World) -> None:
+    plain = add_canonical(db, "yogur", "Yogur natural")
+    flavoured = add_canonical(db, "yogur", "Yogur de fresa")
+    for n in range(4):
+        natural(db, plain, f"n{n}")
+        state(db, add_product(db, f"f{n}", flavoured), "sabor", "fresa")
+    state(db, add_product(db, "n4", plain), "sabor", "fresa")
+    natural(db, flavoured, "f4")
+    halved = add_canonical(db, "yogur", "Yogur a medias")
+    natural(db, halved, "h1")
+    state(db, add_product(db, "h2", halved), "sabor", "fresa")
+
+    report = refresh_canonical_ordinary(db.session)
+
+    assert report == OrdinaryReport(ordinary=1, not_ordinary=1, unknown=1)
+    assert verdicts(db) == {plain: True, flavoured: False, halved: None}
 
 
 def test_a_product_nobody_has_read_does_not_change_the_verdict(db: World) -> None:
@@ -491,8 +510,7 @@ def test_a_mixed_or_incomplete_canonical_has_no_unusual_value(db: World) -> None
     natural(db, mixed, "p1")
     state(db, add_product(db, "p2", mixed), "sabor", "fresa")
     without_row = add_canonical(db, "yogur", "Yogur sin dato")
-    natural(db, without_row, "p3")
-    state(db, add_product(db, "p4", without_row), "sabor", status="unknown")
+    add_product(db, "p4", without_row)
 
     assert refresh_canonical_ordinary(db.session) == OrdinaryReport(unknown=2)
     assert verdicts(db) == {mixed: None, without_row: None}

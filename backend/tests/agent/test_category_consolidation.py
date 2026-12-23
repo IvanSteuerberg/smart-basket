@@ -41,6 +41,7 @@ from smart_basket.recommender.catalog import (
     _carries,
     _implied,
     _meant,
+    _with_own_values,
     load_categories,
 )
 from smart_basket.vocabulary.build import _WEIGHT_SQL
@@ -529,6 +530,39 @@ def test_a_consolidated_line_takes_the_canonicals_carrying_its_values() -> None:
     both = (("presentacion", "lonchas"), ("variedad", "gouda"))
     assert _carries(sliced, both)
     assert _carries(bare, ())
+
+
+def test_a_mixed_canonical_answers_with_each_product_s_own_value() -> None:
+    # A cleaner of which one product disinfects: the line asking for a disinfectant wants that one.
+    mixed = {"canonical_facets": {"funcion": ["desinfectante", "limpieza_general"]}}
+    implied = (("funcion", "desinfectante"),)
+    disinfects = {**mixed, "own_values": {"funcion": "desinfectante"}}
+    cleans = {**mixed, "own_values": {"funcion": "limpieza_general"}}
+    silent = {**mixed, "own_values": {"funcion": None}}
+    assert [_carries(row, implied) for row in (disinfects, cleans, silent)] == [True, False, False]
+
+
+def test_the_rows_of_a_mixed_canonical_bring_their_own_values(db: World) -> None:
+    apply(db)
+    products = list(db.products.values())
+    rows = [
+        {"product_id": product, "canonical_facets": {"variedad": ["brie", "gouda"]}}
+        for product in products
+    ]
+    found = _with_own_values(db.session, rows, {"variedad"})
+    stated = dict(
+        db.session.execute(
+            text(
+                "select pc.chain_product_id, pc.value_key from product_characteristic pc "
+                "join characteristic ch on ch.id = pc.characteristic_id and ch.key = 'variedad' "
+                "where pc.status = 'value'"
+            )
+        ).all()
+    )
+    assert stated
+    assert [row["own_values"]["variedad"] for row in found] == [stated.get(p) for p in products]
+    agreed = [{"product_id": products[0], "canonical_facets": {"variedad": ["gouda"]}}]
+    assert _with_own_values(db.session, agreed, {"variedad"}) == agreed
 
 
 def test_a_consolidated_line_keeps_the_canonicals_its_leaf_held() -> None:

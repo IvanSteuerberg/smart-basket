@@ -223,7 +223,7 @@ def _names(client, **params) -> list[str]:
     return [item["name"] for item in _items(client, **params)]
 
 
-def test_sections_count_products_and_choose_a_photo(client, catalog):
+def test_sections_count_what_they_list_and_choose_a_photo(client, catalog):
     response = client.get("/api/sections")
     assert response.status_code == 200
     sections = response.json()["sections"]
@@ -234,7 +234,7 @@ def test_sections_count_products_and_choose_a_photo(client, catalog):
     ]
     by_key = {section["key"]: section for section in sections}
     assert set(by_key["fruta_verdura"]) == {"key", "name", "products", "image_url"}
-    assert by_key["fruta_verdura"]["products"] == 4
+    assert by_key["fruta_verdura"]["products"] == 2
     assert by_key["fruta_verdura"]["image_url"] == IMAGE_ONE
     assert by_key["lacteos_huevos"]["products"] == 3
     assert by_key["lacteos_huevos"]["image_url"] == IMAGE_YOGUR

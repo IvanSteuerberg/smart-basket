@@ -8,18 +8,17 @@ verdict, so the recommender only reads a column instead of comparing variant key
 The verdict of one canonical, computed from the values of its active products:
 
 * no separating characteristic applies to its leaf (its family has no schema) → null;
-* a product has no value or an `unknown` one → null, since an unknown never merges or splits;
-* the products disagree (two values, or a value and `not_applicable`) → null: a mixed canonical
-  is a fact the audit fixes with a regroup, not something the recommender should decide;
-* except that values which are all ordinary (`not_applicable` counts as one) agree for the
-  verdict: «mermelada» and «confitura» are both what a bare line means, so the mix leaves the
-  canonical plain; and a characteristic whose `plain` is `any` never blocks the agreement, since a
-  bare line accepts every value of it;
-* except that a characteristic every product states with a value that is not ordinary makes it
-  `false` whatever the others say: agreed or mixed, none of those values is the plain article
-  («lonchas» and «lonchas extrafinas»), and a null verdict would let a bare line take it;
-* otherwise `true` when every agreed value is ordinary, `not_applicable`, or belongs to a
-  characteristic whose `plain` is `any`; `false` when any agreed value is not ordinary.
+* each characteristic is settled when four in five of its products agree: ordinary, when they
+  state an ordinary value or `not_applicable` («mermelada» and «confitura» are both what a bare
+  line means, so that mix is plain), or were read and say nothing of it (`unknown`: a hand soap
+  whose name gives no scent is what «jabón de manos» asks for); not ordinary, when they state
+  values that are not («lonchas» and «lonchas extrafinas»). A canonical of over a hundred
+  products always holds a misread one, and it must not take the plain article of the shelf
+  out of the bare line. With up to four products they all have to agree;
+* one characteristic settled as not ordinary makes the canonical `false`, whatever the others say;
+* all of them settled as ordinary, or with a `plain` of `any` (a bare line accepts every value of
+  it), make it `true`;
+* otherwise → null: the products disagree, or nobody has read them.
 
 A line may name a value that is not ordinary itself («nata para cocinar»): such a line wants the
 canonicals whose non-ordinary values are exactly the ones it named. That is why the verdict also
@@ -27,10 +26,9 @@ writes `canonical_product.unusual`, the ids of the agreed values that are not or
 separating characteristics whose `plain` is `listed`. A value of a characteristic whose `plain` is
 `any` never makes a canonical unusual, since a line without variants already accepts it.
 
-A mixed canonical that is not ordinary anyway keeps in `unusual` the values every product of it
-states («recambio eléctrico» in several scents is electric and a refill), so the line naming them
-finds it. When one of the characteristics that make it not ordinary has two values («fresa» and
-«chocolate»), no value stands for it and `unusual` stays null.
+`unusual` keeps the values that settle it («recambio eléctrico» in several scents is electric and
+a refill), so the line naming them finds it. When one of the characteristics that make it not
+ordinary has two values («fresa» and «chocolate»), neither stands for it and `unusual` is null.
 """
 
 from __future__ import annotations
@@ -90,15 +88,10 @@ def refresh_canonical_ordinary(
 
 
 #: The verdict of every canonical in scope, in one statement. Each product of the canonical is
-#: joined once per separating characteristic that applies to its leaf, and the aggregates of that
-#: characteristic say whether every product states it (`known = products`), whether the products
-#: agree on one state (`values_seen + without_value <= 1`) and whether the agreed value is
-#: ordinary. The canonical is null when any characteristic is unknown or mixed, and otherwise
-#: ordinary only when every agreed value is. A characteristic that every product states with a
-#: value that is not ordinary (`surely_unusual`) settles it as not ordinary even then. Each
-#: characteristic also keeps the id of its agreed value when that value is not ordinary, and the
-#: canonical collects them in `unusual`; a
-#: characteristic whose `plain` is `any` is left out, since a bare line already accepts its values.
+#: joined once per separating characteristic that applies to its leaf, and `states` counts how
+#: many products state each side of it. A characteristic whose `plain` is `any` settles nothing,
+#: since a bare line already accepts its values. `unusual` collects, of the characteristics that
+#: make the canonical not ordinary, the value that nearly all its products share.
 _REFRESH = text(
     """
     with scope as (
@@ -166,16 +159,11 @@ _REFRESH = text(
     ),
     states as (
         select applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any,
-               count(distinct product.id) as products,
-               count(state.status) filter (where state.status <> 'unknown') as known,
-               count(distinct state.value_key) filter (where state.status = 'value')
-                   as values_seen,
-               coalesce(bool_or(state.status = 'not_applicable'), false) as without_value,
-               coalesce(bool_and(value.ordinary) filter (where state.status = 'value'), true)
-                   as all_ordinary,
-               coalesce(bool_or(value.ordinary) filter (where state.status = 'value'), false)
-                   as any_ordinary,
-               min(value.id) filter (where state.status = 'value' and not value.ordinary)
+               count(*) as products,
+               count(*) filter (where state.status in ('not_applicable', 'unknown')
+                                   or value.ordinary) as ordinary,
+               count(*) filter (where state.status = 'value' and not value.ordinary) as unusual,
+               mode() within group (order by value.id) filter (where not value.ordinary)
                    as unusual_id
         from applicable
         join (
@@ -190,49 +178,41 @@ _REFRESH = text(
               and value.key = state.value_key
         group by applicable.canonical_id, applicable.characteristic_id, applicable.accepts_any
     ),
+    settled as (
+        select states.canonical_id, states.accepts_any, states.unusual_id,
+               5 * states.ordinary >= 4 * states.products as ordinary,
+               not states.accepts_any and 5 * states.unusual >= 4 * states.products as unusual,
+               5 * shared.products >= 4 * states.products as same_value
+        from states
+        left join lateral (
+            select count(*) as products
+            from chain_product product
+            join product_characteristic state
+              on state.chain_product_id = product.id
+             and state.characteristic_id = states.characteristic_id and state.status = 'value'
+            join characteristic_value value
+              on value.id = states.unusual_id and value.key = state.value_key
+            where product.canonical_id = states.canonical_id and product.is_active
+        ) shared on states.unusual > 0
+    ),
     verdicts as (
         select canonical_id,
-               bool_and(
-                   accepts_any
-                   or (known = products and (values_seen + without_value::int <= 1 or all_ordinary))
-               ) as agreed,
-               bool_and(without_value or accepts_any or all_ordinary) as ordinary,
-               bool_or(
-                   not accepts_any and known = products and not without_value
-                   and values_seen >= 1 and not any_ordinary
-               ) as surely_unusual,
-               bool_or(
-                   not accepts_any and known = products and not without_value
-                   and values_seen > 1 and not any_ordinary
-               ) as several_unusual,
-               coalesce(
-                   array_agg(unusual_id order by unusual_id) filter (
-                       where not accepts_any and known = products and not without_value
-                         and values_seen = 1 and not any_ordinary and unusual_id is not null
-                   ),
-                   '{}'
-               ) as sure_values,
-               coalesce(
-                   array_agg(unusual_id order by unusual_id)
-                       filter (where unusual_id is not null and not accepts_any),
-                   '{}'
-               ) as unusual
-        from states
+               case when bool_or(unusual) then false
+                    when bool_and(ordinary or accepts_any) then true
+               end as ordinary,
+               coalesce(bool_or(unusual and not same_value), false) as several_unusual,
+               coalesce(array_agg(unusual_id order by unusual_id)
+                            filter (where unusual and same_value), '{}') as unusual
+        from settled
         group by canonical_id
     ),
     verdict as (
         -- One `verdicts` row per canonical; a canonical with no applicable characteristic gets
-        -- none, so its null `agreed` leaves both columns null.
+        -- none, which leaves both columns null.
         select scope.id as canonical_id,
-               case
-                   when verdicts.agreed then verdicts.ordinary
-                   when verdicts.surely_unusual then false
-               end as ordinary,
-               case
-                   when verdicts.agreed then verdicts.unusual
-                   when verdicts.surely_unusual and not verdicts.several_unusual
-                       then verdicts.sure_values
-               end as unusual
+               verdicts.ordinary,
+               case when verdicts.ordinary is not null and not verdicts.several_unusual
+                    then verdicts.unusual end as unusual
         from scope
         left join verdicts on verdicts.canonical_id = scope.id
     )

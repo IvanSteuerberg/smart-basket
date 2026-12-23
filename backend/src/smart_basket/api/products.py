@@ -232,10 +232,13 @@ _FOLDED_NAME = _fold_sql("cp.name")
 #: Characters with a meaning inside a PostgreSQL regular expression (the hyphen is literal).
 _REGEX_SPECIAL = frozenset(".^$*+?()[]{}|\\")
 
+#: What each section lists: a canonical once, however many chains sell it, so the number on the
+#: home page is the one its catalog page shows.
 _SECTION_COUNTS_SQL = (
     _CHAIN_ZONE
     + """
-select cl.ancestor_id as section_id, count(distinct cp.id) as products
+select cl.ancestor_id as section_id,
+       count(distinct coalesce(cp.canonical_id, -cp.id)) as products
 from category section
 join category_closure cl on cl.ancestor_id = section.id
 join chain_product cp on cp.is_active
@@ -931,7 +934,7 @@ def ranked_page(
 
 @router.get("/sections", response_model=SectionsResponse)
 def sections(session: SessionDep) -> SectionsResponse:
-    """Top-level taxonomy sections with their product count and a representative photo."""
+    """Top-level taxonomy sections with how many articles each lists and a representative photo."""
     cached = default_sections_cache.get()
     if cached is not None:
         return cached

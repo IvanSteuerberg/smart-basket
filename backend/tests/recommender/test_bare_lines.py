@@ -10,6 +10,7 @@ from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     CategoryInfo,
     Item,
+    _called,
     _category_words,
     _held_no_plain,
     _is_plain,
@@ -27,7 +28,13 @@ from smart_basket.recommender.catalog import (
 def rows(*specs: tuple[int, int, str, str | None]) -> list[dict]:
     """(product id, canonical id, product name, canonical name) as the catalog query gives them."""
     return [
-        {"product_id": pid, "canonical_id": cid, "name": name, "canonical_name": card}
+        {
+            "chain_id": 1,
+            "product_id": pid,
+            "canonical_id": cid,
+            "name": name,
+            "canonical_name": card,
+        }
         for pid, cid, name, card in specs
     ]
 
@@ -142,6 +149,34 @@ def test_plain_canonicals_are_the_ordinary_shelf_unless_one_variant_outnumbers_t
     )
     assert _ordinary_shelf(greek, {10})
     assert not _ordinary_shelf(greek, set())
+
+
+def test_plain_canonicals_must_be_sold_by_most_chains_to_be_the_shelf():
+    # Lip balms: every one is its own variant, and the two plain ones are in two of five chains.
+    balms = [
+        {**row, "chain_id": chain_id}
+        for chain_id, row in enumerate(
+            rows(
+                (1, 10, "Bálsamo labial A", None),
+                (2, 10, "Bálsamo labial B", None),
+                (3, 20, "Bálsamo labial cereza", None),
+                (4, 30, "Bálsamo labial fresa", None),
+                (5, 40, "Bálsamo labial perlado", None),
+            )
+        )
+    ]
+    assert not _ordinary_shelf(balms, {10})
+    assert _ordinary_shelf(balms, {10, 20})
+
+
+def test_a_line_that_is_the_name_of_a_canonical_takes_it():
+    nougat = rows(
+        (1, 10, "Turrón imperial A", "Turrón imperial de cacahuete"),
+        (2, 20, "Turrón B", "Turrón de cacahuete"),
+        (3, 30, "Turrón C", "Turrón imperial de cacahuete y miel"),
+    )
+    assert _called("turrones imperiales con cacahuetes", nougat) == {10}
+    assert _called("turrón", nougat) == set()
 
 
 def test_a_consolidated_leaf_decides_the_shelf_with_the_canonicals_it_held():

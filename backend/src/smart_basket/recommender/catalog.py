@@ -159,9 +159,10 @@ class VariantTerm:
     plain: bool = False
 
 
-#: Each leaf of an active consolidation (decision 0036), with the type it went to, the values
+#: Each asked leaf of an active consolidation (decision 0036), with the type it went to, the values
 #: its name implied and the canonicals that were in it or linked to it: the translation old
-#: leaf -> (type, values) while the families coexist.
+#: leaf -> (type, values) while the families coexist. Only the leaves a request names, and the
+#: options they offer, are translated: working all of them out took a second per request.
 _CONSOLIDATED = """
     select l.old_category_id, l.new_category_id, l.implied_values, c.family_category_id,
            array(select m.canonical_id from category_consolidation_canonical m
@@ -173,6 +174,12 @@ _CONSOLIDATED = """
                    and k.category_id = l.old_category_id and k.accepted) as members
     from category_consolidation_leaf l
     join category_consolidation c on c.id = l.consolidation_id and c.undone_at is null
+    where l.old_category_id in (
+        select asked.id from category asked where asked.key in :keys
+        union
+        select offered.id from category asked
+        join category offered on offered.key = any(asked.options)
+        where asked.key in :keys)
 """
 
 
@@ -311,9 +318,16 @@ def _implied(row: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
 
 
 def _carries(row: Mapping[str, Any], implied: Sequence[tuple[str, str]]) -> bool:
-    """Whether the row's canonical carries every implied value (its facets, decision 0031)."""
+    """Whether the row carries every implied value: by its canonical's facets (decision 0031),
+    and by the product's own value where the canonical mixes several (a multi-purpose cleaner
+    of which one product disinfects is not a disinfectant)."""
     facets = row.get("canonical_facets") or {}
-    return all(value in (facets.get(characteristic) or ()) for characteristic, value in implied)
+    own = row.get("own_values")
+    return all(
+        value in (facets.get(characteristic) or ())
+        and (own is None or characteristic not in own or own[characteristic] == value)
+        for characteristic, value in implied
+    )
 
 
 def _meant(row: Mapping[str, Any], category: CategoryInfo) -> bool:
@@ -539,7 +553,43 @@ def fetch_catalog_rows(
             category_ids.update(category.elsewhere)
     if not (category_ids or canonical_ids or product_ids):
         return []
-    return _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
+    rows = _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
+    asked = {pair[0] for category in categories.values() for pair in category.implied}
+    return _with_own_values(session, rows, asked) if asked else rows
+
+
+def _with_own_values(
+    session: Session, rows: list[Mapping[str, Any]], characteristics: set[str]
+) -> list[Mapping[str, Any]]:
+    """The rows, with the product's own value (None when not stated) of each of the
+    `characteristics` in which its canonical mixes several."""
+    mixed: dict[int, set[str]] = {}
+    for row in rows:
+        facets = row["canonical_facets"] or {}
+        several = {key for key in characteristics if len(facets.get(key) or ()) > 1}
+        if several:
+            mixed[row["product_id"]] = several
+    if not mixed:
+        return rows
+    own: dict[int, dict[str, str | None]] = {
+        product_id: dict.fromkeys(keys) for product_id, keys in mixed.items()
+    }
+    stated = session.execute(
+        text(
+            "select pc.chain_product_id, ch.key, pc.value_key from product_characteristic pc "
+            "join characteristic ch on ch.id = pc.characteristic_id "
+            "where pc.chain_product_id = any(:products) and ch.key = any(:characteristics) "
+            "and pc.status = 'value'"
+        ),
+        {"products": sorted(mixed), "characteristics": sorted(characteristics)},
+    )
+    for product_id, characteristic, value in stated:
+        if characteristic in own[product_id]:
+            own[product_id][characteristic] = value
+    return [
+        {**row, "own_values": own[row["product_id"]]} if row["product_id"] in own else row
+        for row in rows
+    ]
 
 
 def _entry(
@@ -703,7 +753,16 @@ def _generic_entry(
                 canonical_id: None if values is None else values - category.own_value_ids
                 for canonical_id, values in unusual.items()
             }
-        unusual = _without_own_values(unusual, forms, _category_words(category, item.text))
+        own_words = _category_words(category, item.text)
+        # Not ordinary only for what both the line and the shelf are called («forma: bizcocho»)
+        # is the plain article. «Zumo» on the shelf of juices and drinks does not mean a drink.
+        said = tuple(word for word in words(item.text) if word in own_words)
+        beyond = _without_own_values(unusual, forms, said)
+        ordinary = {
+            canonical_id: True if unusual[canonical_id] and not beyond[canonical_id] else verdict
+            for canonical_id, verdict in ordinary.items()
+        }
+        unusual = _without_own_values(unusual, forms, own_words)
         # The line may name a value that is not ordinary itself («nata para cocinar»): such a
         # line wants the canonicals whose non-ordinary values are the ones it named, not the
         # ordinary ones.
@@ -730,7 +789,11 @@ def _generic_entry(
             # value, not for the plain article, and its products are not the minority to leave
             # out.
             chosen_ids = _named_choice(unusual, named) if named else set()
-            if not chosen_ids:
+            if chosen_ids:
+                # The line may be a canonical's very name, which also carries values that the
+                # line did not mean to ask for («turrón imperial de cacahuete», gluten-free).
+                chosen_ids |= _called(item.text, item_rows)
+            else:
                 # Without a requested variant, the plain canonicals are the ordinary products:
                 # one with no variant at all, or only variants that do not really change it. The
                 # written criterion is now the characteristics of the family
@@ -912,7 +975,7 @@ def _product_rows(
     """
     if not zone_ids or not (category_ids or canonical_ids or product_ids):
         return []
-    return list(
+    rows = (
         session.execute(
             text(
                 """
@@ -920,15 +983,42 @@ def _product_rows(
                     select descendant_id from category_closure
                     where ancestor_id = any(cast(:category_ids as bigint[]))
                 ),
+                -- The products a line can use, each side through its own index: a condition over
+                -- the joined rows would read the whole catalog for a list of six lines.
+                usable as materialized (
+                    select cp.id
+                    from canonical_product canon
+                    join chain_product cp on cp.canonical_id = canon.id and cp.is_active
+                    where canon.category_id in (select descendant_id from wanted)
+                    union
+                    select cp.id
+                    from chain_category cc
+                    join chain_product cp on cp.chain_category_id = cc.id and cp.is_active
+                    where cp.canonical_id is null
+                      and cc.category_id in (select descendant_id from wanted)
+                    union
+                    select cp.id
+                    from canonical_category_link link
+                    join chain_product cp on cp.canonical_id = link.canonical_id and cp.is_active
+                    where link.accepted
+                      and link.category_id in (select descendant_id from wanted)
+                    union
+                    select cp.id from chain_product cp
+                    where cp.is_active and cp.canonical_id = any(cast(:canonical_ids as bigint[]))
+                    union
+                    select cp.id from chain_product cp
+                    where cp.is_active and cp.id = any(cast(:product_ids as bigint[]))
+                ),
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
-                           canon.ordinary, canon.unusual, canon.facets as canonical_facets,
+                           canon.ordinary, canon.unusual,
                            canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            pc.zone_id, pc.price, fp.store_ids as only_store_ids
-                    from chain_product cp
+                    from usable
+                    join chain_product cp on cp.id = usable.id
                     left join canonical_product canon on canon.id = cp.canonical_id
                     left join category canon_category on canon_category.id = canon.category_id
                     left join chain_category cc on cc.id = cp.chain_category_id
@@ -937,19 +1027,7 @@ def _product_rows(
                       on cpz.chain_product_id = cp.id and cpz.is_available
                     join price_current pc
                       on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
-                    where cp.is_active
-                      and cpz.zone_id in :zones
-                      and (
-                          coalesce(canon.category_id, cc.category_id)
-                              in (select descendant_id from wanted)
-                          or cp.canonical_id in (
-                              select link.canonical_id from canonical_category_link link
-                              where link.accepted
-                                and link.category_id in (select descendant_id from wanted)
-                          )
-                          or cp.canonical_id = any(cast(:canonical_ids as bigint[]))
-                          or cp.id = any(cast(:product_ids as bigint[]))
-                      )
+                    where cpz.zone_id in :zones
                 ),
                 ancestors as (
                     select descendant_id, array_agg(ancestor_id) as ancestor_ids
@@ -969,7 +1047,7 @@ def _product_rows(
                 select m.product_id, m.chain_id, m.name, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
-                       m.canonical_facets, m.canonical_leaf,
+                       m.canonical_leaf,
                        m.zone_id, m.price, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
@@ -989,8 +1067,19 @@ def _product_rows(
                 "product_ids": sorted(product_ids),
                 "fresh_roots": list(_FRESH_ROOTS),
             },
-        ).mappings()
+        )
+        .mappings()
+        .all()
     )
+    # The values of a canonical are read once and not with every product and zone it is sold in.
+    facets: dict[int, Mapping[str, Any]] = {
+        found.id: found.facets
+        for found in session.execute(
+            text("select id, facets from canonical_product where id = any(:ids)"),
+            {"ids": sorted({row["canonical_id"] for row in rows if row["canonical_id"]})},
+        )
+    }
+    return [{**row, "canonical_facets": facets.get(row["canonical_id"])} for row in rows]
 
 
 def _product(
@@ -1273,7 +1362,9 @@ def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> b
     varieties), the few plain products are not what a shopper means by the bare name, and
     taking only them would make the line pay for one odd product, or leave out every chain
     that does not sell it: the line then takes the whole shelf. Counting products, not
-    canonicals, keeps a leaf's many small variants from outvoting its main product.
+    canonicals, keeps a leaf's many small variants from outvoting its main product. Where every
+    product is its own variant (lip balms) none is large, so the plain ones must also be sold by
+    most of the chains selling the shelf.
     """
     if not plain_ids:
         return False
@@ -1286,7 +1377,11 @@ def _ordinary_shelf(rows: Sequence[Mapping[str, Any]], plain_ids: set[int]) -> b
         (n for canonical_id, n in per_canonical.items() if canonical_id not in plain_ids),
         default=0,
     )
-    return plain >= largest_variant
+    if plain < largest_variant:
+        return False
+    chains = {row["chain_id"] for row in rows}
+    with_plain = {row["chain_id"] for row in rows if row["canonical_id"] in plain_ids}
+    return 5 * len(with_plain) >= 3 * len(chains)
 
 
 def _held_no_plain(
@@ -1362,6 +1457,7 @@ def _without_other_equivalences(
     return kept or list(rows)
 
 
+@lru_cache(maxsize=65_536)
 def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> frozenset[str]:
     """The variants changing equivalence that a canonical carries in its key or states in its
     name (canonical names are curated, unlike chain product names, where "sin gluten" is often
@@ -1458,6 +1554,24 @@ def _without_own_values(
     return {
         canonical_id: None if unusual is None else unusual - own_ids
         for canonical_id, unusual in unusual_by_canonical.items()
+    }
+
+
+def _called(line: str, rows: Sequence[Mapping[str, Any]]) -> set[int]:
+    """The canonicals whose name is the line itself, link words and plurals aside."""
+
+    def said(name: str) -> list[str]:
+        return [word for word in words(name) if word not in _LINK_WORDS]
+
+    def within(some: Sequence[str], others: Sequence[str]) -> bool:
+        return all(any(same_word(word, other) for other in others) for word in some)
+
+    asked = said(line)
+    names = {row["canonical_id"]: row.get("canonical_name") or "" for row in rows}
+    return {
+        canonical_id
+        for canonical_id, name in names.items()
+        if (own := said(name)) and within(own, asked) and within(asked, own)
     }
 
 
@@ -1569,6 +1683,7 @@ def _form_positions(haystack: tuple[str, ...], forms: Iterable[tuple[str, ...]])
     return frozenset(covered)
 
 
+@lru_cache(maxsize=131_072)
 def _contains_form(haystack: tuple[str, ...], form: tuple[str, ...]) -> bool:
     """True when `form` appears as a run of whole words of `haystack`."""
     if not form or len(form) > len(haystack):

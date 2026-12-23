@@ -92,11 +92,10 @@ def load_offers(
             "join promotion_target pt on pt.promotion_id = p.id "
             "join promotion_zone pz on pz.promotion_id = p.id "
             "where not p.applied_in_price and p.kind in :kinds and p.valid @> :today "
-            "and pt.chain_product_id in :products and pz.zone_id in :zones "
+            "and pt.chain_product_id = any(cast(:products as bigint[])) and pz.zone_id in :zones "
             "order by p.id"
         ).bindparams(
             bindparam("kinds", expanding=True),
-            bindparam("products", expanding=True),
             bindparam("zones", expanding=True),
         ),
         {"kinds": list(_KINDS), "today": today, "products": products, "zones": zones},

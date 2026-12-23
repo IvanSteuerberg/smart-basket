@@ -31,6 +31,7 @@ import {
   CATALOG_BY_PRODUCT,
   CATALOG_SECTION_MISSING,
   CATALOG_SEE_ALL,
+  FAMILY_COUNT,
 } from "../texts";
 import { CanonicalCard } from "./CanonicalCard";
 import { FamilyPage } from "./FamilyPage";
@@ -374,7 +375,7 @@ function CatalogListings({
                 {title}
               </h1>
               <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
-                {loading ? "Cargando…" : `${total} ${total === 1 ? "producto" : "productos"}`}
+                {loading ? "Cargando…" : FAMILY_COUNT(total)}
               </p>
             </div>
             <label className="flex items-center gap-2 text-[0.9375rem] text-[var(--ink-secondary)]">

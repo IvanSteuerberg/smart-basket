@@ -29,6 +29,7 @@ from smart_basket.optimizer import (
     MissingReason,
     PriorityMode,
     Product,
+    Purchases,
     Store,
     StorePurchase,
     TravelTimes,
@@ -279,6 +280,8 @@ def recommend_with_basket(
     )
 
     travel = None
+    # What each line costs in each store, shared by every plan computed for these entries.
+    purchases: Purchases = {}
     if lines:
         # The session stays open during the Valhalla calls (a second connection would be
         # needed otherwise); acceptable for the MVP, where a recommendation is short.
@@ -296,6 +299,7 @@ def recommend_with_basket(
             today,
             offers=offers,
             required_chain_ids=required_chain_ids,
+            purchases=purchases,
         )
     else:
         basket = _nothing_to_buy(query)
@@ -317,15 +321,15 @@ def recommend_with_basket(
         else None
     )
     reference_cost, savings = _reference_savings(
-        query, entries, candidates, travel, today, basket, offers
+        query, entries, candidates, travel, today, basket, offers, purchases
     )
     cheaper = (
-        _cheaper_plan(query, entries, candidates, travel, today, basket, offers)
+        _cheaper_plan(query, entries, candidates, travel, today, basket, offers, purchases)
         if travel is not None
         else None
     )
     card_savings = (
-        _card_savings(query, entries, candidates, travel, today, basket, offers)
+        _card_savings(query, entries, candidates, travel, today, basket, offers, purchases)
         if travel is not None
         else []
     )
@@ -407,6 +411,7 @@ def _cheaper_plan(
     today: date,
     basket: BasketResult,
     offers: Offers = NO_OFFERS,
+    purchases: Purchases | None = None,
 ) -> CheaperPlan | None:
     """The plan of the «ahorro» priority, when it is cheaper than the basket and buys as much.
 
@@ -421,7 +426,14 @@ def _cheaper_plan(
         return None
     savings_query = replace(query, priority_mode=PriorityMode.SAVINGS)
     plan = _optimize(
-        savings_query, entries, candidates, travel, today, offers=offers, max_alternatives=0
+        savings_query,
+        entries,
+        candidates,
+        travel,
+        today,
+        offers=offers,
+        max_alternatives=0,
+        purchases=purchases,
     )
     if not plan.stores:
         return None
@@ -448,6 +460,7 @@ def _card_savings(
     today: date,
     basket: BasketResult,
     offers: Offers,
+    purchases: Purchases | None = None,
 ) -> list[CardSaving]:
     """What each card the shopper has not marked would save on this list, best first.
 
@@ -465,7 +478,14 @@ def _card_savings(
             continue
         with_card = replace(offers, loyalty_chain_ids=offers.loyalty_chain_ids | {chain_id})
         plan = _optimize(
-            query, entries, candidates, travel, today, offers=with_card, max_alternatives=0
+            query,
+            entries,
+            candidates,
+            travel,
+            today,
+            offers=with_card,
+            max_alternatives=0,
+            purchases=purchases,
         )
         plan_bought = {line.line_id for store in plan.stores for line in store.lines}
         saved = cents(basket.total_cost) - cents(plan.total_cost)
@@ -484,6 +504,7 @@ def _reference_savings(
     today: date,
     basket: BasketResult,
     offers: Offers = NO_OFFERS,
+    purchases: Purchases | None = None,
 ) -> tuple[Decimal | None, Decimal | None]:
     """Cost of the cheapest single store covering the basket's exact bought lines and the saving.
 
@@ -513,7 +534,9 @@ def _reference_savings(
             return_to_origin=query.return_to_origin,
             loyalty_chain_ids=offers.loyalty_chain_ids,
         )
-        reference = optimize(request)
+        # Without the lines left out the stores hold fewer products, so nothing is shared then.
+        whole = len(bought_entries) == sum(entry.line is not None for entry in entries)
+        reference = optimize(request, purchases=purchases if whole else None)
     except ValueError as exc:
         raise BasketCalculationError(str(exc)) from exc
     if not reference.stores or reference.missing:
@@ -631,6 +654,7 @@ def _optimize(
     offers: Offers = NO_OFFERS,
     max_alternatives: int | None = None,
     required_chain_ids: frozenset[int] = frozenset(),
+    purchases: Purchases | None = None,
 ) -> BasketResult:
     """Build the optimizer input and run it; a rejected input is a client-side error.
 
@@ -650,7 +674,7 @@ def _optimize(
             required_chain_ids=required_chain_ids,
             loyalty_chain_ids=offers.loyalty_chain_ids,
         )
-        return optimize(request, max_alternatives=alternatives)
+        return optimize(request, max_alternatives=alternatives, purchases=purchases)
     except ValueError as exc:
         raise BasketCalculationError(str(exc)) from exc
 
@@ -813,15 +837,35 @@ def _missing_line(
 def _data_as_of(
     session: Session, candidates: list[CandidateStore], basket: BasketResult
 ) -> datetime:
-    """Oldest price sighting among the zones of the stores used (or all candidates)."""
+    """Oldest price sighting among the products bought.
+
+    The rest of the shelf does not count: a zone keeps the last price of what it no longer
+    sells, which would date every basket months back. With nothing bought, the last sighting
+    in the stores near.
+    """
     by_id = {c.store_id: c for c in candidates}
-    zones = {by_id[s.store_id].zone_id for s in basket.stores} or {c.zone_id for c in candidates}
-    seen = session.execute(
-        text("select min(last_seen_at) from price_current where zone_id in :zones").bindparams(
-            bindparam("zones", expanding=True)
-        ),
-        {"zones": sorted(zones)},
-    ).scalar_one()
+    bought = sorted(
+        {
+            (pack.product_id, by_id[store.store_id].zone_id)
+            for store in basket.stores
+            for line in store.lines
+            for pack in line.packs
+        }
+    )
+    if bought:
+        seen = session.execute(
+            text(
+                "select min(pc.last_seen_at) from price_current pc join unnest("
+                "cast(:products as bigint[]), cast(:zones as bigint[])) as b (product_id, zone_id) "
+                "on b.product_id = pc.chain_product_id and b.zone_id = pc.zone_id"
+            ),
+            {"products": [p for p, _ in bought], "zones": [z for _, z in bought]},
+        ).scalar_one()
+    else:
+        seen = session.execute(
+            text("select max(last_seen_at) from price_current where zone_id = any(:zones)"),
+            {"zones": sorted({c.zone_id for c in candidates})},
+        ).scalar_one()
     return seen or datetime.now(UTC)
 
 
