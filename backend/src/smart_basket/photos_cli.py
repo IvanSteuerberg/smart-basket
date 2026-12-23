@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_engine
-from smart_basket.photos import PhotoStore, warm
+from smart_basket.photos import COPIED_SQL, PhotoStore, warm
 
-#: The photos of the products on sale, the ones a card shows first: the cheapest product of each
-#: canonical goes before the rest.
+#: The photos of the products on sale the app copies. The one the card of each article shows goes
+#: before the rest, and the articles most products are of go first: they open every listing.
 _PHOTOS = text(
-    """
+    f"""
     select image_url from (
         select cp.image_url,
                row_number() over (
@@ -23,14 +23,16 @@ _PHOTOS = text(
                    order by min(pc.price) / nullif(cp.base_quantity * coalesce(cp.pack_count, 1), 0)
                             nulls last, cp.id
                ) as place,
-               cp.canonical_id is null as loose
+               cp.canonical_id is null as loose,
+               count(*) over (partition by cp.canonical_id) as products
         from chain_product cp
         join price_current pc on pc.chain_product_id = cp.id
-        where cp.is_active and cp.image_url is not null
+        where cp.is_active and cp.image_url ~ '{COPIED_SQL}'
         group by cp.id
     ) shown
     group by image_url
-    order by min(case when loose then 1000 else place end), image_url
+    order by min(case when loose then 1000 when place > 1 then 2 else 1 end),
+             max(case when loose then 0 else products end) desc, image_url
     """
 )
 

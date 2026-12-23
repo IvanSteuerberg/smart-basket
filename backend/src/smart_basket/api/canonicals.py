@@ -75,7 +75,7 @@ from smart_basket.navigation.service import (
     section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
-from smart_basket.photos import HEAVY, PhotoUrl
+from smart_basket.photos import COPIED_SQL, PhotoUrl
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -440,8 +440,6 @@ active_products as (
         pc.price,
         count(*) over (partition by cp.canonical_id) as product_count,
         min(pc.price) over (partition by cp.canonical_id) as from_price,
-        min(cp.image_url) filter (where cp.image_url not like '{HEAVY}')
-            over (partition by cp.canonical_id) as light_image_url,
         bool_or({_PROMO_LOOKUP_SQL}) over (partition by cp.canonical_id) as on_promo,
         row_number() over (
             partition by cp.canonical_id
@@ -463,9 +461,8 @@ select
     ec.key as category_key,
     ec.name as category_name,
     ec.exact_only,
-    case when cheap.image_url is null or cheap.image_url like '{HEAVY}'
-         then coalesce(cheap.light_image_url, cheap.image_url)
-         else cheap.image_url end as image_url,
+    case when cheap.image_url ~ '{COPIED_SQL}' then cheap.image_url
+         else coalesce(ac.copied_image_url, cheap.image_url, ac.any_image_url) end as image_url,
     cheap.price as best_price,
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
@@ -483,14 +480,20 @@ where canon.id = any(:ids)
 )
 
 
-#: The chains of each card: read from the products of the page, or again when a filter hid some.
-_LISTED_CHAINS_SQL = """
-    select canonical_id, array_agg(distinct code order by code) as chains
+#: The chains of each card and the photos of the article: read from the products of the page, or
+#: again when a filter hid some.
+_CARD_PHOTOS_SQL = f"""
+        min(image_url) filter (where image_url ~ '{COPIED_SQL}') as copied_image_url,
+        min(image_url) as any_image_url
+"""
+_LISTED_CHAINS_SQL = f"""
+    select canonical_id, array_agg(distinct code order by code) as chains, {_CARD_PHOTOS_SQL}
     from active_products
     group by canonical_id
 """
 _EVERY_CHAIN_SQL = f"""
-    select cp.canonical_id, array_agg(distinct ch.code order by ch.code) as chains
+    select cp.canonical_id, array_agg(distinct ch.code order by ch.code) as chains,
+        {_CARD_PHOTOS_SQL}
     {_ACTIVE_PRICED_PRODUCT_FROM}
     where cp.is_active
       and cp.canonical_id = any(:ids)

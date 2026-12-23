@@ -27,7 +27,7 @@ from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import PhotoUrl
+from smart_basket.photos import COPIED_SQL, PhotoUrl
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import tokenize
 from smart_basket.recommender.explanation import decimal_text
@@ -334,7 +334,9 @@ join chosen_group cg
     on cg.section_id = sp.section_id
     and cg.by_canonical = sp.by_canonical
     and cg.node_id = sp.node_id
-order by sp.section_id, sp.product_id
+order by sp.section_id, (sp.image_url !~ '"""
+    + COPIED_SQL
+    + """'), sp.product_id
 """
 )
 

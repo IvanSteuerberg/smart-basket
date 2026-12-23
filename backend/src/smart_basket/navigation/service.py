@@ -38,7 +38,7 @@ from smart_basket.navigation.sections import (
     load_sections,
     matches,
 )
-from smart_basket.photos import HEAVY
+from smart_basket.photos import COPIED_SQL
 
 if TYPE_CHECKING:
     # Imported for the annotations only: `api.navigation` imports this module for its routes.
@@ -204,7 +204,7 @@ select
     fc.facets,
     count(*) as product_count,
     array_agg(cp.name) as product_names,
-    (array_agg(cp.image_url order by cp.image_url like '{HEAVY}', pc.price, cp.id)
+    (array_agg(cp.image_url order by cp.image_url !~ '{COPIED_SQL}', pc.price, cp.id)
         filter (where cp.image_url is not null))[1] as image_url
 {priced_from}
 where cp.is_active
@@ -392,7 +392,7 @@ best_image as materialized (
         on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
     join price_current pc
         on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
-    order by bc.family_id, cp.image_url like '{HEAVY}', pc.price, cp.id
+    order by bc.family_id, cp.image_url !~ '{COPIED_SQL}', pc.price, cp.id
 )
 select
     fam.id,

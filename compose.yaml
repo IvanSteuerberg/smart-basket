@@ -64,6 +64,21 @@ services:
       context: ./infra/db
     image: smart-basket-db:${SMART_BASKET_TAG:-dev}
     restart: unless-stopped
+    # PostgreSQL ships ready for a small machine with a spinning disk. The catalog fits in memory,
+    # the disk is solid state, and compiling (JIT) a query of 100 ms costs more than running it.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${DB_CACHE_SIZE:-6GB}
+      - -c
+      - work_mem=32MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+    shm_size: "512mb"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-smart_basket}
       POSTGRES_USER: ${POSTGRES_USER:-smart_basket}

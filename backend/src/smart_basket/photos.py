@@ -55,9 +55,9 @@ HOSTS = frozenset(
     }
 )
 
-#: Photos of about two megabytes the app cannot shrink: a card shows another chain's photo of the
-#: same article when there is one.
-HEAVY = "https://prd.an-pcm.com/%"
+#: The same servers for a query (`cp.image_url ~ '{COPIED_SQL}'`): a card shows a photo the app
+#: has a copy of, from whatever chain sells the article, and any other only when there is none.
+COPIED_SQL = "^https://(" + "|".join(sorted(HOSTS)).replace(".", "[.]") + ")/"
 
 _KEY = re.compile(r"[0-9a-f]{32}")
 

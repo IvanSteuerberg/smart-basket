@@ -3,6 +3,9 @@
 The first listing of a family reads its rows and sorts the whole catalog, up to two seconds.
 The requests go through the app itself: whatever an answer keeps is what gets warm. Shoppers
 read the old entries while the new ones are made, so nobody waits for them.
+
+Then it asks, one at a time and leaving room for the shoppers, for the listings one tap away
+from any family, so that the first of them to filter by a supermarket finds the answer made.
 """
 
 from __future__ import annotations
@@ -10,7 +13,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import AsyncIterator, Callable
+import time
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -79,6 +83,79 @@ async def warm_catalog(app: FastAPI) -> int:
     return answered
 
 
+#: What the web sends with every listing (`PAGE_SIZE` and the default sort of `router.ts`).
+_WEB_PAGE = {"sort": "relevance", "size": "24"}
+#: Values of a characteristic shown as buttons before «Ver más» (`VISIBLE_VALUES`).
+_VISIBLE_VALUES = 12
+_LISTING_SORTS = ("popular", "unit_price", "price", "name")
+
+type _Query = tuple[str, dict[str, str]]
+
+
+def _one_tap_away(
+    scope: dict[str, str], chains: list[str], family: dict[str, Any] | None
+) -> Iterator[_Query]:
+    """The listing of a section or family and the ones a single tap opens from it."""
+
+    def listing(**changes: str) -> _Query:
+        return "/api/canonicals", {**scope, **_WEB_PAGE, "page": "1", **changes}
+
+    yield listing()
+    yield listing(page="2")
+    if family is not None:
+        for section in family["sections"]:
+            yield listing(nav=section["key"])
+        for facet in family["facets"]:
+            for value in facet["values"][:_VISIBLE_VALUES]:
+                yield listing(v=f"{facet['key']}:{value['key']}")
+    for chain in chains:
+        yield listing(chains=chain)
+    yield listing(on_promo="true")
+    for sort in _LISTING_SORTS:
+        yield listing(sort=sort)
+
+
+async def prefill_catalog(app: FastAPI, stop: threading.Event) -> int:
+    """Make the answers one tap away from every section and family, and the common searches."""
+    made = 0
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://warmup") as client:
+
+        async def read(path: str, params: dict[str, str] | None = None) -> Any:
+            nonlocal made
+            started = time.monotonic()
+            response = await client.get(path, params=params)
+            response.raise_for_status()
+            made += 1
+            # As long resting as working: a shopper who arrives now is served first.
+            await asyncio.sleep(time.monotonic() - started)
+            return response.json()
+
+        chains = [chain["code"] for chain in (await read("/api/chains"))["chains"]]
+        families: list[str] = []
+        for section in (await read("/api/sections"))["sections"]:
+            key = section["key"]
+            families += [family["key"] for family in await read("/api/families", {"section": key})]
+            for path, params in _one_tap_away({"section": key}, chains, None):
+                await read(path, params)
+        for key in families:
+            family = await read(f"/api/families/{key}")
+            for path, params in _one_tap_away({"family": key}, chains, family):
+                if stop.is_set():
+                    return made
+                await read(path, params)
+        # The names of the articles are what people type.
+        for section in (await read("/api/categories"))["sections"]:
+            for group in section["children"]:
+                for named in (group, *group["children"]):
+                    if stop.is_set():
+                        return made
+                    if named["listed"]:
+                        query = {"q": named["name"].lower(), **_WEB_PAGE, "page": "1"}
+                        await read("/api/canonicals", query)
+    return made
+
+
 def refresh_catalog(app: FastAPI) -> int:
     """Replace every entry the warm-up reaches, and drop the answers made with the old ones."""
     token = refresh_started.set(refresh_now())
@@ -106,11 +183,14 @@ class CatalogWatcher:
         self._warmed: str | None = None
         self._seen: str | None = None
         self._warmed_at = 0.0
+        #: The last look found the catalog as the one before did.
+        self.settled = False
 
     def check(self) -> bool:
         """One look at the catalog; whether it was refreshed."""
         state = self._state()
-        settled = state == self._seen
+        settled = self._seen is None or state == self._seen
+        self.settled = settled
         self._seen = state
         if state == self._warmed:
             return False
@@ -127,7 +207,8 @@ def _watch(app: FastAPI, stop: threading.Event) -> None:
     watcher = CatalogWatcher(lambda: refresh_catalog(app))
     while not stop.is_set():
         try:
-            watcher.check()
+            if watcher.check() and watcher.settled:
+                log.info("catalog prefilled: %d", asyncio.run(prefill_catalog(app, stop)))
         except Exception:
             # Without a watcher the entries go back to expiring by themselves.
             watch.active = False

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 from collections import OrderedDict
 from typing import NamedTuple
 
@@ -23,7 +24,7 @@ from smart_basket.navigation.freshness import refresh_started, watch
 CACHE_CONTROL = "private, max-age=60, stale-while-revalidate=60"
 
 #: Answers kept at most; one is about 10 KB, and the oldest unused one leaves first.
-MAX_ANSWERS = 2000
+MAX_ANSWERS = 8000
 
 _CATALOG_PATH = re.compile(
     r"/api/(sections|categories|chains|search|(families|canonicals|products)(/[^/]+)?)"
@@ -50,8 +51,24 @@ class CatalogHttpCache:
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
-        # Only the event loop of the server touches it: the refresh does not store its answers.
+        # The watcher fills it from its own thread while the server answers from another.
+        self._lock = threading.Lock()
         self._answers: OrderedDict[tuple[str, bytes], _Answer] = OrderedDict()
+
+    def _kept(self, key: tuple[str, bytes], generation: int) -> _Answer | None:
+        with self._lock:
+            answer = self._answers.get(key)
+            if answer is None or answer.generation != generation:
+                return None
+            self._answers.move_to_end(key)
+            return answer
+
+    def _keep(self, key: tuple[str, bytes], answer: _Answer) -> None:
+        with self._lock:
+            self._answers[key] = answer
+            self._answers.move_to_end(key)
+            while len(self._answers) > MAX_ANSWERS:
+                self._answers.popitem(last=False)
 
     @staticmethod
     async def _send(scope: Scope, send: Send, answer: _Answer) -> None:
@@ -73,13 +90,13 @@ class CatalogHttpCache:
             await self.app(scope, receive, send)
             return
         query: bytes = scope.get("query_string", b"")
-        key = (scope["path"], query)
+        # The same listing asked with its filters in another order is the same answer.
+        key = (scope["path"], b"&".join(sorted(query.split(b"&"))))
         generation = watch.generation
         keep = watch.active and refresh_started.get() is None and b"near_l" not in query
         if keep:
-            kept = self._answers.get(key)
-            if kept is not None and kept.generation == generation:
-                self._answers.move_to_end(key)
+            kept = self._kept(key, generation)
+            if kept is not None:
                 await self._send(scope, send, kept)
                 return
         start: Message | None = None
@@ -103,10 +120,7 @@ class CatalogHttpCache:
             headers["ETag"] = etag
             answer = _Answer(generation, etag, headers.raw, body)
             if keep:
-                self._answers[key] = answer
-                self._answers.move_to_end(key)
-                while len(self._answers) > MAX_ANSWERS:
-                    self._answers.popitem(last=False)
+                self._keep(key, answer)
             await self._send(scope, send, answer)
 
         await self.app(scope, receive, tagged)

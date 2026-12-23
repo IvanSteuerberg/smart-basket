@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 
 import pytest
 
@@ -11,11 +12,14 @@ from smart_basket.api.warmup import (
     BUSY_REFRESH_SECONDS,
     CatalogWatcher,
     catalog_state,
+    prefill_catalog,
     refresh_catalog,
     warm_catalog,
 )
 from smart_basket.navigation.freshness import watch
 from smart_basket.navigation.service import KeyedCache
+from tests.api.conftest import forget_category_caches
+from tests.api.test_catalog_filters import seed_filter_catalog
 
 pytestmark = [
     pytest.mark.db,
@@ -87,3 +91,14 @@ def test_the_watcher_waits_for_a_crawl_to_settle():
 
 def test_the_state_of_the_catalog_starts_with_the_day(client):
     assert catalog_state()[4] == "-"
+
+
+def test_the_listings_one_tap_away_are_made_before_anybody_asks(client, session, watched):
+    seed_filter_catalog(session)
+    forget_category_caches()
+    refresh_catalog(client.app)
+    made = asyncio.run(prefill_catalog(client.app, threading.Event()))
+    stopped = threading.Event()
+    stopped.set()
+    # Told to stop, it leaves before the families.
+    assert 3 < asyncio.run(prefill_catalog(client.app, stopped)) < made
