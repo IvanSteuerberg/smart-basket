@@ -40,6 +40,7 @@ export function isOwnCopy(src: string | null): src is string {
  */
 export function ProductImage({ src, alt, className = "", priority = false, full = null, thumb = false }: ProductImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [loadedFull, setLoadedFull] = useState<string | null>(null);
   const box = `block aspect-square overflow-hidden ${className}`;
 
@@ -62,6 +63,15 @@ export function ProductImage({ src, alt, className = "", priority = false, full 
 
   return (
     <span className={`${box} relative border border-[var(--border-subtle)] bg-[var(--logo-plate,#ffffff)]`}>
+      {loadedSrc !== src && !thumb && (
+        // Only a photo that takes its time shows it: the class waits before it appears.
+        <span
+          aria-hidden="true"
+          className="late-photo absolute inset-0 flex items-center justify-center text-[var(--ink-secondary)]"
+        >
+          <ShoppingBagIcon />
+        </span>
+      )}
       <img
         src={src}
         alt={alt}
@@ -69,7 +79,8 @@ export function ProductImage({ src, alt, className = "", priority = false, full 
         fetchPriority={priority ? "high" : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
-        className={`h-full w-full object-contain ${thumb ? "p-0.5" : "p-2"}`}
+        className={`relative h-full w-full object-contain ${thumb ? "p-0.5" : "p-2"}`}
+        onLoad={() => setLoadedSrc(src)}
         onError={() => setFailedSrc(src)}
       />
       {full !== null && full !== src && (

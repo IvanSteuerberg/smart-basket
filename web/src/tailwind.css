@@ -206,3 +206,17 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* The place of a photo that has not arrived after a moment. */
+.late-photo {
+  animation: late-photo 0.3s 0.4s both;
+}
+
+@keyframes late-photo {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
