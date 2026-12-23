@@ -1162,7 +1162,9 @@ class _RecommenderEngine:
         items = dict(self._items)
         item = items.get(index)
         if item is not None:
-            items[index] = replace(item, category_key=category_key, product_id=None)
+            items[index] = replace(
+                item, category_key=category_key, product_id=None, canonical_id=None
+            )
         cleared = _update(state, index, status="ok", candidate_options=(), substitute_options=())
         return self._commit(cleared, items=items)
 

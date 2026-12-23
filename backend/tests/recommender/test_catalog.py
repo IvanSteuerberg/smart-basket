@@ -14,6 +14,7 @@ from smart_basket.recommender.catalog import (
     UnknownProduct,
     build_catalog,
     load_categories,
+    with_live_canonicals,
 )
 
 from .conftest import _chain_product
@@ -32,6 +33,7 @@ def entry(
     accept: str = "equivalent",
     variants: tuple[str, ...] | None = None,
     brand: str | None = None,
+    canonical: int | None = None,
 ):
     with Session(bind=world.connection) as session:
         categories = load_categories(session, {category_key} if category_key else set())
@@ -39,6 +41,7 @@ def entry(
             text=text,
             category_key=category_key,
             product_id=product_id(world, product) if product else None,
+            canonical_id=canonical,
             accept=accept,
             variants=variants,
             quantity=Decimal(quantity),
@@ -98,6 +101,43 @@ def test_a_generic_line_takes_the_plain_canonicals(world):
         "Leche entera Pascual",
         "Leche semidesnatada Hacendado",
     }
+
+
+def canonical_of(world, name: str) -> int:
+    return world.connection.execute(
+        text("select canonical_id from chain_product where name = :name limit 1"), {"name": name}
+    ).scalar_one()
+
+
+def test_a_card_line_takes_its_canonical_and_only_it(world):
+    # «leche» alone leaves the lactose-free out; its card means precisely that one, whatever
+    # the text of the line and the rest of its category say.
+    lactose_free = canonical_of(world, "Leche sin lactosa Dia")
+    chosen = entry(world, "Leche", "leche", "1", "l", canonical=lactose_free)
+    assert "Leche sin lactosa Dia" in names(chosen)
+    assert not names(chosen) & {"Leche entera Pascual", "Leche semidesnatada Hacendado"}
+
+
+def test_a_saved_card_follows_the_merges_of_its_canonical(world):
+    kept = canonical_of(world, "Leche entera Pascual")
+    category = world.ids["leche"]
+    merged, gone = (
+        world.connection.execute(
+            text(
+                "insert into canonical_product (name, category_id, base_unit, merged_into) "
+                "values (:name, :category, 'l', :into) returning id"
+            ),
+            {"name": name, "category": category, "into": into},
+        ).scalar_one()
+        for name, into in (("Leche entera de antes", kept), ("Leche sin productos", None))
+    )
+    items = [
+        Item(text="Leche", category_key="leche", canonical_id=canonical)
+        for canonical in (merged, gone, kept, None)
+    ]
+    with Session(bind=world.connection) as session:
+        live = with_live_canonicals(session, items)
+    assert [item.canonical_id for item in live] == [kept, None, kept, None]
 
 
 def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):

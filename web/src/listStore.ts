@@ -36,6 +36,8 @@ export interface UnifiedLine {
   usual: boolean;
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
+  /** Canonical of the catalog card the line was added from: any product of it; null otherwise. */
+  canonicalId: number | null;
   /** Open navigation section of that family; null shows all of them. */
   nav: string | null;
   /** Facet values in force, each "característica:valor". */
@@ -83,7 +85,9 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
     );
   }
   // Text lines without a category are never merged: the user has not resolved them yet.
-  // A category holds many articles (white and wholemeal bread), so the name decides.
+  // A category holds many articles (white and wholemeal bread): the card's canonical decides,
+  // or the name on a line that has none.
+  if (a.canonicalId !== null && b.canonicalId !== null) return a.canonicalId === b.canonicalId;
   return a.categoryKey !== null && a.categoryKey === b.categoryKey && sameName(a.text, b.text);
 }
 
@@ -147,6 +151,7 @@ function fromCartLine(line: CartLine): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: line.canonical_id ?? null,
     family: line.family ?? null,
     nav: line.nav ?? null,
     values: line.values ?? [],
@@ -173,6 +178,7 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     generic: item.generic,
     genericKey: item.genericKey,
     usual: item.usual,
+    canonicalId: item.canonicalId ?? null,
     family: item.family ?? null,
     nav: item.nav ?? null,
     values: item.values ?? [],
@@ -210,6 +216,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       generic: line.generic,
       genericKey: line.genericKey,
       usual: line.usual,
+      canonicalId: line.canonicalId,
       family: line.family,
       nav: line.nav,
       values: line.values,

@@ -72,6 +72,9 @@ class Item:
     text: str
     category_key: str | None = None
     product_id: int | None = None
+    #: The canonical a catalog card stood for, on a generic line: any product of it and only of
+    #: it. Its category alone does not say it, since a type holds many articles (decision 0036).
+    canonical_id: int | None = None
     accept: Accept = "equivalent"
     variants: tuple[str, ...] | None = None
     #: Navigation view (decision 0035): a level-2 family, one of its sections and
@@ -431,6 +434,39 @@ def build_catalog(
     )
 
 
+def with_live_canonicals(session: Session, items: Sequence[Item]) -> tuple[Item, ...]:
+    """The items with the canonical of each card as it is today.
+
+    A list saved weeks ago may name one that was merged since: the line follows it. One with
+    nothing on sale is dropped, and the line reads its category and its text as any other.
+    """
+    asked = sorted({item.canonical_id for item in items if item.canonical_id is not None})
+    if not asked:
+        return tuple(items)
+    live = {
+        row.asked: row.id
+        for row in session.execute(
+            text(
+                "with recursive trail as ("
+                "  select id as asked, id, merged_into, 0 as steps from canonical_product "
+                "  where id = any(cast(:ids as bigint[])) "
+                "  union all "
+                "  select t.asked, k.id, k.merged_into, t.steps + 1 from trail t "
+                "  join canonical_product k on k.id = t.merged_into where t.steps < 20"
+                ") select asked, id from trail where merged_into is null and exists ("
+                "  select 1 from chain_product p where p.canonical_id = trail.id and p.is_active)"
+            ),
+            {"ids": asked},
+        )
+    }
+    return tuple(
+        item
+        if item.canonical_id is None
+        else replace(item, canonical_id=live.get(item.canonical_id))
+        for item in items
+    )
+
+
 def _requested_product_ids(items: Sequence[Item]) -> list[int]:
     return sorted({item.product_id for item in items if item.product_id is not None})
 
@@ -546,6 +582,8 @@ def fetch_catalog_rows(
                 include_exact_canonicals or _canonical_of(item, header) is not None
             ):
                 canonical_ids.add(canonical)
+        elif item.canonical_id is not None:
+            canonical_ids.add(item.canonical_id)
         elif item.category_key and (category := categories.get(item.category_key)):
             category_ids.add(category.category_id)
             if category.is_vague:
@@ -670,8 +708,13 @@ def _generic_entry(
     synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> CatalogEntry:
     # Products without a canonical product are never candidates of a generic line.
-    item_rows = list(rows.by_ancestor.get(category.category_id, ()))
-    if category.is_vague and category.option_ids:
+    card = item.canonical_id is not None
+    item_rows = list(
+        rows.by_canonical.get(item.canonical_id, ())
+        if card
+        else rows.by_ancestor.get(category.category_id, ())
+    )
+    if category.is_vague and category.option_ids and not card:
         # A vague node also takes the products of the refinements it offers, in fetch order.
         seen = {id(row) for row in item_rows}
         for option_id in category.option_ids:
@@ -680,7 +723,7 @@ def _generic_entry(
                     seen.add(id(row))
                     item_rows.append(row)
         item_rows.sort(key=lambda row: (row["product_id"], row["zone_id"]))
-    if category.elsewhere:
+    if category.elsewhere and not card:
         # Canonicals the table sent from the leaf to other types one by one are still what the
         # leaf's line meant, there and only them.
         seen = {id(row) for row in item_rows}
@@ -693,12 +736,12 @@ def _generic_entry(
     # A product without a size can never be chosen, so it does not make a shelf either: the only
     # plain brush of its leaf would otherwise leave the line without the ones it can buy.
     item_rows = [row for row in item_rows if row["base_quantity"] is not None and row["base_unit"]]
-    if category.translated:
+    if category.translated and not card:
         # The line's leaf went to an article type (decision 0036): the values its name implied
         # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
         # the canonicals the leaf held stay, so a distinction without a value is not lost.
         item_rows = [row for row in item_rows if _meant(row, category)]
-    if category.gathers and item.family is None:
+    if category.gathers and item.family is None and not card:
         item_rows = _with_line_words(
             item_rows, _content_words(item, category, brands), brands, synonyms
         )
@@ -713,7 +756,7 @@ def _generic_entry(
         sections = navigation_sections() if item.nav is not None else None
         chosen_ids = _view_canonical_ids(item_rows, item, sections)
         item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
-    else:
+    elif not card:
         requested = _requested_variants(item)
         terms = _term_by_key()
         canonical_keys = frozenset(key for key in requested if terms[key].canonical)

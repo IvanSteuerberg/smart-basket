@@ -30,6 +30,7 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: null,
     family: null,
     nav: null,
     values: [],
@@ -282,6 +283,7 @@ describe("helpers", () => {
         exact_only: false,
       } as never),
     ).toEqual({
+      canonicalId: null,
       categoryKey: "pollo-entero",
       categoryName: "Pollo entero",
       imageUrl: null,

@@ -39,6 +39,8 @@ class ItemRequest(BaseModel):
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
     category_key: str | None = Field(default=None, min_length=1)
     product_id: int | None = Field(default=None, gt=0)
+    #: The canonical of the catalog card a generic line was added from: any product of it.
+    canonical_id: int | None = Field(default=None, gt=0)
     accept: Literal["exact", "equivalent", "any"] = "equivalent"
     #: Variant keys of `variants_es.json`; when absent they are read from `text`.
     variants: list[str] | None = None
@@ -60,6 +62,10 @@ class ItemRequest(BaseModel):
             raise ValueError("a generic category line only accepts equivalent products")
         if self.product_id is not None and self.accept == "any":
             raise ValueError("a concrete product line cannot accept any product")
+        if self.canonical_id is not None and (
+            self.product_id is not None or self.family is not None
+        ):
+            raise ValueError("a card's canonical goes on a plain generic line")
         if self.product_id is not None and self.unit is not Unit.UD:
             raise ValueError("a concrete product line counts units")
         if self.variants is not None:
@@ -124,6 +130,7 @@ def create_recommendation(
                 text=item.text,
                 category_key=item.category_key,
                 product_id=item.product_id,
+                canonical_id=item.canonical_id,
                 accept=item.accept,
                 variants=tuple(item.variants) if item.variants is not None else None,
                 family=item.family,

@@ -77,7 +77,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A line saved before the concrete-product fields existed allows them missing. */
 type StoredDraftItem = Omit<
   DraftItem,
-  "productId" | "accept" | "locked" | "imageUrl" | "options" | "exactOnly" | "family" | "nav" | "values"
+  "productId" | "accept" | "locked" | "imageUrl" | "options" | "exactOnly" | "canonicalId" | "family" | "nav" | "values"
 > &
   Partial<Omit<DraftItem, "options">> & {
     options?: DraftItem["options"];
@@ -101,6 +101,9 @@ function isDraftItem(value: unknown): value is StoredDraftItem {
     (value.locked === undefined || typeof value.locked === "boolean") &&
     (value.exactOnly === undefined || typeof value.exactOnly === "boolean") &&
     (value.imageUrl === undefined || value.imageUrl === null || typeof value.imageUrl === "string") &&
+    (value.canonicalId === undefined ||
+      value.canonicalId === null ||
+      typeof value.canonicalId === "number") &&
     (value.family === undefined || value.family === null || typeof value.family === "string") &&
     (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
     (value.values === undefined ||
@@ -150,6 +153,9 @@ function isCartLine(value: unknown): value is StoredCartLine {
     (value.accept === undefined || value.accept === "exact" || value.accept === "equivalent") &&
     (value.locked === undefined || typeof value.locked === "boolean") &&
     (value.exact_only === undefined || typeof value.exact_only === "boolean") &&
+    (value.canonical_id === undefined ||
+      value.canonical_id === null ||
+      typeof value.canonical_id === "number") &&
     (value.family === undefined || value.family === null || typeof value.family === "string") &&
     (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
     (value.values === undefined ||

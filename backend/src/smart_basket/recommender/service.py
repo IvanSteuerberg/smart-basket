@@ -44,6 +44,7 @@ from smart_basket.recommender.catalog import (
     fetch_catalog_rows,
     load_categories,
     load_product_headers,
+    with_live_canonicals,
 )
 from smart_basket.recommender.explanation import cents, decimal_text, explain
 from smart_basket.recommender.offers import NO_OFFERS, Offers, load_offers
@@ -238,6 +239,7 @@ def recommend_with_basket(
     HTTP response does not expose. Pass `persist=False` for internal agent comparisons and
     re-optimizations so they do not inflate the `recommendation` BI table.
     """
+    query = replace(query, items=with_live_canonicals(session, query.items))
     categories = load_categories(
         session, {item.category_key for item in query.items if item.category_key is not None}
     )
@@ -551,7 +553,7 @@ def _reject_vague_lines(query: RecommendationQuery, categories: Mapping[str, Cat
     """A vague or exact-only category must be narrowed by the shopper before any calculation."""
     for index, item in enumerate(query.items):
         # A navigation view already names the canonicals: the shopper is not asked to narrow it.
-        if item.category_key is None or item.family is not None:
+        if item.category_key is None or item.family is not None or item.canonical_id is not None:
             continue
         category = categories.get(item.category_key)
         if category is None:

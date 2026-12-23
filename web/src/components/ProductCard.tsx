@@ -27,15 +27,16 @@ export function findProductLine(lines: UnifiedLine[], productId: number): Unifie
  * white and wholemeal bread share it. */
 export function findCanonicalLine(
   lines: UnifiedLine[],
-  card: Pick<CanonicalCard, "category_key" | "name">,
+  card: Pick<CanonicalCard, "id" | "category_key" | "name">,
 ): UnifiedLine | null {
   return (
     lines.find(
       (line) =>
         line.productId === null &&
         line.family === null &&
-        line.categoryKey === card.category_key &&
-        sameName(line.text, card.name) &&
+        (line.canonicalId !== null
+          ? line.canonicalId === card.id
+          : line.categoryKey === card.category_key && sameName(line.text, card.name)) &&
         line.unit === "ud",
     ) ?? null
   );

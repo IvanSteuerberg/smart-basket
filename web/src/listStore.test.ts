@@ -28,6 +28,7 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: null,
     family: null,
     nav: null,
     values: [],
@@ -49,6 +50,7 @@ function cartLine(overrides: Partial<CartLine> = {}): CartLine {
     accept: "exact",
     locked: false,
     exact_only: false,
+    canonical_id: null,
     family: null,
     nav: null,
     values: [],
@@ -77,6 +79,14 @@ describe("listReducer", () => {
     const twice = listReducer(once, { type: "add", line: line({ id: "l2", quantity: "2" }) });
     expect(twice).toHaveLength(1);
     expect(twice[0].quantity).toBe("3");
+  });
+
+  it("tells the cards of a category by their canonical", () => {
+    const one = listReducer([], { type: "add", line: line({ canonicalId: 1 }) });
+    const other = listReducer(one, { type: "add", line: line({ id: "l2", canonicalId: 2 }) });
+    expect(other).toHaveLength(2);
+    const again = listReducer(other, { type: "add", line: line({ id: "l3", canonicalId: 2 }) });
+    expect(again.map((item) => item.quantity)).toEqual(["1", "2"]);
   });
 
   it("keeps two articles of the same category apart", () => {

@@ -83,6 +83,7 @@ function cartLine(overrides: Partial<CartLine> = {}): CartLine {
     accept: "exact",
     locked: false,
     exact_only: false,
+    canonical_id: null,
     family: null,
     nav: null,
     values: [],

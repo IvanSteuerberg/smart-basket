@@ -24,6 +24,8 @@ export interface CartLine {
   locked: boolean;
   /** Product of a category with shades: always "exact", the selector and the switch skip it. */
   exact_only: boolean;
+  /** Canonical of the card the line was added from: any product of it; null for other lines. */
+  canonical_id: number | null;
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
   /** Open navigation section of that family; null shows all of them. */
@@ -35,9 +37,11 @@ export interface CartLine {
 /** A line saved before a field existed has it missing; the guards allow that. */
 export type StoredCartLine = Omit<
   CartLine,
-  "accept" | "locked" | "exact_only" | "family" | "nav" | "values"
+  "accept" | "locked" | "exact_only" | "canonical_id" | "family" | "nav" | "values"
 > &
-  Partial<Pick<CartLine, "accept" | "locked" | "exact_only" | "family" | "nav" | "values">>;
+  Partial<
+    Pick<CartLine, "accept" | "locked" | "exact_only" | "canonical_id" | "family" | "nav" | "values">
+  >;
 
 /** Fills the fields a saved line may lack: old concrete lines read as exact, generic ones as
  * equivalent, nothing as pinned, and lines saved before view lines as ordinary lines. */
@@ -47,6 +51,7 @@ export function withCartDefaults(line: StoredCartLine): CartLine {
     accept: line.accept ?? (line.product_id === null ? "equivalent" : "exact"),
     locked: line.locked ?? false,
     exact_only: line.exact_only ?? false,
+    canonical_id: line.canonical_id ?? null,
     family: line.family ?? null,
     nav: line.nav ?? null,
     values: line.values ?? [],
@@ -93,7 +98,9 @@ function sameLine(a: CartLine, b: CartLine): boolean {
       (a.brand ?? null) === (b.brand ?? null)
     );
   }
-  // A category holds many articles (white and wholemeal bread), so the name decides.
+  // A category holds many articles (white and wholemeal bread): the card's canonical decides,
+  // or the name on a line that has none.
+  if (a.canonical_id != null && b.canonical_id != null) return a.canonical_id === b.canonical_id;
   return a.category_key === b.category_key && sameName(a.name, b.name);
 }
 
@@ -159,6 +166,7 @@ export function specificLine(product: Product, anyBrand = false): CartLine {
     accept: anyBrand && !exactOnly ? "equivalent" : "exact",
     locked: false,
     exact_only: exactOnly,
+    canonical_id: null,
     family: null,
     nav: null,
     values: [],
@@ -181,6 +189,7 @@ export function genericLine(product: Product): CartLine | null {
     accept: "equivalent",
     locked: false,
     exact_only: false,
+    canonical_id: product.canonical.id,
     family: null,
     nav: null,
     values: [],
@@ -202,6 +211,7 @@ export function canonicalLine(card: CanonicalCard): CartLine {
     accept: "equivalent",
     locked: false,
     exact_only: false,
+    canonical_id: card.id,
     family: null,
     nav: null,
     values: [],
@@ -249,6 +259,7 @@ export function viewLine(input: ViewLineInput): CartLine {
     accept: "equivalent",
     locked: false,
     exact_only: false,
+    canonical_id: null,
     family: input.family,
     nav: input.nav,
     values: input.values.map((value) => value.key),
@@ -273,6 +284,7 @@ export function draftItemFromCartLine(line: CartLine): DraftItem | null {
     locked: line.locked,
     imageUrl: line.image_url,
     exactOnly: line.exact_only,
+    canonicalId: line.canonical_id ?? null,
     family: line.family ?? null,
     nav: line.nav ?? null,
     values: line.values ?? [],

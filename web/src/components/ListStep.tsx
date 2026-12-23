@@ -61,6 +61,7 @@ export function optionPatch(option: InterpretOption): Partial<UnifiedLine> {
     categoryKey: option.category_key,
     categoryName: option.name,
     imageUrl: option.image_url,
+    canonicalId: null,
     options: [],
     exactOnly: option.exact_only,
   };

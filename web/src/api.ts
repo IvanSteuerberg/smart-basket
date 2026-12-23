@@ -323,6 +323,8 @@ export interface RecommendationItemRequest {
   unit: Unit;
   brand: string | null;
   private_label_ok: boolean;
+  /** Canonical of the catalog card the line came from: any product of it, and only of it. */
+  canonical_id?: number;
   /** Family of a view line: it accepts any product of the view; absent for other lines. */
   family?: string;
   /** Open navigation section of that family; null shows all of them. */

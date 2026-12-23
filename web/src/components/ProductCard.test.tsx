@@ -47,6 +47,7 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: null,
     family: null,
     nav: null,
     values: [],
@@ -116,10 +117,10 @@ describe("list helpers", () => {
     ];
     expect(findProductLine(lines, 7)?.id).toBe("a");
     expect(findProductLine(lines, 8)).toBeNull();
-    expect(findCanonicalLine(lines, { category_key: "yogur", name: "Yogur Natural" })?.id).toBe("b");
+    expect(findCanonicalLine(lines, { id: 1, category_key: "yogur", name: "Yogur Natural" })?.id).toBe("b");
     // The same category holds other articles, and a view line is none of them.
-    expect(findCanonicalLine(lines, { category_key: "yogur", name: "Yogur griego" })).toBeNull();
-    expect(findCanonicalLine(lines, { category_key: "leche", name: "Leche" })).toBeNull();
+    expect(findCanonicalLine(lines, { id: 2, category_key: "yogur", name: "Yogur griego" })).toBeNull();
+    expect(findCanonicalLine(lines, { id: 3, category_key: "leche", name: "Leche" })).toBeNull();
   });
 
   it("reads the quantity as whole units", () => {
