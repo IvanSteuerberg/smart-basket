@@ -323,6 +323,8 @@ class InterpretedItem(BaseModel):
     #: The line names a general product ("yogur"): any canonical below its category is accepted;
     #: `options` stay as refinements.
     generic: bool = False
+    #: What the bare word buys when it has a usual meaning («queso» → «Queso en lonchas»).
+    usual_names: list[str] = []
     options: list[OptionOut]
 
 
@@ -392,6 +394,7 @@ def _interpreted_item(
     image_url: str | None,
     options: Sequence[OptionOut],
     line_item: PreprocessedItem | None = None,
+    usual_names: Sequence[str] = (),
 ) -> InterpretedItem:
     text = str(item.get("item", ""))
     term = preprocessor.generic_by_key.get(key) if key is not None else None
@@ -412,6 +415,7 @@ def _interpreted_item(
         needs_llm=source.needs_llm if source is not None else False,
         exact_only=exact_only,
         generic=vague,
+        usual_names=list(usual_names),
         image_url=image_url,
         options=list(options),
     )
@@ -502,6 +506,12 @@ def _option_prices(session: Session, keys: set[str]) -> dict[str, dict[str, Any]
                 left join canonical_product canon on canon.id = cp.canonical_id
                 left join chain_category ccat on ccat.id = cp.chain_category_id
                 where cp.is_active
+                union
+                -- What a leaf consolidated into an article type still means (decision 0036).
+                select cp.id, meaning.category_id
+                from leaf_meaning meaning
+                join category asked on asked.id = meaning.category_id and asked.key in :keys
+                join chain_product cp on cp.canonical_id = meaning.canonical_id and cp.is_active
             ) eff on eff.category_id = cl.descendant_id
             join chain_product cp on cp.id = eff.id
             join chain_product_zone cpz
@@ -605,6 +615,25 @@ def _category_options(session: Session, keys: set[str]) -> dict[str, list[Option
     return options
 
 
+def _usual_leaves(session: Session, keys: set[str]) -> dict[str, list[tuple[str, str]]]:
+    """The (key, name) of the leaves the bare word of each vague category means, in order."""
+    if not keys:
+        return {}
+    rows = session.execute(
+        text(
+            "select vague.key, leaf.key as leaf_key, leaf.name as leaf_name from category vague "
+            "cross join unnest(vague.usual) with ordinality as meant(key, position) "
+            "join category leaf on leaf.key = meant.key "
+            "where vague.key in :keys order by vague.key, meant.position"
+        ).bindparams(bindparam("keys", expanding=True)),
+        {"keys": sorted(keys)},
+    )
+    usual: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for row in rows:
+        usual[row.key].append((row.leaf_key, row.leaf_name))
+    return usual
+
+
 @router.post("/interpret", response_model=InterpretResponse)
 def interpret(
     body: InterpretRequest,
@@ -629,9 +658,19 @@ def interpret(
     }
     exact_only_keys = _exact_only_keys(session, {key for key in keys if key is not None})
     options = _category_options(session, vague_keys)
-    # The cheapest priced product of each line's category gives its photo, as for options.
-    prices = _option_prices(session, {key for key in keys if key is not None})
+    # The cheapest priced product of each line's category gives its photo, as for options; a
+    # bare word shows what it buys.
+    usual = _usual_leaves(session, vague_keys)
+    prices = _option_prices(
+        session,
+        {key for key in keys if key is not None}
+        | {leaf for leaves in usual.values() for leaf, _ in leaves},
+    )
     images = {key: price["image_url"] for key, price in prices.items()}
+    for key, leaves in usual.items():
+        images[key] = next(
+            (images[leaf] for leaf, _ in leaves if images.get(leaf)), images.get(key)
+        )
     by_line = {item.line: item for item in result.items}
     items = [
         _interpreted_item(
@@ -645,6 +684,7 @@ def interpret(
             images.get(key),
             options.get(key, ()),
             by_line.get(line),
+            [name for _, name in usual.get(key, ())],
         )
         for item, key, (source, line) in zip(interpretation.items, keys, sources, strict=True)
     ]

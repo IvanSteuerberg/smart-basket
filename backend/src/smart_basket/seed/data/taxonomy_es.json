@@ -19,6 +19,13 @@
       "fruta",
       "fruta variada"
      ],
+     "usual": [
+      "platano",
+      "manzana",
+      "naranja",
+      "pera",
+      "mandarina"
+     ],
      "children": [
       {
        "key": "platano",
@@ -292,6 +299,13 @@
       "verdura",
       "verduras",
       "hortalizas"
+     ],
+     "usual": [
+      "tomate",
+      "zanahoria",
+      "calabacin",
+      "pimiento",
+      "lechuga"
      ],
      "children": [
       {
@@ -800,6 +814,11 @@
      "forms": [
       "carne"
      ],
+     "usual": [
+      "pollo_pechuga",
+      "lomo_cerdo",
+      "picada_vacuno_cerdo"
+     ],
      "children": [
       {
        "key": "pollo",
@@ -814,7 +833,10 @@
        "forms": [
         "pollo"
        ],
-       "vague": true
+       "vague": true,
+       "usual": [
+        "pollo_pechuga"
+       ]
       },
       {
        "key": "pollo_pechuga",
@@ -931,6 +953,9 @@
         "pavo_pechuga",
         "pavo_contramuslo",
         "solomillo_pavo"
+       ],
+       "usual": [
+        "pavo_pechuga"
        ]
       },
       {
@@ -1012,6 +1037,10 @@
         "lomo_cerdo_adobado",
         "secreto_cerdo",
         "carrillada_cerdo"
+       ],
+       "usual": [
+        "lomo_cerdo",
+        "chuletas_cerdo"
        ]
       },
       {
@@ -1246,6 +1275,9 @@
         "picada_vacuno_cerdo",
         "picada_cerdo",
         "picada_pollo"
+       ],
+       "usual": [
+        "picada_vacuno_cerdo"
        ]
       },
       {
@@ -1665,6 +1697,12 @@
       "pescado",
       "pescado fresco"
      ],
+     "usual": [
+      "merluza",
+      "salmon",
+      "dorada",
+      "lubina"
+     ],
      "children": [
       {
        "key": "salmon",
@@ -1948,6 +1986,9 @@
      "forms": [
       "marisco"
      ],
+     "usual": [
+      "gamba_langostino"
+     ],
      "children": [
       {
        "key": "gamba_langostino",
@@ -2114,6 +2155,11 @@
      "forms": [
       "pescado congelado"
      ],
+     "usual": [
+      "merluza_congelada",
+      "salmon_congelado",
+      "bacalao_congelado"
+     ],
      "children": [
       {
        "key": "pescado_congelado_natural",
@@ -2129,6 +2175,11 @@
         "salmon_congelado",
         "rape_congelado",
         "panga_congelado"
+       ],
+       "usual": [
+        "merluza_congelada",
+        "salmon_congelado",
+        "bacalao_congelado"
        ]
       },
       {
@@ -2284,6 +2335,10 @@
         "gambon_congelado",
         "bogavante_congelado",
         "preparado_paella_congelado"
+       ],
+       "usual": [
+        "langostino_congelado",
+        "gambon_congelado"
        ]
       },
       {
@@ -2746,6 +2801,10 @@
       "embutidos",
       "fiambre"
      ],
+     "usual": [
+      "jamon_cocido",
+      "pavo_fiambre"
+     ],
      "children": [
       {
        "key": "pavo_fiambre",
@@ -3175,6 +3234,9 @@
      "forms": [
       "queso",
       "quesos"
+     ],
+     "usual": [
+      "queso_lonchas"
      ],
      "children": [
       {
@@ -3664,6 +3726,10 @@
       "yogures",
       "yogurt"
      ],
+     "usual": [
+      "yogur_natural",
+      "yogur_sabores"
+     ],
      "children": [
       {
        "key": "yogur_natural",
@@ -3840,6 +3906,10 @@
      "forms": [
       "postre",
       "postres"
+     ],
+     "usual": [
+      "natillas",
+      "flan"
      ],
      "children": [
       {
@@ -4225,6 +4295,10 @@
       "bollería",
       "dulces"
      ],
+     "usual": [
+      "croissant_napolitana_envasado",
+      "magdalenas"
+     ],
      "children": [
       {
        "key": "bolleria_horno",
@@ -4385,6 +4459,11 @@
         "dulces_andaluces_hojaldre",
         "mazapan",
         "turron_duro"
+       ],
+       "usual": [
+        "turron_blando",
+        "turron_duro",
+        "mantecados_polvorones"
        ]
       },
       {
@@ -6126,6 +6205,10 @@
       "pasta_sopa",
       "pasta_rellena"
      ],
+     "usual": [
+      "pasta_corta",
+      "pasta_larga"
+     ],
      "children": [
       {
        "key": "pasta_corta",
@@ -6990,6 +7073,9 @@
         "caldo_pollo",
         "caldo_pescado",
         "caldo_carne"
+       ],
+       "usual": [
+        "caldo_pollo"
        ]
       },
       {
@@ -7128,6 +7214,10 @@
       "aperitivos",
       "picoteo"
      ],
+     "usual": [
+      "patatas_fritas",
+      "aceitunas"
+     ],
      "children": [
       {
        "key": "aceitunas",
@@ -7212,6 +7302,9 @@
         "nueces",
         "pistachos",
         "almendra_laminada_molida"
+       ],
+       "usual": [
+        "mezcla_frutos_secos"
        ]
       },
       {
@@ -7975,6 +8068,10 @@
       "galletas",
       "galleta"
      ],
+     "usual": [
+      "galletas_maria",
+      "galletas_tostadas"
+     ],
      "children": [
       {
        "key": "galletas_desayuno",
@@ -8417,6 +8514,10 @@
       "refresco",
       "refrescos"
      ],
+     "usual": [
+      "refresco_cola",
+      "refresco_naranja_limon"
+     ],
      "children": [
       {
        "key": "refresco_cola",
@@ -8536,6 +8637,11 @@
       "zumo",
       "zumos",
       "jugo"
+     ],
+     "usual": [
+      "zumo_naranja",
+      "zumo_pina",
+      "zumo_melocoton"
      ],
      "children": [
       {
@@ -10205,6 +10311,9 @@
       "helado",
       "helados"
      ],
+     "usual": [
+      "helado_tarrina"
+     ],
      "children": [
       {
        "key": "helado_tarrina",
@@ -10277,6 +10386,10 @@
      "forms": [
       "pizza",
       "pizzas"
+     ],
+     "usual": [
+      "pizza_refrigerada",
+      "pizza_congelada"
      ],
      "children": [
       {
@@ -14321,6 +14434,9 @@
       "comida de perro",
       "comida para perro"
      ],
+     "usual": [
+      "perro_seco"
+     ],
      "children": [
       {
        "key": "perro_seco",
@@ -14485,6 +14601,9 @@
      "forms": [
       "comida de gato",
       "comida para gato"
+     ],
+     "usual": [
+      "gato_seco"
      ],
      "children": [
       {

@@ -58,6 +58,7 @@ def test_rule_lines_are_interpreted_without_the_llm(client):
         "needs_llm",
         "exact_only",
         "generic",
+        "usual_names",
         "image_url",
         "options",
     }

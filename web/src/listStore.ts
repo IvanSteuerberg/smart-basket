@@ -34,6 +34,8 @@ export interface UnifiedLine {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** What the bare word buys without choosing («queso» → «Queso en lonchas»), if it is fixed. */
+  usualNames?: string[];
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
   /** Canonical of the catalog card the line was added from: any product of it; null otherwise. */
@@ -178,6 +180,7 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     generic: item.generic,
     genericKey: item.genericKey,
     usual: item.usual,
+    usualNames: item.usualNames,
     canonicalId: item.canonicalId ?? null,
     family: item.family ?? null,
     nav: item.nav ?? null,
@@ -216,6 +219,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       generic: line.generic,
       genericKey: line.genericKey,
       usual: line.usual,
+      usualNames: line.usualNames,
       canonicalId: line.canonicalId,
       family: line.family,
       nav: line.nav,

@@ -16,6 +16,7 @@ import {
   AddViewButton,
   brandHash,
   clearedFamilyHash,
+  countedSections,
   familyListingQuery,
   familySectionHash,
   FamilyPage,
@@ -46,6 +47,26 @@ const sections: NavSection[] = [
   { key: "curados", name: "Curados", count: 12, image_url: null },
   { key: "frescos", name: "Frescos", count: 8, image_url: "https://cdn.test/frescos.jpg" },
 ];
+
+describe("countedSections", () => {
+  it("shows what each section lists under the filters and drops the empty ones", () => {
+    expect(countedSections(sections, { curados: 3 }, null).map((s) => [s.key, s.count])).toEqual([
+      ["curados", 3],
+    ]);
+  });
+
+  it("keeps the open section, so the shopper sees it is empty", () => {
+    const shown = countedSections(sections, { curados: 3 }, "frescos");
+    expect(shown.map((s) => [s.key, s.count])).toEqual([
+      ["curados", 3],
+      ["frescos", 0],
+    ]);
+  });
+
+  it("stands on the plain counts until the listing answers", () => {
+    expect(countedSections(sections, null, null)).toEqual(sections);
+  });
+});
 
 const facets: Facet[] = [
   {

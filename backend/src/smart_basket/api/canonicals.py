@@ -49,6 +49,7 @@ from smart_basket.api.products import (
     _to_product,
     _unit_price,
     _validate_price_bounds,
+    by_unit_kind,
     linked_canonicals_sql,
     linked_rows,
     ranked_page,
@@ -59,12 +60,14 @@ from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.sections import parse_view_values
 from smart_basket.navigation.service import (
+    CanonicalRow,
     brand_counts,
     characteristic_labels,
     default_family_rows,
     facet_counts,
     family_info,
     family_nav,
+    section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
 from smart_basket.recommender.explanation import decimal_text
@@ -86,7 +89,7 @@ _COVERAGE_ORDER = "reach desc, product_count desc, length(name), name, id"
 #: Popularity: most products first, then the canonical sold by more chains.
 _POPULAR_ORDER = "product_count desc, chain_count desc, name, id"
 #: Unit price of the cheapest product of each canonical.
-_UNIT_PRICE_ORDER = "unit_price asc nulls last, name, id"
+_UNIT_PRICE_ORDER = f"{by_unit_kind('by_piece')}, unit_price asc nulls last, name, id"
 _UNITS = ("kg", "l", "ud")
 
 #: Unit price of a sized product, as in `_ORDERS["unit_price"]`; `base_quantity` is never null here.
@@ -126,6 +129,10 @@ class CanonicalsResponse(BaseModel):
     facets: list[FacetOut] | None = None
     #: Brands of the listed canonicals, most common first.
     brands: list[BrandCountOut] | None = None
+    #: How many canonicals each section of the family would list with the filters in force.
+    section_counts: dict[str, int] | None = None
+    #: The same over the whole family («Todo»).
+    family_count: int | None = None
 
 
 class CanonicalDetail(CanonicalSummary):
@@ -246,12 +253,16 @@ candidates as (
     )
     unit_price_minima = "".join(f", min(unit_price_{unit}) as unit_price_{unit}" for unit in _UNITS)
     # With no product left in the canonical's unit, the card shows one that keeps its own.
-    unit_price_of_canonical = (
-        "coalesce(case canon.base_unit "
+    in_its_unit = (
+        "case canon.base_unit "
         + " ".join(f"when '{unit}' then cs.unit_price_{unit}" for unit in _UNITS)
-        + " end, least("
-        + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS)
-        + "))"
+        + " end"
+    )
+    in_any_unit = "least(" + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS) + ")"
+    unit_price_of_canonical = f"coalesce({in_its_unit}, {in_any_unit})"
+    by_piece = (
+        f"case when {in_its_unit} is not null then canon.base_unit = 'ud'"
+        f" else coalesce(cs.unit_price_ud = {in_any_unit}, false) end"
     )
     return (
         _CHAIN_ZONE
@@ -317,6 +328,7 @@ listed as (
         cs.product_count,
         cs.from_price,
         {unit_price_of_canonical} as unit_price,
+        {by_piece} as by_piece,
         cs.chain_count,
         cs.chain_count * case when canon.ordinary and not exists (
             select 1 from category_consolidation_canonical moved
@@ -343,9 +355,16 @@ order by {order}
 limit :size offset :offset
 """
 
+#: Every canonical of `listed`, in order: a family listing cuts its page and counts from it.
+_ALL_IDS_SQL = """
+select id
+from listed
+order by {order}
+"""
+
 #: The whole catalog in the order asked for, with the category that sections filter by.
 _CATALOG_ORDER_SQL = """
-select id, category_id
+select id, category_id, by_piece
 from listed
 order by {order}
 """
@@ -530,7 +549,15 @@ def canonicals(
         nearby = _chains_within_radius(session, near_lat, near_lon, radius)
         chains_set = chains_set & nearby if chains_set else nearby
         if not chains_set:
-            return CanonicalsResponse(items=[], total=0, page=page, size=size)
+            none = {} if family_row is not None else None
+            return CanonicalsResponse(
+                items=[],
+                total=0,
+                page=page,
+                size=size,
+                section_counts=none,
+                family_count=None if none is None else 0,
+            )
 
     brands = brands_for(session)
     params: dict[str, Any] = {}
@@ -540,7 +567,10 @@ def canonicals(
     narrowed = taxonomy_with_links(taxonomy, "canon.id") if taxonomy else ""
     where_parts = [] if family_row is not None else ([narrowed] if narrowed else [])
 
-    nav_facets = nav_brands = None
+    nav_facets = nav_brands = nav_sections = family_count = None
+    family_rows: list[CanonicalRow] = []
+    nav_family = None
+    chosen_ids: frozenset[int] = frozenset()
     if family_row is not None:
         family_rows = default_family_rows.rows(session, family_row.id, brands)
         nav_family = family_nav(family_row.key)
@@ -551,16 +581,9 @@ def canonicals(
         # The family listing is always the set the navigation selected, so a canonical merged
         # away or without a priced product never comes back through the plain taxonomy.
         where_parts.append("canon.id = any(:nav_ids)")
-        params["nav_ids"] = [row.id for row in chosen_rows]
-        # The counts are answered over the family rows with `nav` and `v` applied only: a
-        # search or a product filter does not change which values and brands are on offer.
-        nav_facets = facet_counts(
-            family_rows,
-            nav_family,
-            nav,
-            nav_values,
-            characteristic_labels(session, family_row.id),
-        )
+        params["nav_ids"] = [row.id for row in family_rows]
+        chosen_ids = frozenset(row.id for row in chosen_rows)
+        # The brands are the ones of the view: the brand filter would leave only its own.
         nav_brands = brand_counts(chosen_rows)
 
     query, category_ids = search_params(q, search_forms_for(session), params)
@@ -609,7 +632,7 @@ def canonicals(
 
         if family_row is not None:
             ids, total = default_catalog_order_cache.page_for_ids(
-                sort, _load_order, frozenset(params["nav_ids"]), offset, size
+                sort, _load_order, chosen_ids, offset, size
             )
         else:
             categories = _taxonomy_categories(session, taxonomy, params)
@@ -622,26 +645,49 @@ def canonicals(
                 linked_rows(session, _LINKED_CANONICALS_SQL, categories),
             )
     else:
-        ids, total = ranked_page(
-            session,
-            _listed_ctes(
-                keep=" and ".join(product_conditions),
-                taxonomy=narrowed,
-                nav_ids=family_row is not None,
-                search=search,
-                brand=_brand_condition(brand_name, brands, params) if brand_name else "",
-                on_promo=on_promo,
-                needs_chain=bool(chains_set),
-                # The promotion filter reads the category of the product.
-                needs_category=on_promo is not None,
-                where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
-                rank=rank,
-            )
-            + _PAGE_SQL.format(order=("rank, " if rank else "") + _canonicals_order(sort)),
-            params,
-            offset,
-            size,
+        listed_sql = _listed_ctes(
+            keep=" and ".join(product_conditions),
+            taxonomy=narrowed,
+            nav_ids=family_row is not None,
+            search=search,
+            brand=_brand_condition(brand_name, brands, params) if brand_name else "",
+            on_promo=on_promo,
+            needs_chain=bool(chains_set),
+            # The promotion filter reads the category of the product.
+            needs_category=on_promo is not None,
+            where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
+            rank=rank,
         )
+        order = ("rank, " if rank else "") + _canonicals_order(sort)
+        if family_row is not None:
+            # The whole family is read with the search and the filters, and its view is cut
+            # here: every section and value is counted over the same listing the page shows.
+            found = list(
+                session.execute(text(listed_sql + _ALL_IDS_SQL.format(order=order)), params)
+                .scalars()
+                .all()
+            )
+            passing = set(found)
+            family_rows = [row for row in family_rows if row.id in passing]
+            view = [canonical_id for canonical_id in found if canonical_id in chosen_ids]
+            ids, total = view[offset : offset + size], len(view)
+        else:
+            ids, total = ranked_page(
+                session, listed_sql + _PAGE_SQL.format(order=order), params, offset, size
+            )
+    if family_row is not None:
+        nav_facets = facet_counts(
+            family_rows,
+            nav_family,
+            nav,
+            nav_values,
+            characteristic_labels(session, family_row.id),
+        )
+        kept_rows = select_nav_rows(family_rows, nav_family, None, nav_values)
+        family_count = len(kept_rows)
+        nav_sections = {
+            section.key: section.count for section in section_counts(kept_rows, nav_family)
+        }
 
     cards = {}
     if ids:
@@ -688,6 +734,8 @@ def canonicals(
         page=page,
         size=size,
         facets=nav_facets,
+        section_counts=nav_sections,
+        family_count=family_count,
         brands=nav_brands,
     )
 

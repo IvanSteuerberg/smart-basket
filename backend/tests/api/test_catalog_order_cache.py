@@ -54,7 +54,7 @@ def _listing(client, path: str, **params) -> tuple[list[str], int]:
 def test_order_cache_slices_one_load_until_its_ttl():
     clock = FakeClock()
     cache = CatalogOrderCache(ttl_seconds=60.0, clock=clock)
-    listings = [[(5, 1), (3, 2), (8, 1), (2, 3)], [(9, 1)]]
+    listings = [[(5, 1, False), (3, 2, False), (8, 1, False), (2, 3, False)], [(9, 1, False)]]
     loads: list[str] = []
 
     def load():
@@ -79,11 +79,21 @@ def test_order_cache_slices_one_load_until_its_ttl():
 
 def test_order_cache_keeps_one_order_per_sort_and_forgets_them_on_reset():
     cache = CatalogOrderCache(ttl_seconds=60.0, clock=FakeClock())
-    assert cache.page("name", lambda: [(1, 1), (2, 1)], None, 0, 5) == ([1, 2], 2)
-    assert cache.page("price", lambda: [(2, 1), (1, 1)], None, 0, 5) == ([2, 1], 2)
+    assert cache.page("name", lambda: [(1, 1, False), (2, 1, True)], None, 0, 5) == ([1, 2], 2)
+    assert cache.page("price", lambda: [(2, 1, True), (1, 1, False)], None, 0, 5) == ([2, 1], 2)
     assert cache.page("name", lambda: [], None, 0, 5) == ([1, 2], 2)
     cache.reset()
     assert cache.page("name", lambda: [], None, 0, 5) == ([], 0)
+
+
+def test_order_cache_lists_the_unit_most_of_the_page_is_priced_in_first():
+    cache = CatalogOrderCache(ttl_seconds=60.0, clock=FakeClock())
+    rows = [(1, 1, True), (2, 1, False), (3, 2, True), (4, 1, False), (5, 2, True)]
+    assert cache.page("unit_price", lambda: rows, None, 0, 9)[0] == [1, 3, 5, 2, 4]
+    # Every listing decides with its own rows: this section is mostly weighed.
+    assert cache.page("unit_price", lambda: rows, {1}, 0, 9)[0] == [2, 4, 1]
+    # The other orders are not grouped.
+    assert cache.page("name", lambda: rows, None, 0, 9)[0] == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.parametrize(

@@ -111,6 +111,8 @@ export const CART_ACCEPT_EXACT = "Este producto";
 export const CART_ACCEPT_ANY_PREFIX = "Cualquier";
 /** Chip of a generic line that accepts anything below its vague category. */
 export const ANY_CHOICE = "Cualquiera";
+/** The first chip of a term with a usual meaning: «Lo corriente: queso en lonchas». */
+export const USUAL_MEANING = "Lo corriente";
 /** Marks the choice that comes from the shopper's usual preference. */
 export const USUAL_CHOICE_PREFIX = "Tu habitual: ";
 /** «Cualquier yogur»: the line of a generic term with no option picked. */

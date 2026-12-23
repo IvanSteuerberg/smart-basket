@@ -203,6 +203,21 @@ export function clearedFamilyHash(location: FamilyLocation): string {
   return locationHash(location, clearedFilters(location.filters), location.nav, []);
 }
 
+/**
+ * The strip of sections with what each one lists under the filters in force. One left without
+ * canonicals goes away, except the open one; before the first answer the plain counts stand.
+ */
+export function countedSections(
+  sections: NavSection[],
+  counts: Record<string, number> | null,
+  nav: string | null,
+): NavSection[] {
+  if (counts === null) return sections;
+  return sections
+    .map((section) => ({ ...section, count: counts[section.key] ?? 0 }))
+    .filter((section) => section.count > 0 || section.key === nav);
+}
+
 /** A value of the URL, "característica:valor", split in its two halves. */
 export function splitValue(value: string): { key: string; value: string } {
   const at = value.indexOf(":");
@@ -860,6 +875,8 @@ export function FamilyPage({
   // The filters come from the last answer of the listing and, until it arrives, from the family.
   const [listingFacets, setListingFacets] = useState<Facet[] | null>(null);
   const [listingBrands, setListingBrands] = useState<BrandCount[] | null>(null);
+  const [sectionCounts, setSectionCounts] = useState<Record<string, number> | null>(null);
+  const [familyTotal, setFamilyTotal] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const trimmedQuery = query.trim();
@@ -909,6 +926,8 @@ export function FamilyPage({
     setNav(null);
     setListingFacets(null);
     setListingBrands(null);
+    setSectionCounts(null);
+    setFamilyTotal(null);
     setCards([]);
     setTotal(0);
     setLoading(true);
@@ -933,6 +952,8 @@ export function FamilyPage({
         setPage(result.page);
         if (result.facets !== undefined) setListingFacets(result.facets);
         if (result.brands !== undefined) setListingBrands(result.brands);
+        setSectionCounts(result.section_counts ?? null);
+        setFamilyTotal(result.family_count ?? null);
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -984,8 +1005,8 @@ export function FamilyPage({
       activeChains={activeChains}
       hasOrigin={origin !== null}
       lines={lines}
-      sections={nav?.sections ?? []}
-      familyCount={nav?.count ?? total}
+      sections={countedSections(nav?.sections ?? [], sectionCounts, navKey)}
+      familyCount={familyTotal ?? nav?.count ?? total}
       total={total}
       facets={listingFacets ?? nav?.facets ?? []}
       brands={listingBrands ?? []}

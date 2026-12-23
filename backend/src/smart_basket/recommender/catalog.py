@@ -124,6 +124,12 @@ class CategoryInfo:
     #: has no translation but may have sent some away too.
     elsewhere: tuple[int, ...] = ()
     sent: frozenset[int] = frozenset()
+    #: The leaves a vague category's bare word usually means («queso» is sliced cheese). A
+    #: general line that says nothing more buys their ordinary products.
+    usual: tuple[CategoryInfo, ...] = ()
+    #: The words that name a category with a usual purchase: a line with one of them and nothing
+    #: else is bare («comida de perro», «pescado congelado»).
+    bare_forms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,13 +212,39 @@ _SENT = """
 
 
 def load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]:
+    """Taxonomy rows for the requested keys, each vague one with the leaves it usually means."""
+    if not keys:
+        return {}
+    usual = {
+        row.key: row
+        for row in session.execute(
+            text(
+                "select key, name, usual, forms from category "
+                "where key in :keys and is_vague and usual <> '{}'"
+            ).bindparams(bindparam("keys", expanding=True)),
+            {"keys": sorted(keys)},
+        )
+    }
+    found = _load_categories(session, keys | {leaf for row in usual.values() for leaf in row.usual})
+    return {
+        key: replace(
+            found[key],
+            usual=tuple(found[leaf] for leaf in usual[key].usual if leaf in found),
+            bare_forms=(usual[key].name, *usual[key].forms),
+        )
+        if key in usual
+        else found[key]
+        for key in keys
+        if key in found
+    }
+
+
+def _load_categories(session: Session, keys: set[str]) -> dict[str, CategoryInfo]:
     """Taxonomy rows for the requested keys, with the fields the line needs.
 
     A leaf of a consolidated family resolves to the article type it went to, with the values
     its name implied, so a line written or saved before the consolidation keeps its meaning.
     """
-    if not keys:
-        return {}
     rows = session.execute(
         text(
             f"with moved as ({_CONSOLIDATED}) "
@@ -640,10 +672,17 @@ def fetch_catalog_rows(
             if category.is_vague:
                 category_ids.update(category.option_ids)
             category_ids.update(category.elsewhere)
+            for leaf in category.usual:
+                category_ids.update((leaf.category_id, *leaf.elsewhere))
     if not (category_ids or canonical_ids or product_ids):
         return []
     rows = _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
-    asked = {pair[0] for category in categories.values() for pair in category.implied}
+    asked = {
+        pair[0]
+        for category in categories.values()
+        for meant in (category, *category.usual)
+        for pair in meant.implied
+    }
     return _with_own_values(session, rows, asked) if asked else rows
 
 
@@ -758,6 +797,96 @@ def _generic_entry(
     forms: Mapping[int, tuple[tuple[str, ...], ...]],
     synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> CatalogEntry:
+    item_rows = _generic_rows(item, category, rows, brands, forms, synonyms)
+    if usual_rows := _usual_rows(item, category, item_rows, rows, brands, forms):
+        # The line is then measured as the leaf it means: a pack of sliced cheese.
+        item_rows, category = usual_rows, category.usual[0]
+    canonical_id = -(index + 1)
+    chosen = _candidates(item_rows, item, brands, None, canonical_id)
+    measure = _line_measure(item, category.base_unit, chosen)
+    if measure is not None:
+        chosen = [
+            (row, product)
+            for row, product in chosen
+            if _DIMENSIONS.get(product.base_unit.value) in (None, _DIMENSIONS[measure])
+        ]
+    # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
+    usual = category.default_quantity if measure in (None, category.base_unit) else None
+    default_quantity = _default_quantity(item, usual, measure, chosen)
+    chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
+    products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
+    line = Line(
+        line_id=str(index),
+        canonical_id=canonical_id,
+        quantity=item.quantity,
+        unit=item.unit,
+        preferences=LinePreferences(private_label_ok=item.private_label_ok),
+        default_quantity=default_quantity,
+        # Without a usual quantity of the leaf, the one above is the median pack on sale.
+        default_is_pack=usual is None,
+    )
+    return CatalogEntry(
+        index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
+    )
+
+
+def _usual_rows(
+    item: Item,
+    category: CategoryInfo,
+    whole: Sequence[Mapping[str, Any]],
+    rows: _RowIndex,
+    brands: Brands,
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+) -> list[Mapping[str, Any]]:
+    """What the bare word of a vague category means: the ordinary products of its usual leaves.
+
+    «Queso» is a pack of sliced cheese and «pollo» a breast, not the cheapest thing of the
+    family. A line that says more (a brand, a variant, a word that narrows the shelf: «queso de
+    oveja») keeps the `whole` family, and so does one whose usual leaves have nothing on sale:
+    the answer is then empty.
+    """
+    if (
+        not category.usual
+        or item.accept != "any"
+        or item.brand
+        or item.canonical_id is not None
+        or item.family is not None
+    ):
+        return []
+    if not _is_bare(item.text, category.bare_forms):
+        shelf = _generic_rows(replace(item, text=category.name), category, rows, brands, forms)
+        if _requested_variants(item) or len(whole) < len(shelf):
+            return []
+    found: dict[tuple[int, int], Mapping[str, Any]] = {}
+    for leaf in category.usual:
+        line = replace(item, text=leaf.name, accept="equivalent")
+        for row in _generic_rows(line, leaf, rows, brands, forms):
+            found[row["product_id"], row["zone_id"]] = row
+    return [found[key] for key in sorted(found)]
+
+
+def _is_bare(line: str, forms: Iterable[str]) -> bool:
+    """Whether the line, its amount aside, only says one of the forms."""
+    amount = {*R.CONNECTORS, *R.NUMBER_WORDS, *R.FRACTION_WORDS, *(term.form for term in R.UNITS)}
+    said = [
+        word
+        for word in words(line)
+        if word not in amount and not any(char.isdigit() for char in word)
+    ]
+    return any(
+        all(any(same_word(word, own) for own in words(form)) for word in said) for form in forms
+    )
+
+
+def _generic_rows(
+    item: Item,
+    category: CategoryInfo,
+    rows: _RowIndex,
+    brands: Brands,
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
+) -> list[Mapping[str, Any]]:
+    """The products a generic line can buy, in fetch order."""
     # Products without a canonical product are never candidates of a generic line.
     card = item.canonical_id is not None
     item_rows = list(
@@ -918,33 +1047,7 @@ def _generic_entry(
         item_rows = _with_line_words(
             item_rows, _content_words(item, category, brands), brands, synonyms
         )
-    canonical_id = -(index + 1)
-    chosen = _candidates(item_rows, item, brands, None, canonical_id)
-    measure = _line_measure(item, category.base_unit, chosen)
-    if measure is not None:
-        chosen = [
-            (row, product)
-            for row, product in chosen
-            if _DIMENSIONS.get(product.base_unit.value) in (None, _DIMENSIONS[measure])
-        ]
-    # The leaf's usual quantity is stated in its own unit: it holds only when the line is too.
-    usual = category.default_quantity if measure in (None, category.base_unit) else None
-    default_quantity = _default_quantity(item, usual, measure, chosen)
-    chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
-    products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
-    line = Line(
-        line_id=str(index),
-        canonical_id=canonical_id,
-        quantity=item.quantity,
-        unit=item.unit,
-        preferences=LinePreferences(private_label_ok=item.private_label_ok),
-        default_quantity=default_quantity,
-        # Without a usual quantity of the leaf, the one above is the median pack on sale.
-        default_is_pack=usual is None,
-    )
-    return CatalogEntry(
-        index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
-    )
+    return item_rows
 
 
 def _concrete_entry(

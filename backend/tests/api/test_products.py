@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 from sqlalchemy import text
@@ -308,6 +309,36 @@ def test_search_relevance_ranks_prefix_above_other_matches(client, session, cata
     assert "Bebida de plátano" in names
     assert names.index("Plátano de Canarias") < names.index("Bebida de plátano")
     assert names.index("Plátano de Canarias bolsa") < names.index("Bebida de plátano")
+
+
+def test_prices_by_the_piece_and_by_the_kilo_are_not_mixed(session, client, catalog):
+    # Most of the shelf is weighed; a single piece at 0,05 € is not the cheapest kilo.
+    _product(
+        session,
+        chain_id=_scalar(session, "select id from chain where code = 'mercadona'"),
+        chain_category_id=_scalar(session, "select id from chain_category where code = 'T-YOGUR'"),
+        zone_id=_scalar(
+            session,
+            "select z.id from zone z join chain c on c.id = z.chain_id"
+            " where c.code = 'mercadona' and z.kind = 'warehouse' order by z.id limit 1",
+        ),
+        sku="platano-suelto",
+        name="Plátano suelto",
+        price="0.05",
+        quantity="1",
+        unit="ud",
+    )
+    session.flush()
+
+    listed = client.get("/api/products", params={"sort": "unit_price", "size": 60}).json()["items"]
+    kinds = [item["base_unit"] == "ud" for item in listed if item["unit_price"] is not None]
+    assert set(kinds) == {True, False}
+    assert sum(a != b for a, b in pairwise(kinds)) == 1
+
+    filtered = client.get(
+        "/api/products", params={"sort": "unit_price", "size": 60, "max_price": "50"}
+    ).json()["items"]
+    assert [item["id"] for item in filtered] == [item["id"] for item in listed]
 
 
 def test_sorts_and_paging(client, catalog):

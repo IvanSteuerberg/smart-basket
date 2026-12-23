@@ -610,6 +610,43 @@ def test_canonicals_combine_navigation_with_search_and_brand(client, nav_catalog
     assert branded.json()["total"] == 2
 
 
+def test_the_sections_count_what_they_list_with_the_filters_in_force(
+    client, nav_catalog, nav_sections
+):
+    filters = [
+        {},
+        {"v": ["grasa:desnatado"]},
+        {"v": ["tipo:natural", "grasa:entera"]},
+        {"q": "desnatado"},
+        {"brand": "hacendado"},
+        {"brand": "pascual", "v": ["tipo:natural"]},
+        {"max_price": "1.00"},
+    ]
+    keys = [s["key"] for s in client.get(f"/api/families/{FAMILY}").json()["sections"]]
+    assert keys
+    for params in filters:
+        whole = client.get("/api/canonicals", params={"family": FAMILY, **params}).json()
+        assert whole["family_count"] == whole["total"], params
+        for key in keys:
+            opened = client.get(
+                "/api/canonicals", params={"family": FAMILY, "nav": key, **params}
+            ).json()
+            assert whole["section_counts"].get(key, 0) == opened["total"], (params, key)
+            # Opening a section does not change what its siblings would list.
+            assert opened["section_counts"] == whole["section_counts"], (params, key)
+
+
+def test_the_filters_count_only_what_a_product_filter_leaves(client, nav_catalog, nav_sections):
+    params = {"family": FAMILY, "q": "desnatado"}
+    data = client.get("/api/canonicals", params=params).json()
+    for facet in data["facets"]:
+        for value in facet["values"]:
+            chosen = client.get(
+                "/api/canonicals", params={**params, "v": [f"{facet['key']}:{value['key']}"]}
+            ).json()
+            assert chosen["total"] == value["count"], (facet["key"], value["key"])
+
+
 def test_a_value_without_canonicals_returns_an_empty_page(client, nav_catalog, nav_sections):
     response = client.get("/api/canonicals", params={"family": FAMILY, "v": ["tipo:nada"]})
 

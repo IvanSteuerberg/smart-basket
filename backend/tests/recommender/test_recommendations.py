@@ -645,6 +645,35 @@ def test_a_generic_line_that_accepts_any_canonical_buys_from_the_whole_category(
     assert body["total_cost"] == "3.00"
 
 
+def test_a_bare_word_buys_what_it_usually_means(world):
+    _add_cheese_family(world)
+    world.connection.execute(
+        text("update category set usual = '{queso_vaca}', forms = '{queso}' where key = 'quesos'")
+    )
+
+    def bought(words: str) -> str:
+        line = item(words, "quesos", "1", "kg", accept="any")
+        body = world.client.post("/api/recommendations", json=payload([line])).json()
+        assert body["missing"] == []
+        return body["stores"][0]["lines"][0]["product_name"]
+
+    # The sheep cheese is cheaper, but «queso» means the other one here.
+    assert "vaca" in bought("queso").lower()
+    assert "vaca" in bought("1 kg de queso").lower()
+    # A line that says more keeps its meaning.
+    assert "oveja" in bought("queso de oveja").lower()
+
+    # With nothing on sale in its usual leaf, the word takes the family, as before.
+    world.connection.execute(
+        text(
+            "update chain_product set is_active = false where canonical_id in (select k.id from "
+            "canonical_product k join category c on c.id = k.category_id where c.key = :key)"
+        ),
+        {"key": "queso_vaca"},
+    )
+    assert "oveja" in bought("queso").lower()
+
+
 def _add_cheese_family(world) -> None:
     """A vague cheese family with two canonicals whose facets name a different milk.
 

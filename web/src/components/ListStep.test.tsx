@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { UnifiedLine } from "../listStore";
 import { DEFAULT_ROUTE_OPTIONS } from "../storage";
-import { ListStep, optionPatch, wholeQuantity, type ListStepProps } from "./ListStep";
+import { anyChoiceLabel, ListStep, optionPatch, wholeQuantity, type ListStepProps } from "./ListStep";
 
 // Leaflet needs a browser; the list screen only embeds the origin bar.
 vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
@@ -62,6 +62,20 @@ function genericLine(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     ...overrides,
   });
 }
+
+describe("anyChoiceLabel", () => {
+  it("says what the bare word buys", () => {
+    expect(anyChoiceLabel(["Queso en lonchas"])).toBe("Lo corriente: queso en lonchas");
+    expect(anyChoiceLabel(["Yogur natural", "Yogur de sabores"])).toBe(
+      "Lo corriente: yogur natural o yogur de sabores",
+    );
+  });
+
+  it("stays short when it means many things, or any", () => {
+    expect(anyChoiceLabel(["Plátano", "Manzana", "Naranja"])).toBe("Lo corriente");
+    expect(anyChoiceLabel()).toBe("Cualquiera");
+  });
+});
 
 const VAGUE = line({
   id: "vague",

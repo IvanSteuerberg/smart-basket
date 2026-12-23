@@ -51,6 +51,9 @@ class CategoryNode(BaseModel):
     vague: bool = False
     #: Category keys a vague node offers as the shopper's choice; only a vague node may set it.
     options: list[str] | None = None
+    #: Category keys a vague node's bare word means («queso» is sliced cheese): bought without
+    #: asking. Only a vague node may set it.
+    usual: list[str] | None = None
     #: Leaf whose products are never interchangeable (shades): only a concrete product is bought.
     exact_only: bool = False
     children: list[CategoryNode] = Field(default_factory=list)
@@ -72,6 +75,7 @@ class CategoryRow(BaseModel):
     forms: list[str]
     is_vague: bool
     options: list[str]
+    usual: list[str]
     exact_only: bool
 
 
@@ -110,6 +114,7 @@ class TaxonomyFile(BaseModel):
                     forms=forms,
                     is_vague=node.vague,
                     options=list(node.options or []),
+                    usual=list(node.usual or []),
                     exact_only=node.exact_only,
                 )
             )
@@ -137,14 +142,20 @@ class TaxonomyFile(BaseModel):
             if node.exact_only and not node.is_leaf:
                 raise ValueError(f"category {node.key!r} is exact_only but is not a leaf")
 
+        vague = {node.key for node, _, _ in self.walk() if node.vague}
         for node, _, _ in self.walk():
-            if node.options is None:
-                continue
-            if not node.vague:
+            if node.options is not None and not node.vague:
                 raise ValueError(f"category {node.key!r} has options but is not vague")
-            for option in node.options:
+            for option in node.options or ():
                 if option not in keys:
                     raise ValueError(f"category {node.key!r} offers unknown category {option!r}")
+            if node.usual is not None and not node.vague:
+                raise ValueError(f"category {node.key!r} has a usual purchase but is not vague")
+            for usual in node.usual or ():
+                if usual not in keys or usual in vague:
+                    raise ValueError(
+                        f"category {node.key!r} usually means {usual!r}, which is not a leaf"
+                    )
 
         owners: dict[str, str] = {}
         for row in self.rows():

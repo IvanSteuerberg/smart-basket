@@ -78,6 +78,8 @@ export interface InterpretedItem {
    * `options` stay as refinements.
    */
   generic?: boolean;
+  /** What the bare word buys when it has a usual meaning («queso» → «Queso en lonchas»). */
+  usual_names?: string[];
   /** Choices for a vague term ("pollo", "fruta"); empty when the line is not vague. */
   options: InterpretOption[];
 }
@@ -268,6 +270,10 @@ export interface CanonicalsPage {
   facets?: Facet[];
   /** Brands of the listed canonicals, most common first. */
   brands?: BrandCount[];
+  /** How many canonicals each section of the family lists with the filters in force. */
+  section_counts?: Record<string, number> | null;
+  /** The same over the whole family, for «Todo». */
+  family_count?: number | null;
 }
 
 export interface CanonicalsQuery extends CatalogFilterQuery {

@@ -39,6 +39,8 @@ export interface DraftItem {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** What the bare word buys without choosing («queso» → «Queso en lonchas»), if it is fixed. */
+  usualNames?: string[];
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
   /** Canonical of the catalog card the line was added from: any product of it; null otherwise. */
@@ -73,6 +75,7 @@ export function draftFromInterpreted(item: InterpretedItem): DraftItem {
     exactOnly: item.exact_only,
     generic: item.generic === true,
     genericKey: item.generic === true ? item.category_key : null,
+    usualNames: item.usual_names ?? [],
   };
 }
 

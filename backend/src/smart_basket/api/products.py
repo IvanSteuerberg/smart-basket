@@ -810,9 +810,29 @@ class SectionsCache:
 default_sections_cache = SectionsCache()
 
 
+#: Whether a price is by the piece. Euros a piece and euros a kilo or litre do not compare.
+_BY_PIECE_SQL = "(cp.base_unit is not distinct from 'ud')"
+
+
+def by_unit_kind(by_piece: str) -> str:
+    """The first key of an order by unit price: the unit most of the listing is priced in.
+
+    A triangle of cheese at 0,18 € apiece is not cheaper than a wedge at 7 € a kilo, so the
+    prices by weight or volume and the prices by the piece are listed one after the other.
+    """
+    return (
+        f"case when count(*) filter (where {by_piece}) over () * 2 > count(*) over ()"
+        f" then not {by_piece} else {by_piece} end"
+    )
+
+
 def _catalog_order_sql(order: str) -> str:
     """Id and category of every listed product, in the order of `_ORDERS[order]`."""
-    select = _CHAIN_ZONE + "select cp.id, ec.id as category_id" + _PRODUCT_FROM
+    select = (
+        _CHAIN_ZONE
+        + f"select cp.id, ec.id as category_id, {_BY_PIECE_SQL} as by_piece"
+        + _PRODUCT_FROM
+    )
     if order != "popular":
         return f"{select} where cp.is_active order by {_ORDERS[order]}"
     # The same order as `_ORDERS["popular"]`, with the chains of each canonical counted once
@@ -842,29 +862,42 @@ class CatalogOrderCache:
         self.ttl_seconds = ttl_seconds
         self._clock = clock
         self._lock = threading.Lock()
-        self._entries: dict[str, tuple[float, array[int], array[int]]] = {}
+        self._entries: dict[str, tuple[float, array[int], array[int], frozenset[int]]] = {}
 
     def _entry(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
-    ) -> tuple[array[int], array[int]]:
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
+    ) -> tuple[array[int], array[int], frozenset[int]]:
         # The lock is held while loading so that concurrent requests sort the catalog once.
         with self._lock:
             entry = self._entries.get(sort)
             if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
-                ids, category_ids = array("q"), array("q")
-                for row_id, category_id in load():
+                ids, category_ids, by_piece = array("q"), array("q"), set[int]()
+                for row_id, category_id, piece in load():
                     ids.append(row_id)
                     category_ids.append(category_id)
-                entry = (self._clock(), ids, category_ids)
+                    if piece:
+                        by_piece.add(row_id)
+                entry = (self._clock(), ids, category_ids, frozenset(by_piece))
                 self._entries[sort] = entry
-        return entry[1], entry[2]
+        return entry[1], entry[2], entry[3]
+
+    @staticmethod
+    def _page(
+        sort: str, listed: Sequence[int], by_piece: Collection[int], offset: int, size: int
+    ) -> tuple[list[int], int]:
+        if sort == "unit_price":
+            # The same grouping as `by_unit_kind`, over the rows this listing keeps.
+            pieces = [row_id for row_id in listed if row_id in by_piece]
+            rest = [row_id for row_id in listed if row_id not in by_piece]
+            listed = pieces + rest if len(pieces) > len(rest) else rest + pieces
+        return list(listed[offset : offset + size]), len(listed)
 
     def page(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
         categories: Collection[int] | None,
         offset: int,
         size: int,
@@ -872,24 +905,25 @@ class CatalogOrderCache:
     ) -> tuple[list[int], int]:
         """Ids of one page in the order of `sort`, and how many rows the listing has.
 
-        `load` returns the (id, category) pairs of the whole listing in order; it runs when the
+        `load` returns the id, the category and whether the price is by the piece of every row
+        of the whole listing in order; it runs when the
         entry is missing or older than the TTL. `categories` keeps the rows of those categories,
         and `also` the rows listed there through a link of their canonical (decision 0030).
         """
-        ids, category_ids = self._entry(sort, load)
+        ids, category_ids, by_piece = self._entry(sort, load)
         if categories is None:
-            return list(ids[offset : offset + size]), len(ids)
+            return self._page(sort, ids, by_piece, offset, size)
         listed = [
             row_id
             for row_id, category_id in zip(ids, category_ids, strict=True)
             if category_id in categories or row_id in also
         ]
-        return listed[offset : offset + size], len(listed)
+        return self._page(sort, listed, by_piece, offset, size)
 
     def page_for_ids(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
         allowed: Collection[int],
         offset: int,
         size: int,
@@ -897,9 +931,9 @@ class CatalogOrderCache:
         """Ids of one page in the order of `sort`, narrowed to `allowed`."""
         if not allowed:
             return [], 0
-        ids, _ = self._entry(sort, load)
+        ids, _, by_piece = self._entry(sort, load)
         listed = [row_id for row_id in ids if row_id in allowed]
-        return listed[offset : offset + size], len(listed)
+        return self._page(sort, listed, by_piece, offset, size)
 
     def reset(self) -> None:
         """Forget every cached order; tests call it between databases."""
@@ -1028,6 +1062,8 @@ def products(
     # Without a search, relevance is popularity.
     order = "popular" if sort == "relevance" else sort
     order_clause = _ORDERS[order]
+    if order == "unit_price":
+        order_clause = f"{by_unit_kind(_BY_PIECE_SQL)}, {order_clause}"
     offset = (page - 1) * size
     if not query and not own_conditions and not joined_conditions:
         # Nothing but the section narrows the listing: a slice of the cached catalog order.
