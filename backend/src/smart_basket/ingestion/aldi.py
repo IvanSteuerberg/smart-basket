@@ -75,6 +75,11 @@ _HUNDRED_ML_SCALES = frozenset({"100 ml", "100ml"})
 _SECOND_UNIT_RE = re.compile(r"\b2[ªa]\.? ?(?:ud|unidad)", re.IGNORECASE)
 _FIRST_UNIT_RE = re.compile(r"1[ªa]\.? ?unidad a (\d+,\d{2}) ?€", re.IGNORECASE)
 _BRAND_PREFIX = "Marcas >"
+#: Toilet and kitchen paper is counted by the roll; Aldi gives its sheets (`3 x 80`).
+_PAPER_ROLLS = re.compile(
+    r"\bpapel\s+(?:higi[ée]nico(?!\s+h[úu]medo)|(?:de\s+)?cocina)\b", re.IGNORECASE
+)
+MAX_ROLLS = 48
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +215,8 @@ def parse_aldi_product(
             base_quantity, base_unit = inferred_qty, scale_unit
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity, base_unit = None, None
+    elif base_unit == "ud" and base_quantity * pack_count > MAX_ROLLS and _PAPER_ROLLS.search(name):
+        base_quantity, base_unit, pack_count = None, None, 1
     if price != listed:
         ppu = None
     if ppu is None and base_quantity is not None and base_unit is not None:

@@ -84278,8 +84278,6 @@
         "gallinas camperas",
         "gallinas en libertad",
         "en libertad",
-        "gallinas sueltas en el gallinero",
-        "gallinas sueltas en gallinero",
         "gallinas sueltas",
         "sueltas"
        ],
@@ -84294,9 +84292,11 @@
         "criadas en suelo",
         "criadas en el suelo",
         "en suelo",
-        "criada en suelo"
+        "criada en suelo",
+        "gallinas sueltas en el gallinero",
+        "gallinas sueltas en gallinero"
        ],
-       "ordinary": false
+       "ordinary": true
       },
       {
        "key": "jaula",
@@ -84309,7 +84309,7 @@
         "en jaula",
         "jaula"
        ],
-       "ordinary": false
+       "ordinary": true
       }
      ],
      "silent": "normal"

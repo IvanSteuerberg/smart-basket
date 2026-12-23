@@ -133,6 +133,19 @@ def test_product_without_pack_is_one_unit():
     assert observation.pack_count == 1
 
 
+def test_a_box_sold_as_one_unit_holds_its_total_units():
+    bags = make_product(unit_price="1.80", bulk_price="0.05", size_format="ud", total_units=40)
+    observation = parse_product(bags, "420")
+    assert observation is not None
+    assert (observation.base_quantity, observation.base_unit) == (D("40"), "ud")
+    assert observation.pack_count == 1
+
+    roll = make_product(unit_price="2.95", bulk_price="2.95", size_format="ud", total_units=375)
+    observation = parse_product(roll, "420")
+    assert observation is not None
+    assert observation.base_quantity == 1
+
+
 def test_unknown_size_format_keeps_both_size_columns_empty():
     observation = parse_product(make_product(unit_size=12, size_format="oz"), "420")
     assert observation is not None

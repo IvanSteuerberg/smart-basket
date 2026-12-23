@@ -194,8 +194,53 @@ _LATE_COUNT = re.compile(
     r"|discos|filtros?|botellas?|tarros?)\b(?!\s*\+)",
     re.IGNORECASE,
 )
+# Spellings put right before any rule reads the name. A decimal comma with a space beside it
+# (`"1 ,25 l."`, `"123, 5g."`), a thousands dot or comma (`"1.700 grs"`, `"1,300 ml"`), litres
+# written as centilitres (`"botella 1,75 cl"`), what a promotion adds (`"+ 50 ml gratis"`),
+# the calibre of a tin (`"espárragos 8/12 uds."`) and a few abbreviations and typos.
+_SPACED_DECIMAL = re.compile(
+    rf"(?<![\w.,/-])(\d{{1,3}})(?: ,(\d{{1,2}})(?=\s*{_ANY_WEIGHT_UNIT}\b)"
+    r"|, (\d)(?=\s*(?:g|gr|grs)\b)|, (\d{1,2})(?=\s*(?:l|litros?|kg|kilos?)\b))",
+    re.IGNORECASE,
+)
+_THOUSANDS = re.compile(
+    r"(?<![\w.,/-])([1-9]\d?)[.,](\d{3})(?=\s*(?:ml|mililitros|g|gr|grs|gramos)\b)", re.IGNORECASE
+)
+# `"choco coco P-5,285 Grs."`: five bars, 285 g.
+_PACK_COMMA = re.compile(r"(?<=\bp-)(\d),(?=\d{3}\b)", re.IGNORECASE)
+_TINY_CENTILITRES = re.compile(r"(?<![\d.,])([01][.,]\d{1,2})\s*cl\b", re.IGNORECASE)
+_FREE_EXTRA = re.compile(
+    rf"(?<!\d)(?<!\d\s)\+\s*\d+\s*{_ANY_WEIGHT_UNIT}\s+(?:gratis|de regalo)\b", re.IGNORECASE
+)
+_PIECES_CALIBRE = re.compile(
+    r"(?<![\d/.,])\d+\s*/\s*\d+\s*(?:uds?|unidades|piezas|pzas|frutos)\b\.?", re.IGNORECASE
+)
+_WASHES_SUM = re.compile(r"(?<!\d)(\d{1,3})\s*\+\s*(\d{1,3})\s*(?:lav|lv|ds)\b", re.I)
+_WASHES = re.compile(r"(?<=\d)\s*(?:lav|lv|ds)\b\.?", re.IGNORECASE)
+_CAPSULES_OF = re.compile(r"(?<=\d)\s*(?:c[áa]psulas|caps)\b\.?\s*x\s*(?=\d)", re.IGNORECASE)
+# The grams after `"Pack-6"` are those of the whole pack, which the rules read as they are.
+_GLUED_PACK = re.compile(
+    r"\.?\bpack\s*[-.]\s*(?=\d)(?=\d+\s*und\s*x|(?!.*\d\s*(?:g|gr|grs)\b))", re.IGNORECASE
+)
+# `"repollo (peso min 1.100 g) kilo"` is priced per kilo, whatever a piece weighs.
+_PIECE_WEIGHT_OF_KILO = re.compile(r"\(\s*peso\b[^)]*\)(?=\s*kilo\s*\.?\s*$)", re.IGNORECASE)
+_UNITS_TYPO = re.compile(r"\b(?:usds|unidides)\b", re.IGNORECASE)
+# `"18 uds x 200 g"` of lasagne sheets, `"30 uds x 67 g"` of chewing gum: no piece of these
+# weighs that, so the weight is the one of the package.
+_LIGHT_PIECES = re.compile(
+    r"\b(?:chicles?|caramelos?|piruletas?|l[áa]minas|placas)\b", re.IGNORECASE
+)
+_BAKED_PIECES = re.compile(r"\b(?:tortillas?|tortitas?|napolitanas?|barritas?|tortas?)\b", re.I)
+_UNITS_BY_WEIGHT = re.compile(
+    r"(?<=\d)(\s*(?:uds?|unidades)\b\.?)\s*x\s*(\d+)(?=\s*(?:g|gr|grs|gramos)\b)", re.IGNORECASE
+)
+# `"caja de 6 botellas de vino tinto 75 cl"`: the bottles are counted away from their size.
+_BOTTLES_APART = re.compile(
+    r"\b(?:caja|pack|estuche|lote)\s+(?:de\s+)?(\d{1,2})\s+(?:botell(?:as|ines)|latas|cervezas)\b",
+    re.IGNORECASE,
+)
 _DOZEN = re.compile(
-    r"(?:(?P<half>1\s*/\s*2|media)\s+|(?P<count>\d{1,2})\s+)?\b(?P<word>docena|decena)s?\b",
+    r"(?:(?P<half>1\s*/\s*2|media)\s+|(?<![\d/+.,-])(?P<count>[1-9])\s+)?\b(?P<word>docena|decena)s?\b",
     re.IGNORECASE,
 )
 # A litre named without its number: `"Leche Desnatada Litro"`, `"Bot.litro"`, `"Oro Lt."`.
@@ -216,7 +261,7 @@ _PIECE_PACKAGING = re.compile(r"^\s*pieza\b", re.IGNORECASE)
 # `"merluza 1-2 kilo"`, `"almendra calibre 14/16 kilo"`) and the strength of a coffee
 # (`"intensidad 7 cápsulas"`). A fraction of a kilo (`"1/2 kilo"`) is a weight and stays.
 _GRADE = re.compile(
-    r"\bcalibre\s+\d+(?:\s*/\s*\d+)?"
+    r"\bcalibre\s+\d+(?:\s*/\s*\d+)*"
     r"|\bintensidad\s+\d{1,2}\b"
     r"|(?<![\d/.,])(?![13]\s*/\s*[24]\b)\d+\s*/\s*\d+(?=\s*(?:kg|kilos?)\b)"
     r"|(?<![\d.,-])\d+\s*-\s*\d+(?=\s*kilo\b)"
@@ -323,7 +368,7 @@ def parse_size(
     """
     if not isinstance(name, str) or not name.strip():
         return (None, None, 1)
-    name = _without_misread(_GRADE.sub(" ", name))
+    name = _without_misread(_GRADE.sub(" ", _tidied(name)))
     fraction = _FRACTION.search(name)
     if fraction is not None:
         # A nominal format next to the real weight (`"lata 1/2 kg 355 g"`) gives way to it.
@@ -346,6 +391,8 @@ def parse_size(
         packed = (
             _pack_of_sized_units(text, unit_then_pack=unit_then_pack) if pack_count == 1 else None
         )
+        if packed is None and pack_count == 1 and unit == "l":
+            packed = _bottles_apart(text, quantity)
         return packed if packed is not None else (quantity, unit, pack_count)
     weighed = _count_then_weight(text)
     if weighed is not None:
@@ -385,6 +432,37 @@ def parse_size(
     if _SINGLE_UNIT.search(text):
         return (Decimal(1).quantize(SIZE_STEP), "ud", 1)
     return (None, None, 1)
+
+
+def _tidied(name: str) -> str:
+    """The name with its size written the way the rules expect."""
+    name = _UNITS_TYPO.sub("uds", name.replace("×", "x"))
+    name = _PIECE_WEIGHT_OF_KILO.sub(" ", name)
+    name = _SPACED_DECIMAL.sub(lambda m: f"{m[1]},{m[2] or m[3] or m[4]}", name)
+    name = _PACK_COMMA.sub(r"\1 ", name)
+    name = _THOUSANDS.sub(r"\1\2", name)
+    name = _TINY_CENTILITRES.sub(r"\1 l", name)
+    name = _FREE_EXTRA.sub(" ", name)
+    name = _PIECES_CALIBRE.sub(" ", name)
+    name = _WASHES_SUM.sub(lambda m: f"{int(m.group(1)) + int(m.group(2))} lavados", name)
+    name = _WASHES.sub(" lavados", name)
+    name = _CAPSULES_OF.sub(" uds x ", name)
+    name = _GLUED_PACK.sub(" pack ", name)
+    return _UNITS_BY_WEIGHT.sub(_package_weight, name)
+
+
+def _package_weight(match: re.Match[str]) -> str:
+    grams = int(match.group(2))
+    light = _LIGHT_PIECES.search(match.string) and grams >= 15
+    baked = _BAKED_PIECES.search(match.string) and grams >= 100
+    return f"{match.group(1)} {match.group(2)}" if light or baked else match.group(0)
+
+
+def _bottles_apart(text: str, quantity: Decimal) -> tuple[Decimal, str, int] | None:
+    match = _BOTTLES_APART.search(text)
+    if match is None or quantity > 2 or "|" in text or _LOT_TAIL.search(text):
+        return None
+    return _sized_pack(str(quantity), "l", match.group(1))
 
 
 def _without_misread(name: str) -> str:
@@ -515,7 +593,7 @@ def parse_measures(name: str) -> dict[str, Decimal]:
     """
     if not isinstance(name, str) or not name.strip():
         return {}
-    text = _without_misread(_GRADE.sub(" ", unicodedata.normalize("NFC", name).replace("×", "x")))
+    text = _without_misread(_GRADE.sub(" ", _tidied(unicodedata.normalize("NFC", name))))
     fraction = _FRACTION.search(text)
     if fraction is not None:
         # As in `parse_size`: the nominal format gives way to a measure of its kind next to it.
@@ -691,7 +769,10 @@ def _pack_of_sized_units(text: str, *, unit_then_pack: bool) -> tuple[Decimal, s
         if _LOT_TAIL.search(text, match.end()):
             continue
         if match.group("container") is None:
-            if not unit_then_pack or match.group("counted"):
+            small = match.group("unit").lower() in ("ml", "cl") and match.group("counted")
+            if not (small and match.group("pack")) and (
+                not unit_then_pack or match.group("counted")
+            ):
                 continue
         elif match.group("times"):
             continue

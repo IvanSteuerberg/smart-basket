@@ -87,6 +87,12 @@ def parse_product_or_reason(
     )
     pack_count = _pack_count(instructions)
     bulk_price = _decimal(instructions.get("bulk_price"), PER_UNIT_STEP)
+    if base_unit == "ud" and base_quantity == 1 and pack_count == 1 and bulk_price is not None:
+        # A box of 40 bags arrives as one unit, with the bags in `total_units`. The unit price
+        # tells them from the 375 sheets of a roll, which is sold as one.
+        total = _total_units(instructions)
+        if abs(price / total - bulk_price) <= PRICE_STEP:
+            base_quantity = Decimal(total)
     announced_previous_price = _announced_previous_price(instructions, price)
     per_pack = base_quantity is not None and _size_is_per_pack(
         base_quantity, pack_count, price, bulk_price
@@ -279,8 +285,10 @@ def _size_is_per_pack(
 
 
 def _pack_count(instructions: Mapping[str, Any]) -> int:
-    if not instructions.get("is_pack"):
-        return 1
+    return _total_units(instructions) if instructions.get("is_pack") else 1
+
+
+def _total_units(instructions: Mapping[str, Any]) -> int:
     try:
         total = int(instructions.get("total_units"))
     except TypeError, ValueError:

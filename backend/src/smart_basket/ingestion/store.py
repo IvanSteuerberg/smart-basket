@@ -243,6 +243,12 @@ def log_ingest_summary(summary: IngestSummary) -> None:
     )
 
 
+#: How far a printed unit price may be from the price over the size: a share of it, or the
+#: rounding to cents of a very small one.
+UNIT_PRICE_TOLERANCE = Decimal("0.05")
+UNIT_PRICE_ROUNDING = Decimal("0.01")
+
+
 def _quality_checked(product: ProductObservation) -> ProductObservation:
     """Apply the unit-price outlier guard before the observation is stored (A1).
 
@@ -288,14 +294,27 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
             pack_count=pack_count,
             price_per_unit=product.price,
         )
-    if not pricing.repaired:
+    # Some chains print the unit price per 100 ml, per package or over the drained weight: one
+    # that contradicts the size kept gives way to the price over that size. One that agrees
+    # stays, or its rounding would open a new price interval for every product.
+    unit_price = pricing.price_per_unit
+    derived = derived_price_per_unit(
+        product.price, pricing.base_quantity, pricing.base_unit, pricing.pack_count
+    )
+    if (
+        unit_price is not None
+        and derived is not None
+        and abs(unit_price - derived) > max(derived * UNIT_PRICE_TOLERANCE, UNIT_PRICE_ROUNDING)
+    ):
+        unit_price = derived
+    if not pricing.repaired and unit_price == product.price_per_unit:
         return product
     return replace(
         product,
         base_quantity=pricing.base_quantity,
         base_unit=pricing.base_unit,
         pack_count=pricing.pack_count,
-        price_per_unit=pricing.price_per_unit,
+        price_per_unit=unit_price,
     )
 
 
