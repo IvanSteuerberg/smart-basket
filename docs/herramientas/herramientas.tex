@@ -32,7 +32,7 @@ El proyecto se ha construido con agentes de IA en papeles separados: uno diseña
 \toprule
 \textbf{Herramienta} & \textbf{Para qué} & \textbf{Cuándo} \\
 \midrule
-Claude Code con Claude Opus 5.5 & Agente principal de cada sesión: diseño, decisiones, base de conocimiento, código, orquestación de los demás modelos y prueba final en navegador «encontrar, nunca arreglar». Primera fuente de la memoria de prompts. & Todo el proyecto \\
+Claude Code con Claude Opus 5.5 (Opus 5.6 desde el 23 de diciembre) & Agente principal de cada sesión: diseño, decisiones, base de conocimiento, código, orquestación de los demás modelos y prueba final en navegador «encontrar, nunca arreglar». Primera fuente de la memoria de prompts. & Todo el proyecto \\
 Claude Code con Claude Fable 5.2 & Agente de sesión en parte de la iteración 21 (decisiones 0028 y 0029). & Diciembre \\
 Claude Sonnet (subagentes) & Revisor de entregas, juez y refutador en la curación del catálogo, auditor a ciegas. & I12--I21 \\
 Claude Haiku (subagentes) & Tercer modelo que mide sin haber arreglado (muestras de 300 productos) y juez de relevo. & I12, diciembre \\
@@ -141,7 +141,7 @@ Solo se anota lo que consta en una fuente, diciendo qué parte cubre.
 
 \subsection*{Todas, de un vistazo}
 \begin{description}[leftmargin=0pt, itemsep=3pt]
-\item[IA para construir:] Claude Code (Opus 5.5, Fable 5.2, Sonnet, Haiku), DeepSeek V4.1 Flash, GLM 5.3, Gemini (3.8 Flash, 4 Hydrogen, 4 Neon, Decision 1), Muse Ember, SubQ Savant, Ollama.
+\item[IA para construir:] Claude Code (Opus 5.5 y 5.6, Fable 5.2, Sonnet, Haiku), DeepSeek V4.1 Flash, GLM 5.3, Gemini (3.8 Flash, 4 Hydrogen, 4 Neon, Decision 1), Muse Ember, SubQ Savant, Ollama.
 \item[IA en la aplicación:] Claude Haiku 5.5, DeepSeek V4.1 Flash, Gemini 3.5 Flash-Lite, embeddings de OpenAI y Gemini, Ollama.
 \item[Aplicación:] Python, FastAPI, SQLAlchemy, PostgreSQL con PostGIS y pgvector, Valhalla, OpenStreetMap, React, Vite, TypeScript, Tailwind, Leaflet, Docker Compose, Caddy, Metabase, Playwright.
 \item[Gestión:] Git y GitHub Actions, OSF, LaTeX, Open Knowledge Format.

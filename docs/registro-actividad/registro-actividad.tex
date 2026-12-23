@@ -487,7 +487,7 @@
 
 	% ======================= SEMANA 15 =======================
 	\section*{Semana 15: 14 -- 20 de diciembre}
-	\textit{Resumen:} Semana en curso.
+	\textit{Resumen:} Cierre de la Iteración~23 y arranque de la Iteración~24: Señal de Tiempo~12, decisión~0036 y consolidación reversible de las 58 familias en tipos de artículo y características (fases F0 a F2) sobre una copia de la base, con los arreglos de una revisión externa.
 
 	\subsection*{Lunes 14 de diciembre}
 	\begin{description}[leftmargin=0pt, itemsep=6pt]
@@ -522,13 +522,26 @@
 		\actividad{Tarea}{Arreglos de la F2 en \texttt{smart\_basket\_i24dev}, con el visto bueno del autor: tipos ocultos por la semilla, artículos repartidos entre familias, regla del silencio para las disputas, formas genéricas y valores «De», yogur proteico y piezas mal colocadas, y revisión de los tipos amplios de 22 familias con Ember y Savant (ds de relevo en tres).}{18 tipos con productos vuelven a verse («Turrón», 316). 202 fichas cambian de familia con enlaces de rastro. Se resuelven 45 disputas y quedan 344. Hay una nueva prueba de formas en la semilla, 9 fusiones de tipos amplios y 9 tipos sin uso fuera de la semilla. Las líneas por hoja frente a antes de la F2 dan 189 ganancias y 50 cambios (antes 169 y 44), y R1--R4 solo ganan («Desinfectante» de 39 a 96 productos). 3.836 pruebas de backend en verde, \texttt{ruff} limpio y cuatro lecciones nuevas.}
 	\end{description}
 
+	% ======================= SEMANA 16 =======================
+	\section*{Semana 16: 21 -- 27 de diciembre}
+	\textit{Resumen:} Semana en curso.
+
+	\subsection*{Miércoles 23 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Tarea}{Revisión y corrección de la F2 y fase F3 de la Iteración~24 sobre \texttt{smart\_basket\_i24dev}: fichas en su sitio, secciones de la navegación definidas por tipos y valores, regla de lo corriente por mayoría de cuatro de cada cinco y migraciones \texttt{0033} a \texttt{0036}.}{Decisión~0036 al día y 0030 retirada. Las líneas de las listas reales no pierden ninguna; las líneas sin detalles compran el artículo normal.}
+		\actividad{Tarea}{Nueva ingesta de las 12 cadenas en la copia y en la base de producción (para el histórico de precios del BI), con un lector nuevo de Froiz, que ha rehecho su web.}{12 cadenas leídas y BI recalculado y validado. El catálogo de producción no se ha tocado.}
+		\actividad{Tarea}{Entrada al catálogo de los productos nuevos en la copia, con Claude~Haiku~5.5 y ocho consultas a la vez: búsqueda por valores y por nombre, y revisión a mano de todas las fichas creadas.}{Unos 700 productos a una ficha que ya existía y unas 300 fichas nuevas; 334 de 92.931 productos activos esperan sin ficha a propósito, por falta de un dato o por venir de un folleto sin tipo.}
+		\actividad{Tarea}{Optimización del recomendador (traduce solo las categorías de la lista) y arreglo de «Añadir» en el catálogo web y del buscador de la lista, que podían comprar otro artículo.}{Antes, 664 de 1.500 tarjetas añadían otro artículo o nada; ahora 1.499 compran el suyo y la otra no tiene tamaño leído. Unas ocho veces más rápido.}
+		\actividad{Análisis}{QA final en navegador (móvil y escritorio), batería, listas reales, vistas de familia y pruebas completas.}{3.876 pruebas del servidor y 455 de la web en verde. Navegación con un p95 de 37~ms (objetivo, 250). Auditoría a ciegas de 580 fichas con Haiku y revisión de sus avisos: 3 fichas con un producto equivocado, corregidas. Las listas reales compran artículos sensatos.}
+	\end{description}
+
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
-		\item Iteración~24: revisión por el autor del informe de la noche (tipos de menos de 5 fichas, conflictos en disputa y cambios explicados); después, F3 (lectores sobre tipos y valores, \texttt{sections\_es.json} sin hojas viejas y migración \texttt{0033}).
+		\item Decidir con el autor el paso del catálogo nuevo a producción y las cuestiones abiertas de la decisión~0036.
 		\item Decidir con el autor sobre los escenarios v2 del vigilante (\texttt{wip/i22-v2}).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
-	
+
 	% ======================= PENDIENTES =======================
 	\section*{Encargos pendientes}
 	Encargos recogidos en las notas de clase que siguen sin hacer a 7 de diciembre de 2026:

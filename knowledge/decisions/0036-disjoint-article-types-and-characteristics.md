@@ -6,7 +6,7 @@ tags: [decision, catalog, taxonomy, characteristics, migration]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-12-16T10:15:00+01:00
+  at: 2026-12-23T05:15:00+01:00
 sources:
   - id: plan-i24
     resource: ../../docs/planes/i24-catalogo-por-caracteristicas.md
@@ -84,7 +84,19 @@ Both sources of Señal de Tiempo 12 found the target design standard: a product 
   * a seeded type keeps its own row when a leaf of its family has its name, and each apply warns when a category the seed renamed «(obsoleta …)» still holds canonicals, which navigation would hide;
   * each family is applied only when every answer it needs is in and the seed loads; after each batch the 116 battery lines, R1–R4, the pilot lines, the 2,531 lines named after each leaf and the navigation sections are measured against the state before F2.
 * **What the database holds and what the repository holds.** The consolidation is data and is undone by command. The taxonomy (`taxonomy_es.json`), the characteristics' scope (`characteristics_es.json`, today `leaf_keys`) and the chains' category mappings are seed files under git: a pilot first adds the new type keys to them (harmless before the move), applies the table, and only removes the old keys at the end. An undo recomputes the verdicts of the type's own canonicals with the scope the seed then has, so taking a family fully back also reverts its seed commit and refreshes those verdicts.
-* **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. `canonical_category_link` is dropped (migration `0033`, F3) when no family needs it, and 0030 becomes `deprecated` with `superseded_by` this decision.
+* **Retiring decision 0030.** A link is redundant once both leaves are consolidated: its values have been inherited and its leaf is empty. 0030 is `deprecated` with `superseded_by` this decision; the table itself stays as the trail of the moved canonicals (see F3 below).
+
+# What F3 settled (2026-12-23, on `smart_basket_i24dev` only)
+
+* **Four migrations instead of one.** `0033` marks the characteristics widened onto a kept leaf and the canonicals that arrived from elsewhere; `0034` is the view `leaf_meaning` (what each old leaf still means); `0035` holds its indexes; `0036` clears flyer pages and «no picture» placeholders used as product photos. `canonical_category_link` **stays**: it carries the trail of the canonicals moved across families, and dropping it would empty the lines of the leaves they left. The old leaves also stay, as vocabulary for typed text, but nothing lists them.
+* **Navigation reads types and values.** `sections_es.json` no longer names old leaves: a section is a set of types and values, every type of a family has a home section, and the `articulo` filter chooses the type. Families without a guaranteed home are a seed error.
+* **When a value is ordinary.** Four in five of the canonical's products must agree (it was unanimity, which one misread product broke), «not said» counts as unknown and not as a value, and a value that only repeats its shelf's name («molde» on «Pan de molde») is ordinary. A shelf counts as having plain products only if they are in enough chains.
+* **One key, two meanings.** A type may carry the key of an old leaf, and a typed line on that key means what the leaf held. So:
+  * a catalog card sends its `canonical_id`, the line buys that canonical (following merges) and the shopper's edits to the line clear it;
+  * a kept leaf whose own products are less than a tenth of the type that took its name was a drawer («Café», 6 products next to 1,641): its line means the type.
+* **New products.** The entry agent looks a product up by its values and, when they cannot settle it, by its name; doubtful ones are judged by the model several at a time. A canonical of the same name whose values add nothing is judged instead of creating a twin. Products of the flyer drawers and those with an unknown separating value wait without a canonical.
+* **Speed.** The recommender only translates the categories of the request instead of the whole catalog. Navigation and filters answer with a p95 of 37 ms.
+* **The name wins over the leaf.** A value inherited from the old leaf gives way to one the product's name states for the same characteristic, when the two exclude each other («masa brisa» is not shortcrust).
 
 # Deliveries and goals
 
@@ -93,7 +105,7 @@ Both sources of Señal de Tiempo 12 found the target design standard: a product 
 | F0 | Señal de Tiempo 12, this decision, migration `0032` and the consolidation service | ST12 with two sources; `0032` upgrade/downgrade tested; apply and undo of a synthetic family restore it exactly |
 | F1 | Pilot in `quesos`, `cafe_infusiones` and `conservas` (792 leaves) | About 45 disjoint types; 0 links left in the three families; the 116 rule lines of the battery and R1–R4 without regressions; entry agent and navigation tested |
 | F2 | The other 55 families in 4 batches (Ember proposes the tables, Savant refutes, the author reviews each) | ≤ 650 types; 0 empty leaves; blind audit purity ≥ 97 % and 0 false merges in the twins found |
-| F3 | Preprocessor, recommender, entry agent and sections on the single model; migration `0033` drops empty leaves and `canonical_category_link` | 0 references to the link table; `sections_es.json` without old leaves; backend, web, `ruff` and `tsc` green |
+| F3 | Preprocessor, recommender, entry agent and sections on the single model; migrations `0033`–`0036` (the link table and the old leaves stay, see above) | `sections_es.json` without old leaves; every catalog card buys its own canonical; backend, web, `ruff` and `tsc` green |
 | F4 | Final QA | Blind audit of 580 cases, p95 < 250 ms in navigation and filters, R1–R4 and the multi-axis battery without regressions, browser QA APROBADO on mobile and desktop |
 
 Characteristic coverage of the active products stays ≥ 99 % after every family: every distinction an old leaf made exists as a characteristic with values.
@@ -102,7 +114,7 @@ Characteristic coverage of the active products stays ≥ 99 % after every family
 
 * A canonical's identity is its type plus its separating values everywhere: matching, merging, the entry agent, the recommender and navigation use one key.
 * Twins that lived in sibling leaves meet in one type and surface as plan errors or duplicate-guard candidates; the pilot measures how many.
-* Each family can be taken back with one command until F3; after F3 the old leaves are gone and the snapshot changes format.
+* Each family can be taken back with one command while no later merge or regroup touches its canonicals.
 * Filters over several characteristics replace a filter by leaf; `canonical_product.facets` (0031) is the materialized column, and a GIN index is added if p95 needs it.
 
 # Revisit when

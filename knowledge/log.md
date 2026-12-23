@@ -1,5 +1,19 @@
 # Log
 
+## 2026-12-23
+
+* **Update** [0036 Disjoint article types plus characteristics instead of the fine leaf tree](/decisions/0036-disjoint-article-types-and-characteristics.md) (still `draft`): F3 on `smart_basket_i24dev` only; production's catalog is untouched. Iteration 24, F3.
+  * **Placement and scope:** misplaced canonicals moved to their types, axes lost in the F2 merges restored, and migration `0033` tells what a kept leaf held from what arrived, so a widened scope no longer hides its products.
+  * **Navigation:** `sections_es.json` names types and values, not old leaves; every type has a home section; each family filters by article type.
+  * **Ordinary verdict:** four in five products instead of all; «not said» is unknown; a value repeating the shelf's name is ordinary. «Kéfir» went from 61 canonicals to 1, «aceitunas» 82 to 16, «chorizo» 89 to 9, with no line of the battery, pilot or real lists left without products by it.
+  * **Cards and search:** 664 of 1,500 catalog cards bought something else (604) or nothing (60), because a type and an old leaf can share a key. Lines from a card now carry `canonical_id`; a leaf that was a small drawer of the type that took its name means the type («Queso» in the list's search, 2 → 824 products). Now 1,499 of 1,500 cards buy their own canonical; the other has no size read.
+  * **Entry:** lookup by name after values, model questions in parallel, and a same-named canonical whose values add nothing is judged instead of duplicated. About 700 products joined a canonical and 300 new ones were created; 334 of 92,931 active products wait without one on purpose.
+  * **Recommender:** about eight times faster, by translating only the categories of the request. Navigation and filters answer with a p95 of 37 ms (goal 250).
+  * **Inherited values:** 552 of 18,505 values a product took from its old leaf name another value of the same characteristic; most are compatible, and 108 clear ones (colognes stored as eau de toilette, «masa brisa» as shortcrust, an aromatic rice as basmati) now follow the name.
+  * **Blind audit (F4):** 580 canonicals, ten per family, judged by Claude Haiku 5.5 from product names only and its flags read one by one: 3 held a wrong product (99.5 % pure) and a few names carried a brand or a false «especial»; all corrected. Haiku was the only auditor, so its misses are not counted.
+* **Update** Ingestion: Froiz rebuilt its site and closed its API; its reader now uses the public listing pages (its `robots.txt` disallows `/api/`). All twelve chains were read into the clone and, at the author's request, into production, for the price history of the BI. Flyer pages and «no picture» placeholders are no longer stored as product photos (migration `0036`).
+* **Deprecated** [0030 A canonical listed under sibling leaves as well as its own](/decisions/0030-canonical-listed-under-sibling-leaves.md), superseded by 0036. Its table stays as the trail of the canonicals moved across families.
+
 ## 2026-12-16
 
 * **Update** [0036 Disjoint article types plus characteristics instead of the fine leaf tree](/decisions/0036-disjoint-article-types-and-characteristics.md) (still `draft`): fixes after an external review of the F2 report, on `smart_basket_i24dev` only. Iteration 24, F2.
