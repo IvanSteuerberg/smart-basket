@@ -6,7 +6,7 @@ tags: [decision, web, performance, images, caching]
 status: stable
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-23T16:40:00+01:00
+  at: 2026-12-23T18:30:00+01:00
 sources:
   - id: caddy
     resource: ../../infra/caddy/Caddyfile
@@ -24,8 +24,16 @@ The author found that going somewhere and back was slow, and that a filter waite
 4. **Alcampo's own site is not a source** of photos: it answers automated access with a CAPTCHA ([0006](/decisions/0006-data-collection-with-a-real-browser.md)). With copies, how slow RadarSuper is stops mattering.
 5. **No request leaves the catalog.** The route only fetches an address stored in `chain_product`, only from the listed servers and without following redirects.
 6. **Pages of an article** show the copy at once and lay the original over it when it arrives.
-7. **Catalog answers.** The server fills family rows, orders, promotions and category rows when it starts, and asks PostgreSQL once a minute whether the catalog changed (the counters of written rows and the day, one small query). Only then does it make them again, behind the requests, which read the old ones meanwhile. Whole answers are kept too until that refresh, up to 2,000, except those that say where the shopper is. It sends an `ETag` and one minute of `max-age`. The page keeps the answers in memory (fresh for 5 minutes, shown while renewed for 30), asks for a family when the finger or pointer reaches its link, and restores the list and the scroll on going back.
+7. **Catalog answers.** The server fills family rows, orders, promotions and category rows when it starts, and asks PostgreSQL once a minute whether the catalog changed (the counters of written rows and the day, one small query). Only then does it make them again, behind the requests, which read the old ones meanwhile. Whole answers are kept too until that refresh, up to 8,000, except those that say where the shopper is. It sends an `ETag` and one minute of `max-age`. The page keeps the answers in memory (fresh for 5 minutes, shown while renewed for 30), asks for a family when the finger or pointer reaches its link, and restores the list and the scroll on going back.
 8. **The web in parts.** The map, the list, the plan and the history load when needed, preloaded when idle.
+
+9. **One tap away.** After each refresh the API asks itself, leaving room for the shoppers, for the listings a single tap opens from every section and family, for what a list shows of each category and for the common searches.
+10. **A restart opens warm.** The answers are also written to `/data/answers.jsonl.gz`, with the code version, the database and the state of the catalog. A restarted API shows them for the seconds its first refresh takes; other code, another database or a copy older than a week is ignored.
+11. **PostgreSQL** gets memory for this catalog in `compose.yaml` (1 GB of shared buffers, 32 MB per sort, `jit` off, costs of an SSD): the factory settings read the disk and compiled queries that take milliseconds.
+12. **No third party before the first paint.** The font is served by the app.
+13. **A general word is not a question for the model.** «queso» is unresolved because it can mean several articles, but the catalog knows what it buys, so only lines with something unexplained go to the LLM. The travel times of the last ten minutes are remembered, in memory only.
+
+Measured with 1,682 different requests, 25 lists and about 750 actions in a browser ([report](../../docs/qa/2026-12-23-qa-rendimiento.md)): first hit p95 139 → 79 ms, the first ten seconds after a restart p50 1,284 → 55 ms, reading a list p50 2,489 → 102 ms, content after a tap p95 47 ms on a desktop.
 
 # Consequences
 
