@@ -8,7 +8,7 @@ and marking the rest as unresolved, to be sent to the LLM. Deterministic and off
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -139,6 +139,9 @@ class Preprocessor:
                 content = tuple(w for w in words(form) if w not in R.CONNECTORS)
                 if content:
                     self.generic_forms.append((content, order, term))
+        self._forms_by_word: dict[str, list[int]] = {}
+        for at, (content, _, _) in enumerate(self.generic_forms):
+            self._forms_by_word.setdefault(content[0], []).append(at)
         self.variant_forms = sorted(
             ((words(f), v) for v in lexicon.variants() for f in (v.name, *v.forms)),
             key=lambda fv: -len(fv[0]),
@@ -680,13 +683,23 @@ class Preprocessor:
         ]
         keys = [tokens[i].key for i in content]
         found = []
-        for form, order, term in self.generic_forms:
+        # A form is only looked for when its first word is said, which leaves out nearly all.
+        said = sorted({at for key in keys for at in self._forms_starting(key)})
+        for form, order, term in (self.generic_forms[at] for at in said):
             n = len(form)
             for pos in range(len(keys) - n + 1):
                 if all(same_word(keys[pos + k], form[k]) for k in range(n)):
                     found.append(((-n, pos, order), content[pos], content[pos + n - 1] + 1, term))
                     break
         return found
+
+    def _forms_starting(self, key: str) -> Iterator[int]:
+        """Positions in `generic_forms` of the forms whose first word is `key` (`same_word`)."""
+        for word in (key, key + "s", key + "es"):
+            yield from self._forms_by_word.get(word, ())
+        for suffix in ("s", "es"):
+            if key.endswith(suffix):
+                yield from self._forms_by_word.get(key[: -len(suffix)], ())
 
     def _match_generic(
         self, tokens: list[Token]

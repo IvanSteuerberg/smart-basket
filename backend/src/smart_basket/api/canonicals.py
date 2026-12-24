@@ -75,7 +75,7 @@ from smart_basket.navigation.service import (
     section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
-from smart_basket.photos import COPIED_SQL, PhotoUrl
+from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -148,7 +148,7 @@ class CanonicalDetail(CanonicalSummary):
     @property
     def image_full_url(self) -> str | None:
         """The photo as the chain publishes it: a page of its own shows it large."""
-        return self.image_url
+        return large_photo(self.image_url)
 
 
 #: A listed product always has a canonical, and a canonical always has a category (foreign keys

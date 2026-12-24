@@ -64,6 +64,19 @@ class Offers:
             store_ids=store_ids,
         )
 
+    def changed_by(self, later: Offers, today: date, day: date) -> dict[int, set[int]]:
+        """The products of each zone whose offers on `day`, read from `later`, are not today's."""
+        changed: dict[int, set[int]] = {}
+        for zone in self.by_zone.keys() | later.by_zone.keys():
+            now = {p.promotion_id: p for p in self.by_zone.get(zone, ()) if p.is_valid_on(today)}
+            then = {p.promotion_id: p for p in later.by_zone.get(zone, ()) if p.is_valid_on(day)}
+            changed[zone] = {
+                target.id
+                for promotion_id in now.keys() ^ then.keys()
+                for target in (now.get(promotion_id) or then[promotion_id]).targets
+            }
+        return changed
+
     def _in_store(self, promotion_id: int, store_id: int | None) -> bool:
         stores = self.store_ids.get(promotion_id)
         return stores is None or store_id is None or store_id in stores

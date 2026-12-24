@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from smart_basket.api.photos import get_photo_store
-from smart_basket.photos import PhotoStore, PhotoUrl, photo_key, photo_path, warm
+from smart_basket.photos import PhotoStore, PhotoUrl, large_photo, photo_key, photo_path, warm
 
 RADAR = "https://radarsuper.com/img/p/leche?v=5"
 ALDI = "https://prd.an-pcm.com/dam/leche.png"
@@ -42,8 +42,13 @@ def test_answers_name_the_copy_only_where_the_app_keeps_one():
     assert Card(image_url=RADAR).model_dump(mode="json") == {
         "image_url": f"/api/photos/{key[:2]}/{key}.webp"
     }
-    # Aldi's robots.txt says no: its photo stays where it is.
-    assert photo_path(ALDI) == ALDI
+    # Aldi's robots.txt says no: its photo stays where it is, at the size of a card.
+    small = f"{ALDI}?quality=95&format=webply&width=360&height=360&fit=bounds&canvas=360%2C360"
+    assert photo_path(ALDI) == small
+    assert photo_path(small) == small
+    assert "width=1024" in large_photo(ALDI)
+    assert large_photo(RADAR) == RADAR
+    assert large_photo(None) is None
     assert photo_path(None) is None
     assert photo_path("https://radarsuper.com.evil.test/x") == "https://radarsuper.com.evil.test/x"
 
@@ -82,6 +87,46 @@ def test_a_server_that_only_fails_is_left_alone(tmp_path):
     urls = [f"https://froiz.com/{n}" for n in range(9)]
     assert warm(store, [*urls, ALDI], delay=0, give_up_after=3) == {"froiz.com": (0, 3)}
     assert len(asked) == 3
+
+
+class _Browser:
+    """Stands in for Chromium: answers a photo, or fails like a refusal."""
+
+    def __init__(self, host: str, refuses: bool = False) -> None:
+        self.host, self.refuses = host, refuses
+        self.asked: list[str] = []
+        self.closed = False
+
+    def fetch(self, url: str) -> bytes:
+        self.asked.append(url)
+        if self.refuses:
+            raise ValueError("photo refused: HTTP 403")
+        return _png()
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_server_that_only_answers_a_browser_is_read_with_one(tmp_path):
+    asked: list[str] = []
+    store = _store(tmp_path, lambda _: httpx.Response(200, content=_png()), asked)
+    opened: dict[str, _Browser] = {}
+
+    def browser(host: str) -> _Browser:
+        opened[host] = _Browser(host, refuses=host == "www.lupaonline.com")
+        return opened[host]
+
+    dia = [f"https://www.dia.es/product_images/{n}.jpg?imwidth=384" for n in range(2)]
+    lupa = [f"https://www.lupaonline.com/media/{n}.jpg" for n in range(9)]
+    done = warm(store, [*dia, *lupa, RADAR], delay=0, give_up_after=3, browser=browser)
+
+    assert done == {"www.dia.es": (2, 0), "www.lupaonline.com": (0, 3), "radarsuper.com": (1, 0)}
+    assert asked == [RADAR]
+    assert opened["www.dia.es"].asked == dia
+    assert all(one.closed for one in opened.values())
+    # The API has no browser: asked for one, it leaves it to the nightly copy.
+    store.ask(lupa[5])
+    assert store._asked == set()
 
 
 @pytest.mark.db

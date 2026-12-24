@@ -366,7 +366,7 @@ def recommend_with_basket(
         else []
     )
     wait = (
-        _wait_saving(session, query, entries, candidates, travel, today, basket, offers)
+        _wait_saving(session, query, entries, candidates, travel, today, basket, offers, purchases)
         if travel is not None and persist
         else None
     )
@@ -536,6 +536,31 @@ def _card_savings(
     return [saving for _, saving in found]
 
 
+def _still_true(
+    purchases: Purchases,
+    entries: tuple[CatalogEntry, ...],
+    candidates: list[CandidateStore],
+    changed: Mapping[int, set[int]],
+) -> Purchases:
+    """The purchases of today that hold on another day: no product of the line changes its offers.
+
+    A few announced offers touch a few lines, and pricing the rest again gives the same answer.
+    """
+    moved = {
+        (entry.line.line_id, zone_id)
+        for entry in entries
+        if entry.line is not None
+        for zone_id, products in entry.products_by_zone.items()
+        if any(product.product_id in changed.get(zone_id, ()) for product in products)
+    }
+    zone_of = {c.store_id: c.zone_id for c in candidates}
+    return {
+        place: option
+        for place, option in purchases.items()
+        if (place[0], zone_of[place[1]]) not in moved
+    }
+
+
 def _wait_saving(
     session: Session,
     query: RecommendationQuery,
@@ -545,6 +570,7 @@ def _wait_saving(
     today: date,
     basket: BasketResult,
     offers: Offers,
+    purchases: Purchases,
 ) -> WaitSaving | None:
     """What the list would cost from the day an announced offer starts, when it saves enough.
 
@@ -582,15 +608,18 @@ def _wait_saving(
     bought = {line.line_id for store in basket.stores for line in store.lines}
     best: tuple[Decimal, date, BasketResult] | None = None
     for day in sorted({offer.promotion.valid_from for offer in coming}):
-        started = [offer for offer in coming if offer.promotion.is_valid_on(day)]
+        later = offers.with_coming(o for o in coming if o.promotion.is_valid_on(day))
         plan = _optimize(
             query,
             entries,
             candidates,
             travel,
             day,
-            offers=offers.with_coming(started),
+            offers=later,
             max_alternatives=0,
+            purchases=_still_true(
+                purchases, entries, candidates, offers.changed_by(later, today, day)
+            ),
         )
         saved = cents(basket.total_cost) - cents(plan.total_cost)
         covered = bought <= {line.line_id for store in plan.stores for line in store.lines}

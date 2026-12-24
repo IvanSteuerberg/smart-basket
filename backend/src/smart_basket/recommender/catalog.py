@@ -56,6 +56,8 @@ _DIMENSIONS = {"kg": "mass", "g": "mass", "l": "volume", "ml": "volume"}
 _FRESH_ROOTS = ("carne", "charcuteria_quesos", "fruta_verdura", "pescado_marisco")
 #: General Spanish variants shipped with the seed; their forms tell "integral" from "tiburón".
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
+#: Usual weight of one apple or one fillet, which no chain prints.
+PIECE_WEIGHTS_FILE = DEFAULT_DATA_DIR / "piece_weights_es.json"
 
 
 class UnknownProduct(Exception):
@@ -822,6 +824,8 @@ def _generic_entry(
     pieces = _by_the_piece(item, chosen) if measure is not None else []
     if pieces:
         chosen, measure, usual = pieces, None, None
+    elif usual is None:
+        usual = _piece_weight(item, measure, chosen)
     default_quantity = _default_quantity(item, usual, measure, chosen)
     chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
@@ -1222,6 +1226,7 @@ def _product_rows(
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.packaging, cp.image_url,
                            cp.base_quantity, cp.base_unit, cp.pack_count,
+                           (cp.measures->>'ud')::numeric as stated_pieces,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            canon.ordinary, canon.unusual,
                            canon_category.key as canonical_leaf,
@@ -1255,7 +1260,7 @@ def _product_rows(
                     group by link.canonical_id
                 )
                 select m.product_id, m.chain_id, m.name, m.packaging, m.image_url,
-                       m.base_quantity, m.base_unit, m.pack_count,
+                       m.base_quantity, m.base_unit, m.pack_count, m.stated_pieces,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
                        m.canonical_leaf,
                        m.zone_id, m.price, m.only_store_ids,
@@ -1364,12 +1369,88 @@ _PIECE_WORDS = frozenset({"lata", "latas", "unidad", "unidades", "ud", "uds"})
 _PIECE_MIN = Decimal("0.75")
 
 
+#: Words that measure or name a container: «2 paquetes de salchichas» counts packs.
+_UNIT_WORDS = {unit.form: unit for unit in R.UNITS}
+#: The products and the share of the shelf that must say how many pieces their pack brings.
+_PIECE_PRODUCTS = 3
+_PIECE_SHARE = Decimal("0.10")
+#: From this number on nobody means packs, so half that share is enough and any pack may be larger:
+#: «12 langostinos» and «20 nuggets» are pieces.
+_MANY_PIECES = 10
+
+
 def _written_count(line: str) -> tuple[int, str] | None:
-    """The number a line starts with and the word after it: «8 yogures» is (8, "yogures")."""
+    """The number a line starts with and the word after it: «8 yogures» is (8, "yogures").
+
+    The number may be a word, and a dozen counts its pieces: «una docena de croissants» is
+    (12, "croissants").
+    """
     said = words(line)
-    if len(said) < 2 or not said[0].isdigit():
+    if len(said) < 2:
         return None
-    return int(said[0]), said[1]
+    count = int(said[0]) if said[0].isdigit() else R.NUMBER_WORDS.get(said[0])
+    if count is None:
+        return None
+    named = _UNIT_WORDS.get(said[1])
+    if named is not None and named.unit == Unit.UD.value and named.factor > 1:
+        count *= named.factor
+        said = [said[0], *(word for word in said[2:] if word != "de")]
+        if len(said) < 2:
+            return None
+    return int(count), said[1]
+
+
+@cache
+def _usual_weights() -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+    """Kilos of one piece of fresh food, by the word that counts it and by taxonomy leaf."""
+    data = json.loads(PIECE_WEIGHTS_FILE.read_text(encoding="utf-8"))
+    kilos = [
+        {key: Decimal(grams) / 1000 for key, grams in data[group].items()}
+        for group in ("words", "leaves")
+    ]
+    return kilos[0], kilos[1]
+
+
+def _piece_weight(
+    item: Item, measure: str | None, rows: Sequence[tuple[Mapping[str, Any], Product]]
+) -> Decimal | None:
+    """What one piece weighs, for a line that counts the pieces inside a pack sold by weight.
+
+    «10 salchichas» is ten sausages, not ten packs, and most chains only print the grams. The
+    ones that print both («5 piezas, 200 g») say what a piece weighs, and the line asks for that
+    many times it. Like `_by_the_piece`, the number has to be written and be at least what a
+    small pack brings: «2 magdalenas» is still two packs. A large number is always of pieces.
+    Fresh food is counted by the piece from the first one, at its usual weight.
+    """
+    written = _written_count(item.text) if item.unit is Unit.UD else None
+    if measure != BaseUnit.KG.value or written is None or written[0] < 1:
+        return None
+    named = _UNIT_WORDS.get(written[1])
+    if named is not None and (named.container or named.unit != Unit.UD.value):
+        return None
+    counted, leaves = _usual_weights()
+    for word, weight in counted.items():
+        if same_word(written[1], word):
+            return weight
+    if item.category_key in leaves:
+        return leaves[item.category_key]
+    if written[0] < 2:
+        return None
+    stated: dict[int, tuple[Decimal, Decimal]] = {}
+    for row, product in rows:
+        pieces = row.get("stated_pieces")
+        # «4 x 160 g» are four packs of sausages, not four sausages.
+        if pieces and pieces > 1 and product.pack_count == 1:
+            stated[row["product_id"]] = (pieces, product.net_quantity / pieces)
+    shelf = len({row["product_id"] for row, _ in rows})
+    many = written[0] >= _MANY_PIECES
+    if len(stated) < max(_PIECE_PRODUCTS, _PIECE_SHARE * shelf / (2 if many else 1)):
+        return None
+    counts = sorted(pieces for pieces, _ in stated.values())
+    if not many and written[0] < counts[(len(counts) - 1) // 4]:
+        return None
+    weights = sorted(weight for _, weight in stated.values())
+    return weights[(len(weights) - 1) // 2].quantize(Decimal("0.0001"))
 
 
 def _by_the_piece(

@@ -2,7 +2,7 @@
 
 Business Intelligence and semantic recommendation engine for grocery shopping: given a shopping list, it proposes the combination of products and supermarkets that minimizes total cost and travel time, including equivalences between national brands and private labels.
 
-> **Status:** implementation phase (since 2026-11-03). The skeleton runs with Docker Compose; see the implementation status in the [system overview](knowledge/architecture/system-overview.md#implementation-status).
+> **Status (2026-12-24):** working end to end for the city of León. Twelve chains are read every day (about 92,000 products on sale and 58 stores), and a written list comes back as a basket with its stores, prices and route. See the [implementation status](knowledge/architecture/system-overview.md#implementation-status) and the [future lines](knowledge/requirements/scope.md#future-lines).
 
 ## Problem
 
@@ -16,25 +16,48 @@ A recommender agent that, from a generic or specific shopping list:
 - computes the **lowest-cost** basket,
 - takes **travel time** between stores into account.
 
+What the web does today:
+
+- **Lists in free text** («10 salchichas, leche sin lactosa, 4 manzanas»), read by rules and, only for the lines they cannot explain, by a language model.
+- **A plan of one to three stores**, on foot or by car, with the offers that apply, the loyalty cards the shopper holds, and what it would cost elsewhere.
+- **A catalog to browse** by families, sections and characteristics, where the same article of every chain is one card compared by its price per kilo, litre or unit.
+- **Price alerts**: what the shopper usually buys got cheaper, a price is the lowest recorded, or an announced offer makes it worth waiting.
+- **«Buy now»**, a first and modest prediction whose hits and misses are [published](docs/prediccion-precios/README.md).
+- **Dashboards in Metabase** on prices and inflation, use and savings, and what the agents do.
+
 ## Architecture
 
 | Module | Responsibility |
 | --- | --- |
-| Ingestion (scraping) | Periodic extraction and refresh of catalogs and prices from each chain. |
-| Persistence | Price history, user data and vector representations of the catalog. |
-| Recommender | Semantic product matching and shopping-route optimization. |
-| Interface | Web and mobile app: shopping lists, savings history and routes. |
+| Ingestion | Daily reading of the catalog, prices, offers and flyers of each chain, with a real browser where the site needs one. |
+| Catalog | Which products of different chains are the same article, and its characteristics; an agent places the new ones. |
+| Persistence | One PostgreSQL: catalog, price history, offers, stores and the `bi` star schema. |
+| Recommender | Reads the list, finds the candidates, gets the travel times from Valhalla and optimizes the basket; an agent proposes alternatives. |
+| Price watcher | An agent that classifies the odd prices of each crawl before they reach a basket. |
+| Interface | Responsive web app (PWA): list, catalog, plan with its map, alerts and savings history. |
+| Analytics | Metabase over the `bi` schema, with a read-only role. |
 
-Architecture decisions (single PostgreSQL database, routing in three layers, agent as orchestrator, stack and layout) are recorded in the [knowledge base](knowledge/index.md).
+The decisions behind it (39 so far) are recorded in the [knowledge base](knowledge/index.md).
 
 ## Repository layout
 
 ```
 backend/              Python package smart_basket (uv project): API, worker, migrations, recommender
   src/smart_basket/
+    agent/            Agents: recommender, price watcher and catalog entry, over one harness
     api/              FastAPI app (/api/health, OpenAPI at /api/docs)
+    bi/               Star schema refresh
     db/               Engine, sessions and Alembic migrations (hand-written SQL)
-    worker/           APScheduler process (ingestion, matching and BI refresh placeholders)
+    flyers/           Official flyers: page reading and offer matching
+    forecast/         «Buy now»: forecasts, their outcomes and their report
+    ingestion/        One adapter per chain, sizes and price storage
+    matching/         Canonical products, comparable units and characteristics
+    navigation/       Families, sections and filters of the catalog
+    optimizer/        Basket optimizer (pure Python)
+    preprocessor/     Rules that read a written list
+    recommender/      From a list to a plan: candidates, offers and savings
+    routing/          Valhalla client
+    worker/           APScheduler process: the daily cycle
   tests/              pytest suite (synthetic data only)
 web/                  React + Vite + TypeScript PWA (Spanish UI)
 infra/
@@ -51,6 +74,10 @@ docs/
     entradas/         One entry file per month, included from memoria-prompts.tex
     fuentes/          Raw answers from the second AI source
   registro-actividad/ Weekly activity log of all course work (LaTeX, Spanish)
+  lecciones-aprendidas/  What worked and what did not, with its evidence (LaTeX, Spanish)
+  herramientas/       Tools and models used (LaTeX, Spanish)
+  prediccion-precios/ Published price forecasts and how to check them (Spanish)
+  planes/, qa/        Iteration plans and quality reports (Spanish)
 scripts/
   osf_publish.py      Compile the documents and publish the PDFs to OSF (dry run by default)
   osf_index.py        Generate the OSF wiki index from the live file listing (+ osf_index.json)
@@ -60,16 +87,16 @@ scripts/
 ## Recommender components
 
 * **Basket optimizer** (`backend/src/smart_basket/optimizer/`): pure Python, no database or network. `optimize(BasketRequest)` takes interpreted lines, candidate stores with products, prices and promotions, a travel-time matrix, max stores and lambda, and returns per-store purchases, totals, minutes, visiting order, missing lines and the engine version. Rules: decisions 0010 and 0013.
-* **Product classifier** (`backend/src/smart_basket/matching/`): rule-based classification of chain products into canonical products (`smart-basket-match run`). Human review decisions are reproducible across database recreations via `MATCH_DECISIONS_FILE`, which points to a JSON file stored outside the repository (under `DATA_DIR`). The decisions file is generated from existing review assignments with `smart-basket-match export-decisions <file>` and applied during migrations with `smart-basket-match sync`.
+* **Product classifier** (`backend/src/smart_basket/matching/`): new products are placed by the catalog entry agent (`CATALOG_ENTRY_ENABLED`, decision 0034). The first version was a rule-based classification of chain products into canonical products (`smart-basket-match run`). Human review decisions are reproducible across database recreations via `MATCH_DECISIONS_FILE`, which points to a JSON file stored outside the repository (under `DATA_DIR`). The decisions file is generated from existing review assignments with `smart-basket-match export-decisions <file>` and applied during migrations with `smart-basket-match sync`.
 * **Routing** (`backend/src/smart_basket/routing/`): `RoutingEngine` protocol (origin and stores in, minutes matrix out) and a Valhalla client.
 * **Rule-based preprocessor** (`backend/src/smart_basket/preprocessor/`): `Preprocessor(lexicon).preprocess(text)` turns a free-text list into items with the LLM item schema and marks the lines the LLM must interpret. The lexicon sits behind an interface; tests use the synthetic `backend/tests/fixtures/lexicon_es.json`. Rules: decision 0014.
-* **LLM providers** (`backend/src/smart_basket/llm/`): Ollama and Gemini behind one protocol; `interpret_unresolved` sends only the unresolved lines and falls back to the rules (FR-41).
+* **LLM providers** (`backend/src/smart_basket/llm/`): Claude, DeepSeek, Gemini and Ollama behind one protocol, chosen with `LLM_PROVIDER`; the app runs on Claude Haiku 5.5 (decision 0032). `interpret_unresolved` sends only the unresolved lines and falls back to the rules (FR-41).
 
 The evaluation on the benchmark lists prints its figures with `uv run pytest tests/preprocessor -s -k benchmark`.
 
 ## Running with Docker Compose
 
-Requires Docker with Compose v2. Ollama runs natively on the host (decision 0005), outside Compose.
+Requires Docker with Compose v2. With `LLM_PROVIDER=ollama`, Ollama runs natively on the host (decision 0005), outside Compose.
 
 ```bash
 cp .env.example .env
@@ -81,13 +108,22 @@ Edit `.env` and set the three passwords, then:
 docker compose up -d --build
 ```
 
-* Web app: <http://localhost:8080> (the placeholder page calls `/api/health`).
+* Web app: <http://localhost:8080>.
 * API: <http://localhost:8080/api/health>, OpenAPI docs at <http://localhost:8080/api/docs>.
 * Metabase: <http://localhost:3000>. On first use, add a PostgreSQL database with host `db`, database `smart_basket`, user `bi_reader` and the `BI_READER_PASSWORD` of `.env`; that role only sees the `bi` schema.
 * Valhalla: <http://localhost:8002/status>. On first start it downloads the Castilla y León extract from Geofabrik and builds the routing tiles (several minutes); later starts reuse the `routing-data` volume.
 * PostgreSQL: `127.0.0.1:5432` (user and password from `.env`).
 
 The `migrate` service applies the migrations and exits; `api`, `worker` and `metabase` wait for it. The roles `bi_reader` and `metabase` are created when the data volume is first initialized, so changing their passwords later needs `ALTER ROLE` (or `docker compose down -v`, which deletes all data).
+
+A new database has no products: they come with the first daily cycle (`docker compose logs -f worker`), which takes several hours, and the curated catalog is restored as described below. After that the worker runs the cycle every day at 05:07, or when it starts if the last one was missed:
+
+1. read the twelve chains; a chain that fails is asked once more at the end,
+2. place the new products in the catalog and refresh the columns derived from it,
+3. read the flyers, record the forecasts and run the price watcher,
+4. refresh the star schema and copy the new product photos.
+
+Each step also has a command (`smart-basket-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them).
 
 Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull qwen3.5:0.8b`) and keep `ollama serve` running. The containers reach it at `OLLAMA_URL`. `LLM_PROVIDER=none` runs in rules-only mode (FR-41).
 
@@ -156,6 +192,12 @@ Web type check and build:
 
 ```bash
 cd web && npm run typecheck && npm run build
+```
+
+End-to-end tests of the web, against a running app:
+
+```bash
+cd web && npx playwright test
 ```
 
 CI (`.github/workflows/ci.yml`) runs ruff, pytest with the migration tests against the repository's database image, the TypeScript check and web build, and validates and builds the Compose images.

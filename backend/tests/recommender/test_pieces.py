@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from smart_basket.optimizer import BaseUnit, Product, Unit
-from smart_basket.recommender.catalog import Item, _by_the_piece
+from smart_basket.recommender.catalog import (
+    Item,
+    _by_the_piece,
+    _piece_weight,
+    _usual_weights,
+    _written_count,
+)
 
 
 def shelf(*packs: tuple[int, str]) -> list[tuple[dict, Product]]:
@@ -68,3 +76,94 @@ def test_a_much_smaller_piece_is_another_thing() -> None:
 
 def test_a_line_by_weight_is_never_counted() -> None:
     assert counted("8 kg yogures", 8, YOGHURTS, Unit.KG) == []
+
+
+def weighed(*packs: tuple[str, int | None]) -> list[tuple[dict, Product]]:
+    """Products as (kilos of the pack, the pieces it says it brings)."""
+    return [
+        (row | {"stated_pieces": Decimal(pieces) if pieces else None}, product)
+        for (row, product), (_, pieces) in zip(
+            shelf(*((1, kilos) for kilos, _ in packs)), packs, strict=True
+        )
+    ]
+
+
+def piece(text: str, rows, unit: Unit = Unit.UD, measure: str = "kg") -> Decimal | None:
+    item = Item(text=text, category_key="x", quantity=Decimal(10), unit=unit)
+    return _piece_weight(item, measure, rows)
+
+
+SAUSAGES = weighed(("0.200", 5), ("0.200", 5), ("0.140", 6), ("0.160", None), ("0.275", None))
+
+
+@pytest.mark.parametrize(
+    "line", ["10 salchichas", "diez salchichas frankfurt", "10 unidades de salchichas"]
+)
+def test_a_shelf_that_only_prints_grams_says_what_a_piece_weighs(line: str) -> None:
+    assert piece(line, SAUSAGES) == Decimal("0.0400")
+
+
+@pytest.mark.parametrize(
+    "line", ["salchichas", "2 salchichas", "10 paquetes de salchichas", "10 latas de salchichas"]
+)
+def test_a_line_that_counts_packs_weighs_no_piece(line: str) -> None:
+    assert piece(line, SAUSAGES) is None
+
+
+def test_a_line_by_weight_weighs_no_piece() -> None:
+    assert piece("500 g salchichas", SAUSAGES, Unit.G) is None
+
+
+def test_a_few_odd_products_do_not_speak_for_the_shelf() -> None:
+    pizzas = weighed(("0.090", 3), ("0.090", 3), ("0.060", 2), *[("0.400", None)] * 70)
+    assert piece("10 pizzas", pizzas) is None
+    assert piece("10 salchichas", SAUSAGES[1:]) is None
+
+
+def test_several_packs_together_are_not_pieces() -> None:
+    fours = [(row, replace(product, pack_count=4)) for row, product in weighed(*[("0.160", 4)] * 5)]
+    assert piece("10 salchichas", fours) is None
+
+
+@pytest.mark.parametrize(
+    ("line", "count"),
+    [
+        ("una docena de croissants", (12, "croissants")),
+        ("2 docenas magdalenas", (24, "magdalenas")),
+        ("seis donuts", (6, "donuts")),
+        ("docena", None),
+        ("pan de molde", None),
+    ],
+)
+def test_the_number_may_be_a_word_or_a_dozen(line: str, count) -> None:
+    assert _written_count(line) == count
+
+
+@pytest.mark.parametrize(
+    ("line", "leaf", "kilos"),
+    [
+        ("4 manzanas", "manzana", "0.18"),
+        ("1 cebolla", "cebolla", "0.16"),
+        ("una cebolla", "cebolla", "0.16"),
+        ("4 filetes de ternera", "vacuno", "0.12"),
+        ("2 pechugas de pollo", "pollo", "0.25"),
+        ("manzanas", "manzana", None),
+        ("2 mallas de naranjas", "naranja", None),
+        ("2 pollos", "pollo", None),
+        ("12 langostinos", "gamba_langostino", "0.025"),
+        ("3 yogures de fresa", "yogur", None),
+    ],
+)
+def test_fresh_food_is_counted_at_its_usual_weight(line: str, leaf: str, kilos) -> None:
+    item = Item(text=line, category_key=leaf, quantity=Decimal(1), unit=Unit.UD)
+    found = _piece_weight(item, "kg", weighed(*[("1", None)] * 5))
+    assert found == (Decimal(kilos) if kilos else None)
+
+
+SNAPSHOT = Path(__file__).parents[3] / "catalog" / "catalog-snapshot.json"
+
+
+@pytest.mark.skipif(not SNAPSHOT.exists(), reason="only the package was copied")
+def test_the_usual_weights_name_leaves_of_the_catalog() -> None:
+    snapshot = SNAPSHOT.read_text(encoding="utf-8")
+    assert [leaf for leaf in _usual_weights()[1] if f'"{leaf}"' not in snapshot] == []

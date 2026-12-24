@@ -2,6 +2,9 @@
 
 ## 2026-12-24
 
+* **Update** [0037 Small photo copies](/decisions/0037-small-photo-copies-and-catalog-caches.md): the photos of Dia and Lupa are copied like the rest, with the browser that reads their catalogs, and Aldi's are asked at 360 px instead of the original.
+* **Update** [0029 One comparable unit per canonical](/decisions/0029-comparable-unit-and-product-measures.md): point 16, a line that counts pieces of something sold by weight («10 salchichas», «4 manzanas») asks for their weight and not for that many packs.
+* **Update** [System overview](/architecture/system-overview.md), rewritten with what is built; [MVP scope](/requirements/scope.md) gains the six future lines agreed with the author.
 * **Create** [0038 Price alerts told only from recorded prices and announced offers](/decisions/0038-price-alerts-from-recorded-prices.md) (`draft`), with FR-43 and FR-44: alerts on the home, notes on the product page and the saving of waiting in the plan, built and in the app.
 * **Create** [0039 «Buy now» from the published end of an offer](/decisions/0039-buy-now-from-published-offer-ends.md) (`draft`), with FR-45: measured, in the app, and with 1,473 forecasts published before their offers end.
 * **Update** the daily cycle: a kept flyer decision follows the merge of its canonical and is taken again when the canonical was deleted (two Carrefour flyers were lost on 2026-12-24 for nine such offers); a crawl refused in every request is recorded as `failed`, keeps the last prices and is not repeated until the next day (El Corte Inglés, 2026-12-11 and 2026-12-24).
