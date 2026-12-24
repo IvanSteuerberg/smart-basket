@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.price_signals import DROP_DAYS, FRESH_DAYS, PriceSignal, Reading, read_signals
 from smart_basket.api.recommendations import get_today
-from smart_basket.api.validation import StorableText
+from smart_basket.api.validation import RowId, StorableText
 from smart_basket.api.zones import _CHAIN_ZONE
 from smart_basket.db.engine import get_session
 from smart_basket.photos import PhotoUrl
@@ -53,8 +53,8 @@ where cp.is_active
 
 
 class AlertsRequest(BaseModel):
-    products: list[int] = Field(default_factory=list, max_length=MAX_IDS)
-    canonicals: list[int] = Field(default_factory=list, max_length=MAX_IDS)
+    products: list[RowId] = Field(default_factory=list, max_length=MAX_IDS)
+    canonicals: list[RowId] = Field(default_factory=list, max_length=MAX_IDS)
     #: Chains the shopper buys in; null means all of them.
     chains: list[StorableText] | None = None
 

@@ -52,7 +52,9 @@ SECTIONS_TTL_SECONDS = 600.0
 CATALOG_ORDER_TTL_SECONDS = 600.0
 
 SIZE_ERROR = "El tamaño de la página debe estar entre 1 y 60."
-PAGE_ERROR = "La página debe ser al menos 1."
+#: No listing is this long, and the offset of the page has to fit in a `bigint`.
+MAX_PAGE = 1_000_000
+PAGE_ERROR = f"La página debe estar entre 1 y {MAX_PAGE}."
 SORT_ERROR = "El orden debe ser relevance, popular, unit_price, price o name."
 SECTION_ERROR = "La sección no existe."
 CATEGORY_ERROR = "La categoría no existe."
@@ -1111,7 +1113,7 @@ def products(
     """A page of the chain products of a section or category, filtered, searched and sorted."""
     if not 1 <= size <= MAX_PAGE_SIZE:
         raise HTTPException(status_code=422, detail=SIZE_ERROR)
-    if page < 1:
+    if not 1 <= page <= MAX_PAGE:
         raise HTTPException(status_code=422, detail=PAGE_ERROR)
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail=SORT_ERROR)

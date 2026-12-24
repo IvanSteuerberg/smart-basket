@@ -28,6 +28,7 @@ from smart_basket.api.products import (
     _PROMO_GROUP_CTE,
     _PROMO_LOOKUP_SQL,
     CATEGORY_ERROR,
+    MAX_PAGE,
     MAX_PAGE_SIZE,
     PAGE_ERROR,
     QUERY_LINKS,
@@ -562,7 +563,7 @@ def canonicals(
     """A page of canonical products, filtered by taxonomy, chain, brand or text, with prices."""
     if not 1 <= size <= MAX_PAGE_SIZE:
         raise HTTPException(status_code=422, detail=SIZE_ERROR)
-    if page < 1:
+    if not 1 <= page <= MAX_PAGE:
         raise HTTPException(status_code=422, detail=PAGE_ERROR)
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail=SORT_ERROR)

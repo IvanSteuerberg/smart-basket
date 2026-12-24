@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from smart_basket.api.validation import StorableText
+from smart_basket.api.validation import RowId, StorableText
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
@@ -39,9 +39,9 @@ class ItemRequest(BaseModel):
     text: StorableText = Field(min_length=1)
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
     category_key: StorableText | None = Field(default=None, min_length=1)
-    product_id: int | None = Field(default=None, gt=0)
+    product_id: RowId | None = None
     #: The canonical of the catalog card a generic line was added from: any product of it.
-    canonical_id: int | None = Field(default=None, gt=0)
+    canonical_id: RowId | None = None
     accept: Literal["exact", "equivalent", "any"] = "equivalent"
     #: Variant keys of `variants_es.json`; when absent they are read from `text`.
     variants: list[str] | None = None

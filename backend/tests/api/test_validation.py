@@ -69,3 +69,17 @@ def test_a_body_with_text_the_database_cannot_hold_is_a_422(web, value):
     ]
     found = {path + str(n): _post(web, path, body) for n, (path, body) in enumerate(bodies)}
     assert {name: answer.status_code for name, answer in found.items()} == dict.fromkeys(found, 422)
+
+
+TOO_BIG = 2**63
+
+
+def test_an_id_or_a_page_past_the_bigint_is_a_422(web):
+    answers = [
+        _post(web, "/api/price-alerts", {"products": [TOO_BIG]}),
+        _post(web, "/api/price-alerts", {"canonicals": [TOO_BIG]}),
+        _post(web, "/api/recommendations", _recommendation(canonical_id=TOO_BIG)),
+        web.get("/api/products", params={"chains": "dia", "page": TOO_BIG}),
+        web.get("/api/canonicals", params={"chains": "dia", "page": TOO_BIG}),
+    ]
+    assert [answer.status_code for answer in answers] == [422] * len(answers)
