@@ -50,6 +50,8 @@ class FakeClock:
 
 @pytest.fixture(scope="package")
 def engine() -> Iterator[Engine]:
+    if not URL:
+        pytest.skip("TEST_DATABASE_URL not set")
     command.upgrade(alembic_config(URL), "head")
     eng = create_engine(URL)
     # Seed the packaged catalog once for the API suite; each test rolls back its transaction.
