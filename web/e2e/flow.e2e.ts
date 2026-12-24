@@ -302,6 +302,7 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/health", mockHealth);
   await mockJson(page, "**/api/categories", mockCategories);
   await mockJson(page, "**/api/chains", { chains: [] } satisfies ChainsResponse);
+  await mockJson(page, "**/api/price-alerts", { items: [] });
   await mockJson(page, "**/api/sections", { sections: [] });
   await mockJson(page, "**/api/families?*", { families: [] });
   await mockJson(page, "**/api/search*", mockSearch);
