@@ -216,6 +216,29 @@ export function anyBrandOf(categoryName: string): string {
   return name === "" ? BRAND_ANY : `${BRAND_ANY} de ${name}`;
 }
 
+/** «Pediste «leche desnatada»», when the name of the line does not say it all. */
+export function askedFor(text: string): string {
+  return `Pediste «${text.trim()}»`;
+}
+
+/** Words of a text as they are compared: no accents, numbers, short words or plural. */
+function plainWords(text: string): string[] {
+  return (
+    text
+      .toLocaleLowerCase("es")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .match(/[a-z]{3,}/g) ?? []
+  ).map((word) => word.replace(/(?<=[a-z]{3})(es|s)$/, ""));
+}
+
+/** Whether what was written says something the name of its category does not. */
+export function saysMore(text: string, name: string): boolean {
+  if (name.trim() === "") return false;
+  const known = plainWords(name);
+  return plainWords(text).some((word) => !known.some((other) => other.startsWith(word)));
+}
+
 /** Text of the single brand control of a concrete line. */
 export function pinBrandLabel(pinned: boolean, brand: string): string {
   if (!pinned) return BRAND_ANY;

@@ -192,8 +192,19 @@ describe("line helpers", () => {
   it("explains the brand rule without repeating the noun", () => {
     expect(lineSubline(line())).toBe("Hacendado · 1 l");
     expect(lineSubline(line({ pinBrand: false }))).toBe("Cualquier marca de leche entera");
-    expect(lineSubline(line({ productId: null, brand: "" }))).toBe("Cualquier marca");
-    expect(lineSubline(line({ productId: null, brand: "Pascual" }))).toBe("Marca: Pascual");
+    const typed = { productId: null, text: "leche entera" };
+    expect(lineSubline(line({ ...typed, brand: "" }))).toBe("Cualquier marca");
+    expect(lineSubline(line({ ...typed, text: "leche Pascual", brand: "Pascual" }))).toBe(
+      "Marca: Pascual",
+    );
+  });
+
+  it("says what was written when the name of the category leaves something out", () => {
+    const milk = (text: string) =>
+      lineSubline(line({ productId: null, brand: "", text, categoryName: "Leche de vaca" }));
+    expect(milk("leche desnatada")).toBe("Pediste «leche desnatada» · Cualquier marca");
+    expect(milk("2 l de leche")).toBe("Cualquier marca");
+    expect(milk("LECHES")).toBe("Cualquier marca");
   });
 
   it("resolves a line only when it has a product or a category and no pending choice", () => {
