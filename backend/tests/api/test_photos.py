@@ -89,6 +89,21 @@ def test_a_server_that_only_fails_is_left_alone(tmp_path):
     assert len(asked) == 3
 
 
+def test_a_photo_cut_short_does_not_stop_the_rest_of_its_server(tmp_path):
+    out = io.BytesIO()
+    Image.effect_noise((200, 150), 60).convert("RGB").save(out, "AVIF")
+    # Pillow answers a broken AVIF with a SyntaxError, not with an OSError.
+    broken = out.getvalue()[:-2000]
+    store = _store(
+        tmp_path,
+        lambda request: httpx.Response(
+            200, content=broken if request.url.path == "/0" else _png((20, 20))
+        ),
+    )
+    urls = [f"https://froiz.com/{n}" for n in range(3)]
+    assert warm(store, urls, delay=0) == {"froiz.com": (2, 1)}
+
+
 class _Browser:
     """Stands in for Chromium: answers a photo, or fails like a refusal."""
 

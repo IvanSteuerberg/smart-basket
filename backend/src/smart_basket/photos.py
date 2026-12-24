@@ -198,7 +198,9 @@ class PhotoStore:
             self._making.add(key)
         try:
             self._write(target, shrink((fetch or self._fetch)(url)))
-        except (httpx.HTTPError, OSError, ValueError, Image.DecompressionBombError) as error:
+        except Exception as error:
+            # Whatever a server sends, one bad photo never stops the next ones: Pillow alone
+            # answers a damaged file with half a dozen kinds of error.
             log.info("photo %s not copied: %s", key, type(error).__name__)
             with self._lock:
                 self._failed[key] = time.monotonic()
