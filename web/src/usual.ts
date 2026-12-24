@@ -75,9 +75,11 @@ export function rememberPlan(
     if (known) found.times = known.last === today ? known.times : known.times + 1;
     byKey.set(keyOf(found), found);
   }
+  // Full, it lets go of what was last bought longest ago: by times, nothing new could ever enter.
   const items = [...byKey.values()]
-    .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last))
-    .slice(0, MAX_USUAL);
+    .sort((a, b) => b.last.localeCompare(a.last) || b.times - a.times)
+    .slice(0, MAX_USUAL)
+    .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last));
   try {
     storage?.setItem(USUAL_KEY, JSON.stringify({ schema_version: USUAL_SCHEMA_VERSION, items }));
   } catch {

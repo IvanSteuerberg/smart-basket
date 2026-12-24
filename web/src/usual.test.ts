@@ -33,6 +33,23 @@ describe("rememberPlan", () => {
     });
   });
 
+  it("learns a new habit when it is full, and forgets what is no longer bought", () => {
+    const box = storage();
+    const items = Array.from({ length: 200 }, (_, n) => ({
+      canonical_id: 1000 + n,
+      product_id: 1,
+      times: 2,
+      last: n === 0 ? "2026-01-01" : "2026-12-01",
+    }));
+    box.setItem(USUAL_KEY, JSON.stringify({ schema_version: 1, items }));
+    rememberPlan(plan(MILK), new Date(2026, 11, 23), box);
+    rememberPlan(plan(MILK), new Date(2026, 11, 24), box);
+    const kept = loadUsual(box);
+    expect(kept).toHaveLength(200);
+    expect(kept.find((item) => item.canonical_id === MILK.canonical_id)?.times).toBe(2);
+    expect(kept.some((item) => item.canonical_id === 1000)).toBe(false);
+  });
+
   it("forgets everything when asked, and ignores what it cannot read", () => {
     const box = storage();
     rememberPlan(plan(MILK), new Date(2026, 11, 23), box);
