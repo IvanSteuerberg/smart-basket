@@ -1064,13 +1064,20 @@ def test_route_goes_origin_store_when_not_returning(world):
 
 
 def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
-    columns = {"promo_price": None, "percent": None, "requires_loyalty": False, **values}
+    columns = {
+        "promo_price": None,
+        "percent": None,
+        "requires_loyalty": False,
+        "applied_in_price": False,
+        **values,
+    }
     dates = {"start": "2026-11-01", "end": None, **values}
     promotion_id = world.connection.execute(
         text(
             "insert into promotion (chain_id, kind, promo_price, percent, requires_loyalty, "
-            "valid, source, raw_text) select chain_id, :kind, :promo_price, :percent, "
-            ":requires_loyalty, daterange(cast(:start as date), cast(:end as date)), 'web', :label "
+            "applied_in_price, valid, source, raw_text) select chain_id, :kind, :promo_price, "
+            ":percent, :requires_loyalty, :applied_in_price, "
+            "daterange(cast(:start as date), cast(:end as date)), 'web', :label "
             "from chain_product where id = :product returning id"
         ),
         {"kind": kind, "product": product_id, "label": values.get("label"), **dates, **columns},
@@ -1175,4 +1182,38 @@ def test_waiting_is_not_suggested_when_it_does_not_pay(world, offer):
     _offer(world, milk, world.ids["z3"], values.pop("kind", "promo_price"), **values)
     request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
 
+    assert world.client.post("/api/recommendations", json=request).json()["wait"] is None
+
+
+@pytest.mark.parametrize("ends", ["2026-11-14", "2026-11-16", "2026-11-18"])
+def test_waiting_is_not_suggested_past_the_end_of_an_offer_in_the_new_plan(world, ends):
+    # The yogurt of both days is on offer today, and that offer is over by the 18th, when the
+    # milk gets cheaper: nobody knows what the yogurt will cost then.
+    _offer(
+        world,
+        _carrefour_milk(world, "1.20"),
+        world.ids["z3"],
+        "promo_price",
+        promo_price=Decimal("0.40"),
+        start="2026-11-18",
+    )
+    request = payload(
+        [
+            item("leche semidesnatada", "leche", "1", "ud"),
+            item("yogur natural", "yogur", "4", "ud"),
+        ],
+        priority_mode="savings",
+    )
+    before = world.client.post("/api/recommendations", json=request).json()
+    assert before["wait"]["starts_on"] == "2026-11-18"
+
+    _offer(
+        world,
+        product_row(world, "Y1")["id"],
+        world.ids["z1"],
+        "promo_price",
+        promo_price=Decimal("1.20"),
+        applied_in_price=True,
+        end=ends,
+    )
     assert world.client.post("/api/recommendations", json=request).json()["wait"] is None

@@ -237,8 +237,10 @@ def load_coming_offers(
     ]
 
 
-def offers_ending_before(session: Session, product_ids: Iterable[int], day: date) -> set[int]:
-    """The products whose shelf price today is an offer that is over by `day`."""
+def offers_ending_before(
+    session: Session, product_ids: Iterable[int], today: date, day: date
+) -> set[int]:
+    """The products whose shelf price `today` is an offer that is over by `day`."""
     return {
         int(product_id)
         for product_id in session.execute(
@@ -246,9 +248,9 @@ def offers_ending_before(session: Session, product_ids: Iterable[int], day: date
                 "select distinct pt.chain_product_id from promotion p "
                 "join promotion_target pt on pt.promotion_id = p.id "
                 "where p.applied_in_price and upper(p.valid) <= :day "
-                "and p.valid @> cast(:day as date) - 1 "
+                "and p.valid @> cast(:today as date) "
                 "and pt.chain_product_id = any(cast(:products as bigint[]))"
             ),
-            {"day": day, "products": sorted(set(product_ids))},
+            {"today": today, "day": day, "products": sorted(set(product_ids))},
         ).scalars()
     }

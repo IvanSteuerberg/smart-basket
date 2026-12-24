@@ -629,7 +629,7 @@ def _wait_saving(
         return None
     saved, day, plan = best
     chosen = {pack.product_id for s in plan.stores for ln in s.lines for pack in ln.packs}
-    if offers_ending_before(session, chosen, day):
+    if offers_ending_before(session, chosen, today, day):
         return None
     by_id = {c.store_id: c for c in candidates}
     prices = {(offer.zone_id, offer.product_id): offer.promotion for offer in coming}
