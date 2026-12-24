@@ -6,7 +6,7 @@ tags: [architecture]
 status: draft
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-24T20:08:00+01:00
+  at: 2026-12-24T20:30:00+01:00
 sources:
   - id: concept
     resource: ../../docs/idea-base/idea.tex
