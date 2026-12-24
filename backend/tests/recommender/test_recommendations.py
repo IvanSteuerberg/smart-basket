@@ -1217,3 +1217,61 @@ def test_waiting_is_not_suggested_past_the_end_of_an_offer_in_the_new_plan(world
         end=ends,
     )
     assert world.client.post("/api/recommendations", json=request).json()["wait"] is None
+
+
+def test_an_announced_price_is_known_even_when_todays_price_is_an_offer_too(world):
+    # Two offers in a row on the same milk: what it costs from the 18th is published.
+    milk = _carrefour_milk(world, "1.20")
+    on_shelf = {"promo_price": Decimal("1.20"), "applied_in_price": True, "end": "2026-11-18"}
+    _offer(world, milk, world.ids["z3"], "promo_price", **on_shelf)
+    _offer(
+        world,
+        milk,
+        world.ids["z3"],
+        "promo_price",
+        promo_price=Decimal("0.40"),
+        start="2026-11-18",
+    )
+    request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
+
+    wait = world.client.post("/api/recommendations", json=request).json()["wait"]
+    assert (wait["starts_on"], wait["total_cost"]) == ("2026-11-18", "0.40")
+
+
+def test_a_day_whose_prices_are_not_known_does_not_hide_an_earlier_one(world):
+    # The yogurt is on offer until the 17th: the 18th, with a cheaper milk, is unknown, but
+    # the plan of the 16th buys everything at published prices.
+    milk = _carrefour_milk(world, "1.20")
+    for start, end, price in (
+        ("2026-11-16", "2026-11-18", "0.40"),
+        ("2026-11-18", None, "0.30"),
+    ):
+        _offer(
+            world,
+            milk,
+            world.ids["z3"],
+            "promo_price",
+            promo_price=Decimal(price),
+            start=start,
+            end=end,
+        )
+    _offer(
+        world,
+        product_row(world, "Y1")["id"],
+        world.ids["z1"],
+        "promo_price",
+        promo_price=Decimal("1.20"),
+        applied_in_price=True,
+        end="2026-11-18",
+    )
+    request = payload(
+        [
+            item("leche semidesnatada", "leche", "1", "ud"),
+            item("yogur natural", "yogur", "4", "ud"),
+        ],
+        priority_mode="savings",
+    )
+
+    wait = world.client.post("/api/recommendations", json=request).json()["wait"]
+    assert (wait["starts_on"], wait["total_cost"]) == ("2026-11-16", "1.60")
+    assert [found["price"] for found in wait["items"]] == ["0.40"]
