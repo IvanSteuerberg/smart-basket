@@ -1275,3 +1275,43 @@ def test_a_day_whose_prices_are_not_known_does_not_hide_an_earlier_one(world):
     wait = world.client.post("/api/recommendations", json=request).json()["wait"]
     assert (wait["starts_on"], wait["total_cost"]) == ("2026-11-16", "1.60")
     assert [found["price"] for found in wait["items"]] == ["0.40"]
+
+
+@pytest.mark.parametrize(("grams", "cost"), [("2000", "8.00"), ("500", "2.00"), ("1000", "4.00")])
+def test_the_card_price_of_a_weighed_product_is_per_kilo(world, grams, cost):
+    # Minced pork at the counter: 6 €/kg, 4 €/kg with the card.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :carne"),
+        {"carne": world.ids["carne"]},
+    ).scalar_one()
+    pork = _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "CA4",
+        "Carne picada de cerdo el kilo",
+        "1",
+        "kg",
+        1,
+        "6.00",
+        "6.00",
+        canonical_category=world.ids["carne"],
+    )
+    _offer(
+        world,
+        pork,
+        world.ids["z1"],
+        "loyalty_price",
+        promo_price=Decimal("4.00"),
+        requires_loyalty=True,
+    )
+    lines = [item("carne picada de cerdo el kilo", "carne", grams, "g")]
+
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload(lines, priority_mode="savings", loyalty_chains=["mercadona"]),
+    ).json()
+
+    line = body["stores"][0]["lines"][0]
+    assert line["product_name"] == "Carne picada de cerdo el kilo"
+    assert (line["cost"], line["offer_kind"]) == (cost, "loyalty_price")

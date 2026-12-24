@@ -206,7 +206,9 @@ class Product:
     One pack holds `pack_count` units of `base_quantity` each (a 6 x 1 l pack of milk is
     base_quantity 1, pack_count 6). `category_ids` holds the product's category and all its
     ancestors, so category promotions match descendants. `store_ids`, when set, are the only
-    stores of its zone that sell it: a product a flyer added (decision 0033).
+    stores of its zone that sell it: a product a flyer added (decision 0033). `offer_scale` is
+    how many times the quantity an offer prices the pack holds: 0.63 for 630 g weighed to order
+    of a product whose offers, like its shelf price, are per kilo.
     """
 
     product_id: int
@@ -219,6 +221,7 @@ class Product:
     is_private_label: bool = False
     category_ids: frozenset[int] = frozenset()
     store_ids: frozenset[int] | None = None
+    offer_scale: Decimal = Decimal(1)
 
     def sold_in(self, store_id: int) -> bool:
         return self.store_ids is None or store_id in self.store_ids

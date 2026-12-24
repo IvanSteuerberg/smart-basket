@@ -1515,7 +1515,9 @@ def _weighed_to_order(
             and sold_by_the_kilo(row["name"], row.get("packaging"))
         ):
             price = (product.price * weight).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            product = replace(product, price=price, base_quantity=weight, pack_count=1)
+            product = replace(
+                product, price=price, base_quantity=weight, pack_count=1, offer_scale=weight
+            )
         out.append((row, product))
     return out
 

@@ -71,14 +71,19 @@ def candidate_promotions(store: Store, product: Product, ctx: PricingContext) ->
     return found
 
 
-def mechanic_cost(promo: Promotion, price: Decimal, units: int) -> Decimal | None:
-    """Cost of `units` packs at base `price` under one mechanic, or None if it does not apply."""
+def mechanic_cost(
+    promo: Promotion, price: Decimal, units: int, offer_scale: Decimal = Decimal(1)
+) -> Decimal | None:
+    """Cost of `units` packs at base `price` under one mechanic, or None if it does not apply.
+
+    `offer_scale` turns the price an offer states into that of one pack (`Product.offer_scale`).
+    """
     if units <= 0:
         return Decimal(0)
     match promo.kind:
         case PromotionKind.PROMO_PRICE | PromotionKind.LOYALTY_PRICE:
             assert promo.promo_price is not None
-            return round_money(promo.promo_price * units)
+            return round_money(promo.promo_price * offer_scale * units)
         case PromotionKind.PERCENT_OFF:
             assert promo.percent is not None
             return round_money(price * units * (HUNDRED - promo.percent) / HUNDRED)
@@ -105,7 +110,7 @@ def mechanic_cost(promo: Promotion, price: Decimal, units: int) -> Decimal | Non
                 return None
             tier = max(reached, key=lambda t: t.min_units)
             if tier.unit_price is not None:
-                return round_money(tier.unit_price * units)
+                return round_money(tier.unit_price * offer_scale * units)
             assert tier.percent is not None
             return round_money(price * units * (HUNDRED - tier.percent) / HUNDRED)
         case PromotionKind.COUPON:
@@ -125,7 +130,7 @@ def best_price(product: Product, units: int, promotions: list[Promotion]) -> Pri
     """
     best = PricedLine(round_money(product.price * units), None)
     for promo in promotions:
-        cost = mechanic_cost(promo, product.price, units)
+        cost = mechanic_cost(promo, product.price, units, product.offer_scale)
         if cost is not None and cost < best.cost:
             best = PricedLine(cost, promo)
     return best
