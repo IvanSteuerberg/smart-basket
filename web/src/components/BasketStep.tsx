@@ -19,6 +19,7 @@ import {
   parseDecimal,
 } from "../format";
 import type { StoredOrigin } from "../storage";
+import { keepAmounts } from "../texts";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
 import { MapView } from "./LazyMap";
@@ -246,7 +247,7 @@ export function BasketStep({
 
       {/* The single summary of the plan (M5). */}
       <p className="min-w-0 max-w-prose text-[0.9375rem] leading-relaxed text-[var(--ink-secondary)]">
-        {summaryText}
+        {keepAmounts(summaryText)}
       </p>
 
       {/* Flex savings callout */}

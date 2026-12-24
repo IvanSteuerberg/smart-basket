@@ -11167,12 +11167,11 @@
       },
       {
        "key": "fijacion",
-       "name": "Espuma, laca y gomina",
+       "name": "Espuma y laca",
        "base_unit": "ud",
        "forms": [
         "laca",
         "espuma de pelo",
-        "gomina",
         "cera de pelo"
        ]
       },

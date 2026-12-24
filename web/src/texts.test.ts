@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anyBrandOf,
+  keepAmounts,
   maxStoresLabel,
   pinBrandLabel,
   quantityLabel,
@@ -47,5 +48,13 @@ describe("B5 agreement", () => {
   it("agrees «tienda» with the limit", () => {
     expect(maxStoresLabel(1)).toBe("Hasta 1 tienda");
     expect(maxStoresLabel(3)).toBe("Hasta 3 tiendas");
+  });
+});
+
+describe("keepAmounts", () => {
+  it("ties a number to its unit", () => {
+    expect(keepAmounts("Total: 12,94 € y 29 min en 2 tiendas")).toBe(
+      "Total: 12,94\u00a0€ y 29\u00a0min en 2 tiendas",
+    );
   });
 });

@@ -216,6 +216,11 @@ export function anyBrandOf(categoryName: string): string {
   return name === "" ? BRAND_ANY : `${BRAND_ANY} de ${name}`;
 }
 
+/** Ties «12,94 €» and «29 min» with a hard space, so a line never breaks between them. */
+export function keepAmounts(text: string): string {
+  return text.replace(/(\d) (?=€|min\b|km\b)/g, "$1\u00a0");
+}
+
 /** «Pediste «leche desnatada»», when the name of the line does not say it all. */
 export function askedFor(text: string): string {
   return `Pediste «${text.trim()}»`;

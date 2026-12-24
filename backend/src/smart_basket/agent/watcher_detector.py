@@ -179,6 +179,8 @@ def detect_unit_price_outliers(
             if low <= ratio <= high:
                 continue
             details = _unit_details(item, members, markers, marker)
+            if _normal_in_its_segment(price_per_unit, details, low, high):
+                continue
             severity = (
                 WatcherSeverity.HIGH
                 if ratio > Decimal("8") or ratio < Decimal("0.12")
@@ -1003,6 +1005,24 @@ def _unit_details(
                 step = Decimal("0.0001") if median < _CENT else _CENT
                 details["segment_median"] = _price(median, step)
     return details
+
+
+def _normal_in_its_segment(
+    price_per_unit: Decimal, details: Mapping[str, Any], low: Decimal, high: Decimal
+) -> bool:
+    """Whether the price is an ordinary one among the products of its own segment.
+
+    An organic oil three times dearer than the median of all oils, and priced like the other
+    organic ones, is neither an error nor news: figures settle it and no model is asked. A size
+    that contradicts the title is still reported.
+    """
+    median = _dec(details.get("segment_median"))
+    if median is None or median <= 0:
+        return False
+    title = details.get("title_net_content")
+    if title is not None and title != details.get("current_net_content"):
+        return False
+    return low <= price_per_unit / median <= high
 
 
 def _segment_peers(

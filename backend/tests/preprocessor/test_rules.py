@@ -116,6 +116,13 @@ def test_typos_are_corrected_by_fuzzy_matching(one, text, expected):
     assert item.resolved
 
 
+def test_a_typo_prefers_the_word_with_the_same_letters() -> None:
+    terms = [GenericTerm(word, word, (word,)) for word in ("cereza", "cerveza", "zanahoria")]
+    reader = Preprocessor(InMemoryLexicon(terms, []))
+    found = [reader.preprocess(line).items[0].generic_key for line in ("cerevza", "zanaorias")]
+    assert found == ["cerveza", "zanahoria"]
+
+
 def test_short_words_and_far_words_are_not_corrected(one):
     assert not one("pam").resolved  # three letters: too short to correct
     assert not one("tofu").resolved  # nothing close enough in the lexicon

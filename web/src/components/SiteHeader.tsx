@@ -197,7 +197,8 @@ export function SiteHeader({
           className="flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-[var(--ink-primary)]"
         >
           <img src="/favicon.svg" alt="" width={30} height={30} />
-          <span>Smart Basket</span>
+          {/* In two short lines on a phone, so the buttons fit beside it. */}
+          <span className="max-[459px]:w-min max-[459px]:text-base max-[459px]:leading-[1.05]">Smart Basket</span>
         </a>
 
         <form

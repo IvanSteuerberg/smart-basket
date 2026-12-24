@@ -435,14 +435,26 @@ class Preprocessor:
         return out
 
     def _closest(self, key: str) -> str | None:
-        """Most similar product word (Damerau-Levenshtein), first in sorted order on ties."""
-        best, best_score = None, self.typo_similarity
+        """Most similar product word (Damerau-Levenshtein).
+
+        A plural is also tried without its ending: the lexicon knows «zanahoria», and
+        «zanaorias» is two letters away from it.
+        """
+        word = self._most_similar(key)
+        if word is None and key.endswith("s") and len(key) > self.min_typo_length + 1:
+            word = self._most_similar(key[:-1])
+        return word
+
+    def _most_similar(self, key: str) -> str | None:
+        """On ties the word as long as the key: «cerevza» swaps two letters of «cerveza»."""
+        best, best_rank = None, (self.typo_similarity, -3)
         for word in self.typo_candidates:
-            if abs(len(word) - len(key)) > 2:
+            apart = abs(len(word) - len(key))
+            if apart > 2:
                 continue
-            score = DamerauLevenshtein.normalized_similarity(key, word)
-            if score > best_score or (best is None and score >= best_score):
-                best, best_score = word, score
+            rank = (DamerauLevenshtein.normalized_similarity(key, word), -apart)
+            if rank > best_rank:
+                best, best_rank = word, rank
         return best
 
     def _segment(self, key: str) -> list[str] | None:
