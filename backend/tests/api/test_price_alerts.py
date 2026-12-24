@@ -207,3 +207,22 @@ def test_few_cases_or_few_rises_say_nothing(shop: Shop, cases: int, rose: int) -
     _ended(shop, product, cases=cases, rose=rose)
     signal = shop.signal(product)
     assert (signal["offer_ends_on"], signal["after_offer"]) == ("2026-11-17", None)
+
+
+def test_a_product_no_longer_on_sale_is_neither_told_nor_the_best_buy(shop: Shop) -> None:
+    cheapest, other = shop.products[:2]
+    canonical = shop.catalog.canonicals["platano"]
+    shop.set(cheapest, "0.80")
+    shop.set(other, "1.00")
+    for product in (cheapest, other):
+        shop.before(product, "1.40", "2026-10-10", "2026-11-13 05:00+00")
+    assert [a["product_id"] for a in shop.alerts(canonicals=[canonical])] == [cheapest["id"]]
+
+    # A product a flyer added keeps its price when the flyer is over (decision 0033).
+    shop.session.execute(
+        text("update chain_product_zone set is_available = false where chain_product_id = :id"),
+        {"id": cheapest["id"]},
+    )
+
+    assert [a["product_id"] for a in shop.alerts(canonicals=[canonical])] == [other["id"]]
+    assert shop.alerts(products=[cheapest["id"]]) == []
