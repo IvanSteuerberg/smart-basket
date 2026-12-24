@@ -1429,9 +1429,11 @@ def _piece_weight(
     if named is not None and (named.container or named.unit != Unit.UD.value):
         return None
     counted, leaves = _usual_weights()
-    for word, weight in counted.items():
-        if same_word(written[1], word):
-            return weight
+    # A fillet of a tin of anchovies or a peach in syrup is not the one of the fresh counter.
+    if any(row.get("fresh") for row, _ in rows):
+        for word, weight in counted.items():
+            if same_word(written[1], word):
+                return weight
     if item.category_key in leaves:
         return leaves[item.category_key]
     if written[0] < 2:

@@ -88,6 +88,11 @@ def weighed(*packs: tuple[str, int | None]) -> list[tuple[dict, Product]]:
     ]
 
 
+def fresh(*packs: tuple[str, int | None]) -> list[tuple[dict, Product]]:
+    """The same in the fresh departments."""
+    return [(row | {"fresh": True}, product) for row, product in weighed(*packs)]
+
+
 def piece(text: str, rows, unit: Unit = Unit.UD, measure: str = "kg") -> Decimal | None:
     item = Item(text=text, category_key="x", quantity=Decimal(10), unit=unit)
     return _piece_weight(item, measure, rows)
@@ -156,8 +161,22 @@ def test_the_number_may_be_a_word_or_a_dozen(line: str, count) -> None:
 )
 def test_fresh_food_is_counted_at_its_usual_weight(line: str, leaf: str, kilos) -> None:
     item = Item(text=line, category_key=leaf, quantity=Decimal(1), unit=Unit.UD)
-    found = _piece_weight(item, "kg", weighed(*[("1", None)] * 5))
+    found = _piece_weight(item, "kg", fresh(*[("1", None)] * 5))
     assert found == (Decimal(kilos) if kilos else None)
+
+
+@pytest.mark.parametrize(
+    ("line", "leaf"),
+    [
+        ("8 filetes de anchoa", "anchoas_2"),
+        ("2 melocotones en almíbar", "melocoton_almibar"),
+        ("3 fresas de gominola", "golosinas"),
+    ],
+)
+def test_the_usual_weights_are_of_fresh_food_only(line: str, leaf: str) -> None:
+    # A tin of anchovies weighs 50 g: at 120 g a fillet the line would ask for almost a kilo.
+    item = Item(text=line, category_key=leaf, quantity=Decimal(8), unit=Unit.UD)
+    assert _piece_weight(item, "kg", weighed(*[("0.050", None)] * 5)) is None
 
 
 SNAPSHOT = Path(__file__).parents[3] / "catalog" / "catalog-snapshot.json"
