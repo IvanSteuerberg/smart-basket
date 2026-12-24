@@ -8,6 +8,7 @@ import {
   offerEndText,
   upcomingText,
 } from "../format";
+import { STALE_MS } from "../requestCache";
 import { productHash } from "../router";
 import type { AlertSubjects } from "../usual";
 import { ProductImage } from "./ProductImage";
@@ -18,8 +19,13 @@ export const MAX_SHOWN = 5;
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
 
-// The last answer, so that coming back to the home paints it at once.
-let last: { key: string; alerts: PriceAlert[] } | null = null;
+// The last answer, so that coming back to the home paints it at once. A tab may stay open for
+// days, and an offer that ended yesterday is no news.
+let last: { key: string; alerts: PriceAlert[]; at: number } | null = null;
+
+function lastAnswer(key: string): PriceAlert[] | null {
+  return last?.key === key && Date.now() - last.at < STALE_MS ? last.alerts : null;
+}
 
 export interface PriceAlertsProps {
   subjects: AlertSubjects;
@@ -30,11 +36,12 @@ export interface PriceAlertsProps {
 /** «Ha bajado lo que sueles comprar» (FR-43). Shows nothing until there is something to tell. */
 export function PriceAlerts({ subjects, chains }: PriceAlertsProps) {
   const key = JSON.stringify([subjects, chains]);
-  const [alerts, setAlerts] = useState<PriceAlert[]>(() => (last?.key === key ? last.alerts : []));
+  const [alerts, setAlerts] = useState<PriceAlert[]>(() => lastAnswer(key) ?? []);
 
   useEffect(() => {
-    if (last?.key === key) {
-      setAlerts(last.alerts);
+    const stored = lastAnswer(key);
+    if (stored !== null) {
+      setAlerts(stored);
       return;
     }
     const [asked, only] = JSON.parse(key) as [AlertSubjects, string[] | null];
@@ -46,7 +53,7 @@ export function PriceAlerts({ subjects, chains }: PriceAlertsProps) {
     getPriceAlerts({ ...asked, chains: only }, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        last = { key, alerts: response.items };
+        last = { key, alerts: response.items, at: Date.now() };
         setAlerts(response.items);
       })
       // The home works the same without alerts.
