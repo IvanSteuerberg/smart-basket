@@ -9,7 +9,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sys
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from types import ModuleType
 
@@ -333,6 +335,27 @@ def test_finish_twice_changes_nothing(script, session, tmp_path) -> None:
     assert again["consolidations restored"] == 0
     assert again["variant keys set from the snapshot"] == 0
     assert again["links restored"] == 0
+
+
+@pytest.mark.parametrize("command_name", ["restore", "finish"])
+def test_a_database_without_products_is_left_as_it_is(
+    script, session, tmp_path, monkeypatch, capsys, command_name
+) -> None:
+    _curate(session)
+    path, _characteristics = _export(script, session, tmp_path)
+    _forget(session)
+    session.execute(text("truncate chain_product cascade"))
+    session.execute(text("delete from category_consolidation"))
+    monkeypatch.setattr(script, "session_scope", lambda: nullcontext(session))
+    grouping = tmp_path / "empty.json"
+    arguments = [command_name, str(path), "--grouping", str(grouping), "--apply"]
+    monkeypatch.setattr(sys, "argv", ["catalog_snapshot.py", *arguments])
+
+    assert script.main() == 1
+
+    assert "no products" in capsys.readouterr().err
+    assert not grouping.exists()
+    assert session.execute(text("select count(*) from category_consolidation")).scalar_one() == 0
 
 
 def test_the_files_hold_no_sku_name_or_undone_consolidation(script, session, tmp_path) -> None:
