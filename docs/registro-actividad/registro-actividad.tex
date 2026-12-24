@@ -557,13 +557,15 @@
 		\actividad{Tarea}{Líneas que cuentan piezas de algo que se vende al peso: el peso de una pieza sale de los envases que lo indican y, en fresco, de una tabla corta de pesos habituales.}{Decisión~0029, punto~16. «10 salchichas» pasa de cinco envases (8,70~€) a uno (1,74~€) y «4 manzanas», de 4~kg a 1~kg. Probado con 74 líneas; las cuatro listas reales no cambian.}
 		\actividad{Tarea}{Velocidad de la lista y del plan: índice por palabras en el lector de listas, y cálculo de «esperar a la oferta» que solo repite las líneas cuyas ofertas cambian.}{En una lista de 30 líneas, leerla baja de 0,27 a 0,05~s y el cálculo de la espera, de 1,16 a 0,04~s, con las mismas respuestas.}
 		\actividad{Documentación}{README y descripción general del sistema reescritos con lo que ya funciona, y las seis líneas futuras acordadas añadidas al alcance.}{\texttt{README.md}, \texttt{knowledge/architecture/system-overview.md} y \texttt{knowledge/requirements/scope.md}.}
+		\actividad{Tarea}{Revisión de lo que compra una lista: 2.064 líneas corrientes, pedidas a las doce cadenas como las pide la app, y lectura de cada compra.}{Decisión~0040: los nombres a la venta deciden a qué estante va una línea y qué puede comprar. Cuando a una tienda le falta un matiz («fideos finos»), ofrece lo más parecido y lo avisa.}
+		\actividad{Análisis}{Segundo juego de 20 escenarios para el vigilante de precios.}{Descubrió que el texto de un folleto podía hacer que se registrara un aviso falso. Corregido en el código: el folleto solo vale si dice el precio.}
+		\actividad{Tarea}{Limpieza de los datos del cuadro de mando: planes de prueba, ahorros que no existían y el panel de ejemplo de Metabase.}{Quedan 1.570 recomendaciones y ningún ahorro falso. Los ensayos ya no se guardan.}
 	\end{description}
 
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
 		\item Decidir con el autor las cuestiones abiertas de la decisión~0036.
 		\item Comprobar las primeras predicciones: Aldi desde el 28 de diciembre y Gadis desde el 30.
-		\item Decidir con el autor sobre los escenarios v2 del vigilante (\texttt{wip/i22-v2}).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}
 

@@ -5,7 +5,9 @@ comes from the lexicon, and personal vocabulary will live per user in the browse
 All keys are folded (lower case, no accents), as produced by `text.fold`.
 """
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 from smart_basket.preprocessor.lexicon import UnitTerm
 
@@ -269,3 +271,14 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("cuchillas", "de", "afeitar"): ("maquinillas", "de", "afeitar"),
     ("papas", "fritas"): ("patatas", "fritas"),
 }
+
+
+def _line_words() -> frozenset[str]:
+    """The words the recommender reads in a line («nuevas», «finos»), so none is a typo."""
+    path = Path(__file__).parents[1] / "seed" / "data" / "line_words_es.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    phrases = [*data["nuance"], *data["nuance_without"]]
+    return frozenset(word for phrase in phrases for word in phrase.split())
+
+
+LINE_WORDS = _line_words()

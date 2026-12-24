@@ -123,6 +123,11 @@ export function offerText(line: BasketLine): string | null {
   return line.offer ?? "Oferta";
 }
 
+/** A nuance of the line the product does not state: «No dice “finos”: es lo más parecido.» */
+export function lacksText(line: BasketLine): string | null {
+  return line.lacks ? `No dice «${line.lacks}»: es lo más parecido aquí` : null;
+}
+
 export interface BasketStepProps {
   recommendation: Recommendation;
   origin: StoredOrigin | null;
@@ -426,6 +431,11 @@ export function BasketStep({
                             <p className="min-w-0 text-[0.8125rem] text-[var(--ink-secondary)]">
                               {formatBoughtLine(line)}
                             </p>
+                            {lacksText(line) && (
+                              <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
+                                {lacksText(line)}
+                              </p>
+                            )}
                             {offerText(line) && (
                               <p className="text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                                 {offerText(line)}

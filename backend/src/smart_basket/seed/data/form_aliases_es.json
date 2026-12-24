@@ -92,7 +92,9 @@
    "agua oxigenada y alcohol"
   ],
   "agua_sin_gas": [
-   "agua alcalina"
+   "agua alcalina",
+   "botellin de agua",
+   "botellines de agua"
   ],
   "aguardiente": [
    "aguardiente y brandy"
@@ -1007,7 +1009,8 @@
    "cerveza rubia extra",
    "cerveza ale",
    "cerveza sin filtrar",
-   "gran reserva cerveza rubia malta"
+   "gran reserva cerveza rubia malta",
+   "litrona"
   ],
   "cerveza_combinada": [
    "cerveza con limon",
@@ -1201,6 +1204,11 @@
   "cigala": [
    "cigala"
   ],
+  "cinta_adhesiva": [
+   "celo",
+   "papel celo",
+   "cinta de celo"
+  ],
   "ciruela": [
    "ciruela fresca"
   ],
@@ -1233,6 +1241,9 @@
   ],
   "codillo_cerdo_asado": [
    "codillo preparado"
+  ],
+  "codorniz": [
+   "codornices"
   ],
   "cogollos": [
    "lechuga cogollo"
@@ -2126,6 +2137,10 @@
    "gallo fresco",
    "gallo y rapante"
   ],
+  "gamba_2": [
+   "gambas congeladas",
+   "gambas peladas congeladas"
+  ],
   "gamba_blanca_salvaje_congelada": [
    "gamba blanca salvaje congelada"
   ],
@@ -2155,7 +2170,9 @@
    "garbanzos a la riojana original"
   ],
   "gaseosa": [
-   "bebida refrescante gaseosa"
+   "bebida refrescante gaseosa",
+   "casera",
+   "la casera"
   ],
   "gaseosa_aromatizada": [
    "bebida refrescante aromatizada"
@@ -3696,6 +3713,13 @@
   "pescado_y_marisco_relleno_congelado": [
    "mejillón tigre congelado"
   ],
+  "petit_suisse": [
+   "petit suisse",
+   "petisuis",
+   "petisú",
+   "danonino",
+   "petit"
+  ],
   "pez_espada": [
    "emperador",
    "rodaja de emperador",
@@ -3969,6 +3993,11 @@
   "polvos_voluminizador": [
    "cera y gel de peinado",
    "producto de fijación capilar"
+  ],
+  "pomada_panal": [
+   "crema del culito",
+   "crema del pañal",
+   "crema para el pañal"
   ],
   "porridge_y_gachas_de_avena": [
    "porridge de avena con yogur",
@@ -4289,7 +4318,10 @@
    "flautas preparadas"
   ],
   "quitamanchas": [
-   "quitamanchas para ropa"
+   "quitamanchas para ropa",
+   "toallitas anticolor",
+   "toallitas atrapacolor",
+   "toallitas atrapa color"
   ],
   "rabanos": [
    "rabanito"
@@ -5499,8 +5531,7 @@
   ],
   "yogur_infantil": [
    "queso fresco pasteurizado infantil",
-   "bolsita de fruta y leche infantil",
-   "petit"
+   "bolsita de fruta y leche infantil"
   ],
   "yogur_sabores": [
    "yogur sabor vainilla sin gluten"

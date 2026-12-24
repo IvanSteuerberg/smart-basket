@@ -112,6 +112,9 @@ class LineResponse(BaseModel):
     #: and how it reads («Club Dia», «2ª UD AL 50% DTO.»); None without one.
     offer_kind: str | None = None
     offer: str | None = None
+    #: What the line says and the name of the product does not («finos»): the closest one of a
+    #: shop that sells none said so. None when the product is what was asked.
+    lacks: str | None = None
 
 
 class StoreResponse(BaseModel):
@@ -383,6 +386,12 @@ def recommend_with_basket(
     brands = {pid: brand for entry in entries for pid, brand in entry.product_brands.items()}
     images = {pid: image for entry in entries for pid, image in entry.product_images.items()}
     texts = {str(entry.item_index): entry.text for entry in entries}
+    # By line too: the same product can be near for one and just what another asks for.
+    lacks = {
+        (str(entry.item_index), pid): said
+        for entry in entries
+        for pid, said in entry.product_lacks.items()
+    }
     exact_only_lines = {str(entry.item_index) for entry in entries if entry.exact_only}
     names_by_id = {c.store_id: c.name for c in candidates}
     addresses_by_id = {c.store_id: c.address for c in candidates}
@@ -410,6 +419,7 @@ def recommend_with_basket(
                 images,
                 exact_only_lines,
                 offers.labels,
+                lacks,
             )
             for sp in basket.stores
         ],
@@ -947,6 +957,7 @@ def _store(
     images: dict[int, str | None],
     exact_only_lines: set[str],
     offer_labels: Mapping[int, str],
+    lacks: Mapping[tuple[str, int], str],
 ) -> StoreResponse:
     store = stores.get(purchase.store_id)
     if store is None:
@@ -960,7 +971,17 @@ def _store(
         lon=store.longitude,
         position=purchase.position,
         lines=[
-            _line(line, names, texts, canonicals, brands, images, exact_only_lines, offer_labels)
+            _line(
+                line,
+                names,
+                texts,
+                canonicals,
+                brands,
+                images,
+                exact_only_lines,
+                offer_labels,
+                lacks,
+            )
             for line in purchase.lines
         ],
         subtotal=_money(purchase.subtotal),
@@ -976,6 +997,7 @@ def _line(
     images: dict[int, str | None],
     exact_only_lines: set[str],
     offer_labels: Mapping[int, str],
+    lacks: Mapping[tuple[str, int], str],
 ) -> LineResponse:
     product_names = list(
         dict.fromkeys(names[pack.product_id] for pack in purchase.packs if pack.product_id in names)
@@ -1002,6 +1024,14 @@ def _line(
         offer=offer_labels.get(offered.promotion_id)
         if offered is not None and offered.promotion_id is not None
         else None,
+        lacks=next(
+            (
+                lacks[purchase.line_id, pack.product_id]
+                for pack in purchase.packs
+                if (purchase.line_id, pack.product_id) in lacks
+            ),
+            None,
+        ),
     )
 
 

@@ -38,6 +38,14 @@ _PRODUCTS_SQL = text(
     "where p.is_active and c.category_id is not null order by p.id"
 )
 _CATEGORIES_SQL = text("select id, key, name, exact_only from category")
+#: What is sold fresh is not replaced by its preserve when it is out of season.
+_FRESH_SQL = text(
+    "select closure.descendant_id from category_closure closure "
+    "join category root on root.id = closure.ancestor_id "
+    "where root.key in ('carne', 'fruta_verdura', 'pescado_marisco')"
+)
+#: Between two nouns, the first is the product: «verduras para sopa» are not a soup.
+_LINKS = frozenset({"de", "del", "para"})
 _CLOSURE_SQL = text(
     "select descendant_id from category_closure where ancestor_id = any(cast(:ids as bigint[]))"
 )
@@ -50,12 +58,19 @@ def stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("e") else word
 
 
+#: What a shopper puts before the article: «mi champú» is not something called «mi».
+_OWNERS = frozenset({"mi", "mis", "tu", "tus", "su", "sus", "un", "una", "unos", "unas", "algo"})
+
+
 def _said(line_words: Iterable[str]) -> tuple[str, ...]:
     """The stems of the words that say something, in order and without repeats."""
     kept = (
         stem(word)
         for word in line_words
-        if word not in R.CONNECTORS and any(char.isalpha() for char in word) and len(word) > 1
+        if word not in R.CONNECTORS
+        and word not in _OWNERS
+        and any(char.isalpha() for char in word)
+        and len(word) > 1
     )
     return tuple(dict.fromkeys(kept))
 
@@ -74,7 +89,9 @@ class ShelfWords:
         self,
         products: Iterable[tuple[str, int, int]],
         categories: Iterable[tuple[int, str, str, bool]],
+        fresh: Iterable[int] = (),
     ) -> None:
+        self._fresh = frozenset(fresh)
         self._shelves = {
             category_id: Shelf(category_id, key, name)
             for category_id, key, name, exact_only in categories
@@ -131,11 +148,23 @@ class ShelfWords:
             return None
         return self._shelves.get(best)
 
-    def _is_head(self, index: int, said: Sequence[str]) -> bool:
-        """Whether the line's words name the product itself and not a flavour of it."""
+    def _says_it_together(self, index: int, said: Sequence[str]) -> bool:
+        """Whether the name has the line's words one after another, links aside.
+
+        «Pan de ajo» is not the «pan rallado con ajo».
+        """
+        name = [stem(word) for word in words(self._names[index]) if word not in R.CONNECTORS]
+        size = len(said)
+        return any(tuple(name[at : at + size]) == tuple(said) for at in range(len(name)))
+
+    def _is_head(self, index: int, said: Sequence[str], noun: str | None = None) -> bool:
+        """Whether the line's words name the product itself and not a flavour of it.
+
+        With a `noun`, it is the one that must come first.
+        """
         for position, word in enumerate(words(self._names[index])):
             if stem(word) in said:
-                return True
+                return noun is None or stem(word) == noun
             if position + 1 >= _HEAD_WORDS or word in _INSIDE:
                 return False
         return False
@@ -157,7 +186,11 @@ class ShelfWords:
         bird, whatever the pasta and the toilet cleaner are called. None keeps the line where
         it is.
         """
+        line_words = tuple(line_words)
         said = _said(line_words)
+        if current and "y" in line_words:
+            # «Peras y naranjas» are two things, and not a purée of both.
+            return None
         if current and not explained and len(said) > 1:
             named_first = self._shelf_of_the_noun(said[0], current)
             if named_first is not None:
@@ -165,9 +198,12 @@ class ShelfWords:
         named = self._named(said)
         if not named:
             return None
+        noun = said[0] if len(said) > 1 and not _LINKS.isdisjoint(line_words[1:]) else None
         heads: dict[int, set[int]] = {}
         for index in named:
-            if self._is_head(index, said) and not (
+            if explained and not self._says_it_together(index, said):
+                continue
+            if self._is_head(index, said, noun) and not (
                 current and self._is_brand(index, said, brand_of)
             ):
                 heads.setdefault(self._category[index], set()).add(index)
@@ -175,6 +211,9 @@ class ShelfWords:
         total = sum(len(found) for found in heads.values())
         best = max(heads, key=lambda key: (len(heads[key]), -key), default=None)
         if best is None or best in current or best not in self._shelves:
+            return None
+        if len(said) == 1 and not self._fresh.isdisjoint(current) and best not in self._fresh:
+            # «Melocotones» in winter are not on sale: they are not the ones in syrup.
             return None
         found = heads[best]
         if len(found) < _LEAST_PRODUCTS or len(found) < _LEAST_SHARE * total:
@@ -189,6 +228,7 @@ def build_shelf_words(session: Session) -> ShelfWords:
     return ShelfWords(
         ((row.name, row.chain_id, row.category_id) for row in session.execute(_PRODUCTS_SQL)),
         (tuple(row) for row in session.execute(_CATEGORIES_SQL)),
+        session.execute(_FRESH_SQL).scalars(),
     )
 
 

@@ -1,0 +1,365 @@
+{
+ "_comment": "How a word of a list line that few shops write is read. 'same': other ways of saying it. 'adds_nothing': words that repeat what the category already is. 'not_meant': words of a product that a general line of the category does not mean, left out where the shop has others, the least alike first. 'by_piece': categories bought by the piece even when most of their products say a weight. 'nuance': words a product may lack and still be a reasonable purchase; the shops that do not say them offer their closest product, with a notice. Anything else a line says is required: «sin gluten», «de soja» or «manchego» are never replaced.",
+ "same": {
+  "aftersun": [
+   "after sun"
+  ],
+  "bebe": [
+   "infantil",
+   "junior",
+   "kids",
+   "baby"
+  ],
+  "bocarte": [
+   "boqueron"
+  ],
+  "cebolleta": [
+   "cebolla tierna",
+   "cebolla fresca"
+  ],
+  "champan": [
+   "champagne"
+  ],
+  "codorniz": [
+   "codornices"
+  ],
+  "conac": [
+   "brandy"
+  ],
+  "congelado": [
+   "ultracongelado"
+  ],
+  "cono": [
+   "cucurucho"
+  ],
+  "cruasan": [
+   "croissant",
+   "croissants",
+   "cruasanes"
+  ],
+  "cruasanes": [
+   "croissant",
+   "croissants",
+   "cruasan"
+  ],
+  "endivia": [
+   "endibia"
+  ],
+  "estevia": [
+   "stevia"
+  ],
+  "fabe": [
+   "faba",
+   "alubia de la granja",
+   "alubias de la granja",
+   "judion"
+  ],
+  "mechero": [
+   "encendedor"
+  ],
+  "mezclum": [
+   "mezclun",
+   "brotes"
+  ],
+  "mozarella": [
+   "mozzarella"
+  ],
+  "nino": [
+   "infantil",
+   "junior",
+   "kids"
+  ],
+  "oliva": [
+   "aceituna"
+  ],
+  "papa": [
+   "patata"
+  ],
+  "perrito": [
+   "hot dog",
+   "frankfurt"
+  ],
+  "pino": [
+   "pinar"
+  ],
+  "salchicha": [
+   "longaniza"
+  ],
+  "semi": [
+   "semidesnatada"
+  ],
+  "sobao": [
+   "sobaos"
+  ],
+  "tacos": [
+   "taquitos",
+   "dados",
+   "daditos"
+  ],
+  "toallita": [
+   "papel higienico humedo"
+  ],
+  "tostada": [
+   "tosta",
+   "pan tostado",
+   "biscote"
+  ],
+  "tres": [
+   "3"
+  ],
+  "tupper": [
+   "recipiente",
+   "hermetico",
+   "fiambrera"
+  ],
+  "vegana": [
+   "vegetal",
+   "vegetariana"
+  ],
+  "vegano": [
+   "vegetal",
+   "vegetariano"
+  ]
+ },
+ "adds_nothing": {
+  "agua_mineral": [
+   "botellin"
+  ],
+  "agua_sin_gas": [
+   "botellin"
+  ],
+  "ajo": [
+   "diente",
+   "cabeza",
+   "fresco"
+  ],
+  "bebida_almendras": [
+   "leche"
+  ],
+  "bebida_avena": [
+   "leche"
+  ],
+  "bebida_de_arroz": [
+   "leche"
+  ],
+  "bebida_soja": [
+   "leche"
+  ],
+  "champu_infantil": [
+   "nino",
+   "bebe"
+  ],
+  "cubo_fregona": [
+   "fregar"
+  ],
+  "esparadrapo": [
+   "tirita"
+  ],
+  "helado_individual": [
+   "polo",
+   "cucurucho"
+  ],
+  "manos_cerdo": [
+   "pata"
+  ],
+  "pan_hot_dog": [
+   "perrito"
+  ],
+  "panuelos": [
+   "papel"
+  ],
+  "papel_higienico_humedo": [
+   "toallita"
+  ],
+  "pina": [
+   "natural",
+   "fresca"
+  ],
+  "postre_soja": [
+   "yogur"
+  ],
+  "refresco_te": [
+   "frio",
+   "helado"
+  ],
+  "surimi": [
+   "palito",
+   "cangrejo"
+  ],
+  "vasos_desechables": [
+   "plastico"
+  ]
+ },
+ "not_meant": {
+  "pan": [
+   "bao",
+   "relleno",
+   "palito",
+   "tostado",
+   "hot",
+   "biscote",
+   "pico",
+   "colin",
+   "regana",
+   "rosquilleta",
+   "sandwich",
+   "tortilla",
+   "grissini",
+   "rallado",
+   "perrito",
+   "hamburguesa",
+   "pita",
+   "naan",
+   "wrap",
+   "centeno",
+   "molde",
+   "panecillo",
+   "mini",
+   "media",
+   "fibra",
+   "semilla"
+  ],
+  "hamburguesa": [
+   "pollo",
+   "pavo",
+   "cordero",
+   "vegetal",
+   "vegana",
+   "merluza",
+   "salmon",
+   "atun",
+   "trufa",
+   "trufada"
+  ],
+  "carne_picada": [
+   "pollo",
+   "pavo",
+   "cordero"
+  ],
+  "vino": [
+   "espumoso",
+   "mosto",
+   "aromatizada",
+   "cocina",
+   "cocinar",
+   "vermut",
+   "sidra",
+   "perro"
+  ],
+  "merluza_pescado_congelado": [
+   "figurita",
+   "varita",
+   "delicia",
+   "romana",
+   "huevo",
+   "rebozada",
+   "rebozado",
+   "empanada",
+   "empanado",
+   "tempura"
+  ],
+  "merluza_congelada": [
+   "figurita",
+   "varita",
+   "delicia",
+   "romana",
+   "huevo",
+   "rebozada",
+   "rebozado",
+   "empanada",
+   "empanado",
+   "tempura"
+  ],
+  "merluza": [
+   "figurita",
+   "varita",
+   "delicia",
+   "romana",
+   "huevo",
+   "rebozada",
+   "rebozado",
+   "empanada",
+   "empanado",
+   "tempura"
+  ],
+  "refresco_cola": [
+   "vanilla",
+   "vainilla",
+   "cereza",
+   "cherry",
+   "lima",
+   "lemon",
+   "limon"
+  ]
+ },
+ "by_piece": [
+  "pan"
+ ],
+ "nuance": [
+  "asar",
+  "autocierre",
+  "barbacoa",
+  "bolas",
+  "bolsita",
+  "brezo",
+  "candeal",
+  "caseras",
+  "casero",
+  "cocer",
+  "colin",
+  "corral",
+  "deshuesado",
+  "dia",
+  "dormir",
+  "ensalada",
+  "entero",
+  "entero en lata",
+  "extrafino",
+  "filetes",
+  "fino",
+  "freir",
+  "fresco",
+  "gratinar",
+  "grueso",
+  "guisar",
+  "hombre",
+  "hueso",
+  "lata",
+  "light",
+  "lomos",
+  "lonchas",
+  "manojo",
+  "morada",
+  "mujer",
+  "natural entero",
+  "nueva",
+  "pino",
+  "pizza",
+  "plancha",
+  "plastico",
+  "pueblo",
+  "rebozar",
+  "recien nacido",
+  "rodajas",
+  "roll",
+  "ropa de color",
+  "ropa delicada",
+  "ropa negra",
+  "ropa oscura",
+  "sacarina",
+  "spray",
+  "tacos",
+  "tarrina",
+  "troceado",
+  "vasito",
+  "zumo"
+ ],
+ "nuance_without": [
+  "autocierre",
+  "corteza",
+  "hueso",
+  "pepita",
+  "piel",
+  "tallo"
+ ]
+}

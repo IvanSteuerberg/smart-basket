@@ -4,7 +4,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from smart_basket.preprocessor import GenericTerm, InMemoryLexicon, Preprocessor
+from smart_basket.preprocessor import BrandTerm, GenericTerm, InMemoryLexicon, Preprocessor
 from smart_basket.preprocessor.text import fold, same_word, tokenize
 
 # Text basics ------------------------------------------------------------------
@@ -261,6 +261,31 @@ def test_brand_with_a_generic_product(one):
 def test_eponymous_brands(one):
     assert one("colacao").generic_key == "cacao_soluble"
     assert one("nocilla").generic_key == "crema_cacao"
+
+
+def test_a_brand_names_the_product_of_a_general_word() -> None:
+    lexicon = InMemoryLexicon(
+        [
+            GenericTerm("quesos", "Quesos", ("queso",), vague=True),
+            GenericTerm("queso_untable", "Queso untable", ("queso untable",)),
+            GenericTerm("leches", "Leche", ("leche",), vague=True),
+            GenericTerm("cacao", "Cacao soluble", ("cacao",)),
+        ],
+        [
+            BrandTerm("Philadelphia", ("philadelphia",), implies="queso_untable"),
+            BrandTerm("Nesquik", ("nesquik",), implies="cacao"),
+        ],
+    )
+    lines = Preprocessor(lexicon).preprocess("queso philadelphia\nleche nesquik").items
+    assert [line.generic_key for line in lines] == ["queso_untable", "leches"]
+
+
+def test_a_word_the_recommender_reads_is_not_a_typo_of_a_brand() -> None:
+    lexicon = InMemoryLexicon(
+        [GenericTerm("patata", "Patata", ("patatas",))], [BrandTerm("Cuevas", ("cuevas",))]
+    )
+    line = Preprocessor(lexicon).preprocess("patatas nuevas").items[0]
+    assert (line.brand, line.generic_key) == (None, "patata")
 
 
 def test_words_split_around_an_article_are_not_a_one_word_brand(one):

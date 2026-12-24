@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cache, lru_cache
 from typing import Any, Literal
@@ -60,6 +60,7 @@ _FRESH_ROOTS = ("carne", "charcuteria_quesos", "fruta_verdura", "pescado_marisco
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
 #: Usual weight of one apple or one fillet, which no chain prints.
 PIECE_WEIGHTS_FILE = DEFAULT_DATA_DIR / "piece_weights_es.json"
+LINE_WORDS_FILE = DEFAULT_DATA_DIR / "line_words_es.json"
 
 
 class UnknownProduct(Exception):
@@ -156,6 +157,8 @@ class CatalogEntry:
     exact: bool
     #: The line is a concrete product of an exact-only leaf (shades): never swapped.
     exact_only: bool = False
+    #: What the line asks for and the name of a near product does not say, by product.
+    product_lacks: Mapping[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -886,7 +889,16 @@ def _generic_entry(
         default_is_pack=usual is None,
     )
     return CatalogEntry(
-        index, item.text, line, products_by_zone, names, canonicals, brand_names, images, False
+        index,
+        item.text,
+        line,
+        products_by_zone,
+        names,
+        canonicals,
+        brand_names,
+        images,
+        False,
+        product_lacks={row["product_id"]: row["near"] for row, _ in chosen if row.get("near")},
     )
 
 
@@ -922,6 +934,12 @@ def _usual_rows(
         line = replace(item, text=leaf.name, accept="equivalent")
         for row in _generic_rows(line, leaf, rows, brands, forms):
             found[row["product_id"], row["zone_id"]] = row
+    if found:
+        # A shop with none of them has the rest of the family: minced pork for «carne picada».
+        served = {zone_id for _, zone_id in found}
+        for row in whole:
+            if row["zone_id"] not in served:
+                found[row["product_id"], row["zone_id"]] = {"near": "", **row}
     return [found[key] for key in sorted(found)]
 
 
@@ -938,7 +956,104 @@ def _is_bare(line: str, forms: Iterable[str]) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _LineWords:
+    """How the words few shops write are read (`line_words_es.json`), folded and split."""
+
+    same: Mapping[str, tuple[tuple[str, ...], ...]]
+    adds_nothing: Mapping[str, tuple[str, ...]]
+    not_meant: Mapping[str, tuple[str, ...]]
+    by_piece: frozenset[str]
+    nuance: tuple[tuple[str, ...], ...]
+    nuance_without: tuple[str, ...]
+
+
+@cache
+def _line_words() -> _LineWords:
+    data = json.loads(LINE_WORDS_FILE.read_text(encoding="utf-8"))
+    return _LineWords(
+        same={word: tuple(words(other) for other in found) for word, found in data["same"].items()},
+        adds_nothing={key: tuple(found) for key, found in data["adds_nothing"].items()},
+        not_meant={key: tuple(found) for key, found in data["not_meant"].items()},
+        by_piece=frozenset(data["by_piece"]),
+        # The longest first: «ropa negra» before «negra».
+        nuance=tuple(
+            sorted((words(phrase) for phrase in data["nuance"]), key=lambda phrase: -len(phrase))
+        ),
+        nuance_without=tuple(data["nuance_without"]),
+    )
+
+
+def _said_otherwise(word: str) -> tuple[tuple[str, ...], ...]:
+    """The other ways of saying a word: «cruasán» is a croissant."""
+    return tuple(
+        form for key, found in _line_words().same.items() if same_word(word, key) for form in found
+    )
+
+
+def _apart_from_nuances(item: Item, category: CategoryInfo) -> tuple[Item, str]:
+    """The line without the nuances a product may lack, and those nuances as it writes them.
+
+    «Fideos finos» is «fideos» and «finos». A word of the category itself is never a nuance:
+    «queso en lonchas» on the shelf of sliced cheese.
+    """
+    table, own = _line_words(), words(category.name)
+    tokens = [token for token in tokenize(item.text) if token.key]
+    left_out: set[int] = set()
+    for phrase in table.nuance:
+        for start in range(len(tokens) - len(phrase) + 1):
+            place = range(start, start + len(phrase))
+            if (
+                left_out.isdisjoint(place)
+                and all(
+                    same_word(tokens[at].key, word) for at, word in zip(place, phrase, strict=True)
+                )
+                and not any(same_word(tokens[at].key, word) for at in place for word in own)
+                and not (start and tokens[start - 1].key == _WITHOUT)
+            ):
+                left_out.update(place)
+    for at in range(1, len(tokens)):
+        if tokens[at - 1].key == _WITHOUT and any(
+            same_word(tokens[at].key, word) for word in table.nuance_without
+        ):
+            left_out.update((at - 1, at))
+    kept = [token.text for at, token in enumerate(tokens) if at not in left_out]
+    if not left_out:
+        return item, ""
+    if not any(any(char.isalpha() for char in word) for word in kept):
+        # The nuance is the whole line: «colines» on the shelf of «Picos, regañás y rosquilletas».
+        kept = [category.name]
+    return replace(item, text=" ".join(kept)), " ".join(tokens[at].text for at in sorted(left_out))
+
+
 def _generic_rows(
+    item: Item,
+    category: CategoryInfo,
+    rows: _RowIndex,
+    brands: Brands,
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+    synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
+) -> list[Mapping[str, Any]]:
+    """The products a generic line can buy, in fetch order.
+
+    Few shops write every nuance («fideos finos», «detergente ropa negra»): those that sell none
+    said so offer what they have for the line without it, marked `near` with what it lacks.
+    """
+    found = _asked_rows(item, category, rows, brands, forms, synonyms)
+    if item.canonical_id is not None or item.family is not None:
+        return found
+    plain, nuance = _apart_from_nuances(item, category)
+    if not nuance:
+        return found
+    served = {row["zone_id"] for row in found}
+    return found + [
+        {**row, "near": nuance}
+        for row in _asked_rows(plain, category, rows, brands, forms, synonyms)
+        if row["zone_id"] not in served
+    ]
+
+
+def _asked_rows(
     item: Item,
     category: CategoryInfo,
     rows: _RowIndex,
@@ -980,14 +1095,17 @@ def _generic_rows(
         # The line's leaf went to an article type (decision 0036): the values its name implied
         # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
         # the canonicals the leaf held stay, so a distinction without a value is not lost.
-        # So does a product named with every word of the line: the leaf that knew «vinagre de
-        # Módena» held the wine ones, and the balsamic ones went straight to the type.
+        # So does a product named with every word of the line where the leaf had few of them: the
+        # one that knew «vinagre de Módena» held the wine ones, and the balsamic ones went
+        # straight to the type. «Leche sin lactosa» had its own, and is not the evaporated one.
         said = _line_says(item, category, brands)
-        item_rows = [
-            row
-            for row in item_rows
-            if _meant(row, category) or (said is not None and _named_as(row["name"], said))
-        ]
+        meant = [row for row in item_rows if _meant(row, category)]
+        if said is not None:
+            named_so = {id(row) for row in item_rows if _named_as(row["name"], said)}
+            own = {id(row) for row in meant}
+            if len(named_so - own) > len(named_so & own):
+                meant = [row for row in item_rows if id(row) in own or id(row) in named_so]
+        item_rows = meant
     if item.family is None and not card:
         item_rows = _of_the_part_named(item_rows, category, item.text)
         item_rows = _with_numbers(item_rows, _numbers_said(item))
@@ -1007,11 +1125,22 @@ def _generic_rows(
         chosen_ids = _view_canonical_ids(item_rows, item, sections)
         item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
     elif not card:
-        requested = _requested_variants(item)
         terms = _term_by_key()
+        nothing = _line_words().adds_nothing.get(item.category_key or "", ())
+        requested = frozenset(
+            key
+            for key in _requested_variants(item)
+            if not any(_contains_any((word,), terms[key].forms) for word in nothing)
+        )
         # Variants that do not change the canonical filter products by name, and before the
         # ordinary ones are chosen: light mayonnaise is not an ordinary one.
-        name_variants = [key for key in requested if not terms[key].canonical]
+        # «Guisantes congelados» on the shelf of frozen peas asks for nothing more.
+        own_name = words(category.name)
+        name_variants = [
+            key
+            for key in requested
+            if not terms[key].canonical and not _contains_any(own_name, terms[key].forms)
+        ]
         item_rows = _with_variant_names(item_rows, name_variants)
         item_rows = _in_the_container(item_rows, item)
         canonical_keys = frozenset(key for key in requested if terms[key].canonical)
@@ -1069,6 +1198,8 @@ def _generic_rows(
         # line wants the canonicals whose non-ordinary values are the ones it named, not the
         # ordinary ones.
         named = _named_values(item.text, unusual, forms)
+        unusual = _saying_the_named(item.text, item_rows, unusual, named, forms)
+        without_plain: list[Mapping[str, Any]] = []
         if canonical_keys:
             chosen_ids = {
                 canonical_id for canonical_id, keys in groups.items() if keys == canonical_keys
@@ -1085,10 +1216,12 @@ def _generic_rows(
                         for row in item_rows
                         if all(_contains_any(words(row["name"]), forms) for forms in wanted)
                     }
-            if not chosen_ids and named:
+            if named and _values_say(canonical_keys, named, forms):
                 # A regrouped canonical carries a `regroup:N:i` variant key that no line variant
-                # equals, so its non-ordinary values are the only way the line can ask for it.
-                chosen_ids = _named_choice(unusual, named)
+                # equals, and «Huevos ecológicos M/L» one with its size: the non-ordinary values
+                # say that they are what the line asks for.
+                chosen_ids |= _named_choice(unusual, named)
+                chosen_ids |= _closest_elsewhere(item_rows, unusual, named, chosen_ids)
             if not chosen_ids:
                 # Neither key nor value says it, but the products do: «Atún claro al natural».
                 chosen_ids = {
@@ -1107,6 +1240,7 @@ def _generic_rows(
             # out.
             chosen_ids = _named_choice(unusual, named) if named else set()
             if chosen_ids:
+                chosen_ids |= _closest_elsewhere(item_rows, unusual, named, chosen_ids)
                 # The line may be a canonical's very name, which also carries values that the
                 # line did not mean to ask for («turrón imperial de cacahuete», gluten-free).
                 chosen_ids |= _called(item.text, item_rows)
@@ -1122,20 +1256,25 @@ def _generic_rows(
                     if _plain_canonical(keys, ordinary[canonical_id])
                 }
                 held = category.members if category.translated else frozenset()
-                if _held_no_plain(groups, held_ordinary, held) or not _keeps_plain(
-                    _measured(item_rows, category.base_unit), chosen_ids, held
-                ):
+                if _held_no_plain(groups, held_ordinary, held):
+                    # What the leaf held, and not what only its type has: «arroz basmati» is
+                    # every one the leaf had and no cup of cooked rice.
+                    chosen_ids |= held & groups.keys()
+                elif not _keeps_plain(_measured(item_rows, category.base_unit), chosen_ids, held):
                     chosen_ids = set(groups)
-                item_rows = _without_other_equivalences(
+                plain_rows = _without_other_equivalences(
                     [row for row in item_rows if row["canonical_id"] in chosen_ids], groups, held
                 )
+                without_plain = _least_unusual(item_rows, plain_rows, unusual)
+                item_rows = plain_rows
         item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
+        item_rows += without_plain
         # Words beyond the category (and the variants) narrow the canonicals the same way.
         item_rows = _with_line_words(
             item_rows, _content_words(item, category, brands), brands, synonyms
         )
         item_rows = _called_as_the_line(item_rows, item, brands)
-        item_rows = _without_offcuts(item_rows, item)
+        item_rows = _without_offcuts(_without_lookalikes(item_rows, item), item)
         item_rows = _without_meat(item_rows, item)
     return item_rows
 
@@ -1186,6 +1325,23 @@ def _without_offcuts(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Mapp
         return list(rows)
     kept = [row for row in rows if not _contains_any(words(row["name"])[:1], _OFFCUTS)]
     return kept or list(rows)
+
+
+def _without_lookalikes(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Mapping[str, Any]]:
+    """Leave out what a general line does not mean, in the shops that sell what it does.
+
+    «Pan integral» is not a bag of «Picos de pan integrales», though it is the cheapest.
+    """
+    others = tuple((word,) for word in _line_words().not_meant.get(item.category_key or "", ()))
+    if not others or _contains_any(words(item.text), others):
+        return list(rows)
+    left = list(rows)
+    # The least alike first: sliced bread gives way to a loaf, and breadsticks to sliced bread.
+    for other in others:
+        kept = [row for row in left if not _contains_any(words(row["name"]), (other,))]
+        served = {row["zone_id"] for row in kept}
+        left = [row for row in left if row["zone_id"] not in served] + kept
+    return left
 
 
 def _without_meat(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Mapping[str, Any]]:
@@ -1350,7 +1506,15 @@ def _product_rows(
     result = session.execute(
         text(
             """
-                with wanted as (
+                with recursive frozen_aisles as (
+                    select id, chain_id, code from chain_category where name ~* 'congelad'
+                    union
+                    select below.id, below.chain_id, below.code
+                    from chain_category below
+                    join frozen_aisles above
+                      on above.chain_id = below.chain_id and above.code = below.parent_code
+                ),
+                wanted as (
                     select descendant_id from category_closure
                     where ancestor_id = any(cast(:category_ids as bigint[]))
                 ),
@@ -1388,6 +1552,7 @@ def _product_rows(
                            canon.ordinary, canon.unusual,
                            canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
+                           cp.chain_category_id in (select id from frozen_aisles) as frozen,
                            pc.zone_id, pc.price, fp.store_ids as only_store_ids
                     from usable
                     join chain_product cp on cp.id = usable.id
@@ -1425,7 +1590,8 @@ def _product_rows(
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
                            select id from category where key = any(:fresh_roots)
-                       ), false) as fresh
+                       ), false) as fresh,
+                       coalesce(m.frozen, false) as frozen
                 from matched m
                 left join ancestors anc on anc.descendant_id = m.category_id
                 left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
@@ -1485,6 +1651,7 @@ def _product(
             if row.get("only_store_ids") is not None
             else None
         ),
+        near="near" in row,
     )
 
 
@@ -1503,6 +1670,8 @@ def _line_measure(
     """
     if item.unit is not Unit.UD:
         return "kg" if _DIMENSIONS[item.unit.value] == "mass" else "l"
+    if category_unit is None:
+        category_unit = _measure_of_nearly_all(item, rows)
     if category_unit not in ("kg", "l"):
         return None
     chains: dict[str, set[int]] = {"kg": set(), "l": set()}
@@ -1518,6 +1687,29 @@ def _line_measure(
         ("kg", "l"),
         key=lambda m: (len(chains[m]), len(products[m]), m == category_unit),
     )
+
+
+#: This share of the products of a family with no unit of its own gives it theirs.
+_NEARLY_ALL = 0.8
+
+
+def _measure_of_nearly_all(
+    item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]]
+) -> str | None:
+    """`kg` or `l` when nearly every product of the family comes in it.
+
+    «Vino» holds every wine and has no unit: the one bottle of a shop whose label does not say
+    its size, at 28.50 €, was then «one» wine and the cartons by the litre were not. What is
+    bought by the piece is left alone: a loaf without its weight is one loaf.
+    """
+    if item.category_key in _line_words().by_piece:
+        return None
+    units = {row["product_id"]: _DIMENSIONS.get(product.base_unit.value) for row, product in rows}
+    for measure in ("kg", "l"):
+        same = sum(unit == _DIMENSIONS[measure] for unit in units.values())
+        if same and same >= _NEARLY_ALL * len(units):
+            return measure
+    return None
 
 
 #: Words that count the piece whatever the shelf sells: «2 latas de atún».
@@ -1881,6 +2073,7 @@ def _requested_variants(item: Item) -> frozenset[str]:
 
 
 _FRESH = "fresco"
+_FROZEN = "congelado"
 
 
 def _with_variant_names(
@@ -1890,7 +2083,8 @@ def _with_variant_names(
 
     "pasta integral" keeps the wholemeal pasta; a variant no product carries ("huevos eco")
     filters nothing. Fish or meat of the fresh departments is fresh whether its name says so
-    or not, so «atún fresco» does not leave out «Lomo de atún».
+    or not, so «atún fresco» does not leave out «Lomo de atún», and what a shop keeps in its
+    frozen aisle is frozen.
     """
     terms = _term_by_key()
     kept = list(rows)
@@ -1899,7 +2093,9 @@ def _with_variant_names(
         matching = [
             row
             for row in kept
-            if (key == _FRESH and row.get("fresh")) or _contains_any(words(row["name"]), forms)
+            if (key == _FRESH and row.get("fresh"))
+            or (key == _FROZEN and row.get("frozen"))
+            or _contains_any(words(row["name"]), forms)
         ]
         kept = matching or kept
     return kept
@@ -1909,6 +2105,10 @@ def _with_variant_names(
 _WITHOUT = "sin"
 #: The same word after it names the opposite product ("pan de molde con corteza").
 _WITH = "con"
+
+
+#: Said first, they are the aisle and not the product: «carne hamburguesa», «pescado merluza».
+_AISLE_WORDS = frozenset({"carne", "pescado", "marisco", "fruta", "verdura", "bebida", "comida"})
 
 
 def _content_words(
@@ -1925,6 +2125,7 @@ def _content_words(
     excluded.update(R.NUMBER_WORDS)
     excluded.update(R.FRACTION_WORDS)
     excluded.update(term.form for term in R.UNITS)
+    excluded.update(_line_words().adds_nothing.get(item.category_key or "", ()))
     line_words = words(item.text)
     for term in _variant_terms():
         for form in term.forms:
@@ -1937,6 +2138,8 @@ def _content_words(
     content: list[tuple[str, ...]] = []
     for index, word in enumerate(line_words):
         if word == _WITHOUT:
+            continue
+        if index == 0 and word in _AISLE_WORDS:
             continue
         if (len(word) < 3 and word not in _SHORT_WORDS) or any(char.isdigit() for char in word):
             continue
@@ -2034,7 +2237,10 @@ def _with_line_words(
             for form in forms
         )
 
-    asked = [_with_synonyms(form, synonyms) for form in content_words]
+    asked = [
+        (*_with_synonyms(form, synonyms), *(_said_otherwise(form[0]) if len(form) == 1 else ()))
+        for form in content_words
+    ]
     if len(asked) > 1:
         # The products that say it all, before a first word leaves them out: «la vaca que ríe»
         # is not any cheese of cow.
@@ -2305,6 +2511,17 @@ def _category_words(category: CategoryInfo, text: str) -> tuple[str, ...]:
     return tuple(own) + tuple(word for name in category.ancestor_names for word in words(name))
 
 
+def _affirmed(line_words: Sequence[str], positions: frozenset[int]) -> frozenset[int]:
+    """The positions, unless the line denies them: «sin sal» does not name the salted ones."""
+    if any(at and at - 1 not in positions and line_words[at - 1] == _WITHOUT for at in positions):
+        return frozenset()
+    return positions
+
+
+#: The value of a canonical whose verdict is not known: it has something nobody could settle.
+_UNREAD = 0
+
+
 def _named_values(
     text: str,
     unusual_by_canonical: Mapping[int, frozenset[int] | None],
@@ -2323,7 +2540,9 @@ def _named_values(
     for unusual in unusual_by_canonical.values():
         for value_id in unusual or ():
             if value_id not in covered:
-                covered[value_id] = _form_positions(line_words, forms.get(value_id, ()))
+                covered[value_id] = _affirmed(
+                    line_words, _form_positions(line_words, forms.get(value_id, ()))
+                )
     groups: list[tuple[set[int], set[int]]] = []
     for value_id, positions in sorted(covered.items()):
         if not positions:
@@ -2386,6 +2605,56 @@ def _called(line: str, rows: Sequence[Mapping[str, Any]]) -> set[int]:
     }
 
 
+def _values_say(
+    keys: Collection[str],
+    named: Sequence[frozenset[int]],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+) -> bool:
+    """Whether the values that the line names stand for every variant it asks for."""
+    terms = _term_by_key()
+    said = tuple(form for group in named for value_id in group for form in forms.get(value_id, ()))
+    return all(any(_contains_any(form, terms[key].forms) for form in said) for key in keys)
+
+
+def _saying_the_named(
+    text: str,
+    rows: Sequence[Mapping[str, Any]],
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    named: Sequence[frozenset[int]],
+    forms: Mapping[int, tuple[tuple[str, ...], ...]],
+) -> dict[int, frozenset[int] | None]:
+    """The non-ordinary values, with the named ones that most products of a canonical write.
+
+    «Molletes de pan» and «Lavavajillas todo en 1 en pastillas» are what «molletes» and
+    «pastillas» ask for, though nobody has given those canonicals the value. One with no known
+    verdict that says it carries something else as well, so it only counts where a chain has
+    nothing closer.
+    """
+    known = dict(unusual_by_canonical)
+    if not named:
+        return known
+    line_words = words(text)
+    asked: dict[frozenset[int], tuple[tuple[str, ...], ...]] = {}
+    for group in named:
+        found = {form for value_id in group for form in forms.get(value_id, ())}
+        found = {form for form in found if _contains_any(line_words, (form,))}
+        # The whole of what it asks: «en aceite de oliva», and not any «en aceite».
+        longest = max((len(form) for form in found), default=0)
+        asked[group] = tuple(form for form in found if len(form) == longest)
+    names: dict[int, list[tuple[str, ...]]] = {}
+    for row in rows:
+        names.setdefault(row["canonical_id"], []).append(words(row["name"]))
+    for canonical_id, said in names.items():
+        for group in named:
+            unusual = known.get(canonical_id)
+            if unusual is not None and unusual & group:
+                continue
+            says = [bool(_affirmed(name, _form_positions(name, asked[group]))) for name in said]
+            if 2 * sum(says) > len(says):
+                known[canonical_id] = group | {_UNREAD} if unusual is None else unusual | group
+    return known
+
+
 def _named_choice(
     unusual_by_canonical: Mapping[int, frozenset[int] | None],
     named: Sequence[frozenset[int]],
@@ -2416,6 +2685,60 @@ def _named_choice(
         canonical_id
         for canonical_id, unusual in unusual_by_canonical.items()
         if unusual is not None and carries_each(unusual)
+    }
+
+
+def _least_unusual(
+    rows: Sequence[Mapping[str, Any]],
+    plain: Sequence[Mapping[str, Any]],
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+) -> list[Mapping[str, Any]]:
+    """What the zones without a plain product have closest to one, marked `near`.
+
+    The only courgette of a shop is a green one and its only plain ice cream a vanilla one: they
+    are what the shop has for «calabacín» and «helado», though others sell it with no surname.
+    """
+    served = {row["zone_id"] for row in plain}
+    left: dict[int, list[tuple[int, Mapping[str, Any]]]] = {}
+    for row in rows:
+        if row["zone_id"] not in served:
+            unusual = unusual_by_canonical.get(row["canonical_id"])
+            left.setdefault(row["zone_id"], []).append(
+                (1 if unusual is None else len(unusual), row)
+            )
+    return [
+        {**row, "near": ""}
+        for found in left.values()
+        for count, row in found
+        if count == min(other for other, _ in found)
+    ]
+
+
+def _closest_elsewhere(
+    rows: Sequence[Mapping[str, Any]],
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+    named: Sequence[frozenset[int]],
+    chosen: Collection[int],
+) -> set[int]:
+    """What the chains that sell none of the `chosen` canonicals have closest to the line.
+
+    «Queso manchego» is the plain one where it is sold, and the cured one in the chain that only
+    has that: of the canonicals carrying every named value, those with the fewest others.
+    """
+    served = {row["chain_id"] for row in rows if row["canonical_id"] in chosen}
+    every = frozenset().union(*named)
+    extra: dict[int, dict[int, int]] = {}
+    for row in rows:
+        unusual = unusual_by_canonical.get(row["canonical_id"])
+        if row["chain_id"] in served or unusual is None:
+            continue
+        if all(unusual & group for group in named):
+            extra.setdefault(row["chain_id"], {})[row["canonical_id"]] = len(unusual - every)
+    return {
+        canonical_id
+        for found in extra.values()
+        for canonical_id, count in found.items()
+        if count == min(found.values())
     }
 
 

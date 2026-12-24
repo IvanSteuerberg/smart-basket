@@ -485,6 +485,27 @@ def test_the_agent_joins_creates_and_shares_a_new_canonical_and_a_run_is_undone(
     assert left == 3
 
 
+def test_an_empty_leaf_is_not_offered_next_to_the_namesake_that_sells(session: Session) -> None:
+    ids = _seed(session)
+    parent = session.execute(text("select id from category where key = 'platos'")).scalar_one()
+    twin, alone = (
+        _insert(
+            session,
+            "insert into category (key, name, level, parent_id) values (:k, :n, 2, :p)",
+            k=key,
+            n=name,
+            p=parent,
+        )
+        for key, name in (("pizza_jamon_2", "Pizzas de jamón"), ("empanada", "Empanada"))
+    )
+
+    offered = load_index(session).leaf_ids
+
+    assert ids["canonical"] in load_index(session).cards
+    assert twin not in offered
+    assert alone in offered
+
+
 def test_a_product_left_out_is_recorded_and_not_asked_again_for_a_while(session: Session) -> None:
     _seed(session)
     index = load_index(session)

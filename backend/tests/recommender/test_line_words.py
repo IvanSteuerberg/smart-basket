@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
 
 from smart_basket.optimizer import BaseUnit, Product, Unit
 from smart_basket.recommender.catalog import (
+    CategoryInfo,
     Item,
+    _apart_from_nuances,
     _called_as_the_line,
+    _content_words,
     _default_quantity,
+    _generic_rows,
     _in_the_container,
+    _line_measure,
+    _named_values,
     _numbers_said,
+    _RowIndex,
+    _saying_the_named,
+    _usual_rows,
     _with_guessed_counts,
     _with_line_words,
     _with_numbers,
+    _with_variant_names,
+    _without_lookalikes,
     _without_meat,
     _without_offcuts,
     _without_the_tiny,
@@ -107,6 +119,14 @@ def test_the_products_that_say_the_whole_line_win_brand_included() -> None:
     assert named(_with_line_words(shelf, content, BRANDS)) == ["Queso La Vaca que ríe 16 porciones"]
 
 
+@pytest.mark.parametrize(
+    ("line", "content"), [("carne hamburguesa", ()), ("hamburguesa de carne", (("carne",),))]
+)
+def test_the_aisle_said_first_is_not_the_product(line: str, content) -> None:
+    burger = CategoryInfo(1, None, "Hamburguesa", None, None, False)
+    assert _content_words(item(line), burger, BRANDS) == content
+
+
 def test_a_container_says_the_size_it_means() -> None:
     drink = {"base_unit": "l", "packaging": None}
     beers = [
@@ -165,3 +185,166 @@ def test_a_line_without_an_amount_is_not_ten_jars() -> None:
     assert len(_without_the_tiny(salt, Decimal(1))) == 2
     # The only size there is stays: better dear than nothing.
     assert _without_the_tiny(salt[1:], Decimal(1), 5) == salt[1:]
+
+
+@pytest.mark.parametrize(
+    ("line", "shelf", "plain", "nuance"),
+    [
+        ("fideos finos", "Fideos", "fideos", "finos"),
+        ("detergente ropa negra", "Detergente líquido", "detergente", "ropa negra"),
+        ("aceitunas sin hueso", "Aceitunas", "aceitunas", "sin hueso"),
+        # What cannot be replaced is never a nuance, nor what the shelf itself is.
+        ("harina sin gluten", "Harina", "harina sin gluten", ""),
+        ("yogur de soja", "Yogures", "yogur de soja", ""),
+        ("queso en lonchas", "Queso en lonchas", "queso en lonchas", ""),
+    ],
+)
+def test_a_nuance_can_be_left_out_and_a_need_cannot(
+    line: str, shelf: str, plain: str, nuance: str
+) -> None:
+    category = CategoryInfo(1, None, shelf, None, None, False)
+    left, said = _apart_from_nuances(item(line), category)
+    assert (left.text, said) == (plain, nuance)
+
+
+def _shelf(*sold: tuple[int, str], unusual: tuple[str, ...] = ()) -> _RowIndex:
+    return _RowIndex(
+        {
+            "product_id": i,
+            "zone_id": zone,
+            "chain_id": zone,
+            "name": name,
+            "canonical_id": i,
+            "canonical_name": name,
+            "variant_key": "",
+            "ordinary": name not in unusual,
+            "unusual": [i] if name in unusual else [],
+            "base_quantity": Decimal("0.5"),
+            "base_unit": "kg",
+            "pack_count": 1,
+            "ancestor_ids": [1],
+        }
+        for i, (zone, name) in enumerate(sold, start=1)
+    )
+
+
+def test_a_shop_that_does_not_say_the_nuance_offers_its_closest() -> None:
+    noodles = CategoryInfo(1, None, "Fideos", None, "kg", False)
+    sold = _shelf((1, "Fideo fino"), (1, "Fideo gordo"), (2, "Fideo cabellín"))
+    found = _generic_rows(item("fideos finos"), noodles, sold, BRANDS, {})
+    assert [(row["name"], row.get("near")) for row in found] == [
+        ("Fideo fino", None),
+        ("Fideo cabellín", "finos"),
+    ]
+
+
+def test_a_shop_that_does_not_say_a_need_sells_nothing_for_it() -> None:
+    flour = CategoryInfo(1, None, "Harina", None, "kg", False)
+    sold = _shelf((1, "Harina sin gluten"), (2, "Harina de trigo"))
+    found = _generic_rows(item("harina sin gluten"), flour, sold, BRANDS, {})
+    assert named(found) == ["Harina sin gluten"]
+
+
+def test_words_that_repeat_the_shelf_leave_nobody_out() -> None:
+    pastry = CategoryInfo(1, None, "Bollería", None, "kg", False)
+    sold = _shelf((1, "Cruasán de mantequilla"), (2, "Croissant clásico"), (2, "Napolitana"))
+    found = _generic_rows(item("cruasán"), pastry, sold, BRANDS, {})
+    assert named(found) == ["Cruasán de mantequilla", "Croissant clásico"]
+
+
+def test_what_a_shop_keeps_in_its_frozen_aisle_is_frozen() -> None:
+    hake = [
+        *rows("Merluza congelada", frozen=False),
+        *rows("Filetes de merluza", zone=2, frozen=True),
+        *rows("Lomo de merluza", zone=3, frozen=False),
+    ]
+    assert named(_with_variant_names(hake, ["congelado"])) == [
+        "Merluza congelada",
+        "Filetes de merluza",
+    ]
+
+
+def test_a_shop_with_no_plain_product_offers_the_one_it_has() -> None:
+    courgette = CategoryInfo(1, None, "Calabacín", None, "kg", False)
+    sold = _shelf(
+        *((1, f"Calabacín {n}") for n in "abcd"),
+        (1, "Calabacín baby"),
+        (3, "Calabacín kg"),
+        (2, "Calabacín verde"),
+        unusual=("Calabacín baby", "Calabacín verde"),
+    )
+    found = _generic_rows(item("calabacín"), courgette, sold, BRANDS, {})
+    assert [row["name"] for row in found if "near" in row] == ["Calabacín verde"]
+    assert "Calabacín baby" not in named(found)
+
+
+def test_a_product_that_writes_the_named_value_holds_it() -> None:
+    rows = [
+        {"canonical_id": 1, "name": "Mollete antequerano"},
+        {"canonical_id": 2, "name": "Molletes EL HORNO"},
+        {"canonical_id": 3, "name": "Mollete tierno"},
+        {"canonical_id": 4, "name": "Panecillo"},
+    ]
+    held = {1: frozenset({7}), 2: frozenset[int](), 3: None, 4: frozenset[int]()}
+    found = _saying_the_named("molletes", rows, held, (frozenset({7}),), {7: (("mollete",),)})
+    assert found[1] == found[2] == {7}
+    assert (found[3] or set()) > {7}
+    assert not found[4]
+
+
+def test_breadsticks_are_not_the_wholemeal_bread_of_a_shop_that_has_it() -> None:
+    rows = [
+        {"zone_id": 1, "name": "Picos de pan integrales"},
+        {"zone_id": 1, "name": "Pan de molde integral"},
+        {"zone_id": 2, "name": "Biscotes integrales"},
+    ]
+    line = Item(text="pan integral", category_key="pan")
+    found = [row["name"] for row in _without_lookalikes(rows, line)]
+    assert sorted(found) == ["Biscotes integrales", "Pan de molde integral"]
+
+
+def test_a_denied_value_is_not_named() -> None:
+    forms = {1: (("sal",),), 2: (("sin", "sal"),)}
+    held = {5: frozenset({1}), 6: frozenset({2})}
+    assert _named_values("pipas sin sal", held, forms) == (frozenset({2}),)
+    assert _named_values("pipas con sal", held, forms) == (frozenset({1}),)
+
+
+def test_a_family_without_a_unit_is_measured_as_nearly_all_of_it() -> None:
+    def bottle(product_id: int, unit: BaseUnit) -> tuple[dict[str, int], Product]:
+        product = Product(
+            product_id=product_id,
+            canonical_id=1,
+            price=Decimal(1),
+            base_quantity=Decimal(1),
+            base_unit=unit,
+        )
+        return {"product_id": product_id, "chain_id": 1}, product
+
+    wine = [bottle(i, BaseUnit.L) for i in range(9)]
+    assert _line_measure(item("vino"), None, [*wine, bottle(9, BaseUnit.UD)]) == "l"
+    assert _line_measure(item("vino"), None, [*wine[:3], bottle(9, BaseUnit.UD)]) is None
+    bread = [bottle(i, BaseUnit.KG) for i in range(9)]
+    assert _line_measure(item("galletas"), None, [*bread, bottle(9, BaseUnit.UD)]) == "kg"
+    loaf = replace(item("pan"), category_key="pan")
+    assert _line_measure(loaf, None, [*bread, bottle(9, BaseUnit.UD)]) is None
+
+
+def test_a_shop_without_the_usual_leaf_has_the_rest_of_the_family() -> None:
+    mixed = CategoryInfo(2, 1, "Carne picada mixta", None, "kg", False)
+    minced = CategoryInfo(
+        1, None, "Carne picada", None, "kg", True, usual=(mixed,), bare_forms=("carne picada",)
+    )
+    rows = [
+        {**row, "ancestor_ids": [1, 2] if "mixta" in row["name"] else [1]}
+        for row in _shelf(
+            (1, "Carne picada mixta"), (1, "Picada de cerdo"), (2, "Picada de pavo")
+        ).by_ancestor[1]
+    ]
+    line = replace(item("carne picada"), accept="any")
+    whole = [row for row in rows if row["zone_id"]]
+    found = _usual_rows(line, minced, whole, _RowIndex(rows), BRANDS, {})
+    assert [(row["name"], row.get("near")) for row in found] == [
+        ("Carne picada mixta", None),
+        ("Picada de pavo", ""),
+    ]

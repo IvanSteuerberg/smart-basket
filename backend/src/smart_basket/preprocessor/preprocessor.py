@@ -215,6 +215,8 @@ class Preprocessor:
         #: Candidates for typo correction: product words only, sorted for determinism.
         self.typo_candidates = sorted(w for w in lexical if len(w) >= 3)
         self.segment_pieces = {w for w in self.vocabulary if len(w) >= 3} | {"de", "con", "al"}
+        # «Patatas nuevas» are not of the brand Cuevas.
+        self.vocabulary |= R.LINE_WORDS
 
     def _learn(self, form: str, lexical: set[str]) -> None:
         for token in tokenize(form):
@@ -291,6 +293,12 @@ class Preprocessor:
         if generic is None and brand is not None and brand.implies in self.generic_by_key:
             # "6 latas de coca-cola": the brand names the product, not the container word.
             generic = self.generic_by_key[brand.implies]
+        elif generic is not None and generic.vague and brand is not None:
+            # «Queso philadelphia» is the spread the brand is, not any cheese of the brand; but
+            # «leche nesquik» is still milk.
+            implied = self.generic_by_key.get(brand.implies or "")
+            if implied is not None and _shares_a_word(implied.name, generic.name):
+                generic = implied
         if generic is not None and qty.container and qty.container[0].key in _TINS:
             # "3 latas de mejillones": the preserve, when a category answers to the tin.
             tin = [Token("lata", "lata", "word"), Token("de", "de", "word"), *seq]
@@ -838,6 +846,10 @@ def _name_number(t: Token) -> bool:
 
 def _content_count(tokens: Sequence[Token]) -> int:
     return sum(1 for t in tokens if t.kind == "word" and t.key not in R.CONNECTORS)
+
+
+def _shares_a_word(name: str, other: str) -> bool:
+    return any(same_word(a, b) for a in words(name) for b in words(other) if a not in R.CONNECTORS)
 
 
 def _alternatives(tokens: list[Token]) -> list[list[Token]]:

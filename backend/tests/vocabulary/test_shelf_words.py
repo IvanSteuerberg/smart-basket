@@ -35,6 +35,7 @@ SHELVES = ShelfWords(
         *names(CHEESE, "Queso Cabrales 100 g", "Queso DOP Cabrales", "Crema de queso cabrales"),
         *names(FABADA, "Fabada casera"),
         *names(STEWS, *(f"Fabada asturiana {n}" for n in range(9)), "Lentejas"),
+        *names(CHEESE, *(f"Mi merienda {n}" for n in range(9))),
         *names(SHADES, "Tinte negro", "Tinte rubio"),
     ],
     CATEGORIES,
@@ -66,7 +67,13 @@ def test_a_word_no_form_knows_is_found_among_the_names():
 
 @pytest.mark.parametrize(
     ("line", "current"),
-    [("limon", LEMON), ("limones", LEMON), ("tomillo", HERBS), ("fanta naranja", SODA)],
+    [
+        ("mi limon", LEMON),
+        ("limon", LEMON),
+        ("limones", LEMON),
+        ("tomillo", HERBS),
+        ("fanta naranja", SODA),
+    ],
 )
 def test_a_line_its_shelf_sells_stays(line, current):
     assert moved(line, current) is None
@@ -92,3 +99,37 @@ def test_a_type_without_forms_answers_to_its_own_name():
     assert "maíz" not in type_forms("Maíz (conservas)")
     assert type_forms("Yogur (yogures)") == ()
     assert type_forms("Crema") == ()
+
+
+FRUIT, JARS, SOUP, VEGETABLES, BREAD, CRUMBS = range(20, 26)
+KITCHEN = ShelfWords(
+    [
+        *names(JARS, *(f"Melocotón en almíbar {n}" for n in range(9))),
+        *names(SOUP, *(f"Sopa de verduras {n}" for n in range(9))),
+        *names(CRUMBS, *(f"Pan rallado con ajo {n}" for n in range(9))),
+        *names(JARS, *(f"Puré de pera y naranja {n}" for n in range(9))),
+    ],
+    [
+        (FRUIT, "melocoton", "Melocotón", False),
+        (JARS, "conserva", "Conservas de fruta", False),
+        (SOUP, "sopa", "Sopa", False),
+        (VEGETABLES, "verdura", "Verdura", False),
+        (BREAD, "pan", "Pan", False),
+        (CRUMBS, "pan_rallado", "Pan rallado", False),
+    ],
+    fresh=(FRUIT, VEGETABLES),
+)
+
+
+@pytest.mark.parametrize(
+    ("line", "current", "explained"),
+    [
+        # Out of season is not in syrup.
+        ("melocotones", FRUIT, False),
+        ("verduras para sopa", VEGETABLES, False),
+        ("pan de ajo", BREAD, True),
+        ("peras y naranjas", FRUIT, False),
+    ],
+)
+def test_a_line_keeps_its_meaning_when_its_shelf_sells_nothing(line, current, explained):
+    assert KITCHEN.shelf_for(line.split(), {current}, explained=explained) is None

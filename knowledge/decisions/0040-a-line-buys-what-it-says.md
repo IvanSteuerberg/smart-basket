@@ -6,7 +6,7 @@ tags: [decision, recommender, preprocessor, vocabulary, catalog]
 status: draft
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-24T21:00:00+01:00
+  at: 2026-12-24T21:24:00+01:00
 sources:
   - id: shelfwords
     resource: ../../backend/src/smart_basket/vocabulary/shelf_words.py
@@ -34,12 +34,22 @@ After the catalog moved to article types ([0036](/decisions/0036-disjoint-articl
 4. **In each shop, what is called like the line goes first**, when at least a fifth of its shelf is. The products that say the whole line win over those that say a part, with the brand counted as part of the name («La Vaca que ríe»).
 5. **Some words cannot be ignored.** A vegan line buys nothing rather than meat. Offcuts (liver, bones) are bought by their name only. Numbers that name the product (size 5 nappies, a 24 cm pan, 85 % cocoa, a 9 V battery) pick it. «Light» is applied before the ordinary product is chosen.
 6. **The amount is the one a person means.** A container says a size: a case of drinks brings six units or more, a «garrafa» holds three litres or more, a «bote» of pulses is cooked. A fraction before the article is of a kilo. A bare line of a shelf of whole legs and sliced packs is a pack. Without a written amount no line is filled with more than five packs, and never with more than 24.
+7. **A nuance few shops write does not leave the others out.** Asked in all the chains at once, «fideos finos» could be bought in one of ten and «leche de avena» in one of ten, because one shop's name repeated the word. `line_words_es.json` says how such words are read: other ways of saying it («cruasán»), words that repeat what the shelf is («leche» on oat drinks) and nuances («finos», «en lata», «ropa negra»). The shops that do not say a nuance offer their closest product, compared as if it cost 1.50 € more and shown with a notice («No dice «finos»»). Every other word stays required: «sin gluten», «de soja» or «manchego» are never replaced. What a shop keeps in its frozen aisle is frozen, whatever its name says.
+8. **A named variety is the closest each shop has.** «Queso manchego» is the plain one where there is one, and the cured or reserve one in a chain that sells only that.
+9. **The dictionary of last resort does not outsmart the line.** What is out of season is not replaced by its preserve («melocotones» in syrup), the first of two linked nouns is the product («verduras para sopa» are not a soup), and a line of two things has no single shelf.
+10. **A product says what it is in its own name.** A value of the catalog that nobody has given to a product still counts when most products of its canonical write it («Molletes», «pastillas»), and a variant of the line is also met by the values («Huevos ecológicos M/L» are organic whatever their size). In a shop with no plain product, the one with the fewest differences is offered with a notice: its only courgette is a «Calabacín verde».
+11. **A general line has things it does not mean.** «Pan integral» is not a bag of breadsticks where the shop has bread (`not_meant` in the same file).
+12. **One article, one type.** A type left with one or a few products next to a namesake that holds the shelf («Anchoas», 1 against 174) took the line for itself. Those products were moved, and the intake no longer offers an empty type whose namesake has products.
+13. **A family without a unit takes that of nearly all its products.** «Vino» or «galletas» compare
+    by the litre or the kilo when 80 % of what they hold comes in it, so a bottle whose label hides
+    its size does not win for being «one». Bread is bought by the piece and is left out.
 
 # Consequences
 
 * The interpretation of a line depends on the catalog of the day, so the dictionary is rebuilt daily and kept in memory (`api/lexicon_cache.py`).
 * A shop without the product now says so more often. That is intended: a wrong product costs the shopper more than a missing one.
 * Every rule is pure and has its own tests (`tests/recommender/test_line_words.py`, `tests/vocabulary/`).
+* The lines must be asked with every chain within reach, as the app does. The first review asked one chain at a time and did not see point 7, and it measured the lines that had failed, not those that already worked: repeating all 2,064 lines showed what the corrections had broken before they were deployed.
 * The expectations of the review were written by language models with the names on sale at hand, not by shoppers, and the rules were made while reading them: there is no held-out measure of how many lines are right.
 * `X-Smart-Basket-Trial: true` on a plan request answers without storing it, so a trial no longer enters the BI. The 1,338 plans of the first round had been stored; they were deleted.
 

@@ -420,6 +420,8 @@ export interface BasketLine {
   offer_kind?: string | null;
   /** How that offer reads: the card («Club Dia») or the multi-buy («2ª UD AL 50% DTO.»). */
   offer?: string | null;
+  /** What the line says and this product does not («finos»): the closest one the shop has. */
+  lacks?: string | null;
 }
 
 export interface BasketStore {

@@ -8,7 +8,7 @@ base unit are exact cross-multiplications.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
@@ -118,7 +118,22 @@ def eligible_products(line: Line, store: Store) -> tuple[BaseUnit | None, list[P
 def cover_line(
     line: Line, store: Store, ctx: PricingContext, config: OptimizerConfig
 ) -> LineOption | None:
-    """Best purchase of `line` in `store`, or None if the store has no eligible product."""
+    """Best purchase of `line` in `store`, or None if the store has no eligible product.
+
+    A purchase with a near product is compared as if it cost `near_penalty` more.
+    """
+    option = _best_purchase(line, store, ctx, config)
+    if option is None:
+        return None
+    near = {product.product_id for product in store.products if product.near}
+    if near.isdisjoint(pack.product_id for pack in option.packs):
+        return option
+    return replace(option, comparable_cost=option.comparable_cost + config.near_penalty)
+
+
+def _best_purchase(
+    line: Line, store: Store, ctx: PricingContext, config: OptimizerConfig
+) -> LineOption | None:
     base, products = eligible_products(line, store)
     if base is None:
         return None

@@ -8,6 +8,7 @@ import {
   cheaperText,
   formatBoughtLine,
   formatStoreHeading,
+  lacksText,
   offerText,
   shouldShowBrand,
   type BasketStepProps,
@@ -266,6 +267,11 @@ describe("BasketStep", () => {
     expect(offerText(line({ offer_kind: "second_unit", offer: "2ª UD AL 50% DTO." }))).toBe(
       "2ª UD AL 50% DTO.",
     );
+  });
+
+  it("says when the product lacks a nuance of the line", () => {
+    expect(lacksText(line())).toBeNull();
+    expect(lacksText(line({ lacks: "finos" }))).toBe("No dice «finos»: es lo más parecido aquí");
   });
 
   it("hides the single-store summary without positive savings or a reference cost", () => {

@@ -2324,7 +2324,6 @@
        "name": "Marisco congelado",
        "base_unit": "kg",
        "forms": [
-        "gambas congeladas",
         "langostinos congelados",
         "mejillones congelados"
        ],
@@ -2549,7 +2548,7 @@
       },
       {
        "key": "pescado_pescado_congelado",
-       "name": "Pescado",
+       "name": "Filetes y palitos de pescado rebozados",
        "base_unit": "kg",
        "forms": []
       },
@@ -3846,9 +3845,6 @@
        "name": "Yogures y postres infantiles",
        "base_unit": "kg",
        "forms": [
-        "petit suisse",
-        "petisuis",
-        "danonino",
         "yogur infantil"
        ]
       },

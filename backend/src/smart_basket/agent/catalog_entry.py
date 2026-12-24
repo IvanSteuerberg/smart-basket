@@ -1098,15 +1098,19 @@ def load_index(session: Session) -> CatalogIndex:
     rows = session.execute(
         text(
             "select p.canonical_id, c.code, p.name, p.base_quantity, p.base_unit, p.pack_count, "
-            "min(pc.price) as price from chain_product p join chain c on c.id = p.chain_id "
+            "min(pc.price) as price, p.is_active from chain_product p "
+            "join chain c on c.id = p.chain_id "
             "left join price_current pc on pc.chain_product_id = p.id "
             "where p.canonical_id is not null "
             "group by p.id, c.code order by p.is_active desc, p.id"
         )
     )
+    held: set[int] = set()
     for row in rows:
         card = cards.get(row.canonical_id)
         if card is not None:
+            if row.is_active:
+                held.add(card.category_id)
             card.members.append(
                 Member(
                     row.code,
@@ -1117,6 +1121,14 @@ def load_index(session: Session) -> CatalogIndex:
                     row.price,
                 )
             )
+    # Nor is an empty leaf offered next to its namesake that holds the shelf: a new nougat filed
+    # under the empty «Turrón» was lost to the line that reads the other one.
+    namesakes = {frozenset(stems(by_id[leaf].name)) for leaf in leaves if leaf in held}
+    leaves = [
+        leaf
+        for leaf in leaves
+        if leaf in held or frozenset(stems(by_id[leaf].name)) not in namesakes
+    ]
     paths = {row.id: path(row.id) for row in categories}
     return CatalogIndex(
         cards.values(),

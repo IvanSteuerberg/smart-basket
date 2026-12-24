@@ -232,3 +232,11 @@ def test_private_label_refused():
 def test_no_eligible_product():
     assert cover(Line("c", 11, D(1), Unit.KG), [product(1, 10, "1", "1")]) is None
     assert cover(Line("c", 10, D(1), Unit.L), [product(1, 10, "1", "1")]) is None
+
+
+def test_a_near_product_is_compared_as_dearer_and_paid_the_same():
+    line = Line("a", 1, D(1), Unit.KG)
+    exact = cover(line, [product(1, 1, "2.00", "1")])
+    near = cover(line, [product(1, 1, "2.00", "1", near=True)])
+    assert near.cost == exact.cost == D("2.00")
+    assert near.comparable_cost == exact.comparable_cost + CFG.near_penalty
