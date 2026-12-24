@@ -31,7 +31,7 @@ from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import COPIED_SQL, PhotoUrl
+from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import tokenize
 from smart_basket.recommender.explanation import decimal_text
@@ -388,7 +388,7 @@ class ProductDetail(ProductOut):
     @property
     def image_full_url(self) -> str | None:
         """The photo as the chain publishes it: a page of its own shows it large."""
-        return self.image_url
+        return large_photo(self.image_url)
 
 
 # Helpers -------------------------------------------------------------------
@@ -1284,7 +1284,9 @@ def product(
         ]
     reading = read_signals(session, [product_id], today).get(product_id)
     return ProductDetail(
-        **_to_product(row, brands).model_dump(),
+        # Dumping turns the photo into the address of its copy, and the page needs the original.
+        **_to_product(row, brands).model_dump(exclude={"image_url"}),
+        image_url=row["image_url"],
         alternatives=alternatives,
         price_signal=reading.signal if reading is not None else PriceSignal(),
     )

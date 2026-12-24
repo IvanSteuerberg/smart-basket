@@ -484,6 +484,25 @@ def test_product_detail_lists_the_cheapest_alternatives(client, catalog):
     assert loose["alternatives"] == []
 
 
+def test_the_page_of_a_product_gets_the_original_photo_beside_the_copy(client, session, catalog):
+    # The lists show the app's small copy; the page lays the photo of the chain over it.
+    product_id = catalog.products["platano-1"]
+    chain_photo = "https://prod-mercadona.imgix.net/images/platano.jpg"
+    aldi_photo = "https://prd.an-pcm.com/platano.png"
+    details = []
+    for url in (chain_photo, aldi_photo):
+        session.execute(
+            text("update chain_product set image_url = :url where id = :id"),
+            {"url": url, "id": product_id},
+        )
+        details.append(client.get(f"/api/products/{product_id}").json())
+
+    assert details[0]["image_url"].startswith("/api/photos/")
+    assert details[0]["image_full_url"] == chain_photo
+    assert "width=360&" in details[1]["image_url"]
+    assert "width=1024&" in details[1]["image_full_url"]
+
+
 def test_unknown_or_unavailable_products_are_404(client, catalog):
     for product_id in (999_999, catalog.products["platano-hidden"]):
         response = client.get(f"/api/products/{product_id}")
