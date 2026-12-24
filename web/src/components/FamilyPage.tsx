@@ -487,7 +487,10 @@ export function FamilyView({
     [],
   );
   // The URL is the source of truth: follow it when a chip, a section or «Quitar todo» changes it.
-  useEffect(() => setSearch(query), [query]);
+  // The URL keeps no space at the end, and taking it out of the box would join the next word.
+  useEffect(() => {
+    setSearch((current) => (current.trim() === query.trim() ? current : query));
+  }, [query]);
   // Another family starts with its filters closed and without the notice of the previous one.
   useEffect(() => {
     setFiltersExpanded(false);
