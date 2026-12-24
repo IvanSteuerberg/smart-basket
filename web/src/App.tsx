@@ -40,6 +40,7 @@ import {
   toDraftItems,
   unifiedLineCount,
   type UnifiedLine,
+  withProduct,
 } from "./listStore";
 import {
   appendEvent,
@@ -1081,10 +1082,13 @@ export default function App() {
   }
 
   async function handleChangeProduct(lineId: number, productId: number) {
+    // A concrete line counts packs: the ones the plan bought, not the grams the shopper wrote.
+    const packs = (displayedRecommendation?.stores ?? [])
+      .flatMap((store) => store.lines)
+      .filter((line) => line.line_id === lineId)
+      .reduce((total, line) => total + line.packs, 0);
     const nextLines = lines.map((line, index) =>
-      index === lineId
-        ? { ...line, productId, pinBrand: true, canonicalId: null, family: null, nav: null, values: [] }
-        : line,
+      index === lineId ? withProduct(line, productId, packs) : line,
     );
     await recalculateWithLines(nextLines);
   }

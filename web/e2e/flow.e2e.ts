@@ -633,6 +633,28 @@ test("basket line with canonical_id can be swapped for an alternative product", 
   await expect.poll(agentRunsDone).toBe(2);
 });
 
+test("swapping the product of a line in grams asks for packs, not for its grams", async ({ page }) => {
+  await setPrestoredOrigin(page);
+  await mockJson(page, "**/api/interpret", {
+    ...mockInterpretResolved,
+    items: [{ ...mockInterpretResolved.items[0], quantity: "1500", unit: "ml" }],
+  });
+  await mockJson(page, "**/api/recommendations", mockRecommendation);
+  const agentRunsDone = countAgentRunResponses(page);
+
+  await page.goto("/#/lista");
+  await page.getByRole("textbox", { name: "Escribe tu lista" }).fill("1500 ml de leche");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  await page.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const swapped = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: /Leche entera Hacendado 1L/ }).click();
+
+  const [line] = (await swapped).postDataJSON().items;
+  // The two packs the plan had, instead of 1500.
+  expect(line).toMatchObject({ product_id: 999, quantity: "2", unit: "ud" });
+  await expect.poll(agentRunsDone).toBe(2);
+});
+
 test("a basket line of a product with shades offers no Cambiar", async ({ page }) => {
   await setPrestoredOrigin(page);
   await mockJson(page, "**/api/interpret", mockInterpretResolved);
