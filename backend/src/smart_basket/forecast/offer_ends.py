@@ -62,7 +62,8 @@ with due as (
     left join lateral (
         select r.started_at, r.finished_at, r.status
         from ingest_run r
-        where r.chain_id = cp.chain_id and r.kind = 'catalog' and r.products_seen > 0
+        where r.chain_id = cp.chain_id and r.zone_id = f.zone_id
+          and r.kind = 'catalog' and r.products_seen > 0
           and r.status in ('succeeded', 'partial') and r.finished_at is not null
           and (r.started_at at time zone 'Europe/Madrid')::date > f.ends_on
           and (r.started_at at time zone 'Europe/Madrid')::date <= :today
