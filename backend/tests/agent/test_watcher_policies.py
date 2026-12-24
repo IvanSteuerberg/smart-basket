@@ -384,7 +384,8 @@ def test_few_shot_examples_share_nothing_with_the_frozen_scenarios() -> None:
             assert name not in rendered
         for canonical in scenario_canonicals:
             assert canonical not in rendered
-        overlap = _numbers(rendered) & scenario_numbers
+        given = rendered.split("COMPROBACIONES")[0]  # the sums after it are ours, not data
+        overlap = _numbers(given) & scenario_numbers
         assert not overlap, f"{sorted(overlap)} also appear in the frozen scenarios"
 
 

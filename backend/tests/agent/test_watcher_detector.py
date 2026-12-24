@@ -1734,3 +1734,34 @@ def test_collect_propagates_query_errors():
 
     with pytest.raises(RuntimeError):
         collect_watcher_observations(BrokenSession(), settings())
+
+
+def _earlier(session: Session, target: int, z: int, value: str, days: int) -> None:
+    end = NOW - timedelta(days=3)
+    history(session, target, z, value, f"{Decimal(value):.4f}", end - timedelta(days=days), end)
+
+
+def test_a_rise_back_to_its_own_earlier_price_is_no_news(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "1.99", 12)
+
+    stats: dict[str, int] = {}
+    assert detect_price_jumps(session, settings(), now=NOW, stats=stats) == []
+    assert stats["price_returned"] == 1
+
+
+def test_a_short_or_only_similar_earlier_price_is_told_as_evidence(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "1.92", 12)
+
+    (observation,) = detect_price_jumps(session, settings(), now=NOW)
+    assert observation.details["own_earlier_price"] == "1.92"
+    assert observation.details["own_earlier_days"] == 12
+
+
+def test_a_price_held_one_day_does_not_make_it_the_usual_one(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "2.00", 1)
+
+    (observation,) = detect_price_jumps(session, settings(), now=NOW)
+    assert observation.details["own_earlier_days"] == 1

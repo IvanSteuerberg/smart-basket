@@ -27,12 +27,15 @@ from smart_basket.optimizer import (
     LinePurchase,
     MissingLine,
     MissingReason,
+    OptimizerConfig,
+    PricingContext,
     PriorityMode,
     Product,
     Purchases,
     Store,
     StorePurchase,
     TravelTimes,
+    cover_line,
     optimize,
 )
 from smart_basket.photos import PhotoUrl
@@ -455,6 +458,65 @@ def recommend_with_basket(
 CHEAPER_MIN_SAVINGS = Decimal("0.50")
 #: Nobody waits longer than this for their shopping.
 WAIT_DAYS = 7
+
+
+@dataclass(frozen=True, slots=True)
+class StorePrice:
+    """What a line costs in one store, with the products that cover it there."""
+
+    chain_id: int
+    store_name: str
+    cost: Decimal
+    comparable_cost: Decimal
+    product_names: tuple[str, ...]
+
+
+def line_prices(
+    session: Session, query: RecommendationQuery, today: date, settings: Settings
+) -> list[StorePrice]:
+    """The single line of `query` priced in the stores within reach, cheapest chain first.
+
+    It buys as the plan does (same products, packs and offers), so the answer to «where is it
+    cheaper?» never contradicts the plan. Each chain appears once, with its cheapest store.
+    """
+    query = replace(query, items=with_live_canonicals(session, query.items))
+    categories = load_categories(
+        session, {item.category_key for item in query.items if item.category_key is not None}
+    )
+    _reject_vague_lines(query, categories)
+    candidates = candidate_stores(
+        session, query.origin, query.mode, settings, frozenset(query.chains)
+    )
+    if not candidates:
+        raise NoCandidateStores
+    zone_ids = {c.zone_id for c in candidates}
+    meaning_zone_ids = zone_ids | other_chain_zones(session, {c.chain_id for c in candidates})
+    entries = build_catalog(session, query.items, categories, meaning_zone_ids)
+    line = next((entry.line for entry in entries if entry.line is not None), None)
+    if line is None:
+        return []
+    names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
+    offers = load_offers(session, set(names), zone_ids, today, query.loyalty_chains)
+    context = PricingContext(shopping_date=today, loyalty_chain_ids=offers.loyalty_chain_ids)
+    store_names = {c.store_id: c.name for c in candidates}
+    cheapest: dict[int, StorePrice] = {}
+    for store in _stores(candidates, entries, offers):
+        option = cover_line(line, store, context, OptimizerConfig())
+        if option is None:
+            continue
+        price = StorePrice(
+            chain_id=store.chain_id,
+            store_name=store_names[store.store_id],
+            cost=option.cost,
+            comparable_cost=option.comparable_cost,
+            product_names=tuple(
+                dict.fromkeys(names.get(pack.product_id, "") for pack in option.packs)
+            ),
+        )
+        kept = cheapest.get(store.chain_id)
+        if kept is None or price.comparable_cost < kept.comparable_cost:
+            cheapest[store.chain_id] = price
+    return sorted(cheapest.values(), key=lambda price: (price.comparable_cost, price.store_name))
 
 
 def _cheaper_plan(

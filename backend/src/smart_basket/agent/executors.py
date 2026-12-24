@@ -60,6 +60,7 @@ from smart_basket.recommender.service import (
     NoCandidateStores,
     RecommendationQuery,
     RecommendationResponse,
+    line_prices,
     recommend_with_basket,
 )
 from smart_basket.routing import RoutingError
@@ -176,6 +177,8 @@ class _Engine(Protocol):
     def compare(
         self, state: AgentState, mode: str, what_if: Mapping[str, Any] | None = None
     ) -> tuple[AgentState, dict[str, Any]]: ...
+
+    def prices(self, state: AgentState, index: int | None, text: str) -> list[dict[str, Any]]: ...
 
     def snapshot(self, state: AgentState) -> dict[str, Any]: ...
 
@@ -525,6 +528,25 @@ class _Deshacer(_ExecutorBase):
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         updated = self.engine.restore(state, proposal.payload["before"])
         return _confirmed(updated, "He dejado el plan como estaba antes.")
+
+
+class _CompararPrecios(_ExecutorBase):
+    """Where a line of the list, or a product that is not in it, costs less."""
+
+    def _prepare(
+        self, state: AgentState, action: CandidateAction
+    ) -> tuple[dict[str, Any], str | None]:
+        line = _line_at(state, _int_arg(action, "line_index"))
+        text_value = str(action.args.get("text") or "").strip()
+        if line is None and not text_value:
+            return {}, "no dice de qué producto"
+        index = line.index if line is not None else None
+        return {"line_index": index, "text": line.raw_text if line else text_value}, None
+
+    def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
+        name = str(proposal.payload["text"])
+        prices = self.engine.prices(state, proposal.payload["line_index"], name)
+        return replace(state, done=(*state.done, _prices_sentence(state, name, prices)))
 
 
 class _FiltrarCadena(_ExecutorBase):
@@ -911,6 +933,28 @@ def _what_if_sentence(
     )
 
 
+#: Chains named after the cheapest one: more is a table, not an answer.
+_PRICES_TOLD = 4
+
+
+def _prices_sentence(state: AgentState, name: str, prices: Sequence[Mapping[str, Any]]) -> str:
+    """The answer to «where is it cheaper?», from the prices the plan itself would pay."""
+    if not prices:
+        return f"No encuentro «{name}» en las tiendas cercanas. No he cambiado nada."
+
+    def told(price: Mapping[str, Any]) -> str:
+        return f"{price['store']} ({_money(Decimal(price['cost']))} €, {price['product']})"
+
+    first, *others = prices[: _PRICES_TOLD + 1]
+    planned = ", que ya está en tu plan" if first["store"] in state.plan.store_names else ""
+    if not others:
+        return f"«{name}» solo lo encuentro en {told(first)}{planned}. No he cambiado nada."
+    return (
+        f"«{name}» sale más barato en {told(first)}{planned}. Después, "
+        f"{_joined([told(price) for price in others])}. No he cambiado nada."
+    )
+
+
 def _line_name(state: AgentState, index: int) -> str:
     line = _line_at(state, index)
     return line.raw_text if line is not None else str(index)
@@ -951,6 +995,7 @@ _EXECUTOR_TYPES: dict[ActionKind, type[_ExecutorBase]] = {
     ActionKind.CAMBIAR_PRODUCTO: _CambiarProducto,
     ActionKind.PERMITIR_CADENA: _PermitirCadena,
     ActionKind.DESHACER: _Deshacer,
+    ActionKind.COMPARAR_PRECIOS: _CompararPrecios,
 }
 
 
@@ -1060,6 +1105,9 @@ class _SimulatedEngine:
 
     def allow_chains(self, state: AgentState, chains: Sequence[str]) -> AgentState:
         return self.reoptimize(_with_chains(state, chains))
+
+    def prices(self, state: AgentState, index: int | None, text: str) -> list[dict[str, Any]]:
+        return [{"store": "Simulada", "cost": "1.00", "product": text}]
 
     def snapshot(self, state: AgentState) -> dict[str, Any]:
         return _snapshot(state)
@@ -1302,6 +1350,32 @@ class _RecommenderEngine:
         items, excluded, following, query, recommendation = checkpoint
         self._items, self._excluded, self._next = dict(items), list(excluded), following
         self.base_query, self.last_recommendation = query, recommendation
+
+    def prices(self, state: AgentState, index: int | None, text: str) -> list[dict[str, Any]]:
+        if index is not None and index in self._items:
+            line = _line_at(state, index)
+            assert line is not None
+            item = replace(self._items[index], quantity=line.quantity, unit=_unit(line.unit))
+        else:
+            reading = self._reading(text)
+            if reading is None:
+                return []
+            item = reading.item
+        query, _ = self._query_for(replace(state, lines=()), max_alternatives=0)
+        try:
+            found = line_prices(
+                self.session, replace(query, items=(item,)), self.today, self.settings
+            )
+        except ChoiceRequired:
+            return []
+        return [
+            {
+                "store": price.store_name,
+                "cost": str(price.cost),
+                "product": " + ".join(price.product_names),
+            }
+            for price in found
+        ]
 
     def snapshot(self, state: AgentState) -> dict[str, Any]:
         items = {str(index): item_to_dict(item) for index, item in self._items.items()}

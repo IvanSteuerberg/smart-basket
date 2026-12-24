@@ -336,8 +336,12 @@ def _run(state: AgentState, observation: Observation, key: str) -> Any:
 
 
 def test_every_action_kind_executes_propose_validate_apply() -> None:
-    # Only a message read whole asks for these two (`test_requests.py`).
-    read_only = {ActionKind.PERMITIR_CADENA, ActionKind.DESHACER}
+    # Only a message read whole asks for these (`test_requests.py`).
+    read_only = {
+        ActionKind.PERMITIR_CADENA,
+        ActionKind.DESHACER,
+        ActionKind.COMPARAR_PRECIOS,
+    }
     failures: list[str] = []
     for kind in set(ActionKind) - read_only:
         state = _base_state()

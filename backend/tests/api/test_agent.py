@@ -801,3 +801,20 @@ def test_the_list_can_be_emptied(world):
     run = _ask(world, run_id, "vacía la lista", [{"accion": "quitar_linea", "lineas": [0, 1]}])
     assert _stored_lines(world, run_id) == {}
     assert "He quitado «leche semidesnatada» y «arroz redondo»" in run["buyer_summary"]
+
+
+def test_where_a_product_costs_less_is_answered_with_the_prices_of_the_plan(world):
+    first = _first_turn(world)
+    ask = {"accion": "comparar_precios", "linea": 0, "texto": ""}
+    run = _ask(world, first["run_id"], "¿dónde está más barata la leche?", [ask])
+    assert "Leche semidesnatada Hacendado" in run["buyer_summary"]
+    assert "ya está en tu plan" in run["buyer_summary"]
+    other = {"accion": "comparar_precios", "linea": -1, "texto": "plátanos"}
+    run = _ask(world, first["run_id"], "¿y los plátanos?", [other])
+    assert "€" in run["buyer_summary"]
+    assert "No he cambiado nada" in run["buyer_summary"]
+    unknown = {"accion": "comparar_precios", "linea": -1, "texto": "xyzzy"}
+    run = _ask(world, first["run_id"], "¿y el xyzzy?", [unknown])
+    assert "No encuentro «xyzzy»" in run["buyer_summary"]
+    assert run["recommendation"]["total_cost"] == first["recommendation"]["total_cost"]
+    assert len(_stored_lines(world, first["run_id"])) == 2

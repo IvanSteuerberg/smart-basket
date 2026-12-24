@@ -5,7 +5,8 @@ Contract fixed in Ola 0, used by the worker job (E3):
 `run_watcher_agent(session, *, policy=None, settings=None, chain_code=None, dry_run=False,
 limit=None, observations=None)` returns a dict with the keys `run_id` (UUID or None on dry run),
 `observations` (anomalies classified), `detected` (anomalies the sweep found), `written`,
-`refreshed`, `resolved`, `promo_ended` (rises explained by an ended web offer), `by_classification`
+`refreshed`, `resolved`, `promo_ended` (rises explained by an ended web offer), `price_returned`
+(rises back to a price the product already had), `by_classification`
 (dict of classification to count), `steps`, `status`, `stopped_reason`, `policy_name`, `model_name`
 and `dry_run`.
 `policy=None` resolves the policy with `watcher_policy_from_settings(settings)`;
@@ -290,6 +291,7 @@ def run_watcher_agent(
             refreshed=0,
             resolved=0,
             promo_ended=stats.get("promo_ended", 0),
+            price_returned=stats.get("price_returned", 0),
             policy_name=chosen_policy.name,
             dry_run=True,
         )
@@ -319,6 +321,7 @@ def run_watcher_agent(
         refreshed=executors.tracker.refreshed,
         resolved=resolved,
         promo_ended=stats.get("promo_ended", 0),
+        price_returned=stats.get("price_returned", 0),
         policy_name=chosen_policy.name,
         dry_run=False,
     )
@@ -334,6 +337,7 @@ def _summary(
     refreshed: int,
     resolved: int,
     promo_ended: int,
+    price_returned: int,
     policy_name: str,
     dry_run: bool,
 ) -> dict[str, Any]:
@@ -346,6 +350,7 @@ def _summary(
         "refreshed": refreshed,
         "resolved": resolved,
         "promo_ended": promo_ended,
+        "price_returned": price_returned,
         "by_classification": dict(
             Counter(record["classification"] for record in result.state.anomalies)
         ),

@@ -17,12 +17,13 @@ from smart_basket.agent.state import AgentState, LineState
 
 
 class ActionKind(StrEnum):
-    """The nineteen actions of the closed catalog.
+    """The twenty actions of the closed catalog.
 
     The first thirteen come from `experiments/decision-spike/scenarios.json`; the next four
     (`filtrar_cadena`, `cambiar_max_tiendas`, `cambiar_prioridad`, `cambiar_producto`) complete
-    the conversational requests of a shopper (E5), and the last two (`permitir_cadena`,
-    `deshacer`) take back what an earlier turn did (ADR 0041).
+    the conversational requests of a shopper (E5), and the last three only come from a
+    message read whole (ADR 0041): `permitir_cadena` and `deshacer` take back what an earlier turn
+    did, `comparar_precios` answers where a product costs less.
     """
 
     BUSCAR_SUSTITUTO = "buscar_sustituto"
@@ -44,6 +45,7 @@ class ActionKind(StrEnum):
     CAMBIAR_PRODUCTO = "cambiar_producto"
     PERMITIR_CADENA = "permitir_cadena"
     DESHACER = "deshacer"
+    COMPARAR_PRECIOS = "comparar_precios"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +100,7 @@ _LABELS: dict[ActionKind, str] = {
     ActionKind.CAMBIAR_PRODUCTO: "Cambiar el producto de una línea",
     ActionKind.PERMITIR_CADENA: "Volver a aceptar una cadena",
     ActionKind.DESHACER: "Volver a un turno anterior",
+    ActionKind.COMPARAR_PRECIOS: "Decir dónde cuesta menos un producto",
 }
 
 _PRIORITY_LABELS = {"savings": "ahorro", "balanced": "equilibrio", "time": "tiempo"}

@@ -331,8 +331,8 @@ def test_nothing_conversational_is_offered_without_a_hint() -> None:
     }
 
 
-def test_the_catalog_has_nineteen_actions() -> None:
-    assert len(ActionKind) == 19
+def test_the_catalog_has_twenty_actions() -> None:
+    assert len(ActionKind) == 20
 
 
 # -- simulated executors --------------------------------------------------

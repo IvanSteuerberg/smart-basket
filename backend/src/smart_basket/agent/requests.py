@@ -127,6 +127,7 @@ def request_schema() -> dict[str, Any]:
             sin_cadenas=codes,
             sin_lineas={"type": "array", "items": line},
         ),
+        _order(kinds.COMPARAR_PRECIOS, linea=line, texto={"type": "string"}),
         _order(kinds.EXPLICAR),
         _order(
             kinds.PREGUNTAR,
@@ -183,8 +184,8 @@ quiere cambiar no está en la lista, pregunta si añades lo nuevo.
 - `cambiar_marca`: fija una marca en una línea; vacía si le vale cualquiera o la más barata.
 - `quitar_linea`: las líneas que ya no quiere, aunque no diga «quita»: «café no», «de sal ya \
 tengo», «el vino lo pone mi hermano».
-- Si vuelve a querer algo que se quitó antes («al final esa sí»), está en la CONVERSACIÓN y no en \
-la LISTA: añádelo con la cantidad que tenía.
+- Si vuelve a querer algo que se quitó antes («al final esa sí», «vuelve a poner el pollo»), está \
+en la CONVERSACIÓN y no en la LISTA: es `anadir_linea` con la cantidad que tenía.
 - `cambiar_modo`, `cambiar_max_tiendas`, `cambiar_prioridad`: ajustes del plan. `ahorro` es \
 gastar lo menos posible, `rapidez` es acabar cuanto antes, `equilibrio` es un término medio.
 - `cadenas` lleva códigos de CADENAS. `excluir_cadena`: no quiere ir. `permitir_cadena`: vuelve a \
@@ -192,14 +193,19 @@ aceptar una que evitaba, o la suma a las únicas que aceptaba. `filtrar_cadena`:
 con la lista vacía, vuelven a valer todas. Si quiere comprar en una que no está en CADENAS, \
 pregunta en cuál de las que hay; si quiere evitarla, usa `no_hacer_nada` con `cadena_desconocida`.
 - `deshacer`: vuelve a dejar todo como estaba justo antes del turno que indiques. Úsalo cuando \
-se arrepiente de un turno entero («déjalo como estaba»). Si solo quiere recuperar una parte, usa \
-las demás órdenes con lo que dice la conversación.
+se arrepiente de un turno entero («déjalo como estaba»). Si ese turno hizo varias cosas y \
+solo se arrepiente de una («deshaz lo de la quinoa»), no uses `deshacer`: cambia solo esa con las \
+demás órdenes y lo que dice la conversación.
 - `comparar_escenarios`: pregunta qué pasaría («¿y si…?», «¿cuánto me ahorro…?») sin decidirlo. \
 Rellena solo lo que cambia en su hipótesis; lo demás, vacío o 0. No cambia el plan.
+- `comparar_precios`: pregunta cuánto cuesta un producto o dónde está más barato, sin pedir \
+cambios. `linea` es su línea, o -1 si no está en la lista y entonces `texto` es el producto.
 - `explicar`: pregunta por el plan que tiene: por qué esas tiendas, cuánto cuesta, qué falta.
 - `preguntar`: solo si no puedes saber qué producto, qué línea o qué cambio quiere. La pregunta es \
 corta y concreta, con opciones si las hay, sin números de línea. Haz lo demás que esté claro y \
-pregunta al final. Si una lectura es claramente la más natural, hazla y no preguntes.
+pregunta al final. Si una lectura es claramente la más natural, hazla y no preguntes. \
+Si lo que dice encaja igual con dos líneas («el queso», con queso manchego y queso de cabra en la \
+lista) y nada las distingue, pregunta cuál.
 - `no_hacer_nada`: no pide nada de la compra. `da_las_gracias` si agradece o se despide contento; \
 `charla` si saluda o habla de otra cosa; `no_se_entiende` si el texto no significa nada; \
 `fuera_de_alcance` si pide algo que la app no hace (pagar, encargar a domicilio, recetas…); \
@@ -424,6 +430,13 @@ def check_order(
                 "excluded": _codes(order.get("sin_cadenas"), chain_names),
                 "without_lines": [line_of(value) for value in order.get("sin_lineas") or ()],
             }
+        case ActionKind.COMPARAR_PRECIOS:
+            if order.get("linea") in names and not isinstance(order.get("linea"), bool):
+                args = {"line_index": order["linea"]}
+                label = f"Precio de «{names[order['linea']]}»"
+            else:
+                args = {"text": _product_text(order.get("texto"), message)}
+                label = f"Precio de «{args['text']}»"
         case ActionKind.PREGUNTAR:
             question = " ".join(str(order.get("pregunta") or "").split())[:_MAX_QUESTION]
             if not question:
@@ -451,6 +464,7 @@ def check_order(
 _ANSWERS = frozenset(
     {
         ActionKind.COMPARAR_ESCENARIOS,
+        ActionKind.COMPARAR_PRECIOS,
         ActionKind.EXPLICAR,
         ActionKind.PREGUNTAR,
         ActionKind.NO_HACER_NADA,
