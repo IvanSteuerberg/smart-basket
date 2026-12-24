@@ -7,7 +7,7 @@ import os
 import threading
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from smart_basket.api import warmup
 from smart_basket.api.kept_answers import KeptAnswers
@@ -212,3 +212,35 @@ def test_a_refresh_leaves_nothing_of_the_old_catalog(client, session, watched):
     refresh_catalog(client.app)
 
     assert bonito() == 1
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        # The chains the web lists and the zone each one shows its prices of.
+        "insert into store (chain_id, zone_id, name, geom) "
+        "values (1, 1, 'Nueva', st_setsrid(st_makepoint(-5.57, 42.6), 4326)::geography)",
+        # The leaf of a product without a canonical.
+        "insert into chain_category (chain_id, code, name) values (1, 'W-1', 'Nueva')",
+        # «Compra ya» on the page of a product.
+        "insert into offer_end_forecast (chain_product_id, zone_id, ends_on, made_on, price) "
+        "values (1, 1, '2026-12-01', '2026-11-20', 1)",
+    ],
+    ids=["store", "chain_category", "offer_end_forecast"],
+)
+def test_what_a_kept_answer_shows_is_watched(client, insert):
+    engine = create_engine(os.environ["TEST_DATABASE_URL"])
+    with engine.connect() as connection:
+
+        def state() -> str:
+            connection.execute(text("select pg_stat_force_next_flush()"))
+            connection.commit()
+            return str(connection.execute(warmup._CATALOG_STATE_SQL).scalar_one())
+
+        before = state()
+        # PostgreSQL counts the rows of a transaction that is undone too.
+        connection.execute(text("set local session_replication_role = replica"))
+        connection.execute(text(insert))
+        connection.rollback()
+        assert state() != before
+    engine.dispose()

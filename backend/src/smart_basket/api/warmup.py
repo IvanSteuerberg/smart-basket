@@ -45,9 +45,10 @@ _CATALOG_STATE_SQL = text(
     from pg_stat_user_tables
     where relname in (
         'brand', 'canonical_category_link', 'canonical_product', 'category', 'chain',
-        'chain_product', 'chain_product_zone', 'characteristic', 'characteristic_value',
-        'price_current', 'product_characteristic', 'promotion', 'promotion_target',
-        'promotion_zone', 'zone'
+        'chain_category', 'chain_product', 'chain_product_zone', 'characteristic',
+        'characteristic_value',
+        'offer_end_forecast', 'price_current', 'product_characteristic', 'promotion',
+        'promotion_target', 'promotion_zone', 'store', 'zone'
     )
     """
 )
