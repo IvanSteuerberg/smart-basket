@@ -26,6 +26,7 @@ from smart_basket.api.lexicon_cache import (
     search_forms_for,
 )
 from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
+from smart_basket.api.validation import StorableText
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
@@ -323,7 +324,7 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
 
 
 class InterpretRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    text: StorableText = Field(min_length=1, max_length=2000)
 
 
 class OptionOut(BaseModel):
