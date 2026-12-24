@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -17,12 +17,13 @@ from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
 from smart_basket.optimizer import PriorityMode, Unit
-from smart_basket.recommender import NoCandidateStores, RecommendationQuery, recommend
+from smart_basket.recommender import NoCandidateStores, RecommendationQuery
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
 from smart_basket.recommender.service import (
     BasketCalculationError,
     ChoiceRequired,
     RecommendationResponse,
+    recommend_with_basket,
 )
 from smart_basket.routing import GeoPoint, RoutingEngine, RoutingError, TravelMode, ValhallaClient
 
@@ -123,7 +124,10 @@ def create_recommendation(
     session: Annotated[Session, Depends(get_session)],
     routing: Annotated[RoutingEngine, Depends(get_routing_engine)],
     today: Annotated[date, Depends(get_today)],
+    trial: Annotated[bool, Header(alias="X-Smart-Basket-Trial")] = False,
 ) -> RecommendationResponse:
+    """What to buy and where. A trial (tests, quality checks) is answered but not stored, so the
+    use and savings of the dashboards stay those of real lists."""
     query = RecommendationQuery(
         items=tuple(
             Item(
@@ -154,7 +158,9 @@ def create_recommendation(
         payload=request.model_dump(mode="json"),
     )
     try:
-        return recommend(session, query, routing, today, get_settings())
+        return recommend_with_basket(
+            session, query, routing, today, get_settings(), persist=not trial
+        )[0]
     except ChoiceRequired as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

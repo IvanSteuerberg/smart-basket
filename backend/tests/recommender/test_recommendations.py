@@ -1137,6 +1137,24 @@ def test_a_multi_buy_that_needs_no_card_applies_to_everyone(world):
     assert body["card_savings"] == []
 
 
+def test_a_trial_is_answered_but_not_stored(world):
+    def stored() -> int:
+        return world.connection.execute(text("select count(*) from recommendation")).scalar_one()
+
+    request = payload([item("leche semidesnatada", "leche", "1", "ud")])
+    before = stored()
+
+    trial = world.client.post(
+        "/api/recommendations", json=request, headers={"X-Smart-Basket-Trial": "true"}
+    )
+    assert trial.status_code == 200
+    assert trial.json()["stores"]
+    assert stored() == before
+
+    world.client.post("/api/recommendations", json=request)
+    assert stored() == before + 1
+
+
 def test_an_announced_offer_says_what_waiting_saves(world):
     # Today is 13 November; the Carrefour milk goes from 1,20 € to 0,40 € on the 16th.
     milk = _carrefour_milk(world, "1.20")

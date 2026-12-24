@@ -446,9 +446,16 @@ _SAFFRON_GRAMS = re.compile(r"(\bazafr[aá]n\b.*\d\s*x\s*)(\d\d)\s*g\b", re.IGNO
 _BOTTLE_MILLILITRES = re.compile(r"(\bvino\b.*\bbotella\W+75)\s*ml\b", re.IGNORECASE)
 
 
+#: `"huevos L (63-73 g) 12 unidades"`: the class of an egg, not what the carton weighs.
+_EGG = re.compile(r"\bhuevos?\b", re.IGNORECASE)
+_EGG_CLASS = re.compile(r"\(?\b\d{2}\s*(?:-|/|a)\s*\d{2}\s*(?:grs?|g)\b\.?\)?", re.IGNORECASE)
+
+
 def _tidied(name: str) -> str:
     """The name with its size written the way the rules expect."""
     name = _UNITS_TYPO.sub("uds", name.replace("×", "x"))
+    if _EGG.search(name):
+        name = _EGG_CLASS.sub(" ", name)
     name = _PIECE_WEIGHT_OF_KILO.sub(" ", name)
     name = _SPACED_DECIMAL.sub(lambda m: f"{m[1]},{m[2] or m[3] or m[4]}", name)
     name = _PACK_COMMA.sub(r"\1 ", name)
@@ -648,6 +655,11 @@ def _fraction_as_decimal(match: re.Match[str]) -> str:
     return match.group(0) if value is None else f"{value} {match.group('unit')}"
 
 
+#: `"Queso manchego el kilo Casa Del Campo"`, `"Lomo adobado, Kilo (Elaboración propia)"`: the
+#: kilogram is the unit of the price wherever the name puts it.
+_THE_KILO = re.compile(r"\bel kilo\b|,\s*kilo\b", re.IGNORECASE)
+
+
 def sold_by_the_kilo(name: str, packaging: str | None = None) -> bool:
     """Whether the name says the product is priced per kilogram and gives no other number.
 
@@ -659,6 +671,8 @@ def sold_by_the_kilo(name: str, packaging: str | None = None) -> bool:
     if not isinstance(name, str):
         return False
     text = _GRADE.sub(" ", unicodedata.normalize("NFC", name))
+    if _THE_KILO.search(text) and not _DIGIT.search(text):
+        return True
     tail = _BULK_TAIL.search(text)
     return tail is not None and not _DIGIT.search(text[: tail.start()])
 

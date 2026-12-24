@@ -733,3 +733,21 @@ def test_a_can_in_centilitres_and_a_wine_in_millilitres_are_slips() -> None:
     assert parse_size("Cerveza de trigo botella | 500 cl") == (D("0.5"), "l", 1)
     assert parse_size("Refresco de cola botella | 200 cl") == (D(2), "l", 1)
     assert parse_size("Azafrán molido estuche 4x40 g") == (D("0.0004"), "kg", 4)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Queso d.o.p. manchego gran reserva el kilo Casa Del Campo",
+        "Lomo Adobado Extra, Kilo (Elaboracion Propia)",
+    ],
+)
+def test_the_kilo_is_the_unit_of_the_price_before_the_brand(name: str) -> None:
+    assert sold_by_the_kilo(name)
+    assert not sold_by_the_kilo("Queso azul en hojas 1 kilo La Fueya")
+
+
+def test_the_class_of_an_egg_is_not_the_weight_of_the_carton() -> None:
+    name = "Huevos DOÑA YEMA L (63-73 g) 12 unidades retráctil"
+    assert parse_size(name) == (D("12.0000"), "ud", 1)
+    assert parse_measures(name) == {"ud": D("12.0000")}

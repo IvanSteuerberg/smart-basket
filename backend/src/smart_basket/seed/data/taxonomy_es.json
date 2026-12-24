@@ -202,14 +202,11 @@
       },
       {
        "key": "fruta_hueso",
-       "name": "Melocotón, ciruela y fruta de hueso",
+       "name": "Albaricoque y fruta de hueso",
        "base_unit": "kg",
        "forms": [
-        "melocotón",
-        "ciruela",
-        "albaricoque",
-        "paraguayo",
-        "cereza"
+        "fruta de hueso",
+        "albaricoque"
        ]
       },
       {
@@ -242,7 +239,10 @@
        "key": "cereza",
        "name": "Cereza",
        "base_unit": "kg",
-       "forms": []
+       "forms": [
+        "cereza",
+        "picota"
+       ]
       },
       {
        "key": "higo",
@@ -271,7 +271,9 @@
        "name": "Melocotón y nectarina",
        "base_unit": "kg",
        "forms": [
-        "nectarina"
+        "nectarina",
+        "melocotón",
+        "paraguayo"
        ]
       },
       {

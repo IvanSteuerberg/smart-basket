@@ -105,6 +105,8 @@ class GenericHit:
     length: int
 
 
+#: The most units a number after the name counts («huevos 30»); above it says something else.
+_MOST_TRAILING = Decimal(36)
 #: Words a number after them names a size or a stage of the product, not how many to buy.
 _SIZE_MARKERS = frozenset({"talla", "tallas", "numero", "n", "no", "fase", "etapa"})
 
@@ -522,6 +524,11 @@ class Preprocessor:
             unit = self._unit(tokens, i + 3)
             if b is not None and unit is not None and not unit.container:
                 return _Quantity(a * b * unit.factor, unit.unit), i + 4
+        # "agua 6 x 1,5": a decimal after the times sign is the litres of each bottle.
+        if a is not None and i + 2 < len(tokens) and tokens[i + 1].key in R.MULTIPLIERS:
+            b = self._number(tokens, i + 2, words_ok=False)
+            if b is not None and b != b.to_integral_value():
+                return _Quantity(a * b, "l"), i + 3
         # "pack de 3", "pack 6".
         if key in ("pack", "packs"):
             j = i + 2 if i + 1 < len(tokens) and tokens[i + 1].key == "de" else i + 1
@@ -553,6 +560,14 @@ class Preprocessor:
             j += 1
             if j + 1 < len(tokens) and tokens[j].key == "de" and self._unit(tokens, j + 1):
                 j += 1
+        # "cuarto de queso", "cuarto y mitad de jamón": at the counter a quarter is of a kilo.
+        if i == 0 and tokens[0].key == "cuarto":
+            amount, end = Decimal("0.25"), 1
+            if [t.key for t in tokens[1:3]] == ["y", "mitad"]:
+                amount, end = Decimal("0.375"), 3
+            of_something = end + 1 < len(tokens) and tokens[end].key == "de"
+            if of_something and self._unit(tokens, end + 1) is None:
+                return _Quantity(amount, "kg"), end
         unit = self._unit(tokens, j)
         if unit is not None and (value is not None or (j == i == 0 and not unit.container)):
             amount = value if value is not None else Decimal(1)
@@ -592,6 +607,10 @@ class Preprocessor:
         if i == 0:
             return True
         if tokens[i].glued and tokens[i - 1].kind == "word":
+            return False
+        number = self._number(tokens, i, words_ok=False)
+        if number is not None and number > _MOST_TRAILING:
+            # "chocolate negro 85" is a share of cocoa and "cerveza 1906" a brand.
             return False
         return after is None or (after.kind == "word" and after.key in R.FILLERS)
 

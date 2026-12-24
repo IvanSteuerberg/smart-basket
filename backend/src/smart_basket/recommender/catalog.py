@@ -11,6 +11,7 @@ products and options, while the response reports the real canonical of the chose
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -935,6 +936,8 @@ def _generic_rows(
         # pick the type's canonicals it meant, sliced gouda included wherever it was filed, and
         # the canonicals the leaf held stay, so a distinction without a value is not lost.
         item_rows = [row for row in item_rows if _meant(row, category)]
+    if item.family is None and not card:
+        item_rows = _of_the_part_named(item_rows, category, item.text)
     if category.gathers and item.family is None and not card:
         item_rows = _with_line_words(
             item_rows, _content_words(item, category, brands), brands, synonyms
@@ -1509,7 +1512,7 @@ def _weighed_to_order(
     out = []
     for row, product in rows:
         if (
-            row.get("fresh")
+            (row.get("fresh") or "el kilo" in row["name"].lower())
             and product.base_unit is BaseUnit.KG
             and product.net_quantity == 1
             and sold_by_the_kilo(row["name"], row.get("packaging"))
@@ -1838,6 +1841,69 @@ def _equivalence_marks(keys: frozenset[str], canonical_name: str | None) -> froz
             if term.canonical and not term.plain and _contains_any(name_words, term.forms)
         )
     return frozenset(marks)
+
+
+#: Parts of a compound name that are the same article under two names.
+_SAME_ARTICLE = tuple(
+    frozenset(pair)
+    for pair in (
+        ("batata", "boniato"),
+        ("clementina", "mandarina"),
+        ("confitura", "mermelada"),
+        ("col", "repollo"),
+        ("cognac", "conac"),
+        ("desmaquillador", "desmaquillante"),
+    )
+)
+
+
+def _part_named(category_name: str, text: str) -> tuple[str, ...]:
+    """The part a line names of a category that sells several things («Limón y lima»).
+
+    Its words, or none when the category is one thing, the line names no whole part or it names
+    them all: «lima» is limes, and «vendas y gasas» is either.
+    """
+    if "(" in category_name:
+        return ()
+    parts = [
+        tuple(word for word in words(part) if word not in _LINK_WORDS)
+        for part in re.split(r",| [ye] ", category_name.lower())
+    ]
+    parts = [part for part in parts if part]
+    line_words = words(text)
+
+    def in_line(word: str) -> bool:
+        return any(same_word(word, other) for other in line_words)
+
+    named = [part for part in parts if all(in_line(word) for word in part)]
+    touched = [part for part in parts if any(in_line(word) for word in part)]
+    if len(parts) < 2 or len(named) != 1 or len(touched) != 1:
+        return ()
+    return named[0]
+
+
+def _of_the_part_named(
+    rows: Sequence[Mapping[str, Any]], category: CategoryInfo, text: str
+) -> list[Mapping[str, Any]]:
+    """Keep what the line named of a category that sells several things.
+
+    «Porras» on the shelf of churros and porras buys no churros. When no product of the shelf is
+    of the part named by a single word, the line finds nothing: a lemon is not a dear lime, nor
+    ammonia a cheap hydrochloric acid.
+    """
+    named = _part_named(category.name, text)
+    if not named:
+        return list(rows)
+    same = next((pair for pair in _SAME_ARTICLE if set(named) & pair), frozenset(named))
+    wanted = [(word,) for word in same] if len(named) == 1 else [(word,) for word in named]
+
+    def is_named(row: Mapping[str, Any]) -> bool:
+        said = words(f"{row['name']} {row.get('canonical_name') or ''}")
+        found = (_contains_form(said, form) for form in wanted)
+        return any(found) if len(named) == 1 else all(found)
+
+    kept = [row for row in rows if is_named(row)]
+    return kept if kept or len(named) == 1 else list(rows)
 
 
 def _category_words(category: CategoryInfo, text: str) -> tuple[str, ...]:

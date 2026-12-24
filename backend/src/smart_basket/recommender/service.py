@@ -36,7 +36,7 @@ from smart_basket.optimizer import (
     optimize,
 )
 from smart_basket.photos import PhotoUrl
-from smart_basket.recommender.candidates import CandidateStore, candidate_stores
+from smart_basket.recommender.candidates import CandidateStore, candidate_stores, other_chain_zones
 from smart_basket.recommender.catalog import (
     CatalogEntry,
     CategoryInfo,
@@ -280,6 +280,10 @@ def recommend_with_basket(
     if not candidates:
         raise NoCandidateStores
     zone_ids = {c.zone_id for c in candidates}
+    # What a line means does not depend on the shops within reach or the chains left out: «10
+    # salchichas» weighs the same and «nuggets» is never a chicken breast because the only
+    # chain chosen has none. The optimizer still buys in the candidates' zones alone.
+    meaning_zone_ids = zone_ids | other_chain_zones(session, {c.chain_id for c in candidates})
     # The catalog rows are fetched once: the exact lines' canonicals are included so the flex
     # savings (which accept equivalents of the chosen products) can reuse the same rows.
     headers = load_product_headers(
@@ -289,7 +293,7 @@ def recommend_with_basket(
         session,
         query.items,
         categories,
-        zone_ids,
+        meaning_zone_ids,
         headers=headers,
         include_exact_canonicals=True,
     )
@@ -297,7 +301,7 @@ def recommend_with_basket(
         session,
         query.items,
         categories,
-        zone_ids,
+        meaning_zone_ids,
         prefetched_rows=prefetched_rows,
         prefetched_headers=headers,
     )

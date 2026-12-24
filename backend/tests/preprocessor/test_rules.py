@@ -468,3 +468,30 @@ def test_works_with_any_lexicon():
 )
 def test_accents_on_plurals(one, text, shown):
     assert one(text).item == shown
+
+
+# Numbers that are not a count ---------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["cerveza 1906", "chocolate negro 85"])
+def test_a_large_number_after_the_name_is_not_a_count(one, text):
+    assert (one(text).quantity, one(text).unit) == (D(1), "ud")
+
+
+def test_a_small_number_after_the_name_still_counts(one):
+    assert (one("huevos 12").quantity, one("huevos 12").unit) == (D(12), "ud")
+
+
+def test_a_decimal_after_the_times_sign_is_the_litres_of_each(one):
+    item = one("agua 6 x 1,5")
+    assert (item.quantity, item.unit) == (D("9.0"), "l")
+
+
+@pytest.mark.parametrize(
+    ("text", "kilos"),
+    [("cuarto de queso", "0.25"), ("cuarto y mitad de queso", "0.375")],
+)
+def test_a_quarter_at_the_counter_is_of_a_kilo(one, text, kilos):
+    item = one(text)
+    assert (item.quantity, item.unit) == (D(kilos), "kg")
+    assert item.item == "queso"
