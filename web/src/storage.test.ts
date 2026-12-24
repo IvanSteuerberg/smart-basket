@@ -522,7 +522,7 @@ describe("schema version 4: list draft", () => {
 });
 
 describe("last plan in the session", () => {
-  const recommendation = { id: "rec-1", total: "10.00" } as unknown as Recommendation;
+  const recommendation = { id: "rec-1", total: "10.00", stores: [] } as unknown as Recommendation;
 
   it("round-trips and clears", () => {
     const storage = memoryStorage();
@@ -539,8 +539,15 @@ describe("last plan in the session", () => {
     const storage = memoryStorage();
     storage.setItem(LAST_PLAN_KEY, "{broken");
     expect(loadLastPlan(storage)).toBeNull();
-    storage.setItem(LAST_PLAN_KEY, JSON.stringify({ recommendation: 3 }));
-    expect(loadLastPlan(storage)).toBeNull();
+    for (const broken of [3, {}, { stores: {} }, { stores: [{}] }]) {
+      storage.setItem(LAST_PLAN_KEY, JSON.stringify({ recommendation: broken, agentRun: null }));
+      expect(loadLastPlan(storage)).toBeNull();
+      storage.setItem(
+        LAST_PLAN_KEY,
+        JSON.stringify({ recommendation, agentRun: { recommendation: broken } }),
+      );
+      expect(loadLastPlan(storage)).toBeNull();
+    }
     expect(loadLastPlan(null)).toBeNull();
     expect(() => saveLastPlan({ recommendation, agentRun: null }, null)).not.toThrow();
     expect(() => clearLastPlan(null)).not.toThrow();

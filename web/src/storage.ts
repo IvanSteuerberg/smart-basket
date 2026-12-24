@@ -308,14 +308,24 @@ function sessionStorageOrNull(): Storage | null {
   }
 }
 
+/** The part of a plan every screen walks through; without it the plan cannot be shown. */
+function isPlan(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.stores) &&
+    value.stores.every((store) => isRecord(store) && Array.isArray(store.lines))
+  );
+}
+
 export function loadLastPlan(storage: Storage | null = sessionStorageOrNull()): LastPlan | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(LAST_PLAN_KEY);
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || !isRecord(value.recommendation)) return null;
+    if (!isRecord(value) || !isPlan(value.recommendation)) return null;
     if (value.agentRun !== null && !isRecord(value.agentRun)) return null;
+    if (value.agentRun?.recommendation && !isPlan(value.agentRun.recommendation)) return null;
     return {
       recommendation: value.recommendation as unknown as Recommendation,
       agentRun: (value.agentRun ?? null) as AgentRunResponse | null,
