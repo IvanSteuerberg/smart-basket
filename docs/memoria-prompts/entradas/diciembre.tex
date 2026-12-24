@@ -104,3 +104,54 @@ Se adopta la taxonomía disjunta como decisión 0036, en borrador hasta validar 
 \end{itemize}
 
 \vspace{0.5cm}
+
+\subsection{Señal de Tiempo 13: Predicción de Precios con Poco Histórico}
+\textbf{Fecha:} 24 de diciembre de 2026 \\
+\textbf{Asistente Virtual Utilizado:} Claude Opus~5.6 (Claude Code) / Gemini~4 Neon (CLI \texttt{agy}) \\
+\textbf{Objetivo:} Decidir qué se puede decir hoy del precio de mañana («compra ya», «puedes esperar») con solo diez días de lecturas entre el 20 de noviembre y el 24 de diciembre, y cómo demostrar cuánto se acierta.
+
+\textit{Nota: Claude Opus hizo las mediciones con el contexto del proyecto y la base de datos viva. Gemini~4 Neon (razonamiento alto) recibió sin contexto la primera medición y la propuesta, por \texttt{agy} y desde una carpeta vacía. El texto completo del prompt y la respuesta original están en \texttt{fuentes/2026-12-24-st13-gemini.md}.}
+
+\begin{tcolorbox}[colback=promptcolor, title=Prompt Introducido, colframe=blue!50!black, breakable]
+	Hoy es 24 de diciembre de 2026. No ejecutes comandos ni edites archivos. Busca en la web información actualizada a diciembre de 2026 y cita tus fuentes con URLs; si algo sale de tu conocimiento previo y no de una búsqueda, dilo.
+
+	Contexto: un recomendador compara los precios de 12 supermercados (unos 90.000 productos) y quiere decir «compra ya» o «puedes esperar», enseñando siempre en cuántos datos se apoya. Solo hay diez días de lectura. En unos diez días, el 87--92~\% de los precios no cambia.
+
+	Prueba hecha (aprender hasta el 10 de diciembre, comprobar del 13 al 23): la regla «está al menos un 5~\% por debajo del precio más alto que le hemos visto» da 6.092 avisos y el 45~\% sube (el resto, el 1,7~\%); una regresión logística no la mejora con claridad; en la ventana anterior la misma regla acierta el 20~\%. Para las bajadas, la regla acierta el 16~\% y la regresión no pasa del 27~\%.
+
+	Propuesta: enseñar solo «compra ya», con la frecuencia medida por cadena, y dejar «puedes esperar» para las ofertas ya anunciadas.
+
+	Preguntas: (1) qué dice la literatura sobre lo que se puede predecir con poco histórico; (2) si la validación es correcta, qué sesgos tiene y cómo se corrigen; (3) si es buena decisión enseñar solo «compra ya», con qué umbral, qué muestra y qué redacción; (4) qué cambiarías.
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=responsecolor, title=Insights de Claude Opus, colframe=gray!60!black, breakable]
+	\begin{itemize}
+		\item \textbf{Las bajadas no se pueden anticipar todavía:} ningún umbral de la regresión pasa del 27~\% de acierto, así que un «espera» fallaría casi tres de cada cuatro veces.
+		\item \textbf{La primera conclusión era falsa.} En una sola ventana, Gadis parecía estable (76~\%). Al repetir en tres ventanas sin solape sale 74~\%, 2~\% y 74~\%: la regla solo acertaba cuando dentro de la ventana acababa una campaña.
+		\item \textbf{Lo que avisa de la subida es la fecha de fin que publica la cadena.} De las ofertas terminadas que seguían a la venta subieron un 5~\% o más 541 de 597 en Gadis (91~\%), 412 de 556 en Froiz (74~\%) y 47 de 63 en Aldi (75~\%).
+		\item \textbf{Una trampa en los propios datos:} cuando una oferta desaparece sin avisar, el sistema la cierra el día antes de la lectura. Esa fecha no la publicó nadie y contarla habría inflado el resultado, así que esas ofertas quedan fuera.
+	\end{itemize}
+\end{tcolorbox}
+
+\begin{tcolorbox}[colback=responsecolor, title=Insights de Gemini 4 Neon, colframe=gray!60!black, breakable]
+	\begin{itemize}
+		\item \textbf{La asimetría es la esperada:} en alimentación hay un precio regular rígido y rebajas temporales que revierten a él (Nakamura y Steinsson; Kehoe y Midrigan). La subida tras una rebaja se puede prever; cuándo empieza la siguiente exige modelar calendarios, imposible con diez lecturas.
+		\item \textbf{La prueba sobreestimaba la fiabilidad:} una campaña mueve cientos de productos a la vez, de modo que la muestra efectiva se acerca al número de campañas (Cameron y Miller). Además, todo cae entre Black Friday y Navidad, y las cadenas buenas se eligieron mirando la prueba.
+		\item \textbf{Correcciones:} evaluar en varias ventanas, informar de la peor y no solo de la media, y congelar la regla antes de mirar el resultado.
+		\item \textbf{Umbrales:} tres o cuatro campañas independientes, acierto medio del 60--65~\% y ninguna por debajo del 50~\%; decir los casos y la escasez de fechas en el propio aviso.
+		\item \textbf{Separar el dato cierto:} la fecha de fin publicada vale más que cualquier heurística y debe mostrarse aparte.
+	\end{itemize}
+\end{tcolorbox}
+
+\textbf{Revisión de afirmaciones:} los siete DOI académicos comprobados existen y son los trabajos citados. El enlace del BOE lleva a otra resolución (el Real Decreto-ley 24/2021 es \texttt{BOE-A-2021-17910}). El 95~\% de acierto de Hopper y los «dos tercios de los supermercados» con IA no traen fuente y no se usan.
+
+\textbf{Decisión de Ingeniería / Aplicación al Proyecto:} \\
+Se adopta la decisión 0039, en borrador:
+\begin{itemize}
+	\item \textbf{Señal:} «compra ya» solo con fecha de fin publicada, en los últimos siete días de la oferta y en las cadenas cuyos precios subieron antes. No se predicen bajadas.
+	\item \textbf{Se toman de Gemini} el umbral del 60~\% con ninguna campaña grande por debajo del 50~\%, la evaluación por la peor ventana y decir en el aviso en cuántas campañas se ha medido.
+	\item \textbf{No se toma} esperar a tener tres o cuatro campañas para enseñar el aviso: hoy hay una grande por cadena, y se prefiere mostrarlo diciéndolo. Tampoco la ventana móvil de 30 días para el máximo, porque la regla del máximo se descarta.
+	\item \textbf{Demostración:} cada predicción se guarda antes de que acabe la oferta y se puntúa sola con el primer precio posterior. Las 1.473 del 24 de diciembre se publican en \texttt{docs/prediccion-precios/} con el criterio de acierto ya fijado.
+\end{itemize}
+
+\vspace{0.5cm}

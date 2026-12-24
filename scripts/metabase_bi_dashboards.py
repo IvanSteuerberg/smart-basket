@@ -315,6 +315,37 @@ WHERE anomaly_kind = 'shrinkflation'
 ORDER BY detected_date DESC, product_name;
 """.strip(),
             },
+            {
+                "name": "Qué hacen los precios al acabar una oferta",
+                "description": (
+                    "Ofertas con fecha de fin publicada, por cadena y último día: las que "
+                    "subieron un 5 % o más con la primera lectura posterior, las que siguen "
+                    "abiertas y el acierto que se esperaba antes de que acabaran (FR-45). "
+                    "«Anotada» es que la previsión se escribió antes del final; "
+                    "«reconstruida», que se calculó después."
+                ),
+                "display": "table",
+                "size_x": 18,
+                "size_y": 7,
+                "row": 46,
+                "col": 0,
+                "sql": """
+SELECT
+    chain AS cadena,
+    ends_on AS ultimo_dia,
+    CASE WHEN backfilled THEN 'reconstruida' ELSE 'anotada' END AS prevision,
+    offers AS ofertas,
+    pending AS sin_acabar,
+    compared AS comparadas,
+    rose AS subieron,
+    ROUND(100.0 * rose / NULLIF(compared, 0), 1) AS subieron_pct,
+    ROUND(100 * expected_share, 1) AS esperado_pct,
+    ROUND(100 * average_change, 1) AS cambio_medio_pct,
+    not_compared AS retiradas_o_sin_leer
+FROM bi.v_offer_end_outcome
+ORDER BY ends_on DESC, chain;
+""".strip(),
+            },
         ],
     },
     {

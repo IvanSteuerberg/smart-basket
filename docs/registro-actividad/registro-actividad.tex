@@ -550,12 +550,15 @@
 	\begin{description}[leftmargin=0pt, itemsep=6pt]
 		\actividad{Decisión}{Avisos de precio aprobados por el autor: solo con precios registrados y ofertas ya anunciadas, sin predecir nada, y con lo que se compra guardado solo en el navegador.}{Decisión~0038 y requisitos FR-43 y FR-44 en \texttt{knowledge/}.}
 		\actividad{Tarea}{Avisos en la app: bajadas de lo que se suele comprar en la portada, precio más bajo registrado y fin de la oferta en la ficha, y lo que ahorra esperar a una oferta anunciada en el plan.}{Probado con los precios reales: 3.675 bajadas en la última semana, de las que se enseñan cinco como máximo.}
+		\actividad{Análisis}{Estudio de la predicción de precios con días reservados y contraste con Gemini~4 Neon. La primera regla parecía buena en una sola ventana y no aguantó tres; la señal que funciona es la fecha de fin que publica la cadena.}{Señal de Tiempo~13. Al acabar la oferta subió un 5~\% o más el 91~\% de los productos en Gadis, el 74~\% en Froiz y el 75~\% en Aldi, medido en una campaña grande por cadena.}
+		\actividad{Tarea}{«Compra ya» en la ficha y en la portada, con un registro que anota cada predicción antes de que acabe la oferta y la puntúa después.}{Decisión~0039, requisito FR-45, tarjeta nueva en el panel de precios y 1.473 predicciones en \texttt{docs/prediccion-precios/}.}
+		\actividad{Tarea}{Primer ciclo diario sin intervención con el catálogo nuevo.}{11 de 12 cadenas leídas (71.795 productos y 1.417 cambios de precio); El~Corte~Inglés denegó el acceso y conserva los precios del día anterior. Corregido un fallo que perdía dos folletos de Carrefour.}
 	\end{description}
 
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
 		\item Decidir con el autor las cuestiones abiertas de la decisión~0036.
-		\item Primera versión de la predicción de precios, con su acierto medido sobre días reservados.
+		\item Comprobar las primeras predicciones: Aldi desde el 28 de diciembre y Gadis desde el 30.
 		\item Decidir con el autor sobre los escenarios v2 del vigilante (\texttt{wip/i22-v2}).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}

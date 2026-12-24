@@ -2,12 +2,13 @@
 
 The browser keeps what the shopper buys and asks with those identifiers; nothing of the request
 is stored. Of a general product, an alert is only worth it when the cheaper package is the best
-buy of that product: a dear brand that is a little less dear is not news.
+buy of that product: a dear brand that is a little less dear is not news. The end of an offer is
+told only in the chains whose prices were seen to go up after it (FR-45).
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -25,6 +26,8 @@ router = APIRouter(tags=["catalog"])
 
 MAX_IDS = 200
 MAX_ALERTS = 20
+#: An offer is told to be ending from this many days before its last one.
+ENDING_DAYS = 7
 
 _PRODUCTS_SQL = """
 select cp.id, cp.name, cp.image_url, cp.canonical_id, cp.base_unit, c.name as chain,
@@ -49,7 +52,7 @@ class AlertsRequest(BaseModel):
 
 
 class AlertOut(BaseModel):
-    kind: Literal["drop", "upcoming"]
+    kind: Literal["drop", "upcoming", "ending"]
     product_id: int
     canonical_id: int | None
     name: str
@@ -94,7 +97,7 @@ def price_alerts(
     found: list[tuple[Decimal, AlertOut]] = []
     for product_id, reading in read_signals(session, rows, today).items():
         row = rows[product_id]
-        kind, share = _news(reading, row["chosen"], row["best_unit_price"])
+        kind, share = _news(reading, row["chosen"], row["best_unit_price"], today)
         if kind is None:
             continue
         found.append(
@@ -125,11 +128,20 @@ def price_alerts(
 
 
 def _news(
-    reading: Reading, chosen: bool, best: Decimal | None
-) -> tuple[Literal["drop", "upcoming"] | None, Decimal]:
+    reading: Reading, chosen: bool, best: Decimal | None, today: date
+) -> tuple[Literal["drop", "upcoming", "ending"] | None, Decimal]:
     """What to tell of a product and how much it saves, as a share of the price."""
     if reading.signal.drop is not None and (chosen or _is_best(reading.unit_price, best)):
         return "drop", reading.drop_share
     if reading.coming is not None and (chosen or _is_best(reading.coming_unit_price, best)):
         return "upcoming", 1 - reading.coming / reading.price
+    last_day, after = reading.signal.offer_ends_on, reading.signal.after_offer
+    if (
+        after is not None
+        and last_day is not None
+        and last_day <= today + timedelta(days=ENDING_DAYS)
+        and (chosen or _is_best(reading.unit_price, best))
+    ):
+        # A probable rise is told after the changes that are certain, the soonest first.
+        return "ending", Decimal((today - last_day).days - 1)
     return None, Decimal(0)

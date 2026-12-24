@@ -103,6 +103,7 @@ def test_a_product_without_history_says_nothing(shop: Shop) -> None:
         "drop": None,
         "lowest_since": None,
         "offer_ends_on": None,
+        "after_offer": None,
         "upcoming": None,
     }
     assert shop.alerts(canonicals=[shop.catalog.canonicals["platano"]]) == []
@@ -118,6 +119,7 @@ def test_a_drop_to_the_lowest_price_with_the_end_of_its_offer(shop: Shop) -> Non
         "drop": {"previous_price": "1.40", "changed_on": "2026-11-13"},
         "lowest_since": "2026-10-10",
         "offer_ends_on": "2026-11-19",
+        "after_offer": None,
         "upcoming": None,
     }
 
@@ -164,3 +166,44 @@ def test_an_announced_offer_is_told_before_it_starts(shop: Shop) -> None:
         "ends_on": "2026-11-22",
         "requires_loyalty": False,
     }
+
+
+def _ended(shop: Shop, product: dict, cases: int, rose: int) -> None:
+    """Earlier offers of the product's chain, already compared."""
+    shop.session.execute(
+        text(
+            "insert into offer_end_forecast (chain_product_id, zone_id, ends_on, made_on, price, "
+            "checked_on, later_price, outcome) select :id, :zone, date '2026-11-01' - n, "
+            "date '2026-10-31' - n, 1.00, '2026-11-02', case when n <= :rose then 1.20 else 1.00 "
+            "end, case when n <= :rose then 'rose' else 'same' end from generate_series(1, :n) n"
+        ),
+        {"id": product["id"], "zone": product["zone_id"], "n": cases, "rose": rose},
+    )
+
+
+def test_the_end_of_an_offer_is_told_with_what_followed_the_earlier_ones(shop: Shop) -> None:
+    product = shop.products[0]
+    shop.set(product, "1.00")
+    shop.offer(product, "2026-11-10", "2026-11-18", "1.00", applied=True)
+    canonical = shop.catalog.canonicals["platano"]
+    assert shop.alerts(canonicals=[canonical]) == []
+
+    _ended(shop, product, cases=60, rose=48)
+
+    (alert,) = shop.alerts(canonicals=[canonical])
+    assert (alert["kind"], alert["product_id"]) == ("ending", product["id"])
+    assert shop.signal(product)["after_offer"] == {
+        "cases": 60,
+        "rose": 48,
+        "average_change": 16,
+        "campaigns": 1,
+    }
+
+
+@pytest.mark.parametrize(("cases", "rose"), [(49, 49), (60, 30)])
+def test_few_cases_or_few_rises_say_nothing(shop: Shop, cases: int, rose: int) -> None:
+    product = shop.products[0]
+    shop.offer(product, "2026-11-10", "2026-11-18", "1.00", applied=True)
+    _ended(shop, product, cases=cases, rose=rose)
+    signal = shop.signal(product)
+    assert (signal["offer_ends_on"], signal["after_offer"]) == ("2026-11-17", None)

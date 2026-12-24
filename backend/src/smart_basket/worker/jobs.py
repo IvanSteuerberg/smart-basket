@@ -20,6 +20,7 @@ from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
+from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
 from smart_basket.ingestion.__main__ import ADAPTERS
 from smart_basket.ingestion.store import (
     IngestSummary,
@@ -240,6 +241,7 @@ def daily_pipeline() -> None:
     except Exception:
         log.exception("catalog views refresh failed; other jobs keep running")
     refresh_flyers()
+    forecast_offer_ends()
     watch_prices()
     refresh_bi()
     copy_photos()
@@ -378,6 +380,16 @@ def refresh_catalog_views() -> None:
         log.info("refresh_catalog_views: %s", facets.message())
     except Exception:
         log.exception("refresh_catalog_views: characteristic values failed")
+
+
+def forecast_offer_ends() -> None:
+    """Compare the offers that are over with their price now and write today's down (0039)."""
+    try:
+        with session_scope() as session:
+            summary = refresh_offer_ends(session, datetime.now(ZoneInfo("Europe/Madrid")).date())
+        log.info("forecast_offer_ends: %s", summary.message())
+    except Exception:
+        log.exception("forecast_offer_ends failed; other jobs keep running")
 
 
 def watch_prices() -> None:

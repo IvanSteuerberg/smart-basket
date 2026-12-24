@@ -3,6 +3,7 @@
 ## 2026-12-24
 
 * **Create** [0038 Price alerts told only from recorded prices and announced offers](/decisions/0038-price-alerts-from-recorded-prices.md) (`draft`), with FR-43 and FR-44: alerts on the home, notes on the product page and the saving of waiting in the plan, built and in the app.
+* **Create** [0039 «Buy now» from the published end of an offer](/decisions/0039-buy-now-from-published-offer-ends.md) (`draft`), with FR-45: measured, in the app, and with 1,473 forecasts published before their offers end.
 * **Update** the daily cycle: a kept flyer decision follows the merge of its canonical and is taken again when the canonical was deleted (two Carrefour flyers were lost on 2026-12-24 for nine such offers); a crawl refused in every request is recorded as `failed`, keeps the last prices and is not repeated until the next day (El Corte Inglés, 2026-12-11 and 2026-12-24).
 * **Update** [Course evaluation](/requirements/course-evaluation.md): the video lasts 20 to 40 minutes (author, 2026-12-23).
 

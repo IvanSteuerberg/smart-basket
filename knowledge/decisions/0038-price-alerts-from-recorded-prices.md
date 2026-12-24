@@ -33,5 +33,5 @@ The author asked for alerts and prediction (2026-12-23), and approved on 2026-12
 
 # Revisit when
 
-* The prediction is built: it needs its own decision, with its error measured on days held out and compared with «the price does not change».
+* The «compra ya» of [0039](/decisions/0039-buy-now-from-published-offer-ends.md) is scored: it is the only thing the app says of a price that has not been announced.
 * The app has accounts: the usual products could then be told by e-mail or notification.

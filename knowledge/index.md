@@ -70,6 +70,7 @@ Engineering knowledge for Smart Basket, structured as an [Open Knowledge Format]
 * [0036 Disjoint article types plus characteristics instead of the fine leaf tree](/decisions/0036-disjoint-article-types-and-characteristics.md) - Señal de Tiempo 12: Section → Family → mutually exclusive article type, every other axis a characteristic, one query for text and navigation; each family consolidated reversibly by a reviewed table «old leaf → type + implied values» (migration 0032) that never overwrites stated values; the sibling-leaf links of 0030 are retired; built on the clone `smart_basket_i24dev` and moved to the app's database on 2026-12-23.
 * [0037 Small photo copies served by the app and catalog answers kept in memory](/decisions/0037-small-photo-copies-and-catalog-caches.md) - 320 px copies of the product photos made in the background and never waited for, caches in the server and in the page, and the web loaded in parts.
 * [0038 Price alerts told only from recorded prices and announced offers](/decisions/0038-price-alerts-from-recorded-prices.md) - drops of what the shopper usually buys, lowest recorded prices and the saving of waiting for an announced offer; nothing predicted, and what the shopper buys stays in the browser.
+* [0039 «Buy now» from the published end of an offer](/decisions/0039-buy-now-from-published-offer-ends.md) - what prices did after earlier offers of the same chain, stored before the fact, scored after it and shown with its cases; no «wait» is predicted.
 
 ## Evaluation
 

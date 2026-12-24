@@ -8,6 +8,8 @@ import {
   type ProductDetail,
 } from "../api";
 import {
+  afterOfferText,
+  buyNowText,
   dropPercent,
   formatDay,
   formatEuro,
@@ -39,21 +41,25 @@ export interface ProductPageProps {
 /** What the recorded prices say of the product: only facts, and nothing when there are none. */
 export function PriceNotes({
   price,
+  chain,
   signal,
   today,
 }: {
   price: string | number;
+  chain: string;
   signal: PriceSignal;
   today?: Date;
 }) {
   const { drop, upcoming } = signal;
   const percent = drop && dropPercent(drop.previous_price, price);
+  const buyNow = buyNowText(signal, today);
+  const ends = offerEndText(signal.offer_ends_on, today);
   const notes = [
     drop &&
       percent !== null &&
       `Ha bajado un ${percent} %: costaba ${formatEuro(drop.previous_price)} antes del ${formatDay(drop.changed_on)}`,
     lowestText(signal.lowest_since),
-    offerEndText(signal.offer_ends_on, today),
+    buyNow ?? ends,
     upcoming && `${upcomingText(upcoming)}: ${formatEuro(upcoming.price)}`,
   ].filter((note): note is string => typeof note === "string");
   if (notes.length === 0) return null;
@@ -65,6 +71,11 @@ export function PriceNotes({
       {notes.map((note) => (
         <li key={note}>{note}</li>
       ))}
+      {signal.after_offer && ends !== null && (
+        <li className="text-[0.8125rem] font-normal">
+          {afterOfferText(signal.after_offer, chain)}
+        </li>
+      )}
     </ul>
   );
 }
@@ -156,7 +167,11 @@ export function ProductPage({
             </p>
 
             {product.price_signal && (
-              <PriceNotes price={product.price} signal={product.price_signal} />
+              <PriceNotes
+                price={product.price}
+                chain={product.chain}
+                signal={product.price_signal}
+              />
             )}
 
             <div className="mt-5 grid gap-2">

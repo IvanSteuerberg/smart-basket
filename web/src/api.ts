@@ -154,6 +154,16 @@ export interface UpcomingOffer {
   requires_loyalty: boolean;
 }
 
+/** What the prices of the chain did when earlier offers were over (FR-45). */
+export interface OfferEnds {
+  cases: number;
+  rose: number;
+  /** Mean change of all the cases, in whole per cent. */
+  average_change: number;
+  /** Big campaigns measured, whose prices move together. */
+  campaigns: number;
+}
+
 /** What the recorded prices say of a product (FR-43); null where nothing can be said. */
 export interface PriceSignal {
   drop: { previous_price: Decimal; changed_on: string } | null;
@@ -161,11 +171,13 @@ export interface PriceSignal {
   lowest_since: string | null;
   /** Last day of the offer, only when the chain publishes it. */
   offer_ends_on: string | null;
+  /** Only with enough offers of the chain seen to end. */
+  after_offer?: OfferEnds | null;
   upcoming: UpcomingOffer | null;
 }
 
 export interface PriceAlert {
-  kind: "drop" | "upcoming";
+  kind: "drop" | "upcoming" | "ending";
   product_id: number;
   canonical_id: number | null;
   name: string;

@@ -50,7 +50,7 @@ def _expected_card_count() -> int:
 
 
 def test_dashboards_are_well_formed():
-    assert [len(dash["cards"]) for dash in bi.DASHBOARDS] == [9, 5]
+    assert [len(dash["cards"]) for dash in bi.DASHBOARDS] == [10, 5]
 
     titles = [dash["title"] for dash in bi.DASHBOARDS]
     assert len(titles) == len(set(titles))
@@ -90,7 +90,7 @@ def test_dry_run_payload_is_json_serializable():
 def test_main_dry_run_prints_valid_json(capsys):
     assert bi.main(["--dry-run"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert [len(dash["cards"]) for dash in payload["dashboards"]] == [9, 5]
+    assert [len(dash["cards"]) for dash in payload["dashboards"]] == [10, 5]
 
     assert agent.main(["--dry-run"]) == 0
     agent_payload = json.loads(capsys.readouterr().out)

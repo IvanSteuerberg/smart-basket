@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { getPriceAlerts, type PriceAlert } from "../api";
-import { dropPercent, formatEuro, lowestText, offerEndText, upcomingText } from "../format";
+import {
+  buyNowText,
+  dropPercent,
+  formatEuro,
+  lowestText,
+  offerEndText,
+  upcomingText,
+} from "../format";
 import { productHash } from "../router";
 import type { AlertSubjects } from "../usual";
 import { ProductImage } from "./ProductImage";
@@ -55,7 +62,9 @@ export function AlertList({ alerts, today }: { alerts: PriceAlert[]; today?: Dat
   const shown = alerts.slice(0, MAX_SHOWN);
   const title = shown.some((alert) => alert.kind === "drop")
     ? "Ha bajado lo que sueles comprar"
-    : "Va a bajar lo que sueles comprar";
+    : shown.some((alert) => alert.kind === "upcoming")
+      ? "Va a bajar lo que sueles comprar"
+      : "Se acaba la oferta de lo que sueles comprar";
   return (
     <section
       className="border-t border-[var(--border-subtle)] py-8"
@@ -86,7 +95,9 @@ function AlertCard({ alert, today }: { alert: PriceAlert; today?: Date }) {
   const before = coming ? alert.price : (drop?.previous_price ?? null);
   const note = coming
     ? upcomingText(coming)
-    : (offerEndText(alert.signal.offer_ends_on, today) ?? lowestText(alert.signal.lowest_since));
+    : (buyNowText(alert.signal, today) ??
+      offerEndText(alert.signal.offer_ends_on, today) ??
+      lowestText(alert.signal.lowest_since));
   const percent = before === null ? null : dropPercent(before, now);
   return (
     <a

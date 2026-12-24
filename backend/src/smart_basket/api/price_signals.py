@@ -2,7 +2,8 @@
 
 Everything here was observed: a price is compared only with prices this system read itself, never
 with the «before» a chain prints, and a date is shown only when the chain publishes it. A stretch
-of the history in which the package had another size is left out.
+of the history in which the package had another size is left out. The only thing said of the future
+is what happened when earlier offers of the same chain were over (FR-45), with its cases.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.zones import _CHAIN_ZONE
+from smart_basket.forecast.offer_ends import ChainRecord, chain_records
 
 #: A drop is news for this long.
 DROP_DAYS = 14
@@ -34,7 +36,7 @@ FRESH_DAYS = 10
 _SIGNALS_SQL = (
     _CHAIN_ZONE
     + """
-select cp.id, pc.price, pc.price_per_unit,
+select cp.id, cp.chain_id, pc.price, pc.price_per_unit,
        (pc.valid_from at time zone 'Europe/Madrid')::date as changed_on,
        h.previous, h.lowest, h.highest,
        (least(h.since, pc.valid_from) at time zone 'Europe/Madrid')::date as since,
@@ -89,6 +91,19 @@ class UpcomingOffer(BaseModel):
     requires_loyalty: bool
 
 
+class OfferEnds(BaseModel):
+    """What the prices of this chain did when their offers were over (decision 0039)."""
+
+    #: Offers compared, the ones still on sale afterwards.
+    cases: int
+    #: The ones that went up 5 % or more.
+    rose: int
+    #: Mean change of all the cases, in whole per cent.
+    average_change: int
+    #: Big campaigns among them, whose prices move together.
+    campaigns: int
+
+
 class PriceSignal(BaseModel):
     """Null parts are things that cannot be said of this product."""
 
@@ -98,6 +113,8 @@ class PriceSignal(BaseModel):
     lowest_since: date | None = None
     #: Last day of the offer the price includes, when the chain publishes it.
     offer_ends_on: date | None = None
+    #: With a last day only, and when enough offers of the chain have been seen to end.
+    after_offer: OfferEnds | None = None
     #: A cheaper price the chain has announced and that has not started.
     upcoming: UpcomingOffer | None = None
 
@@ -125,7 +142,7 @@ class Reading:
         return self.unit_price * self.coming / self.price
 
 
-def _reading(row: Any, today: date) -> Reading:
+def _reading(row: Any, today: date, record: ChainRecord | None) -> Reading:
     price: Decimal = row["price"]
     previous: Decimal | None = row["previous"]
     dropped = (
@@ -156,6 +173,16 @@ def _reading(row: Any, today: date) -> Reading:
             ),
             lowest_since=row["since"] if lowest else None,
             offer_ends_on=row["last_day"],
+            after_offer=(
+                OfferEnds(
+                    cases=record.cases,
+                    rose=record.rose,
+                    average_change=round(record.average_change * 100),
+                    campaigns=record.campaigns,
+                )
+                if record is not None and row["last_day"] is not None
+                else None
+            ),
             upcoming=(
                 UpcomingOffer(
                     price=f"{coming:.2f}",
@@ -174,13 +201,20 @@ def read_signals(session: Session, product_ids: Collection[int], today: date) ->
     """What can be said today of each product on sale among `product_ids`."""
     if not product_ids:
         return {}
-    rows = session.execute(
-        text(_SIGNALS_SQL),
-        {
-            "ids": sorted(set(product_ids)),
-            "today": today,
-            "horizon": today + timedelta(days=UPCOMING_DAYS),
-            "fresh": FRESH_DAYS,
-        },
-    ).mappings()
-    return {row["id"]: _reading(row, today) for row in rows}
+    rows = (
+        session.execute(
+            text(_SIGNALS_SQL),
+            {
+                "ids": sorted(set(product_ids)),
+                "today": today,
+                "horizon": today + timedelta(days=UPCOMING_DAYS),
+                "fresh": FRESH_DAYS,
+            },
+        )
+        .mappings()
+        .all()
+    )
+    records = (
+        chain_records(session, today) if any(row["last_day"] is not None for row in rows) else {}
+    )
+    return {row["id"]: _reading(row, today, records.get(row["chain_id"])) for row in rows}

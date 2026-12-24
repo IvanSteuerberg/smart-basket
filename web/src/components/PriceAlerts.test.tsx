@@ -79,17 +79,50 @@ describe("AlertList", () => {
   });
 });
 
+describe("the end of an offer", () => {
+  const after = { cases: 597, rose: 541, average_change: 24, campaigns: 1 };
+  const soon = { ...NOTHING, offer_ends_on: "2026-12-29", after_offer: after };
+
+  it("says to buy now, with the cases behind it", () => {
+    const shown = text(<PriceNotes chain="Gadis" price="1" signal={soon} today={TODAY} />);
+    expect(shown).toContain("Compra ya: la oferta acaba el 29 de diciembre");
+    expect(shown).toContain(
+      "Al acabar otras ofertas de Gadis, el 91 % de los productos subió un 5 % o más (541 de los 597 que seguían a la venta). Medido en una sola campaña.",
+    );
+    const card = { ...DROP, kind: "ending" as const, chain: "Gadis", signal: soon };
+    const list = text(<AlertList alerts={[card]} today={TODAY} />);
+    expect(list).toContain("Se acaba la oferta de lo que sueles comprar");
+    expect(list).toContain("Gadis · Compra ya: la oferta acaba el 29 de diciembre");
+  });
+
+  it("does not hurry anybody without cases, nor weeks ahead", () => {
+    const unknown = { ...soon, after_offer: null };
+    const far = { ...soon, offer_ends_on: "2027-01-06" };
+    for (const signal of [unknown, far]) {
+      const shown = text(<PriceNotes chain="Gadis" price="1" signal={signal} today={TODAY} />);
+      expect(shown).not.toContain("Compra ya");
+      expect(shown).toContain("Oferta hasta el");
+    }
+  });
+});
+
 describe("PriceNotes", () => {
   it("says only what is known", () => {
-    expect(renderToStaticMarkup(<PriceNotes price="1.00" signal={NOTHING} />)).toBe("");
-    const shown = text(<PriceNotes price="5.99" signal={DROP.signal} today={TODAY} />);
+    expect(renderToStaticMarkup(<PriceNotes chain="Gadis" price="1.00" signal={NOTHING} />)).toBe(
+      "",
+    );
+    const shown = text(
+      <PriceNotes chain="Gadis" price="5.99" signal={DROP.signal} today={TODAY} />,
+    );
     expect(shown).toContain("Ha bajado un 29 %: costaba 8,49 € antes del 23 de diciembre");
     expect(shown).toContain("Su precio más bajo desde el 20 de noviembre");
   });
 
   it("drops the end of an offer that is over", () => {
     const signal = { ...NOTHING, offer_ends_on: "2026-12-23" };
-    expect(renderToStaticMarkup(<PriceNotes price="1" signal={signal} today={TODAY} />)).toBe("");
+    expect(
+      renderToStaticMarkup(<PriceNotes chain="Gadis" price="1" signal={signal} today={TODAY} />),
+    ).toBe("");
   });
 });
 
