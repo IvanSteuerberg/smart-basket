@@ -54,10 +54,15 @@ def test_the_job_fetches_and_imports_the_stores(monkeypatch):
     monkeypatch.setattr(
         jobs.stores, "log_store_summary", lambda value: calls.append(("log", value))
     )
+    monkeypatch.setattr(jobs.stores, "fill_municipalities", lambda client: 1)
+    directory = SimpleNamespace(message=lambda: "directory read")
+    monkeypatch.setattr(
+        jobs, "run_directory_sync", lambda settings, client: calls.append("directory") or directory
+    )
 
     jobs.import_stores()
 
-    assert calls == [("client", "https://overpass.test/api"), ("log", summary)]
+    assert calls == [("client", "https://overpass.test/api"), ("log", summary), "directory"]
 
 
 def test_a_failing_import_is_logged_and_swallowed(monkeypatch, caplog):
