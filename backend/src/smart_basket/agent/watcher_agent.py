@@ -20,6 +20,7 @@ executors and the sweep orchestration live elsewhere.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, Decimal
@@ -536,7 +537,8 @@ def _lacks_backing(observation: WatcherObservation) -> bool:
 
     An observation without the `backing` key (the frozen iteration-19 scenarios) predates the
     rule and keeps its old behaviour. A missing or empty list fails closed: no evidence, no
-    market event.
+    market event. A flyer is evidence of a jump only when its text says the new price or a
+    discount: one that says «confirmada por la cadena» proves nothing, and the text is untrusted.
     """
     if observation.kind not in {
         WatcherObservationKind.PRICE_SPIKE,
@@ -545,7 +547,22 @@ def _lacks_backing(observation: WatcherObservation) -> bool:
         return False
     if "backing" not in observation.details:
         return False
-    return not observation.details["backing"]
+    found = set(observation.details["backing"] or ())
+    if "flyer" in found and not _flyer_states_a_price(observation):
+        found.discard("flyer")
+    return not found
+
+
+def _flyer_states_a_price(observation: WatcherObservation) -> bool:
+    """Whether the flyer text gives the observed price or a percentage."""
+    said = str(observation.details.get("flyer_evidence") or "")
+    if re.search(r"\d\s*%", said):
+        return True
+    observed = observation.observed_value
+    figures = re.findall(r"\d+[.,]\d{1,2}(?!\d)", said)
+    return observed is not None and any(
+        Decimal(figure.replace(",", ".")) == Decimal(str(observed)) for figure in figures
+    )
 
 
 def _impossible_promotion(observation: WatcherObservation) -> bool:

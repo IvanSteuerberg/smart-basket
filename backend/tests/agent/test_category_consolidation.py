@@ -550,9 +550,10 @@ def test_the_rows_of_a_mixed_canonical_bring_their_own_values(db: World) -> None
 def test_a_consolidated_line_keeps_the_canonicals_its_leaf_held() -> None:
     # «Queso azul» has no value yet: the line takes what the leaf held, never the whole type.
     blue = CategoryInfo(9, None, "Queso azul", None, None, False, translated=True, members={1})
-    held = {"canonical_id": 1, "canonical_facets": {}}
-    other = {"canonical_id": 2, "canonical_facets": {"variedad": ["gouda"]}}
-    assert [_meant(row, blue) for row in (held, other)] == [True, False]
+    held = {"canonical_id": 1, "name": "Roquefort", "canonical_facets": {}}
+    other = {"canonical_id": 2, "name": "Gouda", "canonical_facets": {"variedad": ["gouda"]}}
+    named = {"canonical_id": 4, "name": "Queso azul danés", "canonical_facets": {}}
+    assert [_meant(row, blue) for row in (held, other, named)] == [True, False, True]
     sliced = CategoryInfo(
         9,
         None,
@@ -564,7 +565,11 @@ def test_a_consolidated_line_keeps_the_canonicals_its_leaf_held() -> None:
         implied=(("presentacion", "lonchas"),),
         members=frozenset({1}),
     )
-    gouda_sliced = {"canonical_id": 3, "canonical_facets": {"presentacion": ["lonchas"]}}
+    gouda_sliced = {
+        "canonical_id": 3,
+        "name": "Gouda",
+        "canonical_facets": {"presentacion": ["lonchas"]},
+    }
     assert [_meant(row, sliced) for row in (held, other, gouda_sliced)] == [True, False, True]
 
 

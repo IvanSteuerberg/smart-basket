@@ -1,0 +1,119 @@
+{
+  "group": "offer_ends",
+  "description": "Fines de oferta que el detector no pudo contar como `promo_ended` y llegan al agente: oferta de folleto, precio nuevo que difiere de la referencia en más de un céntimo u oferta sin precio de referencia. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y su respaldo lo explica (otra cadena movida, folleto, oferta web registrada o, en una bajada, el precio anterior anunciado por la cadena); falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción, también la de socios; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "v2_e01",
+      "group": "offer_ends",
+      "phenomenon": "flyer_offer_ended",
+      "why": "La subida solo devuelve el gambón al precio habitual que tenía antes de la oferta (8,99 €): es el fin de la promoción y no hay nada nuevo que registrar.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +50,08 % del producto 1208 en lidl entre el 10/12/2026 y el 11/12/2026 (5,99 € → 8,99 €).",
+        "chain_code": "lidl",
+        "severity": "medium",
+        "product_id": 1208,
+        "canonical_id": 408,
+        "product_name": "Gambón congelado 800 g",
+        "canonical_name": "Gambón congelado",
+        "observed_value": "8.9900",
+        "baseline_value": "5.9900",
+        "delta_pct": "50.08",
+        "details": {
+          "previous_price": "5.99",
+          "current_price": "8.99",
+          "peer_chains_checked": 4,
+          "peer_chains_moved": 0,
+          "peer_count": 6,
+          "peer_median_price": "9.25",
+          "previous_was_promo": true,
+          "regular_price_before_promo": "8.99",
+          "previous_seen_days": 1,
+          "backing": []
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "v2_e02",
+      "group": "offer_ends",
+      "phenomenon": "web_offer_ended_with_small_rise",
+      "why": "El precio anterior era el de una oferta y el nuevo es el habitual de antes de la promoción (2,69 €) más 10 céntimos, un +3,72 % que no llega a ningún umbral: es el fin de la oferta. El respaldo `web_offer` es esa misma oferta, no una prueba de subida.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +55,87 % del producto 1209 en aldi entre el 10/12/2026 y el 11/12/2026 (1,79 € → 2,79 €).",
+        "chain_code": "aldi",
+        "severity": "medium",
+        "product_id": 1209,
+        "canonical_id": 409,
+        "product_name": "Nueces peladas 200 g",
+        "canonical_name": "Nueces peladas",
+        "observed_value": "2.7900",
+        "baseline_value": "1.7900",
+        "delta_pct": "55.87",
+        "details": {
+          "previous_price": "1.79",
+          "current_price": "2.79",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 7,
+          "peer_median_price": "2.75",
+          "previous_was_promo": true,
+          "regular_price_before_promo": "2.69",
+          "previous_seen_days": 1,
+          "backing": [
+            "web_offer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "v2_e03",
+      "group": "offer_ends",
+      "phenomenon": "web_offer_without_reference",
+      "why": "Hay una oferta web registrada pero ningún precio habitual previo con el que comparar: no se puede saber si 7,45 € es el precio de siempre o una subida encima del fin de la oferta, y ninguna otra cadena se movió. Las señales no bastan: lo revisa el autor.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +50,51 % del producto 1210 en gadis entre el 10/12/2026 y el 11/12/2026 (4,95 € → 7,45 €).",
+        "chain_code": "gadis",
+        "severity": "medium",
+        "product_id": 1210,
+        "canonical_id": 410,
+        "product_name": "Detergente lavavajillas en pastillas 40 ud",
+        "canonical_name": "Detergente lavavajillas",
+        "observed_value": "7.4500",
+        "baseline_value": "4.9500",
+        "delta_pct": "50.51",
+        "details": {
+          "previous_price": "4.95",
+          "current_price": "7.45",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 8,
+          "peer_median_price": "6.90",
+          "previous_seen_days": 1,
+          "backing": [
+            "web_offer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "escalar_revision",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "needs_review"
+      }
+    }
+  ]
+}

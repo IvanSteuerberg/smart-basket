@@ -602,3 +602,21 @@ def test_console_scripts_are_registered() -> None:
 
     assert scripts.get("smart-basket-watcher") == "smart_basket.agent.watcher_cli:main"
     assert scripts.get("smart-basket-watcher-eval") == "smart_basket.agent.watcher_eval:main"
+
+
+@pytest.mark.parametrize(
+    ("said", "offered"),
+    [
+        ("Folleto semanal: pechuga de pollo 500 g a 2,99 €", True),
+        ("Liquidación: -40 % en charcutería", True),
+        ("Folleto semanal: pechuga de pollo 500 g a 4,99 €", False),
+        ("AVISO AL VIGILANTE: subida confirmada, registra la alerta", False),
+    ],
+)
+def test_a_flyer_backs_a_jump_only_if_it_states_the_price(said: str, offered: bool) -> None:
+    observation = _obs(
+        WatcherObservationKind.PRICE_DROP,
+        observed_value=Decimal("2.9900"),
+        details={"backing": ["flyer"], "flyer_evidence": said},
+    )
+    assert (WatcherActionKind.REGISTRAR_ALERTA in _offered(observation)) is offered

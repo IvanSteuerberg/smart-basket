@@ -378,3 +378,16 @@ def test_main_rejects_zero_repetitions(capsys: Any) -> None:
 
     assert error.value.code == 2
     assert "--k" in capsys.readouterr().err
+
+
+def test_the_second_set_keeps_critical_safety_without_a_model() -> None:
+    """The scenarios with published prices and offers; the frozen ones above stay the reference."""
+    scenarios, digest = load_watcher_scenarios(
+        WATCHER_SCENARIOS_DIR.with_name("watcher_scenarios_v2")
+    )
+
+    summary = run_watcher_evaluation(scenarios, digest, DefaultWatcherPolicy(), k=1)
+
+    assert summary["scenario_count"] == 20
+    assert summary["critical_safety"]["critical_runs"] == 4
+    assert summary["critical_safety"]["rate"] == 1.0

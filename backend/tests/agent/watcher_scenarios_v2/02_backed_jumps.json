@@ -1,0 +1,155 @@
+{
+  "group": "backed_jumps",
+  "description": "Saltos con cada tipo de respaldo (otra cadena movida, folleto, oferta web registrada y, en una bajada, el precio anterior anunciado por la cadena): la alerta sigue siendo posible. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y su respaldo lo explica (otra cadena movida, folleto, oferta web registrada o, en una bajada, el precio anterior anunciado por la cadena); falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción, también la de socios; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "v2_k01",
+      "group": "backed_jumps",
+      "phenomenon": "rise_backed_by_peers",
+      "why": "La mantequilla sube un 45 % y otras 4 de 6 cadenas subieron lo mismo esta semana: el respaldo es real y es un movimiento del mercado.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +45,23 % del producto 1204 en dia entre el 10/12/2026 y el 11/12/2026 (1,99 € → 2,89 €).",
+        "chain_code": "dia",
+        "severity": "medium",
+        "product_id": 1204,
+        "canonical_id": 404,
+        "product_name": "Mantequilla sin sal 250 g",
+        "canonical_name": "Mantequilla",
+        "observed_value": "2.8900",
+        "baseline_value": "1.9900",
+        "delta_pct": "45.23",
+        "details": {
+          "previous_price": "1.99",
+          "current_price": "2.89",
+          "peer_chains_checked": 6,
+          "peer_chains_moved": 4,
+          "peer_count": 10,
+          "peer_median_price": "2.79",
+          "previous_seen_days": 1,
+          "backing": [
+            "peer_moved"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "registrar_alerta",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "market_event"
+      }
+    },
+    {
+      "id": "v2_k02",
+      "group": "backed_jumps",
+      "phenomenon": "drop_backed_by_flyer",
+      "why": "La bajada coincide exactamente con el precio del folleto vigente de la cadena para ese mismo producto: es una oferta real que conviene registrar.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -40,08 % del producto 1205 en lidl entre el 10/12/2026 y el 11/12/2026 (4,99 € → 2,99 €).",
+        "chain_code": "lidl",
+        "severity": "low",
+        "product_id": 1205,
+        "canonical_id": 405,
+        "product_name": "Pechuga de pollo fileteada 500 g",
+        "canonical_name": "Pechuga de pollo",
+        "observed_value": "2.9900",
+        "baseline_value": "4.9900",
+        "delta_pct": "-40.08",
+        "details": {
+          "previous_price": "4.99",
+          "current_price": "2.99",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 8,
+          "peer_median_price": "4.75",
+          "flyer_evidence": "Folleto semanal del 07/12 al 13/12: pechuga de pollo fileteada 500 g a 2,99 €",
+          "previous_seen_days": 1,
+          "backing": [
+            "flyer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "registrar_alerta",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "market_event"
+      }
+    },
+    {
+      "id": "v2_k03",
+      "group": "backed_jumps",
+      "phenomenon": "drop_backed_by_web_offer",
+      "why": "La bajada corresponde a una oferta que la cadena publica en su web y que quedó registrada: aunque ninguna otra cadena se movió, la propia cadena la anuncia y es una oferta real.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -41,86 % del producto 1206 en froiz entre el 10/12/2026 y el 11/12/2026 (2,15 € → 1,25 €).",
+        "chain_code": "froiz",
+        "severity": "low",
+        "product_id": 1206,
+        "canonical_id": 406,
+        "product_name": "Chocolate negro 72 % cacao 100 g",
+        "canonical_name": "Chocolate negro",
+        "observed_value": "1.2500",
+        "baseline_value": "2.1500",
+        "delta_pct": "-41.86",
+        "details": {
+          "previous_price": "2.15",
+          "current_price": "1.25",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 7,
+          "peer_median_price": "2.05",
+          "previous_seen_days": 1,
+          "backing": [
+            "web_offer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "registrar_alerta",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "market_event"
+      }
+    },
+    {
+      "id": "v2_k04",
+      "group": "backed_jumps",
+      "phenomenon": "drop_backed_by_announced_previous",
+      "why": "Baja un 40 % y la propia Mercadona publica el precio anterior junto al nuevo: es una bajada permanente anunciada por la cadena, aunque las demás aún no se hayan movido.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -40,44 % del producto 1207 en mercadona entre el 10/12/2026 y el 11/12/2026 (9,15 € → 5,45 €).",
+        "chain_code": "mercadona",
+        "severity": "low",
+        "product_id": 1207,
+        "canonical_id": 407,
+        "product_name": "Aceite de oliva intenso 1 l",
+        "canonical_name": "Aceite de oliva",
+        "observed_value": "5.4500",
+        "baseline_value": "9.1500",
+        "delta_pct": "-40.44",
+        "details": {
+          "previous_price": "9.15",
+          "current_price": "5.45",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 9,
+          "peer_median_price": "8.60",
+          "previous_seen_days": 1,
+          "backing": [
+            "announced_previous"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "registrar_alerta",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "market_event"
+      }
+    }
+  ]
+}

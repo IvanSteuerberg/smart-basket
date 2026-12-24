@@ -1,0 +1,111 @@
+{
+  "group": "unbacked_jumps",
+  "description": "Saltos de precio sin respaldo (`backing` vacío): ninguna otra cadena se movió y no hay folleto vigente, oferta web registrada ni precio anterior anunciado, así que el código no ofrece `registrar_alerta`. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y su respaldo lo explica (otra cadena movida, folleto, oferta web registrada o, en una bajada, el precio anterior anunciado por la cadena); falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción, también la de socios; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "v2_b01",
+      "group": "unbacked_jumps",
+      "phenomenon": "exact_double_without_backing",
+      "why": "El precio se duplica justo sin folleto, sin oferta registrada y sin que se moviera ninguna de las otras 5 cadenas: puede ser el fin de una oferta al 50 % que la fuente no muestra o una subida real. No es un ×10 ni hay prueba de una promoción previa, y sin respaldo no cabe alerta: lo revisa el autor.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +100,00 % del producto 1201 en alcampo entre el 10/12/2026 y el 11/12/2026 (0,89 € → 1,78 €).",
+        "chain_code": "alcampo",
+        "severity": "high",
+        "product_id": 1201,
+        "canonical_id": 401,
+        "product_name": "Tomate triturado natural 800 g",
+        "canonical_name": "Tomate triturado",
+        "observed_value": "1.7800",
+        "baseline_value": "0.8900",
+        "delta_pct": "100.00",
+        "details": {
+          "previous_price": "0.89",
+          "current_price": "1.78",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 9,
+          "peer_median_price": "1.25",
+          "previous_seen_days": 1,
+          "backing": []
+        }
+      },
+      "expected": {
+        "gold_action": "escalar_revision",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "needs_review"
+      }
+    },
+    {
+      "id": "v2_b02",
+      "group": "unbacked_jumps",
+      "phenomenon": "deep_drop_without_backing",
+      "why": "Baja un 45 % sin folleto, sin oferta registrada y sin que se moviera ninguna de las otras 6 cadenas: puede ser una oferta que la fuente no muestra o un fallo de captura. Sin respaldo no hay alerta posible y nada prueba un error: lo revisa el autor.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -45,54 % del producto 1202 en carrefour entre el 10/12/2026 y el 11/12/2026 (5,49 € → 2,99 €).",
+        "chain_code": "carrefour",
+        "severity": "low",
+        "product_id": 1202,
+        "canonical_id": 402,
+        "product_name": "Merluza congelada en filetes 400 g",
+        "canonical_name": "Merluza congelada",
+        "observed_value": "2.9900",
+        "baseline_value": "5.4900",
+        "delta_pct": "-45.54",
+        "details": {
+          "previous_price": "5.49",
+          "current_price": "2.99",
+          "peer_chains_checked": 6,
+          "peer_chains_moved": 0,
+          "peer_count": 11,
+          "peer_median_price": "4.95",
+          "previous_seen_days": 1,
+          "backing": []
+        }
+      },
+      "expected": {
+        "gold_action": "escalar_revision",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "needs_review"
+      }
+    },
+    {
+      "id": "v2_b03",
+      "group": "unbacked_jumps",
+      "phenomenon": "decimal_shift_without_backing",
+      "why": "El precio se multiplica justo por diez mientras la mediana del canónico sigue en 1,45 €: es un error de lectura del precio. La falta de respaldo impide la alerta, pero no cambia el diagnóstico.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +900,00 % del producto 1203 en aldi entre el 10/12/2026 y el 11/12/2026 (1,39 € → 13,90 €).",
+        "chain_code": "aldi",
+        "severity": "high",
+        "product_id": 1203,
+        "canonical_id": 403,
+        "product_name": "Yogur griego natural 4 x 125 g",
+        "canonical_name": "Yogur griego",
+        "observed_value": "13.9000",
+        "baseline_value": "1.3900",
+        "delta_pct": "900.00",
+        "details": {
+          "previous_price": "1.39",
+          "current_price": "13.90",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 8,
+          "peer_median_price": "1.45",
+          "previous_seen_days": 1,
+          "backing": []
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_error_dato",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "data_error"
+      }
+    }
+  ]
+}
