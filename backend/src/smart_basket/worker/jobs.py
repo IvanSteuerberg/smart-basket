@@ -63,8 +63,9 @@ def _refused(summary: IngestSummary) -> bool:
 def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | None:
     """One chain's catalog for one zone: whether it was read, at least in part, or None when
     the site refused it."""
-    adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
+    adapter = None
     try:
+        adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
         summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
         log_ingest_summary(summary)
         if _refused(summary):
@@ -79,7 +80,12 @@ def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | 
         )
         return False
     finally:
-        adapter.close()
+        if adapter is not None:
+            try:
+                adapter.close()
+            except Exception:
+                # What was read is already stored.
+                log.exception("closing chain %s failed; other chains keep running", chain_code)
 
 
 def ingest_catalogs() -> None:
