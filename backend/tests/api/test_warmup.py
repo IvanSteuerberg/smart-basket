@@ -8,6 +8,7 @@ import threading
 
 import pytest
 
+from smart_basket.api import warmup
 from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.warmup import (
     BUSY_REFRESH_SECONDS,
@@ -17,7 +18,7 @@ from smart_basket.api.warmup import (
     refresh_catalog,
     warm_catalog,
 )
-from smart_basket.navigation.freshness import watch
+from smart_basket.navigation.freshness import refresh_now, watch
 from smart_basket.navigation.service import KeyedCache
 from tests.api.conftest import forget_category_caches
 from tests.api.test_catalog_filters import seed_filter_catalog
@@ -132,3 +133,57 @@ def test_the_same_catalog_keeps_the_answers_of_the_last_run(client, watched):
     generation = watch.generation
     refresh_catalog(client.app, unchanged=True)
     assert watch.generation == generation
+
+
+class _Looks:
+    """Stands in for the stop event of the watcher: it stops after some looks at the catalog."""
+
+    def __init__(self, looks: int) -> None:
+        self.left = looks
+
+    def is_set(self) -> bool:
+        return self.left == 0
+
+    def wait(self, _seconds: float) -> None:
+        self.left -= 1
+
+
+@pytest.fixture
+def quick_watch(client, watched, monkeypatch, tmp_path):
+    """The watcher over a catalog that does not change, without reading it."""
+
+    def refresh(_app, _unchanged=False) -> int:
+        watch.active = True
+        return 1
+
+    async def prefill(_app, _stop) -> int:
+        return 1
+
+    monkeypatch.setattr(warmup, "refresh_catalog", refresh)
+    monkeypatch.setattr(warmup, "prefill_catalog", prefill)
+    monkeypatch.setattr(warmup, "answers_file", lambda: tmp_path / "answers.jsonl.gz")
+    monkeypatch.setattr(CatalogWatcher.__init__, "__defaults__", (lambda: "monday:1", refresh_now))
+    return client.app
+
+
+def test_a_copy_that_cannot_be_written_does_not_stop_the_watch(quick_watch, monkeypatch, tmp_path):
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    monkeypatch.setattr(warmup, "answers_file", lambda: tmp_path / "file" / "answers.jsonl.gz")
+    warmup._watch(quick_watch, _Looks(1))
+    # The catalog is in memory and it is watched: only its copy on disk is missing.
+    assert watch.active
+
+
+def test_the_watch_goes_on_after_the_database_was_away_for_a_moment(quick_watch, monkeypatch):
+    looks = iter(["monday:1", ConnectionError("restarting"), "monday:1"])
+
+    def state() -> str:
+        look = next(looks)
+        if isinstance(look, Exception):
+            assert watch.active
+            raise look
+        return look
+
+    monkeypatch.setattr(CatalogWatcher.__init__, "__defaults__", (state, refresh_now))
+    warmup._watch(quick_watch, _Looks(3))
+    assert watch.active
