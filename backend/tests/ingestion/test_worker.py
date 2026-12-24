@@ -30,6 +30,7 @@ def _patch_ingestion(
     dia_zones: str = "24001",
     chains: tuple[str, ...] = ("mercadona",),
     failing: tuple[str, ...] = (),
+    refusing: tuple[str, ...] = (),
     match_after_ingest: bool = True,
 ) -> list[str]:
     """Point the job at fake chains and zones and return the zones it tried, in order."""
@@ -58,10 +59,10 @@ def _patch_ingestion(
             run_id=1,
             chain_code="fake",
             zone_code=zone,
-            status="succeeded",
-            products_seen=2,
+            status="failed" if zone in refusing else "succeeded",
+            products_seen=0 if zone in refusing else 2,
             prices_changed=0,
-            errors=(),
+            errors=({"url": "/", "error": "HTTP 403"},) if zone in refusing else (),
         )
 
     monkeypatch.setattr(jobs, "ingest_catalog", fake_ingest)
@@ -96,6 +97,15 @@ def test_ingest_catalogs_swallows_a_failing_zone(monkeypatch):
 
     # The failing one is asked once more when the rest are done, and only once.
     assert calls == ["W1", "W2", "W1"]
+
+
+def test_a_site_that_refuses_the_crawl_is_not_asked_again(monkeypatch):
+    calls = _patch_ingestion(monkeypatch, refusing=("W1",))
+    monkeypatch.setattr(jobs, "match_products", lambda: None)
+
+    jobs.ingest_catalogs()
+
+    assert calls == ["W1", "W2"]
 
 
 def test_every_registered_chain_ingests_its_configured_zones(monkeypatch):

@@ -353,7 +353,7 @@ def test_aldi_adapter_respects_max_categories_and_reports_errors():
         client=httpx.Client(transport=httpx.MockTransport(failing_handler)), delay=0.0
     )
     failed = collect(failing, "all", max_categories=1)
-    assert failed.status == "partial"
+    assert failed.status == "failed"
     assert failed.products == ()
     assert len(failed.errors) == 1
     assert "page=0" in failed.errors[0].url

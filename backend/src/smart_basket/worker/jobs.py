@@ -21,7 +21,12 @@ from smart_basket.db import session_scope
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.ingestion.__main__ import ADAPTERS
-from smart_basket.ingestion.store import expire_offers, ingest_catalog, log_ingest_summary
+from smart_basket.ingestion.store import (
+    IngestSummary,
+    expire_offers,
+    ingest_catalog,
+    log_ingest_summary,
+)
 from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.claude import claude_client
 from smart_basket.llm.embeddings import embedding_provider_from_settings
@@ -48,12 +53,22 @@ PIPELINE_MINUTE = 7
 PIPELINE_DONE = "daily_pipeline.done"
 
 
-def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool:
-    """One chain's catalog for one zone; whether it was read, at least in part."""
+def _refused(summary: IngestSummary) -> bool:
+    """Whether the site denied every request: a block, which asking again only makes worse."""
+    denied = [error.get("error") == "HTTP 403" for error in summary.errors]
+    return summary.status == "failed" and bool(denied) and all(denied)
+
+
+def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | None:
+    """One chain's catalog for one zone: whether it was read, at least in part, or None when
+    the site refused it."""
     adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
     try:
         summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
         log_ingest_summary(summary)
+        if _refused(summary):
+            log.warning("chain %s refused the crawl; not asked again today", chain_code)
+            return None
         return summary.status != "failed"
     except Exception:
         log.exception(
@@ -71,15 +86,16 @@ def ingest_catalogs() -> None:
 
     A failing zone is logged and skipped so the other zones and chains keep running (NFR-09), and
     asked once more when all of them are done: a site that did not answer for a minute would
-    otherwise lose its prices of the day.
+    otherwise lose its prices of the day. One that refused every request is left for tomorrow.
     """
     settings = get_settings()
     zones = [(code, zone) for code, entry in ADAPTERS.items() for zone in entry.zones(settings)]
-    failed = [target for target in zones if not _ingest_zone(settings, *target)]
-    ingested = len(failed) < len(zones)
+    results = [(target, _ingest_zone(settings, *target)) for target in zones]
+    failed = [target for target, read in results if read is False]
+    ingested = any(read for _target, read in results)
     for target in failed:
         log.info("asking chain %s, zone %s, once more", *target)
-        ingested = _ingest_zone(settings, *target) or ingested
+        ingested = bool(_ingest_zone(settings, *target)) or ingested
     if ingested:
         _follow_merges_step()
     if ingested and not settings.match_after_ingest:

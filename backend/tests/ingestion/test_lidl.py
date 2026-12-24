@@ -419,7 +419,7 @@ def test_lidl_adapter_reports_a_failing_flyer_without_stopping_the_run():
     )
     result = collect(adapter, "es")
 
-    assert result.status == "partial"
+    assert result.status == "failed"
     assert result.complete is False
     assert [error.url for error in result.errors] == [
         "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier=folleto-alimentacion&region_id=0&region_code=0"

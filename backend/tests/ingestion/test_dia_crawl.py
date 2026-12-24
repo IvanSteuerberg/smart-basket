@@ -321,7 +321,7 @@ def test_a_non_200_menu_ends_the_run_with_a_crawl_error():
 
     result = crawl(transport)
 
-    assert result.status == "partial"
+    assert result.status == "failed"
     assert result.complete is False
     assert result.categories == ()
     assert result.products == ()
@@ -346,7 +346,7 @@ def test_invalid_json_is_reported_as_a_crawl_error():
 
     result = crawl(transport)
 
-    assert result.status == "partial"
+    assert result.status == "failed"
     assert result.errors[0].error == "invalid JSON"
 
 
