@@ -7,6 +7,7 @@ import os
 import threading
 
 import pytest
+from sqlalchemy import text
 
 from smart_basket.api import warmup
 from smart_basket.api.kept_answers import KeptAnswers
@@ -45,6 +46,7 @@ def test_the_warm_up_reads_every_section_the_web_opens(client):
 def watched():
     yield
     watch.active = False
+    watch.refreshed_from = float("-inf")
 
 
 def test_a_kept_answer_is_sent_again_until_the_catalog_is_refreshed(client, watched):
@@ -187,3 +189,26 @@ def test_the_watch_goes_on_after_the_database_was_away_for_a_moment(quick_watch,
     monkeypatch.setattr(CatalogWatcher.__init__, "__defaults__", (state, refresh_now))
     warmup._watch(quick_watch, _Looks(3))
     assert watch.active
+
+
+def test_a_refresh_leaves_nothing_of_the_old_catalog(client, session, watched):
+    catalog = seed_filter_catalog(session)
+    forget_category_caches()
+    refresh_catalog(client.app)
+
+    def bonito() -> int:
+        return client.get("/api/canonicals", params={"category": "bonito"}).json()["total"]
+
+    assert bonito() == 0
+    session.execute(
+        text(
+            "insert into canonical_category_link (canonical_id, category_id, accepted, source)"
+            " select :canonical, id, true, 'llm' from category where key = 'bonito'"
+        ),
+        {"canonical": catalog.canonicals["atun"]},
+    )
+    assert bonito() == 0  # Still the answer of before, until the watcher refreshes.
+
+    refresh_catalog(client.app)
+
+    assert bonito() == 1

@@ -165,11 +165,13 @@ def refresh_catalog(app: FastAPI, unchanged: bool = False) -> int:
 
     With `unchanged`, the answers brought from the last run are of this same catalog and stay.
     """
-    token = refresh_started.set(refresh_now())
+    started = refresh_now()
+    token = refresh_started.set(started)
     try:
         answered = asyncio.run(warm_catalog(app))
     finally:
         refresh_started.reset(token)
+    watch.refreshed_from = started
     if not unchanged:
         watch.generation += 1
     watch.active = True
