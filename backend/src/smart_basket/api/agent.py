@@ -14,7 +14,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from functools import partial
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -41,12 +41,15 @@ from smart_basket.agent.executors import (
     answer_applier,
     build_recommender_executors,
     category_candidate_options,
+    item_from_dict,
+    item_to_dict,
     last_recommendation,
     plan_items,
     refresh_recommendation,
 )
 from smart_basket.agent.observations import ObservationKind, jsonable
 from smart_basket.agent.policies import policy_from_settings
+from smart_basket.agent.requests import follow_request
 from smart_basket.agent.state import AgentState, LineHabit, RunStatus
 from smart_basket.agent.trace import (
     AgentRunRow,
@@ -56,6 +59,7 @@ from smart_basket.agent.trace import (
     get_run,
     update_run,
 )
+from smart_basket.api.catalog import read_line
 from smart_basket.api.recommendations import (
     BASKET_FAILED,
     NO_STORES,
@@ -67,7 +71,7 @@ from smart_basket.api.recommendations import (
 )
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import get_session
-from smart_basket.optimizer import PriorityMode, Unit
+from smart_basket.optimizer import PriorityMode
 from smart_basket.recommender.candidates import candidate_stores
 from smart_basket.recommender.catalog import Item, UnknownProduct
 from smart_basket.recommender.service import (
@@ -242,7 +246,7 @@ def _query_payload(query: RecommendationQuery) -> dict[str, Any]:
     """
     request_payload = {key: value for key, value in query.payload.items() if key != "origin"}
     return {
-        "items": [_item_payload(item) for item in query.items],
+        "items": [item_to_dict(item) for item in query.items],
         "origin": {"lat": query.origin.latitude, "lon": query.origin.longitude},
         "mode": query.mode.value,
         "max_stores": query.max_stores,
@@ -255,36 +259,6 @@ def _query_payload(query: RecommendationQuery) -> dict[str, Any]:
     }
 
 
-def _item_payload(item: Item) -> dict[str, Any]:
-    return {
-        "text": item.text,
-        "category_key": item.category_key,
-        "product_id": item.product_id,
-        "canonical_id": item.canonical_id,
-        "accept": item.accept,
-        "variants": list(item.variants) if item.variants is not None else None,
-        "quantity": str(item.quantity),
-        "unit": item.unit.value,
-        "brand": item.brand,
-        "private_label_ok": item.private_label_ok,
-    }
-
-
-def _item_from_payload(entry: Mapping[str, Any]) -> Item:
-    return Item(
-        text=entry["text"],
-        category_key=entry.get("category_key"),
-        product_id=entry.get("product_id"),
-        canonical_id=entry.get("canonical_id"),
-        accept=entry.get("accept", "equivalent"),
-        variants=(tuple(entry["variants"]) if entry.get("variants") is not None else None),
-        quantity=Decimal(str(entry["quantity"])),
-        unit=Unit(entry["unit"]),
-        brand=entry.get("brand"),
-        private_label_ok=bool(entry.get("private_label_ok", True)),
-    )
-
-
 def _plan_spec(
     state: AgentState, query: RecommendationQuery, items: Mapping[int, Item]
 ) -> dict[str, Any]:
@@ -295,13 +269,13 @@ def _plan_spec(
     (NFR-06): the browser sends it again with every message.
     """
     return {
-        "items": [{"index": index, **_item_payload(item)} for index, item in sorted(items.items())],
+        "items": [{"index": index, **item_to_dict(item)} for index, item in sorted(items.items())],
         "mode": state.mode,
         "max_stores": state.max_stores,
         "priority_mode": state.priority,
         "return_to_origin": query.return_to_origin,
         "degraded": query.degraded,
-        "chains": list(query.chains),
+        "chains": list(state.allowed_chains),
         "loyalty_chains": list(query.loyalty_chains),
     }
 
@@ -310,7 +284,7 @@ def _query_from_spec(
     spec: Mapping[str, Any], origin: GeoPoint
 ) -> tuple[RecommendationQuery, dict[int, Item]]:
     """The base query of a continued conversation, with the origin of the request in hand."""
-    items = {int(entry["index"]): _item_from_payload(entry) for entry in spec["items"]}
+    items = {int(entry["index"]): item_from_dict(entry) for entry in spec["items"]}
     query = RecommendationQuery(
         items=tuple(items[index] for index in sorted(items)),
         origin=origin,
@@ -331,7 +305,7 @@ def _query_from_payload(data: dict[str, Any]) -> RecommendationQuery:
     """Rebuild the pipeline query persisted in `state_json["_query"]`."""
     origin = data["origin"]
     return RecommendationQuery(
-        items=tuple(_item_from_payload(entry) for entry in data["items"]),
+        items=tuple(item_from_dict(entry) for entry in data["items"]),
         origin=GeoPoint(float(origin["lat"]), float(origin["lon"])),
         mode=TravelMode(data["mode"]),
         max_stores=int(data["max_stores"]),
@@ -594,7 +568,14 @@ def _fresh_start(
         dietary_rules=body.dietary_rules,
         shopper_message=body.shopper_message,
     )
-    executors = build_recommender_executors(session, routing, query, today=today, settings=settings)
+    executors = build_recommender_executors(
+        session,
+        routing,
+        query,
+        today=today,
+        settings=settings,
+        read_line=partial(read_line, session),
+    )
     return query, response, state, executors
 
 
@@ -635,7 +616,14 @@ def _continued(
         ) from None
     next_index = max((line.index for line in state.lines), default=-1) + 1
     executors = build_recommender_executors(
-        session, routing, query, today=today, settings=settings, items=items, next_index=next_index
+        session,
+        routing,
+        query,
+        today=today,
+        settings=settings,
+        items=items,
+        next_index=next_index,
+        read_line=partial(read_line, session),
     )
     state = replace(
         state,
@@ -645,6 +633,7 @@ def _continued(
         steps_taken=0,
         observations=(),
         alternatives_shown=(),
+        done=(),
         dietary_rules=tuple(dietary_rules) or state.dietary_rules,
     )
     observations = detect_observations(state, known_chains=load_known_chains(session))
@@ -699,7 +688,9 @@ def create_agent_run(
     else:
         query, response, state, executors = _fresh_start(body, session, routing, today, settings)
     initial = _plan_key(state)
-    result = AgentHarness(_harness_config(settings)).run(state, policy, executors)
+    result = AgentHarness(_harness_config(settings), request_handler=follow_request).run(
+        state, policy, executors
+    )
     recomputed = last_recommendation(executors)
     # Prefer the fresh recommendation from re-optimization; otherwise return the initial one
     # only if the plan did not change.
@@ -832,11 +823,20 @@ def _resume_waiting(
         settings=settings,
         items=items,
         next_index=max((line.index for line in state.lines), default=-1) + 1,
+        read_line=partial(read_line, session),
     )
 
+    reads_requests = callable(getattr(policy, "read_request", None))
+    if reads_requests and "message" in answer:
+        # A free text opens a turn of its own, with its own steps.
+        state = replace(state, steps_taken=0, alternatives_shown=())
     initial = _plan_key(state)
-    result = AgentHarness(_harness_config(settings)).resume(
-        state, answer, policy, executors, apply_answer=answer_applier(executors)
+    result = AgentHarness(_harness_config(settings), request_handler=follow_request).resume(
+        state,
+        answer,
+        policy,
+        executors,
+        apply_answer=answer_applier(executors, reads_requests=reads_requests),
     )
     recomputed = last_recommendation(executors)
     if recomputed is not None:
@@ -918,7 +918,9 @@ def message_agent_run(
     )
     if claimed.rowcount != 1:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="El run sigue en curso.")
-    result = AgentHarness(_harness_config(settings)).run(state, policy, executors)
+    result = AgentHarness(_harness_config(settings), request_handler=follow_request).run(
+        state, policy, executors
+    )
     recommendation = last_recommendation(executors)
     if recommendation is None and result.status is RunStatus.COMPLETED:
         recommendation = refresh_recommendation(executors, result.state)

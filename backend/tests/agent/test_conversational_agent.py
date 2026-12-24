@@ -331,8 +331,8 @@ def test_nothing_conversational_is_offered_without_a_hint() -> None:
     }
 
 
-def test_the_catalog_has_seventeen_actions() -> None:
-    assert len(ActionKind) == 17
+def test_the_catalog_has_nineteen_actions() -> None:
+    assert len(ActionKind) == 19
 
 
 # -- simulated executors --------------------------------------------------
@@ -389,7 +389,7 @@ def test_simulated_chain_filter_limits_the_plan_and_confirms_it() -> None:
 
     assert result.steps[0].error is None
     assert result.state.allowed_chains == ("mercadona", "dia")
-    assert result.state.buyer_summary.startswith("He limitado el plan a solo en Mercadona y Dia.")
+    assert result.state.buyer_summary.startswith("El plan compra solo en Mercadona y Dia.")
 
 
 def test_a_filter_replaces_the_exclusion_of_the_same_chain() -> None:
@@ -641,7 +641,7 @@ def test_real_chain_filter_keeps_only_that_chain(session: Session) -> None:
     assert result.steps[0].error is None
     assert result.state.allowed_chains == ("carrefour",)
     assert result.state.plan.chain_codes == ("carrefour",)
-    assert result.state.buyer_summary.startswith("He limitado el plan a solo en Carrefour.")
+    assert result.state.buyer_summary.startswith("El plan compra solo en Carrefour.")
 
 
 @pytest.mark.db

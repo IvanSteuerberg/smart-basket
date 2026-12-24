@@ -42,6 +42,9 @@ from smart_basket.llm.usage import LlmUsage, record_usage
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
+#: Room for the orders of a long message; most readings take under two hundred tokens.
+REQUEST_MAX_TOKENS = 2048
+
 SYSTEM_PROMPT_ES = (
     "Eres la política de un agente recomendador de supermercados en España. Recibes el estado "
     "de la compra, una observación y una lista cerrada de acciones posibles. Elige la única "
@@ -607,6 +610,21 @@ class DeepSeekChatPolicy:
             raise LLMError("deepseek chat returned an action_key that was not offered")
         return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
 
+    def read_request(self, system: str, user: str, schema: Mapping[str, Any]) -> tuple[str, str]:
+        """A shopper's message as typed orders (ADR 0041); the code checks the JSON."""
+        answer = deepseek_chat(
+            self._client,
+            self._api_key,
+            self.model,
+            [
+                {"role": "system", "content": f"{system}\n\n{json_instruction(dict(schema))}"},
+                {"role": "user", "content": user},
+            ],
+            max_tokens=REQUEST_MAX_TOKENS,
+            component="recommender",
+        )
+        return answer, self.model
+
 
 class AnthropicChatPolicy:
     """Claude through the Messages API; the server holds the answer to the offered enum."""
@@ -647,6 +665,20 @@ class AnthropicChatPolicy:
         if key not in schema["properties"]["action_key"]["enum"]:
             raise LLMError("anthropic chat returned an action_key that was not offered")
         return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
+
+    def read_request(self, system: str, user: str, schema: Mapping[str, Any]) -> tuple[str, str]:
+        """A shopper's message as typed orders (ADR 0041), held to the schema by the server."""
+        answer = claude_complete(
+            self._client,
+            self.model,
+            system,
+            [{"role": "user", "content": user}],
+            schema=schema,
+            max_tokens=REQUEST_MAX_TOKENS,
+            effort=self.effort,
+            component="recommender",
+        )
+        return answer, self.model
 
 
 class OllamaChatPolicy:

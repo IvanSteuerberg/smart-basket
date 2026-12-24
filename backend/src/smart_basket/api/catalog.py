@@ -21,6 +21,7 @@ from rapidfuzz import fuzz
 from sqlalchemy import Row, bindparam, text
 from sqlalchemy.orm import Session
 
+from smart_basket.agent.executors import ReadLine
 from smart_basket.api.lexicon_cache import (
     hidden_categories_for,
     preprocessor_for,
@@ -36,10 +37,11 @@ from smart_basket.llm.base import LLMError, LLMProvider, provider_from_settings
 from smart_basket.llm.interpret import Interpretation, interpret_unresolved
 from smart_basket.navigation.freshness import expired, watch
 from smart_basket.navigation.service import KeyedCache
+from smart_basket.optimizer import Unit
 from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
 from smart_basket.preprocessor.text import fold
-from smart_basket.recommender.catalog import CategoryInfo, load_categories
+from smart_basket.recommender.catalog import CategoryInfo, Item, load_categories
 from smart_basket.vocabulary.shelf_words import with_descendants
 
 router = APIRouter(tags=["catalog"])
@@ -841,6 +843,35 @@ def interpret(
     ]
     return InterpretResponse(
         items=items, llm_used=interpretation.llm_used, degraded=interpretation.degraded
+    )
+
+
+def read_line(session: Session, value: str) -> ReadLine | None:
+    """One product named to the agent, read by the same rules as a line of the list.
+
+    Only the rules: the agent already had its model write the name of the product, and a name
+    they do not know is something the shopper should hear about.
+    """
+    result, _ = _on_their_shelf(session, preprocessor_for(session).preprocess(value))
+    item = next(iter(result.items), None)
+    if item is None or item.generic_key is None:
+        return None
+    category = load_categories(session, {item.generic_key}).get(item.generic_key)
+    vague = category is not None and category.is_vague
+    name = item.item
+    if item.brand and fold(item.brand) not in fold(name):
+        name = f"{name} {item.brand}"
+    return ReadLine(
+        item=Item(
+            text=value,
+            category_key=item.generic_key,
+            accept="any" if vague else "equivalent",
+            quantity=item.quantity,
+            unit=Unit(item.unit),
+            brand=item.brand,
+        ),
+        name=name,
+        quantity_stated=item.quantity_stated,
     )
 
 

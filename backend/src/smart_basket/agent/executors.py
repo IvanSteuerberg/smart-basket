@@ -1,4 +1,4 @@
-"""Concrete executors for the seventeen agent actions (ADR 0022).
+"""Concrete executors for the nineteen agent actions (ADR 0022).
 
 Two backends share the same action logic:
 
@@ -18,8 +18,9 @@ proposed.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
@@ -28,7 +29,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.agent.actions import ActionKind, CandidateAction
-from smart_basket.agent.core import ActionExecutor, Proposal
+from smart_basket.agent.core import ActionExecutor, AlreadySo, Proposal
 from smart_basket.agent.detector import (
     KnownChains,
     alternative_reason,
@@ -39,6 +40,7 @@ from smart_basket.agent.detector import (
     same_chains,
 )
 from smart_basket.agent.observations import ObservationKind
+from smart_basket.agent.requests import NO_CHANGE_ES
 from smart_basket.agent.state import (
     AgentState,
     AlternativePlanSummary,
@@ -77,6 +79,61 @@ _DIETARY_NEGATIONS = ("con gluten", "con lactosa", "puede contener", "trazas", "
 _MODES = frozenset({"walk", "car"})
 
 
+@dataclass(frozen=True, slots=True)
+class ReadLine:
+    """A product the shopper named, read as a line of the list.
+
+    `name` is the text without its quantity, and `quantity_stated` tells whether it had one.
+    """
+
+    item: Item
+    name: str
+    quantity_stated: bool
+
+
+LineReader = Callable[[str], ReadLine | None]
+
+
+def item_to_dict(item: Item) -> dict[str, Any]:
+    """JSON form of a list line, with everything that decides what it buys."""
+    return {
+        "text": item.text,
+        "category_key": item.category_key,
+        "product_id": item.product_id,
+        "canonical_id": item.canonical_id,
+        "accept": item.accept,
+        "variants": list(item.variants) if item.variants is not None else None,
+        "family": item.family,
+        "nav": item.nav,
+        "values": list(item.values) if item.values is not None else None,
+        "quantity": str(item.quantity),
+        "unit": item.unit.value,
+        "brand": item.brand,
+        "private_label_ok": item.private_label_ok,
+    }
+
+
+def item_from_dict(entry: Mapping[str, Any]) -> Item:
+    def words(key: str) -> tuple[str, ...] | None:
+        return tuple(entry[key]) if entry.get(key) is not None else None
+
+    return Item(
+        text=entry["text"],
+        category_key=entry.get("category_key"),
+        product_id=entry.get("product_id"),
+        canonical_id=entry.get("canonical_id"),
+        accept=entry.get("accept", "equivalent"),
+        variants=words("variants"),
+        family=entry.get("family"),
+        nav=entry.get("nav"),
+        values=words("values"),
+        quantity=Decimal(str(entry["quantity"])),
+        unit=Unit(entry["unit"]),
+        brand=entry.get("brand"),
+        private_label_ok=bool(entry.get("private_label_ok", True)),
+    )
+
+
 class _Engine(Protocol):
     """What the shared executors need from a backend: state transitions, not presentation."""
 
@@ -87,10 +144,12 @@ class _Engine(Protocol):
     def skip_line(self, state: AgentState, index: int) -> AgentState: ...
 
     def add_line(
-        self, state: AgentState, text: str, quantity: Decimal, unit: str
+        self, state: AgentState, text: str, quantity: Decimal | None, unit: str | None
     ) -> AgentState: ...
 
-    def set_quantity(self, state: AgentState, index: int, quantity: Decimal) -> AgentState: ...
+    def set_quantity(
+        self, state: AgentState, index: int, quantity: Decimal, unit: str | None = None
+    ) -> AgentState: ...
 
     def set_brand(self, state: AgentState, index: int, brand: str | None) -> AgentState: ...
 
@@ -112,7 +171,15 @@ class _Engine(Protocol):
 
     def habit_problem(self, state: AgentState, habit: LineHabit) -> str | None: ...
 
-    def compare(self, state: AgentState, mode: str) -> tuple[AgentState, dict[str, Any]]: ...
+    def allow_chains(self, state: AgentState, chains: Sequence[str]) -> AgentState: ...
+
+    def compare(
+        self, state: AgentState, mode: str, what_if: Mapping[str, Any] | None = None
+    ) -> tuple[AgentState, dict[str, Any]]: ...
+
+    def snapshot(self, state: AgentState) -> dict[str, Any]: ...
+
+    def restore(self, state: AgentState, snapshot: Mapping[str, Any]) -> AgentState: ...
 
     def find_substitute(self, state: AgentState, index: int) -> dict[str, Any] | None: ...
 
@@ -144,7 +211,14 @@ class _Engine(Protocol):
 
     def replacement_problem(self, state: AgentState, index: int, text: str) -> str | None: ...
 
-    def replace_product(self, state: AgentState, index: int, text: str) -> AgentState: ...
+    def replace_product(
+        self,
+        state: AgentState,
+        index: int,
+        text: str,
+        quantity: Decimal | None = None,
+        unit: str | None = None,
+    ) -> AgentState: ...
 
     def known_chains(self) -> KnownChains: ...
 
@@ -165,7 +239,7 @@ class _ExecutorBase:
 
     def validate(self, state: AgentState, proposal: Proposal) -> str | None:
         error = proposal.payload.get("error")
-        return str(error) if error else None
+        return error or None
 
     def apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         return self._apply(state, proposal)
@@ -224,6 +298,13 @@ class _CompararEscenarios(_ExecutorBase):
         self, state: AgentState, action: CandidateAction
     ) -> tuple[dict[str, Any], str | None]:
         mode = action.args.get("mode")
+        what_if = {
+            key: action.args[key]
+            for key in ("max_stores", "priority", "allowed", "excluded", "without_lines")
+            if action.args.get(key)
+        }
+        if what_if:
+            return {"mode": mode or state.mode, "what_if": what_if}, None
         if mode is None and "line_index" not in action.args and _real_alternatives(state):
             # A near tie: show the real plans on the table instead of repeating the mode.
             return {"plans": True}, None
@@ -250,8 +331,14 @@ class _CompararEscenarios(_ExecutorBase):
             )
             return replace(state, alternatives_shown=(*state.alternatives_shown, *shown))
         mode = str(proposal.payload["mode"])
-        updated, shown = self.engine.compare(state, mode)
-        return replace(updated, alternatives_shown=(*updated.alternatives_shown, shown))
+        what_if = proposal.payload.get("what_if") or {}
+        updated, shown = self.engine.compare(state, mode, what_if)
+        answered = _what_if_sentence(state, mode, what_if, shown, self.engine.chain_label)
+        return replace(
+            updated,
+            alternatives_shown=(*updated.alternatives_shown, shown),
+            done=(*updated.done, answered),
+        )
 
 
 class _QuitarLinea(_ExecutorBase):
@@ -278,7 +365,7 @@ class _QuitarLinea(_ExecutorBase):
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         for index in proposal.payload["line_indices"]:
             state = self.engine.remove_line(state, int(index))
-        names = " y ".join(f"«{name}»" for name in proposal.payload["names"])
+        names = _joined([f"«{name}»" for name in proposal.payload["names"]])
         return _confirmed(state, f"He quitado {names} de la lista.")
 
 
@@ -289,16 +376,19 @@ class _AnadirLinea(_ExecutorBase):
         text_value = str(action.args.get("text") or "").strip()
         if not text_value:
             return {}, "anadir_linea needs the text of the new item"
-        quantity = _positive(action.args.get("quantity")) or Decimal(1)
-        unit = str(action.args.get("unit") or "ud")
-        return {"text": text_value, "quantity": quantity, "unit": unit}, None
+        payload = {
+            "text": text_value,
+            "quantity": _positive(action.args.get("quantity")),
+            "unit": action.args.get("unit"),
+        }
+        return payload, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         updated = self.engine.add_line(
             state,
             str(proposal.payload["text"]),
-            Decimal(proposal.payload["quantity"]),
-            str(proposal.payload["unit"]),
+            proposal.payload["quantity"],
+            proposal.payload["unit"],
         )
         return _confirmed(updated, f"He añadido «{proposal.payload['text']}» a la lista.")
 
@@ -313,16 +403,17 @@ class _ModificarCantidad(_ExecutorBase):
         quantity = _positive(action.args.get("quantity"))
         if quantity is None:
             return {"line_index": index}, "quantity must be a positive number"
-        return {"line_index": index, "quantity": quantity}, None
+        return {"line_index": index, "quantity": quantity, "unit": action.args.get("unit")}, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         index = int(proposal.payload["line_index"])
         quantity = Decimal(proposal.payload["quantity"])
         name = _line_name(state, index)
-        updated = self.engine.set_quantity(state, index, quantity)
-        return _confirmed(
-            updated, f"He cambiado la cantidad de «{name}» a {quantity.normalize():f}."
-        )
+        updated = self.engine.set_quantity(state, index, quantity, proposal.payload.get("unit"))
+        line = _line_at(updated, index)
+        measure = f" {line.unit}" if line is not None and line.unit != "ud" else ""
+        shown = f"{quantity.normalize():f}".replace(".", ",")
+        return _confirmed(updated, f"He cambiado la cantidad de «{name}» a {shown}{measure}.")
 
 
 class _CambiarMarca(_ExecutorBase):
@@ -354,29 +445,86 @@ class _ExcluirCadena(_ExecutorBase):
     def _prepare(
         self, state: AgentState, action: CandidateAction
     ) -> tuple[dict[str, Any], str | None]:
-        chain = str(action.args.get("chain") or "").strip().lower()
-        if not chain:
+        chains = _chains_of(action)
+        if not chains:
             return {}, "excluir_cadena needs a chain"
+        payload: dict[str, Any] = {"chain": chains[0], "chains": chains}
         active = self.engine.active_chains()
-        if chain not in {code.lower() for code in active}:
-            return {"chain": chain}, f"unknown chain {chain!r}"
+        unknown = [code for code in chains if code not in {code.lower() for code in active}]
+        if unknown:
+            return payload, f"unknown chain {unknown[0]!r}"
         already = {code.lower() for code in state.excluded_chains}
-        if chain in already:
-            return {"chain": chain}, f"la cadena {chain!r} ya está excluida"
+        if already.issuperset(chains):
+            shown = _joined([self.engine.chain_label(code) for code in chains])
+            one = len(chains) == 1
+            return payload, AlreadySo(f"{shown} ya {'está excluida' if one else 'están excluidas'}")
         allowed = {code.lower() for code in state.allowed_chains}
         remaining = [
             code
             for code in active
-            if code.lower() not in (already | {chain}) and (not allowed or code.lower() in allowed)
+            if code.lower() not in already.union(chains)
+            and (not allowed or code.lower() in allowed)
         ]
         if not remaining:
-            return {"chain": chain}, "no quedaría ninguna cadena activa si se excluye esa cadena"
-        return {"chain": chain}, None
+            return payload, "no quedaría ninguna cadena activa si se excluye esa cadena"
+        return payload, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
-        chain = str(proposal.payload["chain"])
-        updated = self.engine.exclude_chain(state, chain)
-        return _confirmed(updated, f"He excluido {self.engine.chain_label(chain)} del plan.")
+        chains = [str(code) for code in proposal.payload["chains"]]
+        for chain in chains:
+            state = self.engine.exclude_chain(state, chain)
+        shown = _joined([self.engine.chain_label(code) for code in chains])
+        return _confirmed(state, f"He excluido {shown} del plan.")
+
+
+class _PermitirCadena(_ExecutorBase):
+    """Takes chains back: out of the avoided ones and, if only some counted, into those."""
+
+    def _prepare(
+        self, state: AgentState, action: CandidateAction
+    ) -> tuple[dict[str, Any], str | None]:
+        chains = _chains_of(action)
+        active = {code.lower() for code in self.engine.active_chains()}
+        unknown = [code for code in chains if code not in active]
+        if not chains or unknown:
+            return {"chains": chains}, "permitir_cadena needs known chains"
+        return {"chains": chains}, None
+
+    def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
+        chains = [str(code) for code in proposal.payload["chains"]]
+        shown = _joined([self.engine.chain_label(code) for code in chains])
+        avoided = {code.lower() for code in state.excluded_chains}.intersection(chains)
+        narrowed = state.allowed_chains and not {
+            code.lower() for code in state.allowed_chains
+        }.issuperset(chains)
+        if not avoided and not narrowed:
+            return _confirmed(state, f"{shown} ya entraba en el plan.")
+        updated = self.engine.allow_chains(state, chains)
+        return _confirmed(updated, f"He vuelto a contar con {shown}.")
+
+
+class _Deshacer(_ExecutorBase):
+    """Leaves the plan as it was just before one turn of the conversation."""
+
+    def _prepare(
+        self, state: AgentState, action: CandidateAction
+    ) -> tuple[dict[str, Any], str | None]:
+        turn = _as_int(action.args.get("turn"))
+        entry = next(
+            (
+                e
+                for e in state.history
+                if turn is not None and e["turn"] >= turn and e.get("before")
+            ),
+            None,
+        )
+        if entry is None:
+            return {}, "no hay ningún cambio que deshacer desde ese turno"
+        return {"before": entry["before"]}, None
+
+    def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
+        updated = self.engine.restore(state, proposal.payload["before"])
+        return _confirmed(updated, "He dejado el plan como estaba antes.")
 
 
 class _FiltrarCadena(_ExecutorBase):
@@ -389,6 +537,10 @@ class _FiltrarCadena(_ExecutorBase):
         if raw is None and action.args.get("chain"):
             raw = [action.args["chain"]]
         wanted = [str(code).strip().lower() for code in raw or () if str(code).strip()]
+        if not wanted and raw is not None:
+            if not state.allowed_chains and not state.excluded_chains:
+                return {}, AlreadySo("Ya valen todas las cadenas")
+            return {"chains": [], "require_all": False}, None
         if not wanted:
             return {}, "filtrar_cadena needs at least one chain"
         active = {code.lower(): code for code in self.engine.active_chains()}
@@ -400,15 +552,17 @@ class _FiltrarCadena(_ExecutorBase):
         if not require_all and tuple(chains) == tuple(
             code.lower() for code in state.allowed_chains
         ):
-            return {"chains": chains}, "el plan ya está limitado a esas cadenas"
+            return {"chains": chains}, AlreadySo("El plan ya está limitado a esas cadenas")
         return {"chains": chains, "require_all": require_all}, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         chains = [str(code) for code in proposal.payload["chains"]]
         require_all = bool(proposal.payload.get("require_all"))
         updated = self.engine.filter_chains(state, chains, require_all=require_all)
-        shown = " y ".join(self.engine.chain_label(code) for code in chains)
-        return _confirmed(updated, f"He limitado el plan a solo en {shown}.")
+        if not chains:
+            return _confirmed(updated, "Vuelven a valer todas las cadenas.")
+        shown = _joined([self.engine.chain_label(code) for code in chains])
+        return _confirmed(updated, f"El plan compra solo en {shown}.")
 
 
 class _CambiarMaxTiendas(_ExecutorBase):
@@ -419,7 +573,8 @@ class _CambiarMaxTiendas(_ExecutorBase):
         if value is None or not 1 <= value <= 3:
             return {"max_stores": value}, "max_stores must be an integer between 1 and 3"
         if value == state.max_stores:
-            return {"max_stores": value}, f"el plan ya admite como máximo {value} tienda(s)"
+            shown = "1 tienda" if value == 1 else f"{value} tiendas"
+            return {"max_stores": value}, AlreadySo(f"El plan ya admite como máximo {shown}")
         return {"max_stores": value}, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
@@ -444,7 +599,9 @@ class _CambiarPrioridad(_ExecutorBase):
         if priority not in _PRIORITY_SENTENCE:
             return {"priority": priority}, "priority must be 'savings', 'balanced' or 'time'"
         if priority == state.priority:
-            return {"priority": priority}, f"la prioridad ya es {priority!r}"
+            return {"priority": priority}, AlreadySo(
+                f"El plan ya busca {_PRIORITY_SENTENCE[priority]}"
+            )
         return {"priority": priority}, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
@@ -466,14 +623,22 @@ class _CambiarProducto(_ExecutorBase):
         new_text = " ".join(str(action.args.get("text") or "").split())
         if not new_text:
             return {"line_index": index}, "cambiar_producto needs the text of the new product"
-        payload = {"line_index": line.index, "text": new_text, "previous": line.raw_text}
+        payload = {
+            "line_index": line.index,
+            "text": new_text,
+            "previous": line.raw_text,
+            "quantity": _positive(action.args.get("quantity")),
+            "unit": action.args.get("unit"),
+        }
         problem = self.engine.replacement_problem(state, line.index, new_text)
         return payload, problem
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         index = int(proposal.payload["line_index"])
         new_text = str(proposal.payload["text"])
-        updated = self.engine.replace_product(state, index, new_text)
+        updated = self.engine.replace_product(
+            state, index, new_text, proposal.payload.get("quantity"), proposal.payload.get("unit")
+        )
         return _confirmed(
             updated, f"He cambiado «{proposal.payload['previous']}» por «{new_text}»."
         )
@@ -633,7 +798,8 @@ class _Explicar(_ExecutorBase):
     """Writes a grounded Spanish explanation of the current plan into `buyer_summary`."""
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
-        return replace(state, buyer_summary=explain_plan(state, self.engine.chain_label))
+        explained = explain_plan(state, self.engine.chain_label)
+        return replace(state, buyer_summary=explained, done=(*state.done, explained))
 
 
 def _money(value: Decimal) -> str:
@@ -684,7 +850,65 @@ def explain_plan(state: AgentState, chain_label: Callable[[str], str] = str.titl
 def _confirmed(state: AgentState, sentence: str) -> AgentState:
     """Put the confirmation of what just changed before the summary of the new plan."""
     summary = (state.buyer_summary or "").strip()
-    return replace(state, buyer_summary=f"{sentence} {summary}".strip())
+    return replace(
+        state, buyer_summary=f"{sentence} {summary}".strip(), done=(*state.done, sentence)
+    )
+
+
+def _joined(names: Sequence[str]) -> str:
+    """«Dia, Lidl y Aldi»."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+
+
+def _chains_of(action: CandidateAction) -> list[str]:
+    """The chain codes of an action, whether it names one (`chain`) or several (`chains`)."""
+    raw = action.args.get("chains")
+    if raw is None:
+        raw = [action.args.get("chain")]
+    return list(dict.fromkeys(str(code).strip().lower() for code in raw if code))
+
+
+def _what_if_sentence(
+    state: AgentState,
+    mode: str,
+    what_if: Mapping[str, Any],
+    shown: Mapping[str, Any],
+    chain_label: Callable[[str], str],
+) -> str:
+    """The answer to «¿y si…?»: the supposition, its plan and the difference with this one."""
+    supposed: list[str] = []
+    if mode != state.mode:
+        supposed.append("en coche" if mode == "car" else "a pie")
+    if what_if.get("max_stores"):
+        count = int(what_if["max_stores"])
+        supposed.append("en una sola tienda" if count == 1 else f"en {count} tiendas como máximo")
+    if what_if.get("priority"):
+        supposed.append(f"buscando {_PRIORITY_SENTENCE[str(what_if['priority'])]}")
+    if what_if.get("allowed"):
+        supposed.append("solo en " + _joined([chain_label(c) for c in what_if["allowed"]]))
+    if what_if.get("excluded"):
+        supposed.append("sin ir a " + _joined([chain_label(c) for c in what_if["excluded"]]))
+    if what_if.get("without_lines"):
+        names = [f"«{_line_name(state, int(index))}»" for index in what_if["without_lines"]]
+        supposed.append("sin comprar " + _joined(names))
+    head = " y ".join(supposed) or ("en coche" if mode == "car" else "a pie")
+    head = head[0].upper() + head[1:]
+    stores = " + ".join(dict.fromkeys(shown.get("store_names") or ()))
+    if not stores:
+        return f"{head} no saldría ningún plan. No he cambiado nada."
+    cost, minutes = Decimal(shown["cost_delta"]), Decimal(shown["minutes_delta"])
+
+    def delta(value: Decimal, text_value: str) -> str:
+        return f"{text_value} {'más' if value > 0 else 'menos'}"
+
+    changes = [delta(cost, f"{_money(abs(cost))} €")] if abs(cost) >= Decimal("0.01") else []
+    if abs(minutes) >= 1:
+        changes.append(delta(minutes, f"{_count(abs(minutes))} min"))
+    versus = _joined(changes) if changes else "lo mismo que ahora"
+    return (
+        f"{head} comprarías en {stores} por {_money(Decimal(shown['total_cost']))} € y "
+        f"{_count(Decimal(shown['travel_minutes']))} min: {versus}. No he cambiado nada."
+    )
 
 
 def _line_name(state: AgentState, index: int) -> str:
@@ -703,7 +927,8 @@ def _as_int(value: Any) -> int | None:
 
 class _NoHacerNada(_ExecutorBase):
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
-        return state
+        sentence = NO_CHANGE_ES.get(str(proposal.action.args.get("reason") or ""))
+        return replace(state, done=(*state.done, sentence)) if sentence else state
 
 
 _EXECUTOR_TYPES: dict[ActionKind, type[_ExecutorBase]] = {
@@ -724,6 +949,8 @@ _EXECUTOR_TYPES: dict[ActionKind, type[_ExecutorBase]] = {
     ActionKind.CAMBIAR_MAX_TIENDAS: _CambiarMaxTiendas,
     ActionKind.CAMBIAR_PRIORIDAD: _CambiarPrioridad,
     ActionKind.CAMBIAR_PRODUCTO: _CambiarProducto,
+    ActionKind.PERMITIR_CADENA: _PermitirCadena,
+    ActionKind.DESHACER: _Deshacer,
 }
 
 
@@ -744,11 +971,13 @@ def build_recommender_executors(
     settings: Settings | None = None,
     items: Mapping[int, Item] | None = None,
     next_index: int | None = None,
+    read_line: LineReader | None = None,
 ) -> dict[ActionKind, ActionExecutor]:
     """DB-backed executors that re-run the real pipeline after every mutation.
 
     `items` and `next_index` continue a conversation: the catalog lines keep the indexes the
     agent state uses (a removed line leaves a gap) instead of being numbered from zero.
+    `read_line` reads the products the shopper names exactly as the shopping list does.
     """
     engine = _RecommenderEngine(
         session,
@@ -758,6 +987,7 @@ def build_recommender_executors(
         settings=settings or get_settings(),
         items=items,
         next_index=next_index,
+        read_line=read_line,
     )
     return {kind: executor_type(engine) for kind, executor_type in _EXECUTOR_TYPES.items()}
 
@@ -814,14 +1044,28 @@ class _SimulatedEngine:
         return self.reoptimize(_update(state, index, status="skipped"))
 
     def add_line(
-        self, state: AgentState, text_value: str, quantity: Decimal, unit: str
+        self, state: AgentState, text_value: str, quantity: Decimal | None, unit: str | None
     ) -> AgentState:
         index = _next_index(state)
-        line = LineState(index=index, raw_text=text_value, quantity=quantity, unit=unit)
+        line = LineState(
+            index=index, raw_text=text_value, quantity=quantity or Decimal(1), unit=unit or "ud"
+        )
         return self.reoptimize(replace(state, lines=(*state.lines, line)))
 
-    def set_quantity(self, state: AgentState, index: int, quantity: Decimal) -> AgentState:
-        return self.reoptimize(_update(state, index, quantity=quantity))
+    def set_quantity(
+        self, state: AgentState, index: int, quantity: Decimal, unit: str | None = None
+    ) -> AgentState:
+        changes = {"quantity": quantity, **({"unit": unit} if unit else {})}
+        return self.reoptimize(_update(state, index, **changes))
+
+    def allow_chains(self, state: AgentState, chains: Sequence[str]) -> AgentState:
+        return self.reoptimize(_with_chains(state, chains))
+
+    def snapshot(self, state: AgentState) -> dict[str, Any]:
+        return _snapshot(state)
+
+    def restore(self, state: AgentState, snapshot: Mapping[str, Any]) -> AgentState:
+        return self.reoptimize(_restored(state, snapshot))
 
     def set_brand(self, state: AgentState, index: int, brand: str | None) -> AgentState:
         return self.reoptimize(_update(state, index, brand=brand, brand_pinned=brand is not None))
@@ -875,7 +1119,9 @@ class _SimulatedEngine:
             return "la elección habitual no cumple las reglas dietéticas"
         return None
 
-    def compare(self, state: AgentState, mode: str) -> tuple[AgentState, dict[str, Any]]:
+    def compare(
+        self, state: AgentState, mode: str, what_if: Mapping[str, Any] | None = None
+    ) -> tuple[AgentState, dict[str, Any]]:
         shown = {
             "mode": mode,
             "store_names": list(state.plan.store_names),
@@ -934,11 +1180,23 @@ class _SimulatedEngine:
             return f"«{text_value}» no cumple las reglas dietéticas"
         return None
 
-    def replace_product(self, state: AgentState, index: int, text_value: str) -> AgentState:
+    def replace_product(
+        self,
+        state: AgentState,
+        index: int,
+        text_value: str,
+        quantity: Decimal | None = None,
+        unit: str | None = None,
+    ) -> AgentState:
         problem = self.replacement_problem(state, index, text_value)
         if problem is not None:
             raise ValueError(problem)
-        return self.reoptimize(_replaced_line(state, index, text_value))
+        replaced = _replaced_line(state, index, text_value)
+        if quantity is not None:
+            replaced = _update(
+                replaced, index, quantity=quantity, **({"unit": unit} if unit else {})
+            )
+        return self.reoptimize(replaced)
 
     def known_chains(self) -> KnownChains:
         return build_known_chains((code, None) for code in self._chains)
@@ -975,7 +1233,13 @@ class _RecommenderEngine:
         settings: Settings,
         items: Mapping[int, Item] | None = None,
         next_index: int | None = None,
+        read_line: LineReader | None = None,
     ) -> None:
+        self._read_line = read_line
+        #: While several orders are applied together, the plan waits for `flush`.
+        self._waiting = False
+        self._required: tuple[str, ...] = ()
+        self._checks: list[Callable[[AgentState], None]] = []
         self.session = session
         self.routing = routing
         self.base_query = base_query
@@ -1003,37 +1267,159 @@ class _RecommenderEngine:
         items.pop(index, None)
         return self._commit(_update(state, index, status="skipped"), items=items)
 
-    def add_line(
-        self, state: AgentState, text_value: str, quantity: Decimal, unit: str
-    ) -> AgentState:
-        index = self._next
-        items = dict(self._items)
-        items[index] = Item(
-            text=text_value,
-            category_key=self._category_for_text(text_value),
-            quantity=quantity,
-            unit=_unit(unit),
-        )
-        line = LineState(index=index, raw_text=text_value, quantity=quantity, unit=unit)
-        return self._commit(
-            replace(state, lines=(*state.lines, line)), items=items, next_index=index + 1
+    @contextmanager
+    def together(self) -> Iterator[Callable[[AgentState], AgentState]]:
+        """Apply several changes with a single re-optimization, the one `flush` runs.
+
+        A change that only the new plan can judge (a product that is not on sale nearby) leaves
+        its check for the end; whatever fails raises, and the caller goes back to `checkpoint`.
+        """
+        self._waiting, self._required, self._checks = True, (), []
+
+        def flush(state: AgentState) -> AgentState:
+            self._waiting = False
+            checks, self._checks = self._checks, []
+            updated = self._reoptimize(state, required_chains=self._required)
+            for check in checks:
+                check(updated)
+            return replace(updated, done=state.done)
+
+        try:
+            yield flush
+        finally:
+            self._waiting, self._required, self._checks = False, (), []
+
+    def checkpoint(self) -> tuple[Any, ...]:
+        return (
+            dict(self._items),
+            list(self._excluded),
+            self._next,
+            self.base_query,
+            self.last_recommendation,
         )
 
-    def set_quantity(self, state: AgentState, index: int, quantity: Decimal) -> AgentState:
+    def rollback(self, checkpoint: tuple[Any, ...]) -> None:
+        items, excluded, following, query, recommendation = checkpoint
+        self._items, self._excluded, self._next = dict(items), list(excluded), following
+        self.base_query, self.last_recommendation = query, recommendation
+
+    def snapshot(self, state: AgentState) -> dict[str, Any]:
+        items = {str(index): item_to_dict(item) for index, item in self._items.items()}
+        return {**_snapshot(state), "items": items}
+
+    def restore(self, state: AgentState, snapshot: Mapping[str, Any]) -> AgentState:
+        restored = _restored(state, snapshot)
+        items = {int(k): item_from_dict(v) for k, v in (snapshot.get("items") or {}).items()}
+        self._next = max(self._next, max(items, default=-1) + 1)
+        return self._commit(restored, items=items, excluded=[])
+
+    def unavailable(
+        self, state: AgentState, before: Mapping[str, Any] | None
+    ) -> list[tuple[str, str]]:
+        """What the shopper should know of the lines this turn touched and nothing sells."""
+        kept = {
+            (int(line["index"]), str(line["raw_text"])): line.get("status")
+            for line in (before or {}).get("lines") or ()
+        }
+        told: list[tuple[str, str]] = []
+        for line in state.lines:
+            if line.status not in {"missing", "vague"}:
+                continue
+            if kept.get((line.index, line.raw_text)) == line.status:
+                continue
+            sentence = (
+                f"No he encontrado «{line.raw_text}» en las tiendas cercanas: queda sin comprar."
+                if line.status == "missing"
+                else f"Falta concretar qué «{line.raw_text}» quieres."
+            )
+            told.append((line.raw_text, sentence))
+        return told
+
+    def _reading(self, value: str) -> ReadLine | None:
+        """`value` read as a line of the list; without a reader, only its category."""
+        if self._read_line is not None:
+            return self._read_line(value)
+        key = self._category_for_text(value)
+        return ReadLine(Item(text=value, category_key=key), value, False) if key else None
+
+    def add_line(
+        self, state: AgentState, text_value: str, quantity: Decimal | None, unit: str | None
+    ) -> AgentState:
+        read = self._reading(text_value)
+        if read is None:
+            raise ValueError(f"no reconozco «{text_value}» en el catálogo")
+        index = self._next
+        if quantity is None:
+            quantity, unit = read.item.quantity, read.item.unit.value
+        item = replace(read.item, quantity=quantity, unit=_unit(unit or "ud"))
+        line = LineState(
+            index=index,
+            raw_text=text_value,
+            quantity=quantity,
+            unit=item.unit.value,
+            brand=item.brand,
+            brand_pinned=item.brand is not None,
+        )
+        return self._commit(
+            replace(state, lines=(*state.lines, line)),
+            items={**self._items, index: item},
+            next_index=index + 1,
+        )
+
+    def set_quantity(
+        self, state: AgentState, index: int, quantity: Decimal, unit: str | None = None
+    ) -> AgentState:
         items = dict(self._items)
-        item = items.get(index)
+        item, line = items.get(index), _line_at(state, index)
+        changes: dict[str, Any] = {"quantity": quantity, **({"unit": unit} if unit else {})}
+        # «2 l de leche» must not keep saying two litres once it asks for three.
+        if line is not None and any(char.isdigit() for char in line.raw_text):
+            read = self._reading(line.raw_text)
+            if read is not None and read.quantity_stated:
+                changes["raw_text"] = read.name
         if item is not None:
-            items[index] = replace(item, quantity=quantity)
-        return self._commit(_update(state, index, quantity=quantity), items=items)
+            named = {"text": changes["raw_text"]} if "raw_text" in changes else {}
+            asked = _unit(unit) if unit else item.unit
+            items[index] = replace(item, quantity=quantity, unit=asked, **named)
+        return self._commit(_update(state, index, **changes), items=items)
 
     def set_brand(self, state: AgentState, index: int, brand: str | None) -> AgentState:
         items = dict(self._items)
-        item = items.get(index)
-        if item is not None:
-            items[index] = replace(item, brand=brand)
-        return self._commit(
-            _update(state, index, brand=brand, brand_pinned=brand is not None), items=items
-        )
+        item, line = items.get(index), _line_at(state, index)
+        if item is None or line is None:
+            return self._commit(
+                _update(state, index, brand=brand, brand_pinned=brand is not None), items=items
+            )
+        name = _without_words(line.raw_text, line.brand) if line.brand else line.raw_text
+        if brand is None:
+            accept = "equivalent" if item.product_id is not None else item.accept
+            items[index] = replace(
+                item, text=name, brand=None, accept=accept, private_label_ok=True
+            )
+        else:
+            read = self._reading(f"{name} {brand}")
+            brand = (read.item.brand if read is not None else None) or brand
+            if item.product_id is not None:
+                # A concrete product cannot have another brand: the line goes back to its type.
+                if read is None:
+                    raise ValueError(f"no reconozco «{name}» de la marca {brand}")
+                item = replace(read.item, quantity=item.quantity, unit=item.unit)
+            items[index] = replace(item, text=name, brand=brand)
+
+        def check(updated: AgentState) -> None:
+            now = _line_at(updated, index)
+            if brand is not None and now is not None and now.status == "missing":
+                raise ValueError(
+                    f"no encuentro «{name}» de la marca {brand} en las tiendas cercanas"
+                )
+
+        wanted = _update(state, index, raw_text=name, brand=brand, brand_pinned=brand is not None)
+        return self._commit(wanted, items=items, check=check)
+
+    def allow_chains(self, state: AgentState, chains: Sequence[str]) -> AgentState:
+        taken = {code.lower() for code in chains}
+        excluded = [code for code in self._excluded if code.lower() not in taken]
+        return self._commit(_with_chains(state, chains), excluded=excluded)
 
     def set_mode(self, state: AgentState, mode: str) -> AgentState:
         return self._reoptimize(state, mode=mode)
@@ -1101,8 +1487,27 @@ class _RecommenderEngine:
             return "la elección habitual no cumple las reglas dietéticas"
         return None
 
-    def compare(self, state: AgentState, mode: str) -> tuple[AgentState, dict[str, Any]]:
-        query, _ = self._query_for(state, mode=mode, max_alternatives=0)
+    def compare(
+        self, state: AgentState, mode: str, what_if: Mapping[str, Any] | None = None
+    ) -> tuple[AgentState, dict[str, Any]]:
+        supposed = what_if or {}
+        excluded = (*state.excluded_chains, *(supposed.get("excluded") or ()))
+        allowed = tuple(supposed.get("allowed") or state.allowed_chains)
+        if supposed.get("allowed"):
+            excluded = tuple(code for code in excluded if code not in allowed)
+        other = replace(
+            state,
+            max_stores=int(supposed.get("max_stores") or state.max_stores),
+            priority=str(supposed.get("priority") or state.priority),
+            allowed_chains=allowed,
+            excluded_chains=tuple(dict.fromkeys(excluded)),
+            lines=tuple(
+                line
+                for line in state.lines
+                if line.index not in (supposed.get("without_lines") or ())
+            ),
+        )
+        query, _ = self._query_for(other, mode=mode, max_alternatives=0)
         response, basket = recommend_with_basket(
             self.session, query, self.routing, self.today, self.settings, persist=False
         )
@@ -1199,6 +1604,10 @@ class _RecommenderEngine:
         allowed = tuple(dict.fromkeys(c.lower() for c in chains if c.lower() in active))
         excluded = [code for code in self._excluded if code.lower() not in allowed]
         kept = tuple(code for code in state.excluded_chains if code.lower() not in allowed)
+        if not allowed:
+            # «Me vale cualquiera»: neither the restriction nor the avoided chains stay.
+            excluded, kept = [], ()
+            self.base_query = replace(self.base_query, chains=())
         max_stores = (
             max(state.max_stores, min(3, len(allowed))) if require_all else state.max_stores
         )
@@ -1216,41 +1625,54 @@ class _RecommenderEngine:
 
     def replacement_problem(self, state: AgentState, index: int, text_value: str) -> str | None:
         item = self._items.get(index)
-        if self._category_for_text(text_value) is None and (item is None or not item.category_key):
+        if self._reading(text_value) is None and (item is None or not item.category_key):
             return f"no reconozco «{text_value}» en el catálogo"
         return None
 
-    def replace_product(self, state: AgentState, index: int, text_value: str) -> AgentState:
+    def replace_product(
+        self,
+        state: AgentState,
+        index: int,
+        text_value: str,
+        quantity: Decimal | None = None,
+        unit: str | None = None,
+    ) -> AgentState:
         previous = self._items.get(index)
-        named = self._category_for_text(text_value)
-        # A bare variety ("basmati") has no category of its own: it stays in the line's.
-        category = named or (previous.category_key if previous is not None else None)
+        read = self._reading(text_value)
         line = _line_at(state, index)
-        if category is None or line is None:
+        # A bare variety ("basmati") has no category of its own: it stays in the line's.
+        category = previous.category_key if previous is not None else None
+        if line is None or (read is None and category is None):
             raise ValueError(f"no reconozco «{text_value}» en el catálogo")
-        quantity, unit = line.quantity, _unit(line.unit)
-        base = self._base_unit(category)
-        if base is not None and _dimension(base) != _dimension(unit.value):
-            quantity, unit = Decimal(1), _unit(base)
-        items = dict(self._items)
-        items[index] = Item(
-            text=text_value,
-            category_key=category,
-            quantity=quantity,
-            unit=unit,
+        item = read.item if read is not None else Item(text=text_value, category_key=category)
+        if quantity is not None:
+            size, measure = quantity, _unit(unit or "ud")
+        else:
+            size, measure = line.quantity, _unit(line.unit)
+            base = self._base_unit(item.category_key) if item.category_key else None
+            if (
+                measure is not Unit.UD
+                and base is not None
+                and _dimension(base) != _dimension(measure.value)
+            ):
+                size, measure = Decimal(1), Unit.UD
+        item = replace(
+            item,
+            quantity=size,
+            unit=measure,
             private_label_ok=previous.private_label_ok if previous is not None else True,
         )
-        before = self.last_recommendation
-        try:
-            replaced = _replaced_line(state, index, text_value, quantity, unit)
-            updated = self._reoptimize(replaced, items=items)
-            self._check_replacement(updated, index, text_value, named is None)
-        except Exception:
-            # A rejected replacement must not leak its recommendation to the HTTP response.
-            self.last_recommendation = before
-            raise
-        self._items = items
-        return updated
+        replaced = _update(
+            _replaced_line(state, index, text_value, size, measure),
+            index,
+            brand=item.brand,
+            brand_pinned=item.brand is not None,
+        )
+        return self._commit(
+            replaced,
+            items={**self._items, index: item},
+            check=lambda now: self._check_replacement(now, index, text_value, read is None),
+        )
 
     def _base_unit(self, category_key: str) -> str | None:
         value = self.session.execute(
@@ -1375,15 +1797,26 @@ class _RecommenderEngine:
         excluded: list[str] | None = None,
         next_index: int | None = None,
         required_chains: Sequence[str] = (),
+        check: Callable[[AgentState], None] | None = None,
     ) -> AgentState:
         """Re-optimize against the candidate catalog, then publish it only if that succeeded.
 
-        The engine never keeps a half-applied mutation: if the pipeline raises, `self._items`,
-        `self._excluded` and `self._next` stay exactly as they were.
+        The engine never keeps a half-applied mutation: if the pipeline or `check`, which judges
+        the new plan, raises, `self._items`, `self._excluded` and `self._next` stay exactly as
+        they were and the rejected plan is not served.
         """
-        updated = self._reoptimize(
-            state, items=items, excluded=excluded, required_chains=required_chains
-        )
+        before = self.last_recommendation
+        try:
+            updated = self._reoptimize(
+                state, items=items, excluded=excluded, required_chains=required_chains
+            )
+            if check is not None and not self._waiting:
+                check(updated)
+        except Exception:
+            self.last_recommendation = before
+            raise
+        if check is not None and self._waiting:
+            self._checks.append(check)
         if items is not None:
             self._items = items
         if excluded is not None:
@@ -1401,6 +1834,9 @@ class _RecommenderEngine:
         excluded: list[str] | None = None,
         required_chains: Sequence[str] = (),
     ) -> AgentState:
+        if self._waiting:
+            self._required = tuple(required_chains) or self._required
+            return replace(state, mode=mode or state.mode, shopper_message=None)
         query, positions = self._query_for(
             state,
             mode=mode,
@@ -1759,7 +2195,11 @@ def _chosen_option(
 
 
 def apply_shopper_answer(
-    engine: _Engine, state: AgentState, answer: Mapping[str, Any]
+    engine: _Engine,
+    state: AgentState,
+    answer: Mapping[str, Any],
+    *,
+    reads_requests: bool = False,
 ) -> AgentState:
     """Turn the shopper's answer to the pending question into a real change of the plan.
 
@@ -1767,6 +2207,9 @@ def apply_shopper_answer(
     line, keep or switch the plan, use a product or narrow a vague category. A free text that
     matches nothing is looked up in the catalog for the pending line and otherwise queued as a
     `shopper_request`. Observations are then recomputed, so what was solved is not asked again.
+
+    With `reads_requests` the policy reads messages whole: a free text always goes to it, with
+    the question it answers in the conversation, instead of being looked up in the catalog.
     """
     question = state.pending_question
     line_index = question.line_index if question is not None else None
@@ -1774,6 +2217,17 @@ def apply_shopper_answer(
     option = _chosen_option(question, answer)
     message = answer.get("message")
     message = message.strip() if isinstance(message, str) and message.strip() else None
+    if option is not None and not _OPTION_EFFECTS.intersection(option):
+        # An option of a question the model wrote is only its words: they are the answer.
+        message, option = str(option.get("label") or message or ""), None
+    if (
+        reads_requests
+        and question is not None
+        and (not state.history or state.history[-1].get("question") != question.prompt)
+    ):
+        turn = int(state.history[-1]["turn"]) + 1 if state.history else 1
+        asked = {"turn": turn, "message": None, "done": [], "question": question.prompt}
+        state = replace(state, history=(*state.history, asked))
     state = replace(state, shopper_message=None, pending_question=None)
     decided_plan = False
     request: str | None = None
@@ -1790,6 +2244,8 @@ def apply_shopper_answer(
                 state = engine.restrict_chains(state, codes)
         elif line is not None:
             state = _apply_product_choice(engine, state, line, option)
+    elif message is not None and reads_requests:
+        request = message
     elif message is not None:
         category = (
             engine.category_for_text(message)
@@ -1848,8 +2304,12 @@ def _apply_product_choice(
     return state
 
 
+#: Keys of an option that do something by themselves; without them it is only a text.
+_OPTION_EFFECTS = frozenset({"action", "category_key", "canonical_id", "product_id"})
+
+
 def answer_applier(
-    executors: Mapping[ActionKind, ActionExecutor],
+    executors: Mapping[ActionKind, ActionExecutor], *, reads_requests: bool = False
 ) -> Callable[[AgentState, Mapping[str, Any]], AgentState]:
     """`apply_answer` for `AgentHarness.resume`, bound to the engine behind `executors`."""
     engine = next(
@@ -1858,7 +2318,9 @@ def answer_applier(
     )
     if engine is None:
         raise ValueError("the executors have no engine to apply an answer with")
-    return lambda state, answer: apply_shopper_answer(engine, state, answer)
+    return lambda state, answer: apply_shopper_answer(
+        engine, state, answer, reads_requests=reads_requests
+    )
 
 
 def last_recommendation(
@@ -1958,6 +2420,53 @@ def _replaced_line(
         candidate_options=(),
         substitute_options=(),
     )
+
+
+def _with_chains(state: AgentState, chains: Sequence[str]) -> AgentState:
+    """The state that accepts `chains` again."""
+    taken = [code.lower() for code in chains]
+    allowed = state.allowed_chains
+    if allowed:
+        allowed = tuple(dict.fromkeys((*allowed, *taken)))
+    return replace(
+        state,
+        excluded_chains=tuple(c for c in state.excluded_chains if c.lower() not in taken),
+        allowed_chains=allowed,
+    )
+
+
+def _snapshot(state: AgentState) -> dict[str, Any]:
+    """The plan's inputs, to come back to them: lines and settings, never the origin."""
+    lines = [
+        replace(line, candidate_options=(), substitute_options=()).to_dict() for line in state.lines
+    ]
+    return {
+        "lines": lines,
+        "mode": state.mode,
+        "priority": state.priority,
+        "max_stores": state.max_stores,
+        "excluded_chains": list(state.excluded_chains),
+        "allowed_chains": list(state.allowed_chains),
+    }
+
+
+def _restored(state: AgentState, snapshot: Mapping[str, Any]) -> AgentState:
+    return replace(
+        state,
+        lines=tuple(LineState.from_dict(line) for line in snapshot.get("lines") or ()),
+        mode=str(snapshot["mode"]),
+        priority=str(snapshot["priority"]),
+        max_stores=int(snapshot["max_stores"]),
+        excluded_chains=tuple(str(code) for code in snapshot.get("excluded_chains") or ()),
+        allowed_chains=tuple(str(code) for code in snapshot.get("allowed_chains") or ()),
+    )
+
+
+def _without_words(value: str, words: str) -> str:
+    """`value` without the words of a brand; the whole text when nothing else is left."""
+    dropped = set(_fold(words).split())
+    kept = [word for word in value.split() if _fold(word).strip(".,") not in dropped]
+    return " ".join(kept) or value
 
 
 def _drop(state: AgentState, index: int) -> AgentState:
