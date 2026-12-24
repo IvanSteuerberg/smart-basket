@@ -174,6 +174,29 @@ def test_an_offer_is_compared_with_the_first_price_read_after_it(chain: Chain) -
     }
 
 
+def test_a_partial_crawl_that_misses_a_product_leaves_it_for_the_next_one(chain: Chain) -> None:
+    products = {sku: chain.product(sku, "1.00", "2026-11-13") for sku in ("read", "next", "never")}
+    for product in products.values():
+        chain.offer(product, "2026-11-18", "2026-11-13")
+    record(chain.session, date(2026, 11, 13))
+
+    chain.crawl("2026-11-18", status="partial")
+    chain.now(products["read"], "1.30", "2026-11-18")
+    assert check(chain.session, date(2026, 11, 18)) == 1
+    chain.crawl("2026-11-19", status="partial")
+    chain.now(products["next"], "1.40", "2026-11-19")
+    assert check(chain.session, date(2026, 11, 19)) == 1
+    assert chain.outcomes() == {
+        "read": ("2026-11-17", "rose", "1.30"),
+        "next": ("2026-11-17", "rose", "1.40"),
+        "never": ("2026-11-17", None, None),
+    }
+
+    # Nobody read it within ten days of its end.
+    assert check(chain.session, date(2026, 11, 28)) == 1
+    assert chain.outcomes()["never"][1:] == ("unread", None)
+
+
 def test_the_crawl_of_another_zone_says_nothing_of_the_price(chain: Chain) -> None:
     product = chain.product("p", "1.00", "2026-11-13")
     chain.offer(product, "2026-11-18", "2026-11-13")
