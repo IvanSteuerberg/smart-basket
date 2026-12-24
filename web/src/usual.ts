@@ -3,6 +3,7 @@
 
 import type { Recommendation } from "./api";
 import type { UnifiedLine } from "./listStore";
+import { isId } from "./storage";
 
 export const USUAL_KEY = "smart-basket.usual";
 export const USUAL_SCHEMA_VERSION = 1;
@@ -30,8 +31,8 @@ function isUsual(value: unknown): value is UsualProduct {
   if (value === null || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
   return (
-    (item.canonical_id === null || typeof item.canonical_id === "number") &&
-    typeof item.product_id === "number" &&
+    (item.canonical_id === null || isId(item.canonical_id)) &&
+    isId(item.product_id) &&
     typeof item.times === "number" &&
     typeof item.last === "string"
   );

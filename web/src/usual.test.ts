@@ -40,6 +40,12 @@ describe("rememberPlan", () => {
     expect(loadUsual(box)).toEqual([]);
     box.setItem(USUAL_KEY, "{broken");
     expect(loadUsual(box)).toEqual([]);
+    // One id the server refuses would leave the shopper without any alert.
+    const good = { ...MILK, times: 1, last: "2026-12-23" };
+    const ids = [{ product_id: 1.5 }, { product_id: -1 }, { canonical_id: 1e30 }, { times: null }];
+    const items = [...ids.map((patch) => ({ ...good, ...patch })), good];
+    box.setItem(USUAL_KEY, JSON.stringify({ schema_version: 1, items }));
+    expect(loadUsual(box)).toEqual([good]);
   });
 });
 
