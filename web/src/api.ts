@@ -142,6 +142,37 @@ export interface ProductDetail extends Product {
   image_full_url?: string | null;
   /** Other products of the same canonical, cheapest per unit first. */
   alternatives: Product[];
+  /** What the recorded prices say of it today; absent in an answer of an older server. */
+  price_signal?: PriceSignal;
+}
+
+/** A cheaper price a chain has announced and that has not started. */
+export interface UpcomingOffer {
+  price: Decimal;
+  starts_on: string;
+  ends_on: string | null;
+  requires_loyalty: boolean;
+}
+
+/** What the recorded prices say of a product (FR-43); null where nothing can be said. */
+export interface PriceSignal {
+  drop: { previous_price: Decimal; changed_on: string } | null;
+  /** The price is the lowest since this day, the first one with a price. */
+  lowest_since: string | null;
+  /** Last day of the offer, only when the chain publishes it. */
+  offer_ends_on: string | null;
+  upcoming: UpcomingOffer | null;
+}
+
+export interface PriceAlert {
+  kind: "drop" | "upcoming";
+  product_id: number;
+  canonical_id: number | null;
+  name: string;
+  chain: string;
+  image_url: string | null;
+  price: Decimal;
+  signal: PriceSignal;
 }
 
 /** A top-level section of the catalog, with a representative photo. */
@@ -428,6 +459,23 @@ export interface Recommendation {
   cheaper?: CheaperPlan | null;
   /** Cards the shopper has not marked that would make this list cheaper, best first. */
   card_savings?: CardSaving[];
+  /** What waiting for an announced offer would save on the whole list; null when too little. */
+  wait?: WaitSaving | null;
+}
+
+/** The plan from the day some announced offers start (FR-44). */
+export interface WaitSaving {
+  starts_on: string;
+  total_cost: Decimal;
+  savings: Decimal;
+  items: {
+    line_id: number;
+    product_id: number;
+    product_name: string;
+    chain: string;
+    price: Decimal;
+    ends_on: string | null;
+  }[];
 }
 
 /** What the plan would save with a chain's card or app. */
@@ -497,12 +545,7 @@ export interface AgentPendingQuestion {
   options?: AgentPendingOption[];
 }
 
-export type AgentRunStatus =
-  | "running"
-  | "waiting_shopper"
-  | "completed"
-  | "failed"
-  | "timed_out";
+export type AgentRunStatus = "running" | "waiting_shopper" | "completed" | "failed" | "timed_out";
 
 export interface AgentRunResponse {
   run_id: string;
@@ -597,7 +640,8 @@ export function isChoiceRequired(
   return code === "VAGUE_LINE" || code === "EXACT_ONLY";
 }
 
-const NETWORK_ERROR_MESSAGE = "No hemos podido conectar con el servidor. Inténtalo en unos segundos.";
+const NETWORK_ERROR_MESSAGE =
+  "No hemos podido conectar con el servidor. Inténtalo en unos segundos.";
 
 /** Spanish text for an HTTP status the backend answered without a readable `detail`. */
 function describeStatus(status: number): string | null {
@@ -673,7 +717,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<Health> {
-  const response = await fetch("/api/health", { signal, headers: { Accept: "application/json" } });
+  const response = await fetch("/api/health", {
+    signal,
+    headers: { Accept: "application/json" },
+  });
   if (!response.ok && response.status !== 503) {
     throw await errorOf(response);
   }
@@ -713,7 +760,9 @@ export function getCategories(signal?: AbortSignal): Promise<CategoriesResponse>
       reject(signal.reason);
       return;
     }
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
     shared.then(resolve, reject);
   });
 }
@@ -746,10 +795,7 @@ function familiesPath(section: string): string {
 }
 
 /** The families of a section, with their photo and how many canonicals each one groups. */
-export async function getFamilies(
-  section: string,
-  signal?: AbortSignal,
-): Promise<FamilySummary[]> {
+export async function getFamilies(section: string, signal?: AbortSignal): Promise<FamilySummary[]> {
   const path = familiesPath(section);
   // The listing is a bare array; a wrapped one is accepted too, like the rest of the catalog.
   const body = await cachedRequest<FamilySummary[] | FamiliesResponse>(path, signal);
@@ -872,6 +918,18 @@ export function getCanonical(id: number, signal?: AbortSignal): Promise<Canonica
 
 export function peekCanonical(id: number): CanonicalDetail | undefined {
   return catalogCache.peek<CanonicalDetail>(`/api/canonicals/${id}`);
+}
+
+export function getPriceAlerts(
+  body: { products: number[]; canonicals: number[]; chains: string[] | null },
+  signal?: AbortSignal,
+): Promise<{ items: PriceAlert[] }> {
+  return request<{ items: PriceAlert[] }>("/api/price-alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
 }
 
 export function requestRecommendation(

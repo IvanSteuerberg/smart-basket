@@ -106,6 +106,7 @@ import {
   saveAcceptedBasket,
   type AcceptedBasket,
 } from "./savingsHistory";
+import { alertSubjects, forgetUsual, loadUsual, rememberPlan, type UsualProduct } from "./usual";
 
 // The home and the catalog travel in the first download; the rest waits for an idle moment.
 const ListStep = lazyScreen(() =>
@@ -382,6 +383,9 @@ export default function App() {
   const [acceptedBaskets, setAcceptedBaskets] = useState<AcceptedBasket[]>(() =>
     loadAcceptedBaskets(),
   );
+
+  // What the plans of this browser buy, to tell when it gets cheaper (FR-43).
+  const [usual, setUsual] = useState<UsualProduct[]>(() => loadUsual());
 
   const [origin, setOrigin] = useState<StoredOrigin | null>(() => loadOrigin());
   const [options, setOptions] = useState<RouteOptions>(() => loadOptions());
@@ -1224,6 +1228,10 @@ export default function App() {
 
   const displayedRecommendation = agentRun?.recommendation ?? recommendation;
 
+  useEffect(() => {
+    if (displayedRecommendation) setUsual(rememberPlan(displayedRecommendation));
+  }, [displayedRecommendation]);
+
   const currentBasketSaved =
     displayedRecommendation !== null &&
     acceptedBaskets.some(
@@ -1241,6 +1249,7 @@ export default function App() {
 
   function handleClearAcceptedBaskets() {
     setAcceptedBaskets(clearAcceptedBaskets());
+    setUsual(forgetUsual());
   }
 
   // On the catalog the URL owns the query; on Home and other routes the search bar resets cleanly.
@@ -1361,6 +1370,8 @@ export default function App() {
               sectionsLoading={sectionsLoading}
               chains={activeChains}
               chainsLoading={chainsLoading}
+              alertSubjects={alertSubjects(usual, lines)}
+              alertChains={chainFilter}
               onSearch={handleSearch}
               onWriteList={() => undefined}
             />

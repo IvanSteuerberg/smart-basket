@@ -1,0 +1,135 @@
+"""Price alerts for what a shopper usually buys (FR-43).
+
+The browser keeps what the shopper buys and asks with those identifiers; nothing of the request
+is stored. Of a general product, an alert is only worth it when the cheaper package is the best
+buy of that product: a dear brand that is a little less dear is not news.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from smart_basket.api.price_signals import DROP_DAYS, FRESH_DAYS, PriceSignal, Reading, read_signals
+from smart_basket.api.recommendations import get_today
+from smart_basket.db.engine import get_session
+from smart_basket.photos import PhotoUrl
+
+router = APIRouter(tags=["catalog"])
+
+MAX_IDS = 200
+MAX_ALERTS = 20
+
+_PRODUCTS_SQL = """
+select cp.id, cp.name, cp.image_url, cp.canonical_id, cp.base_unit, c.name as chain,
+       cp.id = any(cast(:products as bigint[])) as chosen,
+       min(pc.price_per_unit) over (partition by cp.canonical_id, cp.base_unit) as best_unit_price
+from chain_product cp
+join chain c on c.id = cp.chain_id
+join price_current pc on pc.chain_product_id = cp.id
+where cp.is_active
+  and (cp.id = any(cast(:products as bigint[]))
+       or cp.canonical_id = any(cast(:canonicals as bigint[])))
+  and (cast(:chains as text[]) is null or c.code = any(cast(:chains as text[])))
+  and pc.price > 0 and pc.last_seen_at > cast(:today as date) - :fresh
+"""
+
+
+class AlertsRequest(BaseModel):
+    products: list[int] = Field(default_factory=list, max_length=MAX_IDS)
+    canonicals: list[int] = Field(default_factory=list, max_length=MAX_IDS)
+    #: Chains the shopper buys in; null means all of them.
+    chains: list[str] | None = None
+
+
+class AlertOut(BaseModel):
+    kind: Literal["drop", "upcoming"]
+    product_id: int
+    canonical_id: int | None
+    name: str
+    chain: str
+    image_url: PhotoUrl
+    price: str
+    signal: PriceSignal
+
+
+class AlertsResponse(BaseModel):
+    items: list[AlertOut]
+    #: Days a drop stays in the alerts, for the text that explains them.
+    drop_days: int = DROP_DAYS
+
+
+def _is_best(unit_price: Decimal | None, best: Decimal | None) -> bool:
+    return unit_price is not None and best is not None and unit_price <= best
+
+
+@router.post("/price-alerts", response_model=AlertsResponse)
+def price_alerts(
+    body: AlertsRequest,
+    session: Annotated[Session, Depends(get_session)],
+    today: Annotated[date, Depends(get_today)],
+) -> AlertsResponse:
+    """The drops and announced offers worth telling, best first and one per general product."""
+    if not body.products and not body.canonicals:
+        return AlertsResponse(items=[])
+    rows = {
+        row["id"]: row
+        for row in session.execute(
+            text(_PRODUCTS_SQL),
+            {
+                "products": body.products,
+                "canonicals": body.canonicals,
+                "chains": body.chains or None,
+                "today": today,
+                "fresh": FRESH_DAYS,
+            },
+        ).mappings()
+    }
+    found: list[tuple[Decimal, AlertOut]] = []
+    for product_id, reading in read_signals(session, rows, today).items():
+        row = rows[product_id]
+        kind, share = _news(reading, row["chosen"], row["best_unit_price"])
+        if kind is None:
+            continue
+        found.append(
+            (
+                share,
+                AlertOut(
+                    kind=kind,
+                    product_id=product_id,
+                    canonical_id=row["canonical_id"],
+                    name=row["name"],
+                    chain=row["chain"],
+                    image_url=row["image_url"],
+                    price=f"{reading.price:.2f}",
+                    signal=reading.signal,
+                ),
+            )
+        )
+    found.sort(key=lambda pair: (-pair[0], pair[1].product_id))
+    items: list[AlertOut] = []
+    told: set[int] = set()
+    for _, alert in found:
+        if alert.canonical_id is not None:
+            if alert.canonical_id in told:
+                continue
+            told.add(alert.canonical_id)
+        items.append(alert)
+    return AlertsResponse(items=items[:MAX_ALERTS])
+
+
+def _news(
+    reading: Reading, chosen: bool, best: Decimal | None
+) -> tuple[Literal["drop", "upcoming"] | None, Decimal]:
+    """What to tell of a product and how much it saves, as a share of the price."""
+    if reading.signal.drop is not None and (chosen or _is_best(reading.unit_price, best)):
+        return "drop", reading.drop_share
+    if reading.coming is not None and (chosen or _is_best(reading.coming_unit_price, best)):
+        return "upcoming", 1 - reading.coming / reading.price
+    return None, Decimal(0)

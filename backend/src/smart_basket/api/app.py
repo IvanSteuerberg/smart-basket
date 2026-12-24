@@ -13,6 +13,7 @@ from smart_basket.api.http_cache import CatalogHttpCache
 from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.navigation import router as navigation_router
 from smart_basket.api.photos import router as photos_router
+from smart_basket.api.price_alerts import router as price_alerts_router
 from smart_basket.api.products import router as products_router
 from smart_basket.api.recommendations import router as recommendations_router
 from smart_basket.api.warmup import lifespan
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(recommendations_router, prefix="/api")
     app.include_router(agent_router, prefix="/api")
     app.include_router(anomalies_router, prefix="/api")
+    app.include_router(price_alerts_router, prefix="/api")
     return app
 
 

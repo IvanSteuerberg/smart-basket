@@ -5,6 +5,7 @@ import type {
   CardSaving,
   CheaperPlan,
   Recommendation,
+  WaitSaving,
 } from "../api";
 import {
   formatAmount,
@@ -13,6 +14,7 @@ import {
   formatEuro,
   formatMinutes,
   formatQuantity,
+  formatWeekday,
   haversineDistanceMeters,
   parseDecimal,
 } from "../format";
@@ -37,11 +39,7 @@ const CHANGE =
 
 /** Case- and accent-insensitive comparison base for store and brand names (B4). */
 function normalizeFold(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "");
+  return value.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }
 
 /**
@@ -105,6 +103,11 @@ export function cheaperText(plan: CheaperPlan): string {
   const extra = formatMinutes(plan.extra_minutes);
   const minutes = extra === "" || extra === "0" ? "" : ` con ${extra} min más de trayecto`;
   return `En ${stores}: ${formatEuro(plan.total_cost)}, ${formatEuro(plan.savings)} menos${minutes}.`;
+}
+
+/** «Si puedes esperar al lunes 28 de diciembre, pagarías 5,79 €: 2,00 € menos.» */
+export function waitText(wait: WaitSaving): string {
+  return `Si puedes esperar al ${formatWeekday(wait.starts_on)}, esta lista te costaría ${formatEuro(wait.total_cost)}: ${formatEuro(wait.savings)} menos por ofertas ya anunciadas.`;
 }
 
 /** «Con Club Dia ahorrarías 1,20 €.» */
@@ -291,6 +294,23 @@ export function BasketStep({
         </div>
       )}
 
+      {/* An offer a chain has announced: what the whole list would cost from that day (FR-44). */}
+      {recommendation.wait && (
+        <div
+          data-testid="wait-saving"
+          className="grid min-w-0 gap-1 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[0.9375rem] text-[var(--savings-fg)]"
+        >
+          <p className="font-semibold">{waitText(recommendation.wait)}</p>
+          <ul className="grid gap-0.5 text-[0.8125rem]">
+            {recommendation.wait.items.map((item) => (
+              <li key={`${item.line_id}-${item.product_id}`}>
+                {item.product_name} en {item.chain}: {formatEuro(item.price)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* A card the shopper has not marked that would make the list cheaper. */}
       {onUseCard &&
         (recommendation.card_savings ?? []).map((saving) => (
@@ -346,7 +366,10 @@ export function BasketStep({
         {stores.map((store) => {
           const distanceText = origin
             ? formatDistance(
-                haversineDistanceMeters(origin, { lat: store.lat, lon: store.lon }),
+                haversineDistanceMeters(origin, {
+                  lat: store.lat,
+                  lon: store.lon,
+                }),
               )
             : null;
 

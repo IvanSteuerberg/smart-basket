@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-24
+
+* **Create** [0038 Price alerts told only from recorded prices and announced offers](/decisions/0038-price-alerts-from-recorded-prices.md) (`draft`), with FR-43 and FR-44: alerts on the home, notes on the product page and the saving of waiting in the plan, built and in the app.
+* **Update** [Course evaluation](/requirements/course-evaluation.md): the video lasts 20 to 40 minutes (author, 2026-12-23).
+
 ## 2026-12-23
 
 * **Update** [0029 One comparable unit per canonical and every stated measure per product](/decisions/0029-comparable-unit-and-product-measures.md): point 15, a number written in the line counts pieces («8 yogures» bought 32). Found by walking two study cases (a student, a family of 30 lines) from the list to the plan, which also showed that a plan of one store announced a saving against another store (67 of 1,551 stored recommendations, 119.55 €, still in the BI) and that the header counted units instead of products. The three are fixed.

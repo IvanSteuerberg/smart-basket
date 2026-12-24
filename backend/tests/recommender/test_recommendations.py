@@ -1065,14 +1065,15 @@ def test_route_goes_origin_store_when_not_returning(world):
 
 def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
     columns = {"promo_price": None, "percent": None, "requires_loyalty": False, **values}
+    dates = {"start": "2026-11-01", "end": None, **values}
     promotion_id = world.connection.execute(
         text(
             "insert into promotion (chain_id, kind, promo_price, percent, requires_loyalty, "
             "valid, source, raw_text) select chain_id, :kind, :promo_price, :percent, "
-            ":requires_loyalty, daterange('2026-11-01', null), 'web', :label "
+            ":requires_loyalty, daterange(cast(:start as date), cast(:end as date)), 'web', :label "
             "from chain_product where id = :product returning id"
         ),
-        {"kind": kind, "product": product_id, "label": values.get("label"), **columns},
+        {"kind": kind, "product": product_id, "label": values.get("label"), **dates, **columns},
     ).scalar_one()
     world.connection.execute(
         text("insert into promotion_target (promotion_id, chain_product_id) values (:p, :c)"),
@@ -1134,3 +1135,44 @@ def test_a_multi_buy_that_needs_no_card_applies_to_everyone(world):
     # Two packs at 0,95 €, the second at half price.
     assert (line["packs"], line["cost"], line["offer_kind"]) == (2, "1.43", "second_unit")
     assert body["card_savings"] == []
+
+
+def test_an_announced_offer_says_what_waiting_saves(world):
+    # Today is 13 November; the Carrefour milk goes from 1,20 € to 0,40 € on the 16th.
+    milk = _carrefour_milk(world, "1.20")
+    offer = {"promo_price": Decimal("0.40"), "start": "2026-11-16", "end": "2026-11-23"}
+    _offer(world, milk, world.ids["z3"], "promo_price", **offer)
+    request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
+
+    body = world.client.post("/api/recommendations", json=request).json()
+
+    assert body["total_cost"] == "0.95"
+    assert (body["wait"]["starts_on"], body["wait"]["total_cost"], body["wait"]["savings"]) == (
+        "2026-11-16",
+        "0.40",
+        "0.55",
+    )
+    (waited,) = body["wait"]["items"]
+    assert (waited["product_id"], waited["chain"], waited["price"], waited["ends_on"]) == (
+        milk,
+        "Carrefour",
+        "0.40",
+        "2026-11-22",
+    )
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        pytest.param({"start": "2026-11-23"}, id="too far away"),
+        pytest.param({"promo_price": Decimal("0.60")}, id="saves too little"),
+        pytest.param({"kind": "loyalty_price", "requires_loyalty": True}, id="needs a card"),
+    ],
+)
+def test_waiting_is_not_suggested_when_it_does_not_pay(world, offer):
+    milk = _carrefour_milk(world, "1.20")
+    values = {"promo_price": Decimal("0.40"), "start": "2026-11-16", "end": None, **offer}
+    _offer(world, milk, world.ids["z3"], values.pop("kind", "promo_price"), **values)
+    request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
+
+    assert world.client.post("/api/recommendations", json=request).json()["wait"] is None

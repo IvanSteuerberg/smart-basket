@@ -542,11 +542,20 @@
 		\actividad{Tarea}{Velocidad de la web y de la API: copias pequeñas de las fotos, respuestas del catálogo en memoria y guardadas entre arranques, ajuste de PostgreSQL, letra propia y listas que ya no preguntan al modelo por palabras generales. Logos reales de las doce cadenas.}{Decisión~0037.}
 		\actividad{Análisis}{QA intensivo de rendimiento, en frío y en caliente: 1.682 peticiones distintas, 25 listas y unas 750 acciones en navegador (escritorio, móvil y móvil lento con 4G).}{Un toque cambia la pantalla en 27~ms (p95 de 47) y leer una lista baja de 2,5 a 0,1~s. Informe en \texttt{docs/qa/2026-12-23-qa-rendimiento.md}.}
 		\actividad{Tarea}{Réplica del catálogo en el repositorio, ahora también con las características y las consolidaciones, ensayada en una base sin fichas.}{100.917 productos y 923.497 características iguales a los de la app (\texttt{catalog/}).}
+		\actividad{Análisis}{Ensayo de la demostración con dos casos de estudio, un estudiante y una familia con 30 líneas, de la lista al plan.}{Tres fallos corregidos con prueba: «8 yogures» compraba 32, un plan de una sola tienda anunciaba un ahorro que no existía y la cabecera contaba unidades en vez de productos.}
+		\actividad{Tarea}{Robustez del rastreo: el navegador vuelve a abrirse tras reiniciar el contenedor y cada cadena que falla se consulta otra vez al final.}{Causa de que Dia, Lupa y El~Corte~Inglés no se leyeran el 13 y el 16 de diciembre.}
+	\end{description}
+
+	\subsection*{Jueves 24 de diciembre}
+	\begin{description}[leftmargin=0pt, itemsep=6pt]
+		\actividad{Decisión}{Avisos de precio aprobados por el autor: solo con precios registrados y ofertas ya anunciadas, sin predecir nada, y con lo que se compra guardado solo en el navegador.}{Decisión~0038 y requisitos FR-43 y FR-44 en \texttt{knowledge/}.}
+		\actividad{Tarea}{Avisos en la app: bajadas de lo que se suele comprar en la portada, precio más bajo registrado y fin de la oferta en la ficha, y lo que ahorra esperar a una oferta anunciada en el plan.}{Probado con los precios reales: 3.675 bajadas en la última semana, de las que se enseñan cinco como máximo.}
 	\end{description}
 
 	\subsection*{Planificado para el resto de la semana}
 	\begin{itemize}
 		\item Decidir con el autor las cuestiones abiertas de la decisión~0036.
+		\item Primera versión de la predicción de precios, con su acierto medido sobre días reservados.
 		\item Decidir con el autor sobre los escenarios v2 del vigilante (\texttt{wip/i22-v2}).
 		\item Análisis de los libros asignados (encargo pendiente).
 	\end{itemize}

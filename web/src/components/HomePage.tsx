@@ -1,12 +1,10 @@
 import { useState, type FormEvent } from "react";
 import type { ActiveChain, CatalogSection } from "../api";
 import { catalogHash, LIST_HASH } from "../router";
-import {
-  HOME_SEARCH_PLACEHOLDER,
-  HOW_IT_WORKS,
-  SEARCH_SUGGESTIONS,
-} from "../texts";
+import { HOME_SEARCH_PLACEHOLDER, HOW_IT_WORKS, SEARCH_SUGGESTIONS } from "../texts";
 import { CHAINS, ChainLogoPlate } from "./ChainLogo";
+import type { AlertSubjects } from "../usual";
+import { PriceAlerts } from "./PriceAlerts";
 import { ProductImage } from "./ProductImage";
 
 const NUMBER_FORMAT = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
@@ -35,6 +33,10 @@ export interface HomePageProps {
   sectionsLoading: boolean;
   chains: ActiveChain[];
   chainsLoading: boolean;
+  /** What the shopper usually buys, to tell when it gets cheaper. */
+  alertSubjects?: AlertSubjects;
+  /** Chains the shopper buys in; null means all of them. */
+  alertChains?: string[] | null;
   onSearch: (query: string) => void;
   onWriteList: () => void;
 }
@@ -45,6 +47,8 @@ export function HomePage({
   sectionsLoading,
   chains,
   chainsLoading,
+  alertSubjects,
+  alertChains = null,
   onSearch,
   onWriteList,
 }: HomePageProps) {
@@ -112,7 +116,12 @@ export function HomePage({
         </div>
       </section>
 
-      <section className="border-t border-[var(--border-subtle)] py-8" aria-labelledby="home-sections">
+      {alertSubjects && <PriceAlerts subjects={alertSubjects} chains={alertChains} />}
+
+      <section
+        className="border-t border-[var(--border-subtle)] py-8"
+        aria-labelledby="home-sections"
+      >
         <h2 id="home-sections" className="text-[1.375rem] font-bold tracking-tight">
           Compra por secciones
         </h2>
@@ -157,7 +166,10 @@ export function HomePage({
         )}
       </section>
 
-      <section className="border-t border-[var(--border-subtle)] py-8" aria-labelledby="home-chains">
+      <section
+        className="border-t border-[var(--border-subtle)] py-8"
+        aria-labelledby="home-chains"
+      >
         <h2 id="home-chains" className="text-[1.375rem] font-bold tracking-tight">
           Supermercados en León
         </h2>

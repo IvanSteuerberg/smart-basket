@@ -25,7 +25,7 @@ The course uses project-based learning, assessed from two sides: outward, the le
 | --- | --- |
 | **Report** | PDF, written in LaTeX like the other academic documents in `docs/` |
 | **Presentation** | 15-20 slides, based on the report |
-| **Video** | Based on the presentation, with screen and camera; clear, confident and neutral, without unnecessary decoration on screen. Linked from the README |
+| **Video** | 20 to 40 minutes. Based on the presentation, with screen and camera; clear, confident and neutral, without unnecessary decoration on screen. Linked from the README |
 | **README** | The project's content on GitHub, with the link to the video |
 
 # Report structure

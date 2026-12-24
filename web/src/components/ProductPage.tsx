@@ -1,15 +1,25 @@
 import { useLayoutEffect, useState } from "react";
-import { describeError, getProduct, peekProduct, type Product, type ProductDetail } from "../api";
-import { formatEuro, formatUnitPrice } from "../format";
+import {
+  describeError,
+  getProduct,
+  peekProduct,
+  type PriceSignal,
+  type Product,
+  type ProductDetail,
+} from "../api";
+import {
+  dropPercent,
+  formatDay,
+  formatEuro,
+  formatUnitPrice,
+  lowestText,
+  offerEndText,
+  upcomingText,
+} from "../format";
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
 import { ChainLogoPlate } from "./ChainLogo";
-import {
-  changeLineQuantity,
-  findProductLine,
-  lineQuantity,
-  ProductCard,
-} from "./ProductCard";
+import { changeLineQuantity, findProductLine, lineQuantity, ProductCard } from "./ProductCard";
 import { ProductImage } from "./ProductImage";
 
 const FOCUS =
@@ -24,6 +34,39 @@ export interface ProductPageProps {
   onAddGeneric: (product: Product) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
+}
+
+/** What the recorded prices say of the product: only facts, and nothing when there are none. */
+export function PriceNotes({
+  price,
+  signal,
+  today,
+}: {
+  price: string | number;
+  signal: PriceSignal;
+  today?: Date;
+}) {
+  const { drop, upcoming } = signal;
+  const percent = drop && dropPercent(drop.previous_price, price);
+  const notes = [
+    drop &&
+      percent !== null &&
+      `Ha bajado un ${percent} %: costaba ${formatEuro(drop.previous_price)} antes del ${formatDay(drop.changed_on)}`,
+    lowestText(signal.lowest_since),
+    offerEndText(signal.offer_ends_on, today),
+    upcoming && `${upcomingText(upcoming)}: ${formatEuro(upcoming.price)}`,
+  ].filter((note): note is string => typeof note === "string");
+  if (notes.length === 0) return null;
+  return (
+    <ul
+      data-testid="price-notes"
+      className="mt-3 grid gap-1 rounded-xl bg-[var(--savings-bg)] p-3 text-[0.9375rem] font-semibold text-[var(--savings-fg)]"
+    >
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+    </ul>
+  );
 }
 
 export function ProductPage({
@@ -111,6 +154,10 @@ export function ProductPage({
             <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
               {formatUnitPrice(product.unit_price, product.base_unit)}
             </p>
+
+            {product.price_signal && (
+              <PriceNotes price={product.price} signal={product.price_signal} />
+            )}
 
             <div className="mt-5 grid gap-2">
               <button

@@ -71,6 +71,8 @@ Priorities follow MoSCoW: **M** must, **S** should, **C** could. Scope is define
 | --- | --- | --- |
 | FR-29 | M | Each recommendation shows a savings summary. |
 | FR-30 | S | The browser keeps a local history of accepted recommendations and shows accumulated savings and spending per category. |
+| FR-43 | S | The app tells when something the shopper usually buys gets cheaper, when a price is the lowest recorded and until when an offer lasts, only from recorded prices and published dates ([0038](/decisions/0038-price-alerts-from-recorded-prices.md)). |
+| FR-44 | S | When an offer announced for the next seven days would make the whole list cheaper, the plan says from which day and how much ([0038](/decisions/0038-price-alerts-from-recorded-prices.md)). |
 
 # BI: analyst
 

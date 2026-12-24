@@ -13,6 +13,7 @@ import time
 from array import array
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
 
@@ -22,6 +23,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
+from smart_basket.api.price_signals import PriceSignal, read_signals
+from smart_basket.api.recommendations import get_today
+from smart_basket.api.zones import _CHAIN_ZONE
 from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
@@ -61,21 +65,6 @@ MIN_PRICE_ERROR = "El precio mínimo no puede ser negativo."
 MAX_PRICE_ERROR = "El precio máximo no puede ser negativo."
 PRICE_RANGE_ERROR = "El precio mínimo no puede ser mayor que el precio máximo."
 TRAVEL_MODES = ("walk", "car")
-
-#: The zone of each chain's active stores in León; ties keep the lowest zone id.
-_CHAIN_ZONE = """
-with store_zone as (
-    select s.chain_id, s.zone_id, count(*) as stores
-    from store s
-    where s.is_active
-    group by s.chain_id, s.zone_id
-),
-chosen as materialized (
-    select distinct on (chain_id) chain_id, zone_id
-    from store_zone
-    order by chain_id, stores desc, zone_id
-)
-"""
 
 #: Product joined with its chosen zone and a current price. `{products}` is the relation the
 #: products are read from and `{chain}` the place of the join with their chain, which not every
@@ -392,6 +381,8 @@ class ProductsResponse(BaseModel):
 
 class ProductDetail(ProductOut):
     alternatives: list[ProductOut]
+    #: What the recorded prices say of it today (FR-43).
+    price_signal: PriceSignal = Field(default_factory=PriceSignal)
 
     @computed_field
     @property
@@ -1243,7 +1234,9 @@ def products(
 
 
 @router.get("/products/{product_id}", response_model=ProductDetail)
-def product(product_id: int, session: SessionDep) -> ProductDetail:
+def product(
+    product_id: int, session: SessionDep, today: Annotated[date, Depends(get_today)]
+) -> ProductDetail:
     """One available product and the cheapest other products of its canonical."""
     row = (
         session.execute(
@@ -1289,4 +1282,9 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
                 },
             ).mappings()
         ]
-    return ProductDetail(**_to_product(row, brands).model_dump(), alternatives=alternatives)
+    reading = read_signals(session, [product_id], today).get(product_id)
+    return ProductDetail(
+        **_to_product(row, brands).model_dump(),
+        alternatives=alternatives,
+        price_signal=reading.signal if reading is not None else PriceSignal(),
+    )

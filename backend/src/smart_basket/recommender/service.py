@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
@@ -48,7 +48,14 @@ from smart_basket.recommender.catalog import (
     with_live_canonicals,
 )
 from smart_basket.recommender.explanation import cents, decimal_text, explain
-from smart_basket.recommender.offers import NO_OFFERS, Offers, load_offers
+from smart_basket.recommender.offers import (
+    NO_OFFERS,
+    ComingOffer,
+    Offers,
+    load_coming_offers,
+    load_offers,
+    offers_ending_before,
+)
 from smart_basket.routing.base import (
     GeoPoint,
     RoutingEngine,
@@ -166,6 +173,26 @@ class CardSaving(BaseModel):
     savings: str
 
 
+class ComingItem(BaseModel):
+    """A line of the list with an announced offer behind the saving of waiting."""
+
+    line_id: int
+    product_id: int
+    product_name: str
+    chain: str
+    price: str
+    ends_on: date | None
+
+
+class WaitSaving(BaseModel):
+    """What the same list would save from the day some announced offers start (FR-44)."""
+
+    starts_on: date
+    total_cost: str
+    savings: str
+    items: list[ComingItem]
+
+
 class RecommendationResponse(BaseModel):
     id: str
     data_as_of: str | None
@@ -184,6 +211,8 @@ class RecommendationResponse(BaseModel):
     cheaper: CheaperPlan | None = None
     #: Cards the shopper has not marked that would make this list cheaper, best first.
     card_savings: list[CardSaving] = []
+    #: What waiting for an offer a chain has already announced would save; None when too little.
+    wait: WaitSaving | None = None
     route: list[list[float]]
     explanation: str
     degraded: bool
@@ -336,6 +365,11 @@ def recommend_with_basket(
         if travel is not None
         else []
     )
+    wait = (
+        _wait_saving(session, query, entries, candidates, travel, today, basket, offers)
+        if travel is not None and persist
+        else None
+    )
     route = _route(routing, query, candidates, basket)
     stores_by_id = {c.store_id: c for c in candidates}
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
@@ -383,6 +417,7 @@ def recommend_with_basket(
         flex_savings=flex_savings,
         cheaper=cheaper,
         card_savings=card_savings,
+        wait=wait,
         route=[[lat, lon] for lat, lon in route],
         explanation=explain(basket, names_by_id, texts, extra, addresses_by_id),
         degraded=query.degraded,
@@ -404,6 +439,8 @@ def recommend_with_basket(
 #: A cheaper plan is offered only when it saves at least this much: below it, the minutes it
 #: adds are not worth a second look.
 CHEAPER_MIN_SAVINGS = Decimal("0.50")
+#: Nobody waits longer than this for their shopping.
+WAIT_DAYS = 7
 
 
 def _cheaper_plan(
@@ -497,6 +534,121 @@ def _card_savings(
             found.append((saved, CardSaving(chain=code, program=program, savings=_money(saved))))
     found.sort(key=lambda pair: (-pair[0], pair[1].chain))
     return [saving for _, saving in found]
+
+
+def _wait_saving(
+    session: Session,
+    query: RecommendationQuery,
+    entries: tuple[CatalogEntry, ...],
+    candidates: list[CandidateStore],
+    travel: TravelTimes,
+    today: date,
+    basket: BasketResult,
+    offers: Offers,
+) -> WaitSaving | None:
+    """What the list would cost from the day an announced offer starts, when it saves enough.
+
+    The whole plan is computed again for that day, so the trip to another store counts too.
+    Nothing is predicted: only offers with a published start take part, the ones in force that
+    end before that day do not, and there is no hint when the new plan leans on a shelf price
+    that is itself an offer over by then, because what it will cost is not known.
+    """
+    if not basket.stores or query.required_chains:
+        return None
+    sold = {
+        (zone_id, product.product_id): product
+        for entry in entries
+        for zone_id, products in entry.products_by_zone.items()
+        for product in products
+    }
+    coming = [
+        offer
+        for offer in load_coming_offers(
+            session, {pid for _, pid in sold}, {zone for zone, _ in sold}, today, WAIT_DAYS
+        )
+        # A counter product is sized to the order, so the price of its offer is not its price.
+        if (product := sold.get((offer.zone_id, offer.product_id))) is not None
+        and product.price == offer.price_today
+        and (
+            not offer.promotion.requires_loyalty
+            or any(
+                c.zone_id == offer.zone_id and c.chain_id in offers.loyalty_chain_ids
+                for c in candidates
+            )
+        )
+    ]
+    if not coming or not _beats_a_line(entries, basket, coming):
+        return None
+    bought = {line.line_id for store in basket.stores for line in store.lines}
+    best: tuple[Decimal, date, BasketResult] | None = None
+    for day in sorted({offer.promotion.valid_from for offer in coming}):
+        started = [offer for offer in coming if offer.promotion.is_valid_on(day)]
+        plan = _optimize(
+            query,
+            entries,
+            candidates,
+            travel,
+            day,
+            offers=offers.with_coming(started),
+            max_alternatives=0,
+        )
+        saved = cents(basket.total_cost) - cents(plan.total_cost)
+        covered = bought <= {line.line_id for store in plan.stores for line in store.lines}
+        if covered and saved >= CHEAPER_MIN_SAVINGS and (best is None or saved > best[0]):
+            best = (saved, day, plan)
+    if best is None:
+        return None
+    saved, day, plan = best
+    chosen = {pack.product_id for s in plan.stores for ln in s.lines for pack in ln.packs}
+    if offers_ending_before(session, chosen, day):
+        return None
+    by_id = {c.store_id: c for c in candidates}
+    prices = {(offer.zone_id, offer.product_id): offer.promotion for offer in coming}
+    names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
+    items = [
+        ComingItem(
+            line_id=int(line.line_id),
+            product_id=pack.product_id,
+            product_name=names[pack.product_id],
+            chain=by_id[store.store_id].chain,
+            price=_money(promotion.promo_price or Decimal(0)),
+            ends_on=promotion.valid_to - timedelta(days=1) if promotion.valid_to else None,
+        )
+        for store in plan.stores
+        for line in store.lines
+        for pack in line.packs
+        if (promotion := prices.get((by_id[store.store_id].zone_id, pack.product_id))) is not None
+        and pack.promotion_id == promotion.promotion_id
+    ]
+    if not items:
+        return None
+    return WaitSaving(
+        starts_on=day, total_cost=_money(plan.total_cost), savings=_money(saved), items=items
+    )
+
+
+def _beats_a_line(
+    entries: tuple[CatalogEntry, ...], basket: BasketResult, coming: list[ComingOffer]
+) -> bool:
+    """Whether an announced price is lower, by weight or piece, than what some line pays today.
+
+    Most lists have none, and then the plan is not computed again.
+    """
+    paid = {
+        line.line_id: line.cost / line.quantity_bought
+        for store in basket.stores
+        for line in store.lines
+        if line.quantity_bought
+    }
+    prices = {(offer.zone_id, offer.product_id): offer.promotion.promo_price for offer in coming}
+    return any(
+        (price := prices.get((zone_id, product.product_id))) is not None
+        and price / product.net_quantity < paid[entry.line.line_id]
+        for entry in entries
+        if entry.line is not None and entry.line.line_id in paid
+        for zone_id, products in entry.products_by_zone.items()
+        for product in products
+    )
 
 
 def _reference_savings(
@@ -892,7 +1044,7 @@ def _persist(
     # drops the route, which starts and ends at the origin.
     request_body = dict(query.payload)
     request_body["origin"] = _origin_cell(query.origin)
-    result_body = response.model_dump()
+    result_body = response.model_dump(mode="json")
     result_body.pop("route", None)
     canonicals = {
         line.product_id: line.canonical_id for store in response.stores for line in store.lines
