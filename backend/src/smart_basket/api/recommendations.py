@@ -17,7 +17,8 @@ from smart_basket.api.validation import RowId, StorableText
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
-from smart_basket.optimizer import PriorityMode, Unit
+from smart_basket.optimizer import BaseUnit, PriorityMode, Unit
+from smart_basket.optimizer.models import UNIT_TO_BASE
 from smart_basket.recommender import NoCandidateStores, RecommendationQuery, recommend
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
 from smart_basket.recommender.service import (
@@ -35,8 +36,14 @@ ROUTING_FAILED = "No se ha podido calcular la ruta. Inténtalo de nuevo en unos 
 BASKET_FAILED = "No se ha podido calcular la cesta con esta lista."
 
 
+#: The most a line may ask for, in the base unit. The mixes of packs that cover a quantity grow
+#: with its square, so half a ton of rice would keep the server busy for minutes.
+MAX_QUANTITY = {BaseUnit.UD: 1000, BaseUnit.KG: 100, BaseUnit.L: 100}
+
+
 class ItemRequest(BaseModel):
-    text: StorableText = Field(min_length=1)
+    #: As long as the text of a whole list at most.
+    text: StorableText = Field(min_length=1, max_length=2000)
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
     category_key: StorableText | None = Field(default=None, min_length=1)
     product_id: RowId | None = None
@@ -69,6 +76,9 @@ class ItemRequest(BaseModel):
             raise ValueError("a card's canonical goes on a plain generic line")
         if self.product_id is not None and self.unit is not Unit.UD:
             raise ValueError("a concrete product line counts units")
+        base, factor = UNIT_TO_BASE[self.unit]
+        if self.quantity * factor > MAX_QUANTITY[base]:
+            raise ValueError("La cantidad es demasiado grande.")
         if self.variants is not None:
             unknown = sorted(set(self.variants) - variant_keys())
             if unknown:
