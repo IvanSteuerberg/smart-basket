@@ -190,14 +190,16 @@ def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(jobs, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
     monkeypatch.setattr(jobs, "ingest_catalogs", lambda: calls.append("ingest"))
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: calls.append("stores"))
     monkeypatch.setattr(jobs, "refresh_catalog_views", lambda: calls.append("views"))
     monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: calls.append("offers"))
     monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
     monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+    monkeypatch.setattr(jobs, "copy_photos", lambda: calls.append("photos"))
 
     jobs.daily_pipeline()
 
-    assert calls == ["ingest", "views", "offers", "watch", "bi"]
+    assert calls == ["stores", "ingest", "views", "offers", "watch", "bi", "photos"]
 
 
 def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog, tmp_path):
@@ -208,14 +210,16 @@ def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog, 
         raise RuntimeError("ingestion boom")
 
     monkeypatch.setattr(jobs, "ingest_catalogs", fail)
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: calls.append("stores"))
     monkeypatch.setattr(jobs, "refresh_catalog_views", lambda: calls.append("views"))
     monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: calls.append("offers"))
     monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
     monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+    monkeypatch.setattr(jobs, "copy_photos", lambda: calls.append("photos"))
     with caplog.at_level(logging.ERROR, logger=jobs.log.name):
         jobs.daily_pipeline()
 
-    assert calls == ["views", "offers", "watch", "bi"]
+    assert calls == ["stores", "views", "offers", "watch", "bi", "photos"]
     assert any(r.getMessage().startswith("catalog ingestion step failed") for r in caplog.records)
 
 

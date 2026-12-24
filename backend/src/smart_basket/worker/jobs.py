@@ -205,6 +205,25 @@ def import_stores() -> None:
         log.exception("store import failed; other jobs keep running")
 
 
+def import_missing_stores() -> None:
+    """Import the stores when there are none: a new installation, or a first download that failed.
+
+    The monthly job would leave a new installation up to a month without a store, and without
+    stores no list gets a basket. A failure is logged and swallowed (NFR-09).
+    """
+    try:
+        with session_scope() as session:
+            known = session.execute(
+                text("select exists (select 1 from store where is_active)")
+            ).scalar_one()
+    except Exception:
+        log.exception("could not look for stores; other jobs keep running")
+        return
+    if not known:
+        log.info("no stores yet: importing them now")
+        import_stores()
+
+
 def end_offers() -> None:
     """End the dated offers whose last day has passed (decision 0007, point 5).
 
@@ -231,6 +250,7 @@ def daily_pipeline() -> None:
     would run them over a half-finished ingestion. Each step is isolated: the watcher and the BI
     refresh still run when the ingestion fails, because the watcher reports that failure.
     """
+    import_missing_stores()
     try:
         ingest_catalogs()
     except Exception:

@@ -310,6 +310,9 @@ def test_a_failing_catalog_views_refresh_does_not_stop_the_pipeline(
 ) -> None:
     calls = []
     monkeypatch.setattr(jobs, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: None)
+    monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: None)
+    monkeypatch.setattr(jobs, "copy_photos", lambda: None)
     monkeypatch.setattr(jobs, "ingest_catalogs", lambda: calls.append("ingest"))
     monkeypatch.setattr(jobs, "enter_products", lambda: calls.append("entry"))
 
