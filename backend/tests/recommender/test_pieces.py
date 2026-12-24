@@ -65,8 +65,8 @@ def test_a_shelf_of_single_packs_keeps_counting_packs() -> None:
 
 def test_a_word_for_the_piece_counts_it_on_any_shelf() -> None:
     assert counted("4 atunes", 4, TINS) == []
-    # The one-kilo tin is not a pack of tins.
-    assert counted("4 latas de atún", 4, TINS) == [(4, 3), (5, 6)]
+    # The one-kilo tin is not a pack of tins, and one sold alone is one.
+    assert counted("4 latas de atún", 4, TINS) == [(3, 1), (4, 3), (5, 6)]
 
 
 def test_a_much_smaller_piece_is_another_thing() -> None:
@@ -117,12 +117,12 @@ def test_a_line_by_weight_weighs_no_piece() -> None:
 def test_a_few_odd_products_do_not_speak_for_the_shelf() -> None:
     pizzas = weighed(("0.090", 3), ("0.090", 3), ("0.060", 2), *[("0.400", None)] * 70)
     assert piece("10 pizzas", pizzas) is None
-    assert piece("10 salchichas", SAUSAGES[1:]) is None
+    assert piece("10 bratwurst", SAUSAGES[1:]) is None
 
 
 def test_several_packs_together_are_not_pieces() -> None:
     fours = [(row, replace(product, pack_count=4)) for row, product in weighed(*[("0.160", 4)] * 5)]
-    assert piece("10 salchichas", fours) is None
+    assert piece("10 bratwurst", fours) is None
 
 
 @pytest.mark.parametrize(

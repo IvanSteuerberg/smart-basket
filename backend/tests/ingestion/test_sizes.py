@@ -751,3 +751,17 @@ def test_the_class_of_an_egg_is_not_the_weight_of_the_carton() -> None:
     name = "Huevos DOÑA YEMA L (63-73 g) 12 unidades retráctil"
     assert parse_size(name) == (D("12.0000"), "ud", 1)
     assert parse_measures(name) == {"ud": D("12.0000")}
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity"),
+    [
+        ("Kiwi Hayward (52-95 g)  cesta 1 kg", "1"),
+        ("Kiwi ecológico ZESPRI (80-147g) bandeja 500 g", "0.5"),
+        ("Aguacate Hass color 2/3 calibre 10/18 (200-460 g) kilo", "1"),
+        ("Lubina kg (300-600 g)", "1"),
+        ("Lubina acuicultura pieza (300-400 g)", "0.4"),
+    ],
+)
+def test_what_a_piece_weighs_is_not_the_pack_when_the_name_says_it(name: str, quantity) -> None:
+    assert parse_size(name) == (D(quantity), "kg", 1)

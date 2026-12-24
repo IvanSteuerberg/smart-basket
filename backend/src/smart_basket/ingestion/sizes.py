@@ -451,11 +451,22 @@ _EGG = re.compile(r"\bhuevos?\b", re.IGNORECASE)
 _EGG_CLASS = re.compile(r"\(?\b\d{2}\s*(?:-|/|a)\s*\d{2}\s*(?:grs?|g)\b\.?\)?", re.IGNORECASE)
 
 
+#: `"Kiwi Hayward (52-95 g) cesta 1 kg"`, `"Lubina kg (300-600 g)"`: what a piece weighs, when
+#: the name also says the size of the pack or that it is sold by the kilo.
+_PIECE_RANGE = re.compile(r"\(\s*\d+\s*-\s*\d+\s*(?:grs?|g)\s*\)", re.IGNORECASE)
+_OTHER_SIZE = re.compile(
+    r"\b\d+\s*(?:grs?|g|uds?|unidades)\b|(?:\b|\d)(?:kg|kilo)\b", re.IGNORECASE
+)
+
+
 def _tidied(name: str) -> str:
     """The name with its size written the way the rules expect."""
     name = _UNITS_TYPO.sub("uds", name.replace("×", "x"))
     if _EGG.search(name):
         name = _EGG_CLASS.sub(" ", name)
+    without_range = _PIECE_RANGE.sub(" ; ", name).strip(" ;")
+    if _OTHER_SIZE.search(without_range):
+        name = without_range
     name = _PIECE_WEIGHT_OF_KILO.sub(" ", name)
     name = _SPACED_DECIMAL.sub(lambda m: f"{m[1]},{m[2] or m[3] or m[4]}", name)
     name = _PACK_COMMA.sub(r"\1 ", name)

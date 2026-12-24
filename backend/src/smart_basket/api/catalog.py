@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Any, Literal
@@ -24,8 +25,10 @@ from smart_basket.api.lexicon_cache import (
     hidden_categories_for,
     preprocessor_for,
     search_forms_for,
+    shelf_words_for,
 )
 from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
+from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
@@ -36,7 +39,8 @@ from smart_basket.navigation.service import KeyedCache
 from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
 from smart_basket.preprocessor.text import fold
-from smart_basket.recommender.catalog import load_categories
+from smart_basket.recommender.catalog import CategoryInfo, load_categories
+from smart_basket.vocabulary.shelf_words import with_descendants
 
 router = APIRouter(tags=["catalog"])
 
@@ -429,6 +433,7 @@ def _interpreted_item(
     options: Sequence[OptionOut],
     line_item: PreprocessedItem | None = None,
     usual_names: Sequence[str] = (),
+    shelf_name: str | None = None,
 ) -> InterpretedItem:
     text = str(item.get("item", ""))
     term = preprocessor.generic_by_key.get(key) if key is not None else None
@@ -442,7 +447,7 @@ def _interpreted_item(
         quantity=_quantity_text(quantity),
         unit=unit,
         category_key=key,
-        category_name=term.name if term is not None else None,
+        category_name=term.name if term is not None else shelf_name,
         brand=source.brand if source is not None else _llm_brand(preprocessor, item.get("brand")),
         alternatives=list(source.alternatives) if source is not None else [],
         resolved=(source.resolved if source is not None else True) and not vague and not exact_only,
@@ -453,6 +458,48 @@ def _interpreted_item(
         image_url=image_url,
         options=list(options),
     )
+
+
+def _reach(session: Session, category: CategoryInfo) -> frozenset[int]:
+    """Every category a line of this one can buy from."""
+    meant = (category, *category.usual)
+    ids = {part.category_id for part in meant}
+    for part in meant:
+        ids.update(part.option_ids)
+        ids.update(part.elsewhere)
+    return with_descendants(session, ids)
+
+
+def _on_their_shelf(
+    session: Session, result: PreprocessResult
+) -> tuple[PreprocessResult, dict[str, str]]:
+    """The lines moved to the shelf that sells what they say, and the names of those shelves.
+
+    A line whose category sells nothing named like it («romero» among the dried herbs, «fanta de
+    limón» among the lemons), or that no form explained («cabrales»), goes where the products
+    with its words are. Only what is left without a shelf is asked to the LLM.
+    """
+    shelves = shelf_words_for(session)
+    brand_of = brands_for(session).brand_for
+    keys = {item.generic_key for item in result.items if item.generic_key is not None}
+    categories = load_categories(session, keys)
+    reach = {key: _reach(session, info) for key, info in categories.items()}
+    names: dict[str, str] = {}
+    items = []
+    for item in result.items:
+        shelf = None
+        if item.said and item.canonical_id is None and not item.alternatives:
+            shelf = shelves.shelf_for(
+                item.said,
+                reach.get(item.generic_key or "", frozenset()),
+                explained=item.explained,
+                brand_of=brand_of,
+            )
+        if shelf is not None:
+            names[shelf.key] = shelf.name
+            item = replace(item, generic_key=shelf.key, resolved=True, ambiguous=False, reasons=())
+        items.append(item)
+    return PreprocessResult(tuple(items)), names
 
 
 def _llm_brand(preprocessor: Preprocessor, brand: Any) -> str | None:
@@ -745,7 +792,7 @@ def interpret(
 ) -> InterpretResponse:
     """Turn a free-text list into items, asking the LLM only for the unresolved lines."""
     preprocessor = preprocessor_for(session)
-    result = preprocessor.preprocess(body.text)
+    result, moved = _on_their_shelf(session, preprocessor.preprocess(body.text))
     # The LLM can take seconds: release the connection before waiting on it.
     session.close()
     interpretation = interpret_unresolved(result, provider)
@@ -788,6 +835,7 @@ def interpret(
             options.get(key, ()),
             by_line.get(line),
             [name for _, name in usual.get(key, ())],
+            moved.get(key) if key is not None else None,
         )
         for item, key, (source, line) in zip(interpretation.items, keys, sources, strict=True)
     ]

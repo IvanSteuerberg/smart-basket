@@ -51,6 +51,10 @@ class PreprocessedItem:
     alternatives: tuple[str, ...] = ()
     #: Whether the line wrote a quantity; without one, `quantity` is the default 1 ud.
     quantity_stated: bool = False
+    #: Every word of the line but its quantity, folded and corrected, brand included.
+    said: tuple[str, ...] = ()
+    #: The line is, word by word, a form of its category of two words or more.
+    explained: bool = False
 
     @property
     def needs_llm(self) -> bool:
@@ -106,7 +110,7 @@ class GenericHit:
 
 
 #: The most units a number after the name counts («huevos 30»); above it says something else.
-_MOST_TRAILING = Decimal(36)
+MOST_COUNTED = 36
 #: Words a number after them names a size or a stage of the product, not how many to buy.
 _SIZE_MARKERS = frozenset({"talla", "tallas", "numero", "n", "no", "fase", "etapa"})
 
@@ -287,6 +291,13 @@ class Preprocessor:
         if generic is None and brand is not None and brand.implies in self.generic_by_key:
             # "6 latas de coca-cola": the brand names the product, not the container word.
             generic = self.generic_by_key[brand.implies]
+        if generic is not None and qty.container and qty.container[0].key in _TINS:
+            # "3 latas de mejillones": the preserve, when a category answers to the tin.
+            tin = [Token("lata", "lata", "word"), Token("de", "de", "word"), *seq]
+            generic2, span2, rest2 = self._match_generic(tin)
+            if span and generic2 is not None and len(span2) > len(span) and span2[0] is tin[0]:
+                generic, rest_after = generic2, rest2
+                span = [t for t in span2 if t not in tin[:2]]
         if generic is None and qty.container:
             # "2 bolsas de basura": the container word belongs to the product.
             generic2, span2, rest2 = self._match_generic(qty.container + seq)
@@ -305,6 +316,9 @@ class Preprocessor:
                 seq = tokens_after_qty
                 brand = None
 
+        if generic is not None and generic.base_unit == "ud" and qty.unit == "l":
+            # "bolsas de basura 30 litros": what each bag holds, and one roll of them.
+            qty = _Quantity(Decimal(1), "ud", qty.found, qty.container)
         attributes, rest_after = self.find_variants(rest_after)
         if brand is None and generic is not None:
             brand, rest_after = self._bare_brand(rest_after, seq)
@@ -352,6 +366,9 @@ class Preprocessor:
             context=context,
             alternatives=tuple(alternatives),
             quantity_stated=qty.found,
+            said=tuple(t.key for t in tokens_after_qty if t.kind == "word"),
+            explained=_content_count(span) > 1
+            and _content_count(span) == _content_count(tokens_after_qty),
         )
 
     # Normalization ------------------------------------------------------------
@@ -568,6 +585,10 @@ class Preprocessor:
             of_something = end + 1 < len(tokens) and tokens[end].key == "de"
             if of_something and self._unit(tokens, end + 1) is None:
                 return _Quantity(amount, "kg"), end
+        # The same written in figures: "1/4 de jamón", "3/4 de carne picada".
+        figures = i == 0 and tokens[0].key in ("0.25", "0.75") and len(tokens) > 2
+        if figures and tokens[1].key == "de" and self._unit(tokens, 2) is None:
+            return _Quantity(Decimal(tokens[0].key), "kg"), 1
         unit = self._unit(tokens, j)
         if unit is not None and (value is not None or (j == i == 0 and not unit.container)):
             amount = value if value is not None else Decimal(1)
@@ -609,7 +630,7 @@ class Preprocessor:
         if tokens[i].glued and tokens[i - 1].kind == "word":
             return False
         number = self._number(tokens, i, words_ok=False)
-        if number is not None and number > _MOST_TRAILING:
+        if number is not None and number > MOST_COUNTED:
             # "chocolate negro 85" is a share of cocoa and "cerveza 1906" a brand.
             return False
         return after is None or (after.kind == "word" and after.key in R.FILLERS)
@@ -806,9 +827,17 @@ class Preprocessor:
         return join(out)
 
 
+#: Containers that say a food is preserved.
+_TINS = frozenset({"lata", "latas", "bote", "botes", "tarro", "tarros", "frasco", "frascos"})
+
+
 def _name_number(t: Token) -> bool:
     """A number (or "%") left after the quantity: part of the name ("0%", "A3")."""
     return t.kind == "num" or t.key == "%"
+
+
+def _content_count(tokens: Sequence[Token]) -> int:
+    return sum(1 for t in tokens if t.kind == "word" and t.key not in R.CONNECTORS)
 
 
 def _alternatives(tokens: list[Token]) -> list[list[Token]]:

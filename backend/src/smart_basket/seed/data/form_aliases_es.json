@@ -129,6 +129,10 @@
   "alcaparras_y_alcaparrones": [
    "alcaparras"
   ],
+  "alcohol_sanitario": [
+   "alcohol de 96",
+   "alcohol de botiquín"
+  ],
   "alfajores_de_chocolate": [
    "alfajores de chocolate"
   ],
@@ -149,6 +153,12 @@
   "allioli": [
    "salsa alioli",
    "salsa allioli con sriracha"
+  ],
+  "almejas": [
+   "almejas en conserva",
+   "almejas al natural",
+   "almejas en lata",
+   "lata de almejas"
   ],
   "almendra_laminada_molida": [
    "harina de almendras"
@@ -621,6 +631,10 @@
   "bolsa_isotermica": [
    "bolsa isoterma"
   ],
+  "bolsas_congelacion": [
+   "bolsas de congelar",
+   "bolsas para congelar"
+  ],
   "bombilla_led": [
    "bombilla"
   ],
@@ -984,6 +998,9 @@
   "cereales_y_grano": [
    "trigo tierno"
   ],
+  "cereza": [
+   "cereza fresca"
+  ],
   "cerveza_alcohol": [
    "cerveza extra",
    "cerveza de abadía y especial",
@@ -1134,6 +1151,10 @@
    "sticks de chorizo",
    "chorizo oreado"
   ],
+  "chorizo_carne_fresca": [
+   "picadillo",
+   "chorizo para asar"
+  ],
   "chorizo_casero_picante": [
    "chorizo casero picante"
   ],
@@ -1180,6 +1201,9 @@
   "cigala": [
    "cigala"
   ],
+  "ciruela": [
+   "ciruela fresca"
+  ],
   "coche_de_juguete": [
    "vehículo de juguete"
   ],
@@ -1220,6 +1244,11 @@
    "colágeno en polvo",
    "colageno en polvo",
    "complemento de colágeno líquido"
+  ],
+  "colgador_wc": [
+   "pastillas wc",
+   "pastillas para el wc",
+   "pastillas para el inodoro"
   ],
   "colorete_polvos": [
    "iluminador facial",
@@ -1382,7 +1411,12 @@
    "carne de cordero",
    "cordero fresco",
    "pierna de cordero",
-   "caldereta de cordero"
+   "caldereta de cordero",
+   "lechazo",
+   "cordero lechal",
+   "paletilla de lechazo",
+   "chuletillas",
+   "chuletillas de lechazo"
   ],
   "cortezas_cerdo": [
    "torrezno y chicharrones"
@@ -1507,6 +1541,13 @@
   "crepes_rellenos": [
    "plato preparado de croquetas y delicias"
   ],
+  "croissant": [
+   "cruasán",
+   "cruasanes",
+   "croissants",
+   "cruasan de mantequilla",
+   "curasán"
+  ],
   "croissant_horno": [
    "mini croissant",
    "croissants y napolitanas"
@@ -1543,6 +1584,9 @@
   "cubo_y_barreno": [
    "barreño y cubo",
    "barreño"
+  ],
+  "cubo_y_escurridor_de_fregona": [
+   "cubo de fregar"
   ],
   "cuidado_de_barba": [
    "crema para barba",
@@ -1738,6 +1782,12 @@
    "cinta adhesiva sanitaria",
    "tiritas"
   ],
+  "esparrago_verde": [
+   "espárragos trigueros",
+   "espárrago triguero",
+   "espárragos frescos",
+   "trigueros"
+  ],
   "esparragos_conserva": [
    "espárragos blancos en conserva",
    "esparragos blancos",
@@ -1863,6 +1913,11 @@
   "filete_de_vacuno": [
    "contra de ternera"
   ],
+  "film_transparente": [
+   "papel film",
+   "film",
+   "papel transparente"
+  ],
   "filtros_de_agua": [
    "sistema de filtración de agua",
    "filtros de agua"
@@ -1947,12 +2002,6 @@
    "frutos deshidratados",
    "fruta seca con chocolate",
    "ciruelas en almíbar"
-  ],
-  "cereza": [
-   "cereza fresca"
-  ],
-  "ciruela": [
-   "ciruela fresca"
   ],
   "frutos_rojos": [
    "frutas del bosque",
@@ -2132,7 +2181,10 @@
   ],
   "gato_snacks": [
    "crema para gato",
-   "snack y premio para gato"
+   "snack y premio para gato",
+   "chuches para gato",
+   "golosinas para gato",
+   "snacks para gatos"
   ],
   "gel_afeitar": [
    "gel de afeitado"
@@ -2522,7 +2574,10 @@
    "despiece de pavo"
   ],
   "judia_verde": [
-   "judías frescas"
+   "judías frescas",
+   "fréjoles",
+   "fréjol verde",
+   "vainas"
   ],
   "juego_de_mesa": [
    "juegos de mesa y destreza",
@@ -2714,7 +2769,10 @@
    "limpiador de alfombras y tapicerias"
   ],
   "limpia_vitroceramica": [
-   "limpiador para vitroceramicas"
+   "limpiador para vitroceramicas",
+   "limpiavitrocerámica",
+   "limpiador vitro",
+   "vitrocerámica"
   ],
   "limpiacristales": [
    "limpiador de cristales"
@@ -2847,7 +2905,9 @@
    "complemento y suplemento para gato"
   ],
   "manos_cerdo": [
-   "pata de cerdo"
+   "pata de cerdo",
+   "manitas de cerdo",
+   "manitas"
   ],
   "mantecados_polvorones": [
    "polvorones y mantecados",
@@ -2965,6 +3025,10 @@
    "mejillones fritos en escabeche",
    "almejones en conserva"
   ],
+  "mejillones_2": [
+   "mejillones en lata",
+   "lata de mejillones"
+  ],
   "melocoton_almibar": [
    "fruta en almíbar",
    "fruta en almíbar o cóctel"
@@ -2982,6 +3046,12 @@
   ],
   "mendo_fresco": [
    "mendo"
+  ],
+  "menestra_de_verduras": [
+   "menestra en conserva",
+   "menestra en bote",
+   "bote de menestra",
+   "menestra en lata"
   ],
   "menudencias_pollo": [
    "hígado y despieces de ave"
@@ -3292,7 +3362,10 @@
   ],
   "pan_hot_dog": [
    "pan de perrito caliente",
-   "pan de perrito brioche"
+   "pan de perrito brioche",
+   "panes de perrito",
+   "panecillos de perrito",
+   "pan para perritos"
   ],
   "pan_internacional": [
    "pan sardo"
@@ -3623,6 +3696,11 @@
   "pescado_y_marisco_relleno_congelado": [
    "mejillón tigre congelado"
   ],
+  "pez_espada": [
+   "emperador",
+   "rodaja de emperador",
+   "filete de emperador"
+  ],
   "piadina": [
    "piadina y wraps",
    "piada"
@@ -3695,7 +3773,12 @@
   ],
   "pina_conserva": [
    "piña en almíbar y en su jugo",
-   "piña en almíbar o en su jugo"
+   "piña en almíbar o en su jugo",
+   "piña en almíbar",
+   "piña en su jugo",
+   "piña en lata",
+   "piña en conserva",
+   "lata de piña"
   ],
   "pinchos_brochetas": [
    "brocheta de pollo",
@@ -4132,7 +4215,8 @@
    "queso para freir y plancha"
   ],
   "queso_porciones": [
-   "queso fundido en porciones"
+   "queso fundido en porciones",
+   "la vaca que ríe"
   ],
   "queso_quark": [
    "queso fresco batido y quark"
@@ -4178,7 +4262,8 @@
    "crema de queso para untar",
    "queso cremoso de vaca",
    "queso de untar",
-   "queso cremoso"
+   "queso cremoso",
+   "queso philadelphia"
   ],
   "queso_vegano": [
    "queso rallado vegano",
@@ -4238,7 +4323,9 @@
    "san jacobo congelado",
    "cordon bleu congelado",
    "calamar rebozado congelado",
-   "san jacobos"
+   "san jacobos",
+   "calamares a la romana",
+   "anillas a la romana"
   ],
   "recambio_ambientador_automatico": [
    "ambientador eléctrico y spray automatico",
@@ -5330,7 +5417,9 @@
    "vino generoso",
    "vino generoso y licoroso",
    "vino blanco generoso",
-   "vino oloroso"
+   "vino oloroso",
+   "jerez",
+   "vino de jerez"
   ],
   "vino_rosado": [
    "vino rosado y clarete"

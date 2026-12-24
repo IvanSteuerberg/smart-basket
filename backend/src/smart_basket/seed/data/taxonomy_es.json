@@ -2235,8 +2235,7 @@
        "base_unit": "kg",
        "forms": [
         "pescado rebozado",
-        "palitos de pescado",
-        "calamares a la romana"
+        "palitos de pescado"
        ]
       },
       {
@@ -2262,7 +2261,6 @@
        "name": "Calamar y pota rebozados",
        "base_unit": "kg",
        "forms": [
-        "anillas a la romana",
         "chipirones enharinados",
         "rabas"
        ]
@@ -6393,8 +6391,7 @@
        "name": "Mejillones y berberechos en conserva",
        "base_unit": "kg",
        "forms": [
-        "mejillones en escabeche",
-        "almejas en conserva"
+        "mejillones en escabeche"
        ]
       },
       {
@@ -6499,7 +6496,6 @@
        "name": "Conservas de fruta",
        "base_unit": "kg",
        "forms": [
-        "piña en almíbar",
         "macedonia"
        ]
       },
@@ -6508,9 +6504,7 @@
        "name": "Piña en conserva",
        "base_unit": "kg",
        "forms": [
-        "piña en conserva",
-        "piña en rodajas",
-        "piña en su jugo"
+        "piña en rodajas"
        ]
       },
       {

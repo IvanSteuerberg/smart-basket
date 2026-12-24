@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from smart_basket.preprocessor import Preprocessor
 from smart_basket.preprocessor.text import fold
 from smart_basket.vocabulary import build_lexicon, hidden_category_ids
+from smart_basket.vocabulary.shelf_words import ShelfWords, build_shelf_words
 
 CHECK_INTERVAL_SECONDS = 60.0
 
@@ -42,6 +43,9 @@ _FINGERPRINT_SQL = text(
 _CATEGORY_FORMS_SQL = text("select id, name, forms from category")
 
 Fingerprint = tuple[int, str, int, str, str]
+
+#: The names on sale change with every crawl, a few in a hundred: once a day is enough.
+SHELF_WORDS_SECONDS = 86_400.0
 
 
 def _fingerprint(session: Session) -> Fingerprint:
@@ -74,6 +78,18 @@ class LexiconCache:
         self._hidden: frozenset[int] = frozenset()
         self._forms_fingerprint: Fingerprint | None = None
         self._forms_checked = 0.0
+        self._shelf_words: ShelfWords | None = None
+        self._shelf_words_built = 0.0
+
+    def shelf_words(self, session: Session) -> ShelfWords:
+        """The names on sale by word, read again at most every `SHELF_WORDS_SECONDS`."""
+        with self._lock:
+            now = self._clock()
+            old = now - self._shelf_words_built >= SHELF_WORDS_SECONDS
+            if self._shelf_words is None or old:
+                self._shelf_words = build_shelf_words(session)
+                self._shelf_words_built = now
+            return self._shelf_words
 
     def preprocessor(self, session: Session) -> Preprocessor:
         """The cached preprocessor, checking the fingerprint at most every `check_interval`."""
@@ -118,6 +134,8 @@ class LexiconCache:
             self._hidden = frozenset()
             self._forms_fingerprint = None
             self._forms_checked = 0.0
+            self._shelf_words = None
+            self._shelf_words_built = 0.0
 
 
 default_cache = LexiconCache()
@@ -136,3 +154,8 @@ def search_forms_for(session: Session) -> dict[int, tuple[str, ...]]:
 def hidden_categories_for(session: Session) -> frozenset[int]:
     """The process-wide categories the search leaves out, refreshed with the forms."""
     return default_cache.hidden_categories(session)
+
+
+def shelf_words_for(session: Session) -> ShelfWords:
+    """The process-wide index of the names on sale, built from `session`'s catalog."""
+    return default_cache.shelf_words(session)

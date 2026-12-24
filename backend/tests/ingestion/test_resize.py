@@ -341,12 +341,24 @@ def test_resize_ranges_reads_the_count_instead_of_the_weight_range(db):
         unit="kg",
     )
 
+    # A range in grams is the weight of a piece, not what the basket weighs.
+    add_product(
+        db,
+        "kiwi",
+        "Kiwi (52-95 g) cesta 1 kg",
+        price="3.50",
+        price_per_unit="36.8421",
+        quantity="0.095",
+        unit="kg",
+    )
+
     summary = resize_weight_ranges(db.url)
 
+    assert stored(db, "kiwi")[:3] == (D("1.0000"), "kg", 1)
     assert stored(db, "panal") == (D("78.0000"), "ud", 1, D("23.40"), D("0.3000"))
     assert stored(db, "merluza") == (None, None, 1, D("19.90"), None)
     assert stored(db, "arroz")[:3] == (D("1.0000"), "kg", 1)
-    assert summary.filled == {"lupa": 1}
+    assert summary.filled == {"lupa": 2}
     assert summary.still_missing == {"lupa": 1}
     assert history_count(db) == 0
     again = resize_weight_ranges(db.url)

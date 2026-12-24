@@ -155,6 +155,8 @@ def test_general_synonyms(one, text, generic):
         ("33 cl de cerveza", "330", "ml"),
         ("medio kilo de carne picada", "0.5", "kg"),
         ("un cuarto de kilo de queso", "0.25", "kg"),
+        ("1/4 de jamón serrano", "0.25", "kg"),
+        ("3/4 de carne picada", "0.75", "kg"),
         ("tres cuartos de kilo de queso", "0.75", "kg"),
         ("kilo y medio de patatas", "1.5", "kg"),
         ("1,5 kg de naranjas", "1.5", "kg"),

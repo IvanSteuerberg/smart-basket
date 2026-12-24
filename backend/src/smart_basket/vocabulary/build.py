@@ -7,9 +7,12 @@ variants, and hands the result over as an `InMemoryLexicon` (decision 0014).
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import text
@@ -23,6 +26,7 @@ from smart_basket.preprocessor import (
 )
 from smart_basket.preprocessor.text import fold
 from smart_basket.seed import DEFAULT_DATA_DIR
+from smart_basket.vocabulary.shelf_words import stem
 
 #: General Spanish variants shipped with the seed; they are not personal vocabulary.
 VARIANTS_FILE = DEFAULT_DATA_DIR / "variants_es.json"
@@ -93,6 +97,76 @@ _CATEGORIES_SQL = text(
     "from category c where cardinality(c.forms) > 0 order by c.key"
 )
 
+#: The article types of the consolidation (decision 0036) were born without forms, and only the
+#: old leaves had words: 246 cocoa powders answered to nobody.
+_WORDLESS_SQL = text(
+    "select c.key, c.name, c.base_unit, c.default_quantity, "
+    "  (select ancestor.key from category_closure cc "
+    "   join category ancestor on ancestor.id = cc.ancestor_id "
+    "   where cc.descendant_id = c.id order by cc.depth desc limit 1) as root_key "
+    "from category c where cardinality(c.forms) = 0 and not c.exact_only and not c.is_vague "
+    " and exists (select 1 from canonical_product cp "
+    "             join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "             where cp.category_id = c.id and cp.merged_into is null) "
+    "order by c.key"
+)
+
+#: Shapes and measures that name no article on their own: «crema» or «plato» is a question.
+_SHAPES = frozenset(
+    {
+        "aroma",
+        "bebida",
+        "blonda",
+        "bocadito",
+        "bollo",
+        "brocheta",
+        "cabeza",
+        "cana",
+        "cepillo",
+        "chapela",
+        "cigarrillo",
+        "copa",
+        "crema",
+        "cuchara",
+        "cuchillo",
+        "delicia",
+        "lazo",
+        "maca",
+        "masa",
+        "molde",
+        "muslo",
+        "pano",
+        "pastelito",
+        "plato",
+        "postre",
+        "preparado",
+        "proteina",
+        "rollo",
+        "tarta",
+        "teja",
+        "tinta",
+        "torta",
+        "trenza",
+    }
+)
+#: No name of an article ends in one of these.
+_CUT_AT = frozenset({"con", "y", "de", "en", "a", "para", "al", "del", "sabor"})
+#: What the aisle in a type's name adds to its line: «Maíz (conservas)» is the corn in a tin.
+_AISLE = re.compile(r"^(?P<what>.+?) \((?P<aisle>[^)]+)\)$")
+_AISLE_FORMS = {
+    "conservas": (
+        "{} en conserva",
+        "{} en lata",
+        "{} en bote",
+        "lata de {}",
+        "bote de {}",
+        "tarro de {}",
+        "conserva de {}",
+    ),
+    "congelados": ("{} congelado", "{} congelada", "{} ultracongelado"),
+    "pescado congelado": ("{} congelado", "{} congelada", "{} ultracongelado"),
+}
+
 _HIDDEN_SQL = text(f"select c.id from category c where {_EMPTIED} or {_NEVER_FILLED}")
 
 _BRANDS_SQL = text(
@@ -135,6 +209,32 @@ _WEIGHT_SQL = text(
 )
 
 
+#: The article types on sale, with their size, and what each old leaf may already buy: the type
+#: it was consolidated into and those of the refinements it offers.
+_TYPES_SQL = text(
+    "select c.id, c.key, c.name, count(*) as products from category c "
+    "join canonical_product cp on cp.category_id = c.id and cp.merged_into is null "
+    "join chain_product p on p.canonical_id = cp.id and p.is_active "
+    "where not c.is_vague and not c.exact_only "
+    "group by c.id having count(*) >= :least order by count(*) desc, c.key"
+)
+_REACH_SQL = text(
+    "with moved as ("
+    "  select gl.old_category_id, gl.new_category_id from category_consolidation_leaf gl "
+    "  join category_consolidation gk on gk.id = gl.consolidation_id and gk.undone_at is null) "
+    "select c.key, m.new_category_id as type_id, true as itself from category c "
+    "join moved m on m.old_category_id = c.id "
+    "union select c.key, coalesce(m.new_category_id, o.id), false from category c "
+    "join category o on o.key = any(c.options) left join moved m on m.old_category_id = o.id "
+    "union select a.key, coalesce(m.new_category_id, d.id), false from category a "
+    "join category_closure cc on cc.ancestor_id = a.id and cc.depth > 0 "
+    "join category d on d.id = cc.descendant_id "
+    "left join moved m on m.old_category_id = d.id where cardinality(a.forms) > 0"
+)
+#: Products an article type needs on sale to take its name from the shelf that had it.
+_LEAST_ON_SALE = 5
+
+
 def build_lexicon(session: Session) -> InMemoryLexicon:
     """One generic term per seeded category with forms, plus brands and general variants.
 
@@ -150,7 +250,17 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
     rows = [
         row for row in session.execute(_CATEGORIES_SQL) if not row.emptied and not row.never_filled
     ]
+    moved = _words_of_their_own(session, rows)
+    names: dict[str, list[str]] = {}
+    for lent in moved.values():
+        if not lent.keepers:
+            names.setdefault(lent.key, []).append(lent.name)
+    rows = [
+        SimpleNamespace(**{**row._mapping, "forms": _forms_after(row, moved, names)})
+        for row in rows
+    ]
     owners = _form_owners(session, rows)
+    taken = {_form_key(form) for row in rows for form in row.forms}
     generic = [
         GenericTerm(
             key=row.key,
@@ -169,6 +279,21 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
             )
         )
     ]
+    for row in session.execute(_WORDLESS_SQL):
+        forms = tuple(form for form in type_forms(row.name) if _form_key(form) not in taken)
+        if forms:
+            generic.append(
+                GenericTerm(
+                    key=row.key,
+                    name=row.name,
+                    forms=forms,
+                    base_unit=row.base_unit,
+                    default_quantity=row.default_quantity,
+                    canonical_id=None,
+                    category=row.root_key,
+                    vague=False,
+                )
+            )
     brands = [
         BrandTerm(
             name=row.name,
@@ -180,6 +305,19 @@ def build_lexicon(session: Session) -> InMemoryLexicon:
         for row in session.execute(_BRANDS_SQL)
     ]
     return InMemoryLexicon(generic, brands, _load_variants())
+
+
+def type_forms(name: str) -> tuple[str, ...]:
+    """The words an article type without forms answers to, out of its own name.
+
+    «Cacao en polvo» is its form; «Maíz (conservas)» answers to «maíz en lata» and «bote de
+    maíz» and leaves the bare word to the fresh corn; a mere shape («Crema») answers to nothing.
+    """
+    found = _AISLE.match(name)
+    if found is not None:
+        what = found["what"].lower()
+        return tuple(form.format(what) for form in _AISLE_FORMS.get(found["aisle"].lower(), ()))
+    return () if fold(name) in _SHAPES else (name.lower(),)
 
 
 def hidden_category_ids(session: Session) -> frozenset[int]:
@@ -216,6 +354,74 @@ def _form_owners(session: Session, rows: Sequence[Any]) -> dict[str, set[str]]:
         best = max(weight.get(key, 0) for key in claimants)
         owners[form] = {key for key in claimants if weight.get(key, 0) == best}
     return owners
+
+
+@dataclass(frozen=True, slots=True)
+class _Lent:
+    """A word an article type claims: its type, and the shelves that keep it on purpose."""
+
+    key: str
+    name: str
+    keepers: frozenset[str]
+
+
+def _words_of_their_own(session: Session, rows: Sequence[Any]) -> dict[str, _Lent]:
+    """The words an old shelf lends to an article that has its own type today.
+
+    By word, without plurals: the shelves that had it lose it and the type answers to its name.
+    «Polvorones» was a word of «Turrones, polvorones y mazapanes» and bought the cheapest nougat,
+    and «clavo» one of «Otras especias» and bought turmeric. A shelf that already buys from the
+    type keeps the word: «jamón» on the leaf of the serrano is a choice.
+    """
+    types: dict[str, Any] = {}
+    for row in session.execute(_TYPES_SQL, {"least": _LEAST_ON_SALE}):
+        if fold(row.name) not in _SHAPES:
+            types.setdefault(_singular(row.name), row)
+    reach: dict[str, set[int]] = {}
+    # A shelf of several things gives each its own word even when it offers them as refinements.
+    several = {row.key for row in rows if re.search(r",| y ", row.name)}
+    for row in session.execute(_REACH_SQL):
+        if row.key in several and not row.itself:
+            continue
+        reach.setdefault(row.key, set()).add(row.type_id)
+    asked: set[str] = set()
+    keepers: dict[str, set[str]] = {}
+    for row in rows:
+        for form in row.forms:
+            word = _singular(form)
+            found = types.get(word)
+            if found is None:
+                continue
+            if row.key == found.key:
+                keepers.setdefault(word, set())
+            elif _singular(row.name) == word or found.id in reach.get(row.key, ()):
+                keepers.setdefault(word, set()).add(row.key)
+            else:
+                asked.add(word)
+    return {
+        word: _Lent(types[word].key, types[word].name.lower(), frozenset(keepers.get(word, ())))
+        for word in asked
+    }
+
+
+def _forms_after(
+    row: Any, moved: Mapping[str, _Lent], names: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """The forms of a category without the words it lent, with its own name if it gets it back."""
+    forms = []
+    for form in row.forms:
+        # A name cut in the middle («yogur de fresa con») is the plain one without its link.
+        if form.rsplit(" ", 1)[-1] in _CUT_AT:
+            continue
+        lent = moved.get(_singular(form))
+        if lent is None or row.key == lent.key or row.key in lent.keepers:
+            forms.append(form)
+    return forms + [name for name in names.get(row.key, ()) if name not in forms]
+
+
+def _singular(form: str) -> str:
+    """A form without the plural of its words, to tell «polvorones» is the type «Polvorón»."""
+    return " ".join(stem(word) for word in fold(form).split())
 
 
 def _form_key(form: str) -> str:

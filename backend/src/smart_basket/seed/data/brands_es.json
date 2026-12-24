@@ -134,7 +134,7 @@
   {"name": "Axe", "aliases": [], "implies": "desodorante"},
   {"name": "Rexona", "aliases": [], "implies": "desodorante"},
   {"name": "Pantene", "aliases": [], "implies": "champu"},
-  {"name": "Head & Shoulders", "aliases": ["head shoulders"], "implies": "champu"},
+  {"name": "Head & Shoulders", "aliases": ["head shoulders", "head and shoulders", "h&s"], "implies": "champu"},
   {"name": "Elvive", "aliases": [], "implies": "champu"},
   {"name": "Johnson's", "aliases": ["johnsons"], "implies": "champu"},
   {"name": "Tampax", "aliases": [], "implies": "tampones"},

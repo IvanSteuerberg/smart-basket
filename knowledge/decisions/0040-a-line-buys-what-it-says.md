@@ -1,0 +1,49 @@
+---
+type: Architecture Decision
+title: "0040 A line buys what it says, read from the names on sale"
+description: The names of the products on sale, and no longer only the hand-written forms, decide which shelf a line goes to and which of its products it can buy; a number counts pieces, a container means a size, and a line whose words nothing on sale says buys nothing instead of a neighbour.
+tags: [decision, recommender, preprocessor, vocabulary, catalog]
+status: draft
+generated:
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-24T21:00:00+01:00
+sources:
+  - id: shelfwords
+    resource: ../../backend/src/smart_basket/vocabulary/shelf_words.py
+    title: The catalog as the dictionary of last resort
+  - id: build
+    resource: ../../backend/src/smart_basket/vocabulary/build.py
+    title: Whose word is each one
+  - id: catalog
+    resource: ../../backend/src/smart_basket/recommender/catalog.py
+    title: Which products of the shelf a line can buy
+---
+# Context
+
+After the catalog moved to article types ([0036](/decisions/0036-disjoint-article-types-and-characteristics.md)), several hundred ordinary lines were asked for in the twelve chains with the exact request the web sends, and every purchase was read by a person's criterion: is this what someone writing that line wants, and in that amount? The unit tests and the author's four lists passed, and still many lines bought something else. The causes were few and general:
+
+* **Words that led to the wrong shelf.** The forms were written for the old leaves. «Clavo» was a word of «Otras especias» and bought turmeric, «polvorones» one of the leaf of Christmas sweets and bought nougat, «romero» led to the dried herbs while every rosemary was filed under other spices, and «maizena», «cabrales» or «tabasco» led nowhere.
+* **Neighbours on the right shelf.** The cheapest of «plátanos» was a banana, of «ternera» a liver, of «hamburguesa vegana» a beef one, of «mahonesa light» an ordinary one.
+* **Amounts.** «Jamón ibérico» bought a leg, «huevos» one egg of a box whose name was cut at «Docen», «2 cajas de cerveza» two cans, «1/4 de jamón» a quarter of a pack.
+
+# Decision
+
+1. **An article owns its name.** A type with at least five products on sale takes its name from the old leaf that lent it. A leaf that sells the type anyway keeps the word («jamón» on the leaf of serrano ham), except when its name lists several things («Turrones, polvorones y mazapanes»). A form cut in the middle («yogur de fresa con») is no form.
+2. **The names on sale are the dictionary of last resort** (`ShelfWords`). When the shelf the forms chose sells nothing named like the line, the line goes to the shelf that does. It takes at least two products and three in ten of those named so; a shelf that sells some keeps the line unless another sells at least eight and five times more. A brand is not taken for the name of a product when the rest of the line already names one.
+3. **The meaning of a line is read in all the chains, and bought in the shopper's.** Otherwise a shop with a poor shelf changed what the words meant.
+4. **In each shop, what is called like the line goes first**, when at least a fifth of its shelf is. The products that say the whole line win over those that say a part, with the brand counted as part of the name («La Vaca que ríe»).
+5. **Some words cannot be ignored.** A vegan line buys nothing rather than meat. Offcuts (liver, bones) are bought by their name only. Numbers that name the product (size 5 nappies, a 24 cm pan, 85 % cocoa, a 9 V battery) pick it. «Light» is applied before the ordinary product is chosen.
+6. **The amount is the one a person means.** A container says a size: a case of drinks brings six units or more, a «garrafa» holds three litres or more, a «bote» of pulses is cooked. A fraction before the article is of a kilo. A bare line of a shelf of whole legs and sliced packs is a pack. Without a written amount no line is filled with more than five packs, and never with more than 24.
+
+# Consequences
+
+* The interpretation of a line depends on the catalog of the day, so the dictionary is rebuilt daily and kept in memory (`api/lexicon_cache.py`).
+* A shop without the product now says so more often. That is intended: a wrong product costs the shopper more than a missing one.
+* Every rule is pure and has its own tests (`tests/recommender/test_line_words.py`, `tests/vocabulary/`).
+* The expectations of the review were written by language models with the names on sale at hand, not by shoppers, and the rules were made while reading them: there is no held-out measure of how many lines are right.
+* `X-Smart-Basket-Trial: true` on a plan request answers without storing it, so a trial no longer enters the BI. The 1,338 plans of the first round had been stored; they were deleted.
+
+# Revisit when
+
+* Real shoppers' lists are available to measure it on lines nobody tuned for.
+* A word is found that two chains use for different articles.

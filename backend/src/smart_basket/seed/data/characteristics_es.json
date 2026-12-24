@@ -595,7 +595,8 @@
        "name": "Gruesa",
        "forms": [
         "gruesa",
-        "grueso"
+        "grueso",
+        "gorda"
        ],
        "ordinary": false
       },

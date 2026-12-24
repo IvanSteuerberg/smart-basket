@@ -1,5 +1,5 @@
 {
-  "about": "Usual weight in grams of one piece of fresh food, for lines that count pieces («4 manzanas») of what the shelves sell by weight. `words` are what the line counts («4 filetes de ternera») and win over the `leaves` of the taxonomy, some of which hold several things.",
+  "about": "Usual weight in grams of one piece of fresh food, for lines that count pieces («4 manzanas») of what the shelves sell by weight. `words` are what the line counts («4 filetes de ternera») and win over the `leaves` of the taxonomy, some of which hold several things. `packed` are pieces sold in packs that rarely say how many they bring («6 magdalenas»); they answer only when the shelf does not say what a piece weighs.",
   "words": {
     "albaricoque": 50,
     "alita": 90,
@@ -51,5 +51,17 @@
     "tomate": 130,
     "tomate_cherry": 12,
     "zanahoria": 80
+  },
+  "packed": {
+    "albondiga": 25,
+    "croqueta": 28,
+    "empanadilla": 30,
+    "galleta": 8,
+    "hamburguesa": 110,
+    "loncha": 20,
+    "magdalena": 35,
+    "nugget": 20,
+    "palito": 16,
+    "salchicha": 45
   }
 }

@@ -84,7 +84,7 @@ def test_a_view_naming_an_unknown_section_is_a_422(monkeypatch):
     def fail(*args, **kwargs):
         raise UnknownNavSection("unknown navigation section 'no-existe' of family 'quesos'")
 
-    monkeypatch.setattr(recommendations, "recommend", fail)
+    monkeypatch.setattr(recommendations, "recommend_with_basket", fail)
 
     with pytest.raises(HTTPException) as raised:
         create_recommendation(_request(), object(), object(), date(2026, 12, 12))
@@ -97,7 +97,7 @@ def test_another_value_error_is_not_turned_into_a_422(monkeypatch):
     def fail(*args, **kwargs):
         raise ValueError("something else broke")
 
-    monkeypatch.setattr(recommendations, "recommend", fail)
+    monkeypatch.setattr(recommendations, "recommend_with_basket", fail)
 
     with pytest.raises(ValueError, match="something else broke"):
         create_recommendation(_request(), object(), object(), date(2026, 12, 12))

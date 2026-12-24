@@ -71,6 +71,7 @@ Engineering knowledge for Smart Basket, structured as an [Open Knowledge Format]
 * [0037 Small photo copies served by the app and catalog answers kept in memory](/decisions/0037-small-photo-copies-and-catalog-caches.md) - 320 px copies of the product photos made in the background and never waited for, caches in the server and in the page, and the web loaded in parts.
 * [0038 Price alerts told only from recorded prices and announced offers](/decisions/0038-price-alerts-from-recorded-prices.md) - drops of what the shopper usually buys, lowest recorded prices and the saving of waiting for an announced offer; nothing predicted, and what the shopper buys stays in the browser.
 * [0039 «Buy now» from the published end of an offer](/decisions/0039-buy-now-from-published-offer-ends.md) - what prices did after earlier offers of the same chain, stored before the fact, scored after it and shown with its cases; no «wait» is predicted.
+* [0040 A line buys what it says, read from the names on sale](/decisions/0040-a-line-buys-what-it-says.md) - the names of the products on sale decide the shelf of a line and which of its products it can buy; containers and numbers give the amount a person means, and a line nothing on sale answers buys nothing
 
 ## Evaluation
 

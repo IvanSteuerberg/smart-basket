@@ -12,6 +12,7 @@ runs after these repairs.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -244,7 +245,8 @@ def resize_weight_ranges(
                 "  and p.stated_quantity is null and ch.code <> all(:excluded) "
                 "  and (p.base_unit = 'kg' and p.name ~* '[0-9] *(kg|kilos)' "
                 "       or p.name ~* '(calibre|intensidad) +[0-9]' "
-                r"       or p.name ~* '[0-9] *[/-] *[0-9]+ *(kg|kilo|l\M|litro)') "
+                r"       or p.name ~* '[0-9] *[/-] *[0-9]+ *(kg|kilo|l\M|litro)' "
+                r"       or p.base_unit = 'kg' and p.name ~* '\([0-9]+ *- *[0-9]+ *g') "
                 "order by p.id, c.zone_id"
             ),
             {"excluded": list(NAME_SIZE_EXCLUDED)},
@@ -257,7 +259,7 @@ def resize_weight_ranges(
         for price_rows in grouped.values():
             first = price_rows[0]
             chain = first.chain_code
-            quantity, unit, pack_count = parse_size(_size_text(first))
+            quantity, unit, pack_count = read_size(chain, first.name, first.packaging)
             if (quantity, unit, pack_count) == (
                 first.base_quantity,
                 first.base_unit,
@@ -407,10 +409,16 @@ def resize_sold_by_kilo(database_url: str | None = None, *, dry_run: bool = Fals
     return summary
 
 
+#: `"Huevos L (63-73 g) 12 unidades"` was stored as 73 g: what one egg weighs.
+_GRAM_RANGE = re.compile(r"\(\s*\d+\s*-\s*\d+\s*g", re.IGNORECASE)
+
+
 def _stored_from_range(row: Any) -> bool:
     """Whether the stored size of the row came from a weight range, a grade or a fraction."""
     size_source = _size_text(row)
     if row.base_unit == "kg" and has_weight_range(size_source):
+        return True
+    if row.base_unit == "kg" and _GRAM_RANGE.search(size_source):
         return True
     return row.base_quantity * row.pack_count in grade_numbers(size_source)
 
