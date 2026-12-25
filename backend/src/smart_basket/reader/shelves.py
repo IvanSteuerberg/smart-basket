@@ -127,11 +127,13 @@ class Shelves:
         the rules read it as, whose products count as said even when no word of theirs is.
         """
         best: dict[int, float] = {}
+        said_by_all: dict[int, float] = {}
         votes: Counter[int] = Counter()
         for phrase in dict.fromkeys(phrases):
             scores = self._scores(phrase)
             votes += self._votes(scores)
             for index, score in scores.items():
+                said_by_all[index] = said_by_all.get(index, 0.0) + score / len(phrases)
                 if score > best.get(index, 0.0):
                     best[index] = score
         said = max(best.values(), default=0.0)
@@ -146,6 +148,8 @@ class Shelves:
             (index for index, score in best.items() if score >= least),
             key=lambda index: (
                 -round(best[index], 1),
+                # Of all that say «coca cola», the cans first when the other names say «lata».
+                -round(said_by_all.get(index, 0.0), 1),
                 self.products[index].rank,
                 self.products[index].unit_price,
             ),

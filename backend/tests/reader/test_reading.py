@@ -209,3 +209,15 @@ def test_one_type_does_not_hide_the_others() -> None:
     shelves = Shelves([*juices, *others, orange])
 
     assert 99 in {p.product_id for p in shelves.around(["naranjas para zumo"]).products}
+
+
+def test_the_judge_is_told_that_the_count_is_not_its_job() -> None:
+    model = Model({"marks": "1A 2A"})
+    shown = [product(1, "Cola lata"), product(2, "Cola 24 latas")]
+
+    judge(model, "24 latas de cola", "", shown, counts=True)
+    judge(model, "cola", "", shown)
+
+    counted, plain = (asked for asked in model.asked)
+    assert "CANTIDAD:" in counted
+    assert "CANTIDAD:" not in plain

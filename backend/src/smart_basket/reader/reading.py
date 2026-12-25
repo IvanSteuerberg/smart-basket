@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 4
+PROMPTS_VERSION = 7
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -60,7 +60,7 @@ tierno», «queso curado» y «queso tierno»). Lo que va tras una \
 coma suele aclarar el mismo artículo («pasta integral, espaguetis»). No te saltes ninguna.
 - `text`: el artículo con las palabras de la persona, sin la cantidad y con las faltas \
 corregidas. Conserva todo lo que dice de cómo lo quiere: tipo, marca, formato, tamaño, «sin \
-gluten», «con cebolla», «en rodajas», «para la parrilla».
+gluten», «con cebolla», «en rodajas», «para la parrilla», «en lata» si cuenta latas.
 - `means`: en una frase, qué espera encontrar esa persona en la bolsa y qué no le valdría. Si \
 la línea no concreta, di tú cuál es el corriente que compra la mayoría en España (la leche, de \
 vaca y entera; el vino, tinto), no «cualquiera».
@@ -161,6 +161,11 @@ qué lo usará: el embutido ya cortado en lonchas no sirve para guisar, ni una p
 el mando de la tele. Si no hay nada que sirva, todo es N: es mejor no comprar que comprar otra \
 cosa. Ante la duda entre dos notas, la más baja."""
 
+_COUNTED = (
+    "CANTIDAD: del número se encarga otro, que coge los envases que hagan falta. No bajes la nota "
+    "porque un envase traiga una sola pieza, o más o menos de las que pide."
+)
+
 JUDGE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {"marks": {"type": "string"}},
@@ -243,9 +248,18 @@ def _amount(raw: Mapping[str, Any]) -> tuple[Decimal | None, str, Decimal | None
 
 
 def judge(
-    provider: LLMProvider, line: str, means: str, products: Sequence[ShelfProduct]
+    provider: LLMProvider,
+    line: str,
+    means: str,
+    products: Sequence[ShelfProduct],
+    *,
+    counts: bool = False,
 ) -> dict[int, int]:
-    """The mark of every product shown for a line, by product id."""
+    """The mark of every product shown for a line, by product id.
+
+    A line that `counts` pieces wants so many of them, loose or in packs: saying it next to the
+    line is what keeps a loose can from being marked down for not being twenty-four.
+    """
     if not products:
         return {}
     ordered = sorted(products, key=lambda p: (p.shelf, p.article, p.name))
@@ -253,7 +267,8 @@ def judge(
         f"{number}. {product.name} | {product.article} | {product.size} | {product.price} €"
         for number, product in enumerate(ordered, 1)
     ]
-    asked = "\n".join([f"LÍNEA: {line}", f"QUIERE: {means}", "PRODUCTOS:", *rows])
+    note = [_COUNTED] if counts else []
+    asked = "\n".join([f"LÍNEA: {line}", f"QUIERE: {means}", *note, "PRODUCTOS:", *rows])
     with usage_component("reader_judge"):
         answer = provider.generate_json(JUDGE_PROMPT, asked, JUDGE_SCHEMA)
     marks = answer.get("marks") if isinstance(answer, dict) else None

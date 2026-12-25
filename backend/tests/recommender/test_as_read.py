@@ -78,6 +78,10 @@ def test_nothing_is_bought_when_nothing_was_accepted() -> None:
 def test_what_a_name_leaves_out_is_told_in_the_words_of_the_line() -> None:
     assert _unsaid("2 l de leche fresca ecológica", "Leche fresca entera") == "ecológica"
     assert _unsaid("leche fresca", "Leche fresca entera") == ""
+    # What it comes in, only when it is all that is missing.
+    assert _unsaid("coca cola 24 latas", "Refresco 2 litros Coca-Cola") == "latas"
+    assert _unsaid("2 latas de atún claro", "Atún en aceite") == "claro"
+    assert _unsaid("3 paquetes de arroz", "Arroz redondo") == ""
 
 
 def packs(*sizes, unit=BaseUnit.L):
@@ -108,13 +112,20 @@ def test_cans_are_counted_and_not_the_litres_they_add_up_to() -> None:
     )
 
     # The bottles are left out where there are cans, and stand for some where there are none.
-    assert shown(_in_containers(rows, Decimal("0.33"))) == {1: 24, 3: 1, 4: 6, 5: 12}
+    assert shown(_in_containers(rows, Decimal("0.33"), "cola 24")) == {1: 24, 3: 1, 4: 6, 5: 12}
+
+
+def test_a_line_that_names_the_can_is_counted_in_cans_among_many_bottles() -> None:
+    rows = packs(*(("a", "0.33", 1),) * 3, *(("b", "2", 1),) * 9)
+
+    assert _in_containers(rows, Decimal("0.33"), "cola 24") is None
+    assert _in_containers(rows, Decimal("0.33"), "24 latas de cola") is not None
 
 
 def test_a_shelf_that_is_not_sold_in_containers_is_asked_by_weight() -> None:
     rows = packs(("a", "1", 1), ("b", "0.5", 1), ("c", "0.8", 1), unit=BaseUnit.KG)
 
-    assert _in_containers(rows, Decimal("0.2")) is None
+    assert _in_containers(rows, Decimal("0.2"), "4 pepinos") is None
 
 
 def test_the_large_pack_is_the_largest_of_each_shop_but_for_the_ones_of_a_bar() -> None:

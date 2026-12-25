@@ -177,6 +177,7 @@ class ShelfReader:
                     article.text,
                     article.means,
                     part,
+                    counts=article.piece is not None and (article.quantity or 0) > 1,
                 )
                 for part in parts
             ]

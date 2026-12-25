@@ -894,6 +894,8 @@ def _view_canonical_ids(
 
 
 _WEIGHED = (BaseUnit.KG.value, BaseUnit.L.value)
+#: What something comes in, when a line asks for it so.
+_CONTAINERS = ("lata", "botella", "botellin", "brik", "garrafa", "vaso", "tarro", "sobre")
 #: A large pack has at least this share of the largest of its shop, and the largest is no more
 #: than this many times the usual size.
 _LARGE = Decimal("0.7")
@@ -919,12 +921,12 @@ def _holding(
 
 
 def _in_containers(
-    rows: Sequence[tuple[Mapping[str, Any], Product]], piece: Decimal
+    rows: Sequence[tuple[Mapping[str, Any], Product]], piece: Decimal, line: str
 ) -> list[tuple[Mapping[str, Any], Product]] | None:
     """The packs of each shop counted in tins, cans or tubs of about the size of a piece.
 
     «6 latas de sardinas» are six tins, of 65 g or of 90 g. None on a shelf that is not sold in
-    them, like cucumbers: there the line asks for the weight of so many.
+    them, like cucumbers, unless the line names one: there it asks for the weight of so many.
     """
 
     def is_one(product: Product) -> bool:
@@ -937,7 +939,10 @@ def _in_containers(
         and not sold_by_the_kilo(row["name"], row.get("packaging"))
     ]
     ones = {row["product_id"] for row, product in weighed if is_one(product)}
-    if len(ones) < _PIECE_PRODUCTS or 3 * len(ones) < len({row["product_id"] for row, _ in rows}):
+    named = any(same_word(said, held) for said in words(line) for held in _CONTAINERS)
+    if len(ones) < _PIECE_PRODUCTS or (
+        not named and 3 * len(ones) < len({row["product_id"] for row, _ in rows})
+    ):
         return None
     served = {row["zone_id"] for row, product in weighed if is_one(product)}
     counted = []
@@ -1063,7 +1068,11 @@ def _generic_entry(
         weight, pieces = None, _as_packs(chosen)
     elif read_piece and item.unit is Unit.UD and measure in _WEIGHED:
         # Twenty-four cans, and not the bottles its type usually comes in.
-        weight, usual, pieces = read_piece, read_piece, _in_containers(chosen, read_piece)
+        weight, usual, pieces = (
+            read_piece,
+            read_piece,
+            _in_containers(chosen, read_piece, item.text),
+        )
     else:
         weight = _piece_weight(item, measure, chosen)
         pieces = [] if weight is not None and _packs_of_packs(chosen, weight) else None
@@ -1711,16 +1720,23 @@ def _concrete_quantity(item: Item, header: Mapping[str, Any]) -> tuple[Decimal, 
 
 
 def _unsaid(line: str, name: str) -> str:
-    """The words of the line that the name of a product leaves out, as they were written."""
-    skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS, *(term.form for term in R.UNITS)}
-    said = words(name)
-    return " ".join(
-        token.text
-        for token in tokenize(line)
+    """The words of the line that the name of a product leaves out, as they were written.
+
+    What it comes in («24 latas») is told only when nothing else is missing.
+    """
+    skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS}
+    units = {term.form for term in R.UNITS}
+    said = words(name.replace("-", " "))
+    missing = [
+        token
+        for token in tokenize(line.replace("-", " "))
         if token.key.isalpha()
         and token.key not in skipped
         and not any(same_word(token.key, word) for word in said)
-    )
+    ]
+    kinds = [token.text for token in missing if token.key not in units]
+    held = [token.text for token in missing if any(same_word(token.key, w) for w in _CONTAINERS)]
+    return " ".join(kinds or held)
 
 
 def _as_read(
