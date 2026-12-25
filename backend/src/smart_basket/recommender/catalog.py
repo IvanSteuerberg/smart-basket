@@ -1785,6 +1785,12 @@ def _unsaid(line: str, name: str) -> str:
     return " ".join(kinds or held)
 
 
+def _lacking(marks: Marks, line: str, name: str) -> str:
+    """What the shopper is told a product does not say: first, what the line has to have."""
+    unmet = [must.says for must in marks.musts if not must.met_by(name)]
+    return ", ".join(unmet) or _unsaid(line, name)
+
+
 def _saying_the_most(line: str, rows: Sequence[Mapping[str, Any]]) -> set[int]:
     """The products of a shop, all as good for the line, whose names say the most of it.
 
@@ -1861,8 +1867,8 @@ def _as_read(
         kept = _saying_the_most(line, [row for mark, row in found if mark == top])
         for mark, row in found:
             if mark == top and row["product_id"] in kept:
-                shown = row if mark > CLOSE else {**row, "near": _unsaid(line, row["name"])}
-                chosen[row["product_id"], zone_id] = shown
+                near = {**row, "near": _lacking(marks, line, row["name"])}
+                chosen[row["product_id"], zone_id] = row if mark > CLOSE else near
     shelves = {
         frozenset(row["ancestor_ids"] or ())
         for found in best.values()
@@ -1875,7 +1881,9 @@ def _as_read(
         for row in by_the_rules:
             same_shelf = frozenset(row["ancestor_ids"] or ()) in shelves
             if same_shelf and row["zone_id"] not in best and mark_of(row) is None:
-                chosen[row["product_id"], row["zone_id"]] = row
+                met = all(must.met_by(row["name"]) for must in marks.musts)
+                near = {**row, "near": _lacking(marks, line, row["name"])}
+                chosen[row["product_id"], row["zone_id"]] = row if met else near
     return [chosen[place] for place in sorted(chosen)]
 
 

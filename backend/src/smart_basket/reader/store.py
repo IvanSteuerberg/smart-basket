@@ -7,12 +7,13 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.preprocessor.text import words
-from smart_basket.reader.reading import Article
+from smart_basket.reader.reading import Article, Must
 
 #: A failed reading is tried again after this long.
 RETRY = "10 minutes"
@@ -37,6 +38,8 @@ class Marks:
     piece: Decimal | None = None
     #: The line asks for the large pack, or for a lot without saying how much.
     large: bool = False
+    #: What the label of a product has to say for the line.
+    musts: tuple[Must, ...] = ()
     by_product: Mapping[int, int] = field(default_factory=dict)
     #: The mark every product shown of an article shares; None when they differ, or when a good
     #: one stands on a single product: a slip there would be bought in every shop.
@@ -70,6 +73,7 @@ def _article(raw: Mapping[str, object]) -> Article:
         text=str(raw["text"]),
         means=str(raw.get("means") or ""),
         names=tuple(map(str, names)) if isinstance(names, list) else (),
+        musts=_musts(raw.get("musts")),
         quantity=None if quantity is None else Decimal(str(quantity)),
         unit=str(raw.get("unit") or "ud"),
         piece=Decimal(str(raw["piece"])) if raw.get("piece") else None,
@@ -79,12 +83,21 @@ def _article(raw: Mapping[str, object]) -> Article:
     )
 
 
+def _musts(raw: Any) -> tuple[Must, ...]:
+    return tuple(Must(must["says"], tuple(must["labels"])) for must in raw or ())
+
+
+def _kept(musts: Iterable[Must]) -> list[dict[str, Any]]:
+    return [{"says": must.says, "labels": list(must.labels)} for must in musts]
+
+
 def save_line(session: Session, line: str, articles: Sequence[Article], model: str) -> None:
     kept = [
         {
             "text": article.text,
             "means": article.means,
             "names": list(article.names),
+            "musts": _kept(article.musts),
             "quantity": None if article.quantity is None else str(article.quantity),
             "unit": article.unit,
             "piece": None if article.piece is None else str(article.piece),
@@ -112,11 +125,12 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
     """
     return session.execute(
         text(
-            "insert into article_reading (words, line, means, names, piece, large, model) "
-            "values (:words, :line, :means, :names, :piece, :large, :model) "
+            "insert into article_reading (words, line, means, names, musts, piece, large, model) "
+            "values (:words, :line, :means, :names, cast(:musts as jsonb), :piece, :large, :model) "
             "on conflict (words) do update set asked_at = now(), failed = false, "
             "  line = excluded.line, means = excluded.means, names = excluded.names, "
-            "  piece = excluded.piece, large = excluded.large, model = excluded.model "
+            "  musts = excluded.musts, piece = excluded.piece, large = excluded.large, "
+            "  model = excluded.model "
             "where (article_reading.failed "
             f"       or article_reading.asked_at < now() - interval '{RETRY}'"
             "       or article_reading.model <> excluded.model) "
@@ -130,6 +144,7 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
             "line": line,
             "means": article.means,
             "names": list(article.names),
+            "musts": json.dumps(_kept(article.musts), ensure_ascii=False),
             "piece": article.piece,
             "large": article.large,
             "model": model,
@@ -137,7 +152,12 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
     ).scalar_one_or_none()
 
 
-def save_marks(session: Session, article_id: int, marks: Mapping[int, int] | None) -> None:
+def save_marks(
+    session: Session,
+    article_id: int,
+    marks: Mapping[int, int] | None,
+    musts: Iterable[Must] = (),
+) -> None:
     """Closes a claimed article with its marks, or as failed when there are none to keep."""
     if marks is not None:
         session.execute(
@@ -159,9 +179,14 @@ def save_marks(session: Session, article_id: int, marks: Mapping[int, int] | Non
     session.execute(
         text(
             "update article_reading set failed = :failed, "
+            "musts = cast(:musts as jsonb), "
             "judged_at = case when :failed then judged_at else now() end where id = :id"
         ),
-        {"id": article_id, "failed": marks is None},
+        {
+            "id": article_id,
+            "failed": marks is None,
+            "musts": json.dumps(_kept(musts), ensure_ascii=False),
+        },
     )
 
 
@@ -186,7 +211,7 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
         return {}
     rows = session.execute(
         text(
-            "select a.id, a.words, a.line, a.category_key, a.piece, a.large, "
+            "select a.id, a.words, a.line, a.category_key, a.piece, a.large, a.musts, "
             "       m.chain_product_id, m.mark, p.canonical_id "
             "from article_reading a "
             "left join article_mark m on m.article_id = a.id "
@@ -197,12 +222,22 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
     )
     read: dict[
         str,
-        tuple[int, str, str | None, Decimal | None, bool, dict[int, int], dict[int, int | None]],
+        tuple[
+            int,
+            str,
+            str | None,
+            Decimal | None,
+            bool,
+            tuple[Must, ...],
+            dict[int, int],
+            dict[int, int | None],
+        ],
     ] = {}
     shown: Counter[tuple[int, int]] = Counter()
     for row in rows:
         *_, products, canonicals = read.setdefault(
-            row.words, (row.id, row.line, row.category_key, row.piece, row.large, {}, {})
+            row.words,
+            (row.id, row.line, row.category_key, row.piece, row.large, _musts(row.musts), {}, {}),
         )
         if row.mark is None:
             continue

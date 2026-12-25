@@ -28,9 +28,11 @@ from smart_basket.reader.reading import (
     VERSION,
     Article,
     agreed,
+    as_labelled,
     judge,
     read_lines,
     settled,
+    told_by_labels,
 )
 from smart_basket.reader.shelves import ShelfProduct, Shelves
 
@@ -238,6 +240,8 @@ class ShelfReader:
         marks: dict[int, int] | None = {}
         try:
             marks = self._marks(article, around)
+            article = replace(article, musts=told_by_labels(article, marks, around))
+            marks = as_labelled(marks, article.musts, around)
             if more := self._look_again(article, around, marks):
                 try:
                     marks |= self._marks(article, more)
@@ -245,6 +249,7 @@ class ShelfReader:
                 except LLMError as exc:
                     logger.warning("the reader could not look again: %s", exc)
             marks = agreed(settled(marks), article.text, around)
+            marks = as_labelled(marks, article.musts, around)
         except LLMError as exc:
             logger.warning("the reader could not judge a line: %s", exc)
             marks = None
@@ -252,7 +257,7 @@ class ShelfReader:
             logger.exception("the reader failed on a line")
             marks = None
         with self._sessions() as session:
-            store.save_marks(session, article_id, marks)
+            store.save_marks(session, article_id, marks, article.musts)
 
 
 #: «3 kg», when it says how much to buy.

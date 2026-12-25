@@ -1,6 +1,7 @@
 """Reading a list against the database: what is kept, what is asked again and what is bought."""
 
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from smart_basket.db.migrate import alembic_config
 from smart_basket.llm import LLMError
 from smart_basket.reader import store
-from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, Article
+from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, Article, Must
 from smart_basket.reader.service import ShelfReader, wait_for
 from smart_basket.reader.shelves import load_shelves
 
@@ -127,6 +128,18 @@ def reader_of(sessions, lines, judge, model="fake") -> ShelfReader:
 def marks_of(sessions, line):
     with sessions() as session:
         wait_for(session, [line], 5)
+        # The marks of another model serve until the new ones arrive, and are not waited for.
+        for _ in range(100):
+            waiting = session.execute(
+                text(
+                    "select 1 from article_reading where words = :words and not failed "
+                    "and judged_at < asked_at"
+                ),
+                {"words": store.line_key(line)},
+            ).first()
+            if waiting is None:
+                break
+            time.sleep(0.05)
         found = store.marks_for(session, [line]).get(store.line_key(line))
         if found is None:
             return None
@@ -150,6 +163,28 @@ def test_the_products_of_a_line_are_marked_and_kept(sessions) -> None:
     # The same words, however they are written, are not asked again.
     reader.read(["GOFIO  "])
     assert (len(lines.asked), len(judge.asked)) == (1, 1)
+
+
+def test_what_a_label_has_to_say_is_kept_with_the_marks(sessions) -> None:
+    class Demanding(Lines):
+        def generate_json(self, system, user, schema):
+            must = {"says": "sin trigo", "labels": ["sin trigo", "solo maiz"]}
+            none = {"says": "de los de antes", "labels": ["de los de antes"]}
+            answer = super().generate_json(system, user, schema)
+            return {
+                "articles": [{**article, "musts": [must, none]} for article in answer["articles"]]
+            }
+
+    reader_of(sessions, Demanding(), Judge()).read(["gofio"])
+
+    marks = marks_of(sessions, "gofio")
+    assert marks is not None
+    assert EXPECTED not in marks.values()
+    assert CLOSE in marks.values()
+    with sessions() as session:
+        assert store.marks_for(session, ["gofio"])["gofio"].musts == (
+            Must("sin trigo", ("sin trigo", "solo maiz")),
+        )
 
 
 def test_what_a_line_buys_says_its_type_the_next_time(sessions) -> None:

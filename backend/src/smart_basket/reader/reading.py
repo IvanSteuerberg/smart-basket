@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 
@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 15
+PROMPTS_VERSION = 17
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -87,6 +87,17 @@ vaca y entera; el vino, tinto), no «cualquiera». No hables de cuánto compra: 
 - `names`: de 2 a 5 formas en que los supermercados llaman a ese artículo en la etiqueta. Un \
 «chicle de la muela» no lo rotula nadie: piensa en el nombre comercial. Si nombra una marca, \
 inclúyela.
+- `musts`: lo que la línea pide expresamente y sin lo cual la persona querría que la avisaran: \
+una marca, para qué es («para sushi», «posparto», «para los granos»), lo que no lleva («sin \
+amoniaco», «sin cuajo animal», «sin trazas de frutos secos»), una variedad u origen («de la \
+Vera»), cómo viene hecho («en rodajas», «al natural»). `says`, con las palabras de la línea; \
+`labels`, de 1 a 6 trozos de texto cortos, en minúsculas, de los que la etiqueta llevaría al \
+menos uno si lo cumple, con sus sinónimos («para los granos»: «acne», «granos», \
+«antiimperfecciones»; «cierre fácil»: «cierre facil», «autocierre», «cierrafacil»). No pongas lo \
+que es el artículo en sí, lo que casi todos cumplen aunque no lo digan (las nueces de bolsa, \
+peladas; los fideos, para sopa; el vino, para cocinar; las mandarinas, fáciles de pelar), lo que \
+ninguna etiqueta dice («del bueno», «de oferta», «marca blanca»), que sea congelado, ni el \
+tamaño, la cantidad o el envase. En la mayoría de las líneas va vacío.
 - `says`: cómo dice cuánto comprar. `nothing`, si no lo dice; `packs`, si cuenta paquetes, botes, \
 sacos, briks o barras enteros («2 paquetes de pan» son 2, «folios paquete 500» es 1); `pieces`, si \
 cuenta piezas sueltas o envases pequeños que se venden varios juntos: 3 pepinos, 6 huevos, 12 \
@@ -124,6 +135,17 @@ LINES_SCHEMA: dict[str, Any] = {
                     "text": {"type": "string"},
                     "means": {"type": "string"},
                     "names": {"type": "array", "items": {"type": "string"}},
+                    "musts": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "says": {"type": "string"},
+                                "labels": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["says", "labels"],
+                        },
+                    },
                     "says": {"type": "string", "enum": list(SAYS)},
                     "amount": {"type": "number"},
                     "unit": {"type": "string", "enum": list(UNITS)},
@@ -137,6 +159,7 @@ LINES_SCHEMA: dict[str, Any] = {
                     "text",
                     "means",
                     "names",
+                    "musts",
                     "says",
                     "amount",
                     "unit",
@@ -196,6 +219,20 @@ JUDGE_SCHEMA: dict[str, Any] = {
 
 
 @dataclass(frozen=True, slots=True)
+class Must:
+    """Something a line asks for that the label of a product has to say («posparto»)."""
+
+    says: str
+    labels: tuple[str, ...]
+
+    def met_by(self, name: str) -> bool:
+        """Whether the name of a product says it, in any of its ways."""
+        label = fold(name).replace("-", " ")
+        forms = (form.replace("-", " ") for form in self.labels)
+        return any(re.search(rf"(?<![a-z0-9]){re.escape(form)}", label) for form in forms)
+
+
+@dataclass(frozen=True, slots=True)
 class Article:
     """One article a line asks for, as the model read it."""
 
@@ -213,6 +250,8 @@ class Article:
     large: bool = False
     #: Too open for an article: the shopper has to say what they want.
     is_open: bool = False
+    #: What the label has to say for the line to be met, and the ways it has of saying it.
+    musts: tuple[Must, ...] = ()
 
 
 def read_lines(
@@ -233,7 +272,32 @@ def read_lines(
     if not isinstance(found, list):
         raise LLMError("the reader answered no articles")
     articles = [article for raw in found if (article := _article(raw, lines)) is not None]
-    return sorted(articles, key=lambda article: article.line)
+    return [
+        article
+        for number in lines
+        for article in _apart([a for a in articles if a.line == number], lines[number])
+    ]
+
+
+#: Between two things of a line: «platos de cartón y vasos», «sal, aceite».
+_BETWEEN = re.compile(r"\s*,\s*|\s+(?:y|e|\+)\s+", re.IGNORECASE)
+
+
+def _apart(articles: list[Article], line: str) -> list[Article]:
+    """The articles of one line, each with its own text.
+
+    The model sometimes answers two articles and writes the same text in both, and then the same
+    product would be bought twice. The line itself says what each one is.
+    """
+    if len(articles) < 2 or len({fold(article.text) for article in articles}) > 1:
+        return articles
+    parts = [part for part in _BETWEEN.split(line) if part.strip()]
+    if len(parts) != len(articles):
+        return articles[:1]
+    return [
+        replace(article, text=part.strip(), means="", names=(part.strip(),))
+        for article, part in zip(articles, parts, strict=True)
+    ]
 
 
 def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
@@ -251,6 +315,7 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
         names=tuple(name for name in names if isinstance(name, str) and name.strip())
         if isinstance(names, list)
         else (),
+        musts=_musts(raw.get("musts")),
         quantity=amount,
         unit=unit,
         piece=piece,
@@ -258,6 +323,34 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
         large=raw.get("large") is True,
         is_open=raw.get("open") is True,
     )
+
+
+#: A label lacks a word only when this many shops sell a good product whose label says it.
+_SHOPS_THAT_SAY_IT = 2
+#: «2,7 kg», «el más grande», «en brik»: the amount and the pack are chosen elsewhere.
+_HOW_MUCH = re.compile(
+    r"(?!\d+$)(?:(?:en|de|con|el|la|un|una|media|medio|mas|muy|x|\d+(?:[.,]\d+)?"
+    r"|kilos?|kg|g|gr|litros?|l|ml|cl|raci(?:on|ones)|pieza|grandes?|pequen[oa]s?|familiar(?:es)?|barat[oa]s?|packs?|paquetes?"
+    r"|bolsas?|sacos?|cajas?|botes?|tarrinas?|bandejas?|mallas?|latas?|botellas?|bric?ks?"
+    r"|garrafas?|tarros?|sobres?|suelt[oa]s?|(?:ultra)?congelad[oa]s?|fresc[oa]s?)\b[\s,]*)+$"
+)
+
+
+def _musts(raw: Any) -> tuple[Must, ...]:
+    found = []
+    for each in raw if isinstance(raw, list) else ():
+        says, labels = (
+            (each.get("says"), each.get("labels")) if isinstance(each, dict) else ("", ())
+        )
+        forms = [fold(form).strip() for form in labels or () if isinstance(form, str)]
+        if (
+            isinstance(says, str)
+            and says.strip()
+            and any(forms)
+            and not _HOW_MUCH.match(fold(says))
+        ):
+            found.append(Must(says.strip(), tuple(form for form in forms if form)))
+    return tuple(found)
 
 
 #: What a line that gives a weight or a volume has written somewhere.
@@ -323,6 +416,43 @@ def judge(
         )
         for number, product in enumerate(ordered, 1)
         if number in found
+    }
+
+
+def told_by_labels(
+    article: Article, marks: Mapping[int, int], products: Sequence[ShelfProduct]
+) -> tuple[Must, ...]:
+    """The musts that say something of a product when its label leaves them out.
+
+    Those that the label of a good product says in two shops at least: when nearly no label says
+    «para sopa» of the noodles, none lacks it. What a line wants none of and its brand are told
+    all the same: nobody knows whether the cheese has animal rennet.
+    """
+    good = [p for p in products if marks.get(p.product_id, OTHER) in (EXPECTED, VERSION)]
+
+    def counts(must: Must) -> bool:
+        says = fold(must.says)
+        if _WITHOUT.search(says) or (article.brand and fold(article.brand) in says):
+            return True
+        return len({p.chain_id for p in good if must.met_by(_label(p))}) >= _SHOPS_THAT_SAY_IT
+
+    return tuple(must for must in article.musts if counts(must))
+
+
+def _label(product: ShelfProduct) -> str:
+    return f"{product.name} {product.article} {product.shelf}"
+
+
+def as_labelled(
+    marks: Mapping[int, int], musts: Sequence[Must], products: Sequence[ShelfProduct]
+) -> dict[int, int]:
+    """The marks once the labels are read: without what the line has to have, the closest thing."""
+    names = {product.product_id: _label(product) for product in products}
+    return {
+        product_id: min(mark, CLOSE)
+        if not all(must.met_by(names.get(product_id, "")) for must in musts)
+        else mark
+        for product_id, mark in marks.items()
     }
 
 

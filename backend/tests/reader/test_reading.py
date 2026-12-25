@@ -13,10 +13,13 @@ from smart_basket.reader.reading import (
     OTHER_BRAND,
     VERSION,
     Article,
+    Must,
     agreed,
+    as_labelled,
     judge,
     read_lines,
     settled,
+    told_by_labels,
 )
 from smart_basket.reader.service import _size_written, _without_the_amount
 from smart_basket.reader.shelves import Look, ShelfProduct, Shelves
@@ -330,3 +333,81 @@ def test_a_shop_with_nothing_good_is_looked_at_on_the_shelf_of_the_others() -> N
 
     assert [p.product_id for p in more] == [2]
     assert shelves.on_shelves({7}, {2}, ["regleta"], {1, 2, 3}) == []
+
+
+def test_a_label_says_what_a_line_has_to_have_in_any_of_its_ways() -> None:
+    must = Must("con cierre fácil", ("cierre facil", "autocierre"))
+
+    assert must.met_by("Bolsas de basura con Autocierre 30 L")
+    assert must.met_by("Bolsas cierre-fácil")
+    assert not must.met_by("Bolsas de basura 30 L")
+    # Not in the middle of another word.
+    assert not Must("sin sal", ("sal",)).met_by("Tortitas universal")
+
+
+def test_without_what_it_has_to_have_a_product_is_the_closest_thing() -> None:
+    sushi = product(1, "Arroz sushi")
+    brown = product(2, "Arroz integral")
+    marks = as_labelled(
+        {1: EXPECTED, 2: VERSION}, (Must("para sushi", ("sushi",)),), [sushi, brown]
+    )
+
+    assert marks == {1: EXPECTED, 2: CLOSE}
+
+
+def test_the_musts_of_a_line_are_read_folded() -> None:
+    lines = Model(
+        {"articles": [raw(1, "crema", musts=[{"says": "para el acné", "labels": ["Acné", ""]}, 3])]}
+    )
+
+    assert read_lines(lines, {1: "crema para el acné"})[0].musts == (
+        Must("para el acné", ("acne",)),
+    )
+
+
+def test_two_articles_with_the_text_of_the_line_are_told_apart() -> None:
+    line = "platos de cartón y vasos"
+    lines = Model({"articles": [raw(1, line, names=["Platos"]), raw(1, line, names=["Platos"])]})
+
+    assert [article.text for article in read_lines(lines, {1: line})] == [
+        "platos de cartón",
+        "vasos",
+    ]
+
+
+def test_an_article_said_twice_is_bought_once() -> None:
+    lines = Model({"articles": [raw(1, "pan de molde"), raw(1, "pan de molde")]})
+
+    assert len(read_lines(lines, {1: "pan de molde"})) == 1
+
+
+@pytest.mark.parametrize("says", ["2,7 kg", "el más grande", "en brik", "1 ración", "barato"])
+def test_how_much_and_in_what_is_not_for_the_label(says) -> None:
+    lines = Model({"articles": [raw(1, "cacao", musts=[{"says": says, "labels": ["x"]}])]})
+
+    assert read_lines(lines, {1: "cacao"})[0].musts == ()
+
+
+@pytest.mark.parametrize("says", ["nº 9", "factor 50", "85", "talla M", "en rodajas", "0%"])
+def test_a_number_that_says_which_is_for_the_label(says) -> None:
+    lines = Model({"articles": [raw(1, "vela", musts=[{"says": says, "labels": ["x"]}])]})
+
+    assert [must.says for must in read_lines(lines, {1: "vela"})[0].musts] == [says]
+
+
+def test_what_no_label_says_is_missing_from_none() -> None:
+    grill = Must("para la parrilla", ("parrilla",))
+    rennet = Must("sin cuajo animal", ("cuajo vegetal",))
+    sushi = Must("para sushi", ("sushi",))
+    brand = Must("Relec", ("relec",))
+    article = Article(1, "x", "", (), brand="Relec", musts=(grill, rennet, sushi, brand))
+    shown = [
+        product(1, "Arroz sushi", chain=1),
+        product(2, "Arroz para sushi", chain=2),
+        product(3, "Arroz para parrilla", chain=1),
+        product(4, "Salsa para parrilla", chain=2),
+    ]
+    marks = {1: EXPECTED, 2: VERSION, 3: EXPECTED, 4: OTHER}
+
+    # One shop says «parrilla» of a good product, and the other says it of a sauce.
+    assert told_by_labels(article, marks, shown) == (rennet, sushi, brand)

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from smart_basket.optimizer import BaseUnit, Product, Unit
-from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, VERSION
+from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, VERSION, Must
 from smart_basket.reader.store import Marks
 from smart_basket.recommender.catalog import (
     Item,
@@ -53,6 +53,17 @@ def test_the_closest_thing_says_what_it_lacks() -> None:
     rows = [row(1, 10, name="Hummus clásico")]
 
     assert bought(rows, {1: CLOSE}, line="hummus ecológico") == {(1, 10): "ecológico"}
+
+
+def test_a_shop_the_reader_saw_nothing_in_tells_what_its_product_lacks() -> None:
+    rows = [row(1, 10, name="Arroz sushi"), row(2, 20, name="Arroz integral")]
+    marks = Marks(
+        1, "arroz para sushi", by_product={1: EXPECTED}, musts=(Must("para sushi", ("sushi",)),)
+    )
+
+    chosen = _as_read("arroz para sushi", marks, _RowIndex(rows), rows)
+
+    assert {r["product_id"]: r.get("near") for r in chosen} == {1: None, 2: "para sushi"}
 
 
 def test_a_product_that_was_not_shown_has_the_mark_of_its_article() -> None:
