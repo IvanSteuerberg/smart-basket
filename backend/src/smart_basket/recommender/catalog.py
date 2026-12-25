@@ -920,8 +920,24 @@ def _holding(
     ]
 
 
+def _is_loose(row: Mapping[str, Any], product: Product) -> bool:
+    return product.base_unit is BaseUnit.KG and sold_by_the_kilo(row["name"], row.get("packaging"))
+
+
+def _cut(product: Product, pieces: int, each: Decimal) -> Product:
+    """So many pieces of what the counter sells by the kilo, at the price of what they weigh."""
+    price = product.price * pieces * each / product.net_quantity
+    return replace(
+        product,
+        price=price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        base_quantity=Decimal(1),
+        base_unit=BaseUnit.UD,
+        pack_count=pieces,
+    )
+
+
 def _in_containers(
-    rows: Sequence[tuple[Mapping[str, Any], Product]], piece: Decimal, line: str
+    rows: Sequence[tuple[Mapping[str, Any], Product]], piece: Decimal, line: str, asked: int = 1
 ) -> list[tuple[Mapping[str, Any], Product]] | None:
     """The packs of each shop counted in tins, cans or tubs of about the size of a piece.
 
@@ -948,6 +964,10 @@ def _in_containers(
     counted = []
     for row, product in rows:
         if product.base_unit is BaseUnit.UD:
+            continue
+        if _is_loose(row, product):
+            # Two slices from the counter are weighed: nobody buys the kilo for them.
+            counted.append((row, _cut(product, asked, piece)))
             continue
         if is_one(product):
             count = Decimal(1)
@@ -1088,7 +1108,7 @@ def _generic_entry(
         weight, usual, pieces = (
             read_piece,
             read_piece,
-            _in_containers(chosen, read_piece, item.text),
+            _in_containers(chosen, read_piece, item.text, max(1, int(item.quantity))),
         )
     else:
         weight = _piece_weight(item, measure, chosen)
@@ -2337,22 +2357,8 @@ def _by_the_piece(
     out = []
     for row, product in rows:
         found = known.get(row["product_id"])
-        if (
-            read
-            and found is None
-            and product.base_unit is BaseUnit.KG
-            and sold_by_the_kilo(row["name"], row.get("packaging"))
-        ):
-            # Two slices from the counter are cut and weighed, and not a whole kilo.
-            price = product.price * written[0] * read / product.net_quantity
-            cut = replace(
-                product,
-                price=price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-                base_quantity=Decimal(1),
-                base_unit=BaseUnit.UD,
-                pack_count=written[0],
-            )
-            out.append((row, cut))
+        if found is None and (each := read or usual) and _is_loose(row, product):
+            out.append((row, _cut(product, written[0], each)))
             continue
         if found is not None:
             count, size = found

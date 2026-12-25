@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -37,7 +38,8 @@ class Marks:
     #: The line asks for the large pack, or for a lot without saying how much.
     large: bool = False
     by_product: Mapping[int, int] = field(default_factory=dict)
-    #: The mark every product shown of an article shares; None when they differ.
+    #: The mark every product shown of an article shares; None when they differ, or when a good
+    #: one stands on a single product: a slip there would be bought in every shop.
     by_canonical: Mapping[int, int | None] = field(default_factory=dict)
 
     @property
@@ -197,6 +199,7 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
         str,
         tuple[int, str, str | None, Decimal | None, bool, dict[int, int], dict[int, int | None]],
     ] = {}
+    shown: Counter[tuple[int, int]] = Counter()
     for row in rows:
         *_, products, canonicals = read.setdefault(
             row.words, (row.id, row.line, row.category_key, row.piece, row.large, {}, {})
@@ -205,8 +208,13 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
             continue
         products[row.chain_product_id] = row.mark
         if row.canonical_id is not None:
+            shown[row.id, row.canonical_id] += 1
             shared = canonicals.setdefault(row.canonical_id, row.mark)
             canonicals[row.canonical_id] = row.mark if shared == row.mark else None
+    for article_id, *_, canonicals in read.values():
+        for canonical_id, mark in canonicals.items():
+            if mark and shown[article_id, canonical_id] == 1:
+                canonicals[canonical_id] = None
     return {found: Marks(*parts) for found, parts in read.items()}
 
 

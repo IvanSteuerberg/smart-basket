@@ -175,3 +175,27 @@ def test_a_pizza_is_not_one_of_the_nine_of_a_box() -> None:
     counted = _by_the_piece(read, [pizza(1, "0.03", 9), pizza(2, "0.35")])
 
     assert [(row["product_id"], product.pack_count) for row, product in counted] == [(2, 1)]
+
+
+def test_two_slices_from_the_counter_are_not_the_whole_kilo() -> None:
+    def salmon(product_id, zone_id, grams, count, name):
+        product = packs(("a", grams, count), unit=BaseUnit.KG)[0][1]
+        row = {"product_id": product_id, "zone_id": zone_id, "name": name, "packaging": None}
+        return row, replace(product, product_id=product_id, price=Decimal(10))
+
+    rows = [
+        salmon(1, 1, "0.15", 1, "Rodaja de salmón"),
+        salmon(2, 2, "0.14", 1, "Rodaja de salmón"),
+        salmon(3, 3, "0.16", 1, "Rodaja de salmón"),
+        salmon(4, 4, "1", 1, "Salmón en rodajas el kilo"),
+    ]
+    counted = _in_containers(rows, Decimal("0.15"), "salmón 2 rodajas", 2)
+    loose = {row["product_id"]: product for row, product in counted}[4]
+    assert (loose.pack_count, loose.price) == (2, Decimal("3.00"))
+
+    # Without the weight of a slice, the one of those of the packs.
+    line = Item(text="salmón 2 rodajas", category_key="salmon", quantity=Decimal(2))
+    line = replace(line, marks=Marks(1, line.text, piece=Decimal(0)))
+    pairs = [salmon(1, 1, "0.2", 2, "Rodajas"), salmon(2, 2, "0.2", 2, "Rodajas"), rows[3]]
+    loose = {row["product_id"]: product for row, product in _by_the_piece(line, pairs)}[4]
+    assert (loose.pack_count, loose.price) == (2, Decimal("4.00"))
