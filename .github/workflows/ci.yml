@@ -63,6 +63,9 @@ jobs:
           uv run smart-basket-migrate upgrade head
 
       - name: Tests
+        env:
+          # Some tests go through the engine of the app, not the fixture's.
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: uv run pytest -q
 
   web:

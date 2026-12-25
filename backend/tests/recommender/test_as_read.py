@@ -12,12 +12,15 @@ from smart_basket.recommender.catalog import (
     Item,
     _as_packs,
     _as_read,
+    _by_packs,
     _by_the_piece,
+    _half_the_usual,
     _in_carafes,
     _in_containers,
     _most_packs,
     _RowIndex,
     _saying_the_most,
+    _telling,
     _the_large,
     _twice_the_usual,
     _units_of_a_pack,
@@ -296,3 +299,31 @@ def test_a_few_small_packs_may_stand_for_each_one_counted(quantity, unit, piece,
     line = Item(text="sal gorda", category_key="sal", quantity=Decimal(quantity), unit=unit)
 
     assert _most_packs(line, piece) == most
+
+
+def test_tubs_for_the_microwave_are_not_measured_by_the_kilo_of_rice() -> None:
+    tubs = packs(("a", "0.25", 1), ("b", "0.2", 1), ("b", "0.4", 1), unit=BaseUnit.KG)
+
+    assert _half_the_usual(tubs, Decimal(1))
+    assert not _half_the_usual(tubs, Decimal("0.4"))
+    assert not _half_the_usual(tubs, None)
+
+
+def test_a_line_without_an_amount_is_one_pack_and_not_several_small_ones() -> None:
+    def one(text, *, quantity=1, piece=None, fresh=False):
+        marks = Marks(1, text, piece=piece)
+        item = Item(text=text, category_key="x", quantity=Decimal(quantity), marks=marks)
+        rows = packs(("a", "0.25", 1), unit=BaseUnit.KG)
+        return _by_packs(item, [({**row, "fresh": fresh}, product) for row, product in rows])
+
+    assert one("sal fina")
+    assert not one("pimientos", fresh=True)
+    assert not one("batidos pequeños", quantity=6, piece=Decimal("0.2"))
+    assert not one("Coca-Cola, packs de latas", quantity=2)
+    assert not one("papel higiénico, 32 rollos o así")
+
+
+def test_a_slash_is_how_many_write_without() -> None:
+    assert [token.key for token in _telling("queso havarti s/lactosa")] == [
+        token.key for token in _telling("queso havarti sin lactosa")
+    ]

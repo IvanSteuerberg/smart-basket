@@ -38,9 +38,12 @@ _UNSUPPORTED_KEYWORDS = frozenset(
 )
 
 
-def claude_client(api_key: str, timeout: float) -> anthropic.Anthropic:
-    """An SDK client that retries once: the agents have their own retry and time budget."""
-    return anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=1)
+def claude_client(api_key: str, timeout: float, retries: int = 1) -> anthropic.Anthropic:
+    """An SDK client that retries once: the agents have their own retry and time budget.
+
+    Who asks for many things at once wants more `retries`: some are refused until others end.
+    """
+    return anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=retries)
 
 
 def strict_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -178,11 +181,12 @@ class AnthropicProvider:
         *,
         effort: str = DEFAULT_EFFORT,
         thinking: str = "disabled",
+        retries: int = 1,
     ) -> None:
         self.model = model
         self.effort = effort
         self.thinking = thinking
-        self._client = client or claude_client(api_key, timeout)
+        self._client = client or claude_client(api_key, timeout, retries)
 
     def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         text = complete(

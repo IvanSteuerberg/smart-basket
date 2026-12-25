@@ -141,6 +141,8 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
             "  and (article_reading.judged_at is null "
             f"      or article_reading.judged_at < now() - interval '{RENEW}' "
             "       or article_reading.model <> excluded.model) "
+            # One the model had skipped was judged by its bare words: now it is known what it is.
+            "  or (article_reading.names = '{}' and excluded.names <> '{}') "
             "returning id"
         ),
         {

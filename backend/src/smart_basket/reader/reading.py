@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes, or a rule of the marks: the kept ones are made again.
-PROMPTS_VERSION = 20
+PROMPTS_VERSION = 21
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -73,14 +73,16 @@ suisse»): sirve para no inventar qué es, pero no manda; si no cuadra con el re
 hagas caso.
 
 - `line`: el número de la línea. Casi siempre es un solo artículo por línea; da varios solo si \
-nombra cosas distintas («lechuga y tomates para ensalada», «platos y vasos de usar y tirar»), \
-cada una con su propio `text` y su propio `means` («cúrcuma y jengibre en polvo» son «cúrcuma \
-en polvo» y «jengibre en polvo»; «queso curado y \
-tierno», «queso curado» y «queso tierno»). Lo que va tras una \
-coma suele aclarar el mismo artículo («pasta integral, espaguetis»). No te saltes ninguna.
+nombra cosas distintas («lechuga y tomates para ensalada», «platos y vasos de usar y tirar», «un \
+rodillo quitapelusas y un recambio»; «4 fantas y 2 de ellas de limón» son 2 de naranja y 2 de \
+limón), cada una con su propio `text` y su propio `means` («cúrcuma y jengibre en polvo» son \
+«cúrcuma en polvo» y «jengibre en polvo»; «queso curado y tierno», «queso curado» y «queso \
+tierno»). Lo que va tras una coma suele aclarar el mismo artículo («pasta integral, espaguetis»), \
+y «fregona recambio» es solo el recambio. No te saltes ninguna.
 - `text`: el artículo con las palabras de la persona, sin la cantidad y con las faltas \
-corregidas. Conserva todo lo que dice de cómo lo quiere: tipo, marca, formato, tamaño, «sin \
-gluten», «con cebolla», «en rodajas», «para la parrilla», «en lata» si cuenta latas.
+corregidas, de modo que se entienda solo: «coca cola zero», no «2 de ellas zero»; «recambio de \
+rodillo», no «un recambio». Conserva todo lo que dice de cómo lo quiere: tipo, marca, formato, \
+tamaño, «sin gluten», «con cebolla», «en rodajas», «para la parrilla», «en lata» si cuenta latas.
 - `means`: en una frase, qué espera encontrar esa persona en la bolsa y qué no le valdría. Si \
 la línea no concreta, di tú cuál es el corriente que compra la mayoría en España (la leche, de \
 vaca y entera; el vino, tinto), no «cualquiera». No hables de cuánto compra: solo de qué.
@@ -99,20 +101,25 @@ peladas; los fideos, para sopa; el vino, para cocinar; las mandarinas, fáciles 
 ninguna etiqueta dice («del bueno», «de oferta», «marca blanca»), que sea congelado, ni el \
 tamaño, la cantidad o el envase. En la mayoría de las líneas va vacío.
 - `says`: cómo dice cuánto comprar. `nothing`, si no lo dice; `packs`, si cuenta paquetes, botes, \
-sacos, briks o barras enteros («2 paquetes de pan» son 2, «folios paquete 500» es 1); `pieces`, si \
-cuenta piezas sueltas o envases pequeños que se venden varios juntos: 3 pepinos, 6 huevos, 12 \
-latas, 8 yogures («pack 8» son 8), 24 rollos, 50 vasos, 4 panecillos («2 cajas de 24 cervezas» son \
-48; «una caja de leche», 6; «tomate frito, el pack de 3», 3); `measure`, si da un peso o un \
-volumen («1 kg x2» son 2 kg, \
-«garrafa 5 l» son 5 l y «garrafa 5 l x2», 10 l); `people`, si dice para cuántas personas es. Una \
-talla, una edad, un porcentaje, un calibre («fideos del 2») o la medida o la capacidad de la cosa \
-(«60x90», «0-6», «bolsas de basura 30 l») no dicen cuánto comprar.
+sacos, briks o barras enteros («2 paquetes de pan» son 2, «folios paquete 500» es 1); `pieces`, \
+si cuenta piezas sueltas o envases pequeños que se venden varios juntos: 3 pepinos, 6 huevos, 12 \
+latas, 8 yogures («pack 8» son 8), 24 rollos, 50 vasos, 4 panecillos («2 cajas de 24 cervezas» \
+son 48; «una caja de leche», 6; «leche, 2 cajas de 6», 12; «agua 1,5, pack de 6», 6 de 1500 ml; \
+«tomate frito, el pack de 3», 3, y «4 packs de 3», 12; «atún, pack grande de latas», 6; «nata, 3 \
+bricks pequeños», 3); y lo que se vende en envases pequeños o individuales y nadie compra de uno \
+en uno, aunque no diga cuántos: los que trae un pack corriente («zumitos para el cole», «batidos \
+con pajita» o «tónica, un pack», 6; «cervezas» o «cerveza en lata», 6); `measure`, si da un peso \
+o un volumen («1 kg x2» son 2 kg, «garrafa 5 l» son 5 l y «garrafa 5 l x2», 10 l); `people`, si \
+dice para cuántas personas es. Una talla, una edad, un porcentaje, un calibre («fideos del 2») o \
+la medida o la capacidad de la cosa («60x90», «0-6», «bolsas de basura 30 l») no dicen cuánto \
+comprar.
 - `amount` y `unit`: el número y, si es `measure`, su unidad (kg, g, l, ml). Si no, `unit` es ud. \
 Con `nothing`, `amount` es 1.
 - `each_g`: con `pieces` o `people`, los gramos o mililitros normales de una pieza, o de lo que \
 come una persona: un pepino 200, un pimiento 200, una pera 170, un calabacín 250, un yogur 125, \
 una lata de atún 80 y de cerveza 330, una hamburguesa 100, un panecillo 60, una rodaja o un lomo \
-de pescado 150, un brik de tomate 210; por persona, 130 de uvas o 250 de chuletillas. Toda comida \
+de pescado 150, un brik de tomate 210, un zumo o un batido del cole 200, un brik pequeño de nata \
+200; por persona, 130 de uvas o 250 de chuletillas. Toda comida \
 o bebida pesa; si no lo es (vasos, folios, pilas), 0. En los demás casos, 0.
 - `large`: true si pide el envase grande o mucha cantidad sin decir cuánta («familiar», «el bote \
 más grande», «formato ahorro», «garrafa», «muchas»).
@@ -292,14 +299,12 @@ def names_a_thing(article: Article) -> bool:
     """Whether a line says what it wants, whatever the model says of how open it is.
 
     «Mi champú» was once too open to buy, although the names the model gave began with «champú».
-    «Algo de picar» stays open: none of the snacks it could be is written there.
+    «Algo de picar» stays open: none of the snacks it could be is written there. A line that
+    begins with the thing says it, whatever comes after: «helado, algo para los críos».
     """
-    written = set(words(article.text))
-    return any(
-        set(name) <= written and name[0] not in _ANYTHING
-        for name in map(words, article.names)
-        if name
-    )
+    said = words(article.text)
+    names = [name for name in map(words, article.names) if name and name[0] not in _ANYTHING]
+    return any(set(name) <= set(said) or name[:1] == said[:1] for name in names)
 
 
 def _without_the_others(
@@ -321,6 +326,17 @@ def _without_the_others(
     return replace(article, text=own[0], means="", names=tuple(names) or (own[0],))
 
 
+def _meaning_itself(article: Article, articles: Sequence[Article]) -> Article:
+    """An article without what was understood of it when that speaks of another one of the line.
+
+    «Platos y vasos de usar y tirar», said of the plates, bought cups twice.
+    """
+    own, meant = words(article.text), words(article.means)
+    heads = {words(other.text)[:1] for other in articles if other is not article} - {own[:1]}
+    speaks = any(same_word(head[0], word) for head in heads if head for word in meant)
+    return replace(article, means="") if speaks else article
+
+
 def _apart(articles: list[Article], line: str) -> list[Article]:
     """The articles of one line, each with its own text.
 
@@ -329,7 +345,10 @@ def _apart(articles: list[Article], line: str) -> list[Article]:
     """
     parts = [part for part in _BETWEEN.split(line) if part.strip()]
     if len(articles) < 2 or len({fold(article.text) for article in articles}) > 1:
-        return [_without_the_others(article, articles, line, parts) for article in articles]
+        return [
+            _meaning_itself(_without_the_others(article, articles, line, parts), articles)
+            for article in articles
+        ]
     if len(parts) != len(articles):
         return articles[:1]
     return [
@@ -358,7 +377,7 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
         unit=unit,
         piece=piece,
         brand=brand.strip() or None if isinstance(brand, str) else None,
-        large=raw.get("large") is True,
+        large=raw.get("large") is True or bool(_HALF_A_PIECE.search(fold(lines[raw["line"]]))),
         is_open=raw.get("open") is True,
     )
 
@@ -416,8 +435,14 @@ def _musts(raw: Any) -> tuple[Must, ...]:
     return tuple(found)
 
 
-#: What a line that gives a weight or a volume has written somewhere.
-_AMOUNT_WRITTEN = re.compile(r"\d|\b(kilos?|litros?|medi[oa]|cuartos?|gramos?|kg)\b")
+#: What a line that gives a weight or a volume has written somewhere: «1.880» is a brand of nougat,
+#: and half a cheese is no half kilo.
+_AMOUNT_WRITTEN = re.compile(
+    r"\d\s*(k|kgs?|kilos?|g|grs?|gramos?|l|lts?|litros?|ml|cl)\b"
+    r"|\b(kilos?|litros?|cuartos?|gramos?|kg)\b|\bmedi[oa]\b(?! (pieza|barra|docena))"
+)
+#: «Media pieza» of cheese: the large ones that are not whole.
+_HALF_A_PIECE = re.compile(r"\bmedia pieza\b")
 
 
 def _amount(raw: Mapping[str, Any], line: str) -> tuple[Decimal | None, str, Decimal | None]:
@@ -480,6 +505,102 @@ def judge(
         for number, product in enumerate(ordered, 1)
         if number in found
     }
+
+
+CHECK_PROMPT = """\
+Otra persona ha hecho la compra por alguien y ha puesto en el carro, en cada supermercado, uno de \
+estos productos por una línea de su lista. Repásalos antes de pagar y di cuáles hay que devolver a \
+la estantería. Recibes la línea, lo que quiere decir y los productos, numerados. Compáralos unos \
+con otros: casi todos serán lo mismo de distintas marcas, y el que no lo sea es seguramente un \
+error. Fíjate en las palabras que solo lleva uno (relleno, con almendras, de cola, en polvo, en \
+conserva, de cabra, para bebé, adobado) y en los precios que no cuadran con los demás.
+
+Devuelve solo lo que esa persona, al sacarlo de la bolsa en casa, vería como un error: es otra \
+cosa, es de un sabor o una variedad que no nombró y que casi nadie espera (las patatas al \
+vinagre, la crema de cacao negro, los copos con chocolate), no sirve para lo que lo quiere, o \
+cuesta varias veces lo que nadie pagaría por esa línea. Lo normal es devolver ninguno o unos \
+pocos: si dudas, se queda.
+
+No es motivo para devolverlo: el tamaño o cuántos trae; la marca o la gama, si la línea no las \
+nombra; que sea algo más caro o más sencillo; que diga «sin gluten», «sin lactosa», «light», \
+«perfumado», «con aceite de oliva» u otro detalle con el que sigue siendo lo mismo; la forma o el \
+corte (pluma, rayado, pan brioche); el sabor de lo que siempre lleva alguno (una pizza, una \
+lasaña, un helado, un caldo); ni que el nombre no diga algo que se da por hecho o que la línea \
+pide, porque de eso ya se avisa a esa persona.
+
+Por cada uno que devuelvas: `number`, su número; `product`, las primeras palabras de su nombre, \
+copiadas; y `why`, en menos de diez palabras, qué tiene de distinto."""
+
+CHECK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "returned": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer"},
+                    "product": {"type": "string"},
+                    "why": {"type": "string"},
+                },
+                "required": ["number", "product", "why"],
+            },
+        }
+    },
+    "required": ["returned"],
+}
+
+
+def check(
+    provider: LLMProvider, line: str, means: str, products: Sequence[ShelfProduct]
+) -> set[int]:
+    """Which of the products about to be bought go back to the shelf, seen together.
+
+    The cheapest of the good ones is what gets bought, so a slip of the first marks ends in the
+    basket far more often than its share: the cola among the lemonades is the cheapest lemonade.
+    A product is sent back by its number and its name, and only when both say the same one; an
+    answer that sends back most of them read the line as another thing and counts for nothing.
+    """
+    ordered = sorted(products, key=lambda p: (p.name, p.product_id))
+    rows = [
+        f"{number}. {product.name} | {product.size} | {product.price} €"
+        for number, product in enumerate(ordered, 1)
+    ]
+    asked = "\n".join([f"LÍNEA: {line}", f"QUIERE: {means}", "PRODUCTOS:", *rows])
+    with usage_component("reader_check"):
+        answer = provider.generate_json(CHECK_PROMPT, asked, CHECK_SCHEMA)
+    named = answer.get("returned") if isinstance(answer, dict) else None
+    returned = set()
+    for each in named if isinstance(named, list) else ():
+        number, said = (
+            (each.get("number"), each.get("product")) if isinstance(each, dict) else (0, "")
+        )
+        if not isinstance(number, int) or not 1 <= number <= len(ordered):
+            continue
+        product = ordered[number - 1]
+        if _together(str(said))[:12] and _together(str(said))[:12] in _together(product.name):
+            returned.add(product.product_id)
+    return returned if 2 * len(returned) <= len(ordered) else set()
+
+
+def about_to_buy(marks: Mapping[int, int], products: Sequence[ShelfProduct]) -> list[ShelfProduct]:
+    """The cheapest by weight and by price of the best marked of each shop.
+
+    Not where the best is only the closest thing: the shopper is told what that one lacks.
+    """
+    best: dict[int, list[ShelfProduct]] = {}
+    for product in {product.product_id: product for product in products}.values():
+        if marks.get(product.product_id, OTHER) > CLOSE:
+            best.setdefault(product.chain_id, []).append(product)
+    chosen: dict[int, ShelfProduct] = {}
+    for there in best.values():
+        top = max(marks[product.product_id] for product in there)
+        good = [product for product in there if marks[product.product_id] == top]
+        by_weight = sorted(good, key=lambda p: (p.unit_price, p.product_id))
+        by_price = sorted(good, key=lambda p: (p.price, p.product_id))
+        for product in (*by_weight[:2], *by_price[:1]):
+            chosen[product.product_id] = product
+    return list(chosen.values())
 
 
 def of_the_brand(

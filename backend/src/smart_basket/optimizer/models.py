@@ -281,6 +281,8 @@ class Line:
     preferences: LinePreferences = field(default_factory=LinePreferences)
     default_quantity: Decimal | None = None
     default_is_pack: bool = False
+    #: Each unit asked is one pack, however small: nobody who writes «levadura» takes five boxes.
+    one_pack_each: bool = False
     #: The line counts packs of a product sold by the unit («2 paquetes de pañales»): what a usual
     #: one brings. None when it counts the units.
     pack_units: Decimal | None = None

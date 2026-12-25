@@ -14,8 +14,10 @@ from smart_basket.reader.reading import (
     VERSION,
     Article,
     Must,
+    about_to_buy,
     agreed,
     as_labelled,
+    check,
     judge,
     names_a_thing,
     of_the_brand,
@@ -112,7 +114,7 @@ def test_every_article_of_a_line_is_read_with_its_amount() -> None:
     ],
 )
 def test_how_much_a_line_asks_for(said, read) -> None:
-    (article,) = read_lines(Model({"articles": [raw(1, "algo", **said)]}), {1: "algo de 10"})
+    (article,) = read_lines(Model({"articles": [raw(1, "algo", **said)]}), {1: "algo de 10 l"})
 
     assert (article.quantity, article.unit, article.piece) == read
 
@@ -513,6 +515,7 @@ def test_one_shop_is_enough_to_say_how_a_thing_is() -> None:
     [
         ("Mi champú", ("champú", "champú uso diario"), True),
         ("algo de fruta ya cortada", ("fruta cortada",), True),
+        ("helado, algo que les guste a los críos", ("helado infantil", "polos"), True),
         ("algo de picar", ("algo de picar", "patatas fritas", "snacks para picar"), False),
         ("cosas para la merienda", (), False),
     ],
@@ -535,3 +538,69 @@ def test_a_diet_that_no_label_says_is_missing_from_all(says) -> None:
     article = Article(1, "vino verdejo", "", (), musts=(demand,))
 
     assert told_by_labels(article, {1: EXPECTED}, [product(1, "Verdejo")]) == (demand,)
+
+
+@pytest.mark.parametrize(
+    ("line", "unit", "read"),
+    [
+        ("turrón del blando, 1.880 o El Lobo", "g", (None, "ud")),
+        ("queso curado, media pieza", "kg", (None, "ud")),
+        ("medio kilo de fresas", "kg", (Decimal("0.5"), "kg")),
+        ("arroz 1kg", "kg", (Decimal("0.5"), "kg")),
+    ],
+)
+def test_a_number_that_is_a_brand_or_half_a_piece_is_no_weight(line, unit, read) -> None:
+    answer = {"articles": [raw(1, line, says="measure", amount=0.5, unit=unit)]}
+
+    (article,) = read_lines(Model(answer), {1: line})
+
+    assert (article.quantity, article.unit) == read
+    assert article.large == ("media pieza" in line)
+
+
+def test_what_is_said_of_the_other_article_is_not_said_of_this_one() -> None:
+    both = "Platos y vasos desechables de plástico o cartón."
+    line = "platos y vasos de usar y tirar"
+    answer = {
+        "articles": [
+            raw(1, "Platos desechables", means=both),
+            raw(1, "Vasos desechables", means="Vasos de un solo uso."),
+        ]
+    }
+
+    plates, cups = read_lines(Model(answer), {1: line})
+
+    assert (plates.means, cups.means) == ("", "Vasos de un solo uso.")
+
+
+def test_what_is_about_to_be_bought_is_the_cheapest_of_the_best() -> None:
+    products = [
+        product(1, "Gaseosa", unit_price=0.4),
+        product(2, "Gaseosa fina", unit_price=0.5),
+        product(3, "Gaseosa cara", unit_price=0.9),
+        product(4, "Refresco de limón", unit_price=0.1),
+        product(5, "Agua con gas", chain=2, unit_price=0.1),
+    ]
+    marks = {1: EXPECTED, 2: EXPECTED, 3: EXPECTED, 4: VERSION, 5: CLOSE}
+
+    # The last shop has only the closest thing, and the shopper is told so.
+    assert {p.product_id for p in about_to_buy(marks, products)} == {1, 2}
+
+
+def test_a_product_goes_back_when_its_number_and_its_name_agree() -> None:
+    # By name: 1 the cola, 2 to 4 the lemonades.
+    products = [
+        product(1, "Gaseosa Dia"),
+        product(2, "Gaseosa Froiz"),
+        product(3, "Cola Dia"),
+        product(4, "Gaseosa Lupa"),
+    ]
+
+    def returned(*named):
+        answer = {"returned": [{"number": n, "product": p, "why": "es cola"} for n, p in named]}
+        return check(Model(answer), "gaseosa", "", products)
+
+    assert returned((1, "Cola Dia")) == {3}
+    assert returned((2, "Cola Dia"), (9, "Cola Dia"), (1, "")) == set()
+    # Sending most of them back is reading the line as another thing.
+    assert returned((1, "Cola Dia"), (2, "Gaseosa Dia"), (3, "Gaseosa Froiz")) == set()

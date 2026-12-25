@@ -22,13 +22,16 @@ from sqlalchemy.orm import Session
 from smart_basket.llm.base import LLMError, LLMProvider
 from smart_basket.reader import store
 from smart_basket.reader.reading import (
+    CLOSE,
     EXPECTED,
     OTHER,
     PROMPTS_VERSION,
     VERSION,
     Article,
+    about_to_buy,
     agreed,
     as_labelled,
+    check,
     judge,
     names_a_thing,
     of_the_brand,
@@ -50,6 +53,8 @@ PRODUCTS_PER_CALL = 45
 #: least a third as much.
 _SHARE_OF_A_SHELF = 3
 _POLL_SECONDS = 0.25
+#: Times what is about to be bought is looked at: the second, for what replaces the returned.
+_CHECKS = 2
 #: How long a list waits for the lines whose words no shop says well: only what they buy, if
 #: anything, tells their type.
 _RARE_SECONDS = 20
@@ -177,6 +182,23 @@ class ShelfReader:
             store.note_shown(session, shown)
 
     def _ask(self, lines: Mapping[int, str], hints: Mapping[int, str]) -> dict[int, list[Article]]:
+        """The articles of each line; the lines an answer skips are asked about once more.
+
+        «Fuet, dos» was one of three lines skipped of a list, and one fuet was bought.
+        """
+        read = self._ask_once(lines, hints)
+        skipped = {number: line for number, line in lines.items() if number not in read}
+        if skipped:
+            logger.warning("the reader skipped %d of %d lines", len(skipped), len(lines))
+            try:
+                read |= self._ask_once(skipped, hints)
+            except LLMError as exc:
+                logger.warning("the reader could not ask again: %s", exc)
+        return read
+
+    def _ask_once(
+        self, lines: Mapping[int, str], hints: Mapping[int, str]
+    ) -> dict[int, list[Article]]:
         numbers = sorted(lines)
         groups = [
             numbers[at : at + LINES_PER_CALL] for at in range(0, len(numbers), LINES_PER_CALL)
@@ -240,6 +262,27 @@ class ShelfReader:
             brand=article.brand,
         )
 
+    def _checked(
+        self, article: Article, marks: Mapping[int, int], around: Sequence[ShelfProduct]
+    ) -> dict[int, int]:
+        """The marks once what each shop would sell has been looked at side by side.
+
+        What takes the place of a product sent back is looked at too, next to those that stayed.
+        """
+        kept, seen = dict(marks), set[int]()
+        for _ in range(_CHECKS):
+            buying = about_to_buy(kept, around)
+            if len(buying) < 2 or all(product.product_id in seen for product in buying):
+                break
+            try:
+                found = check(self._judge_model, article.text, article.means, buying)
+            except LLMError as exc:
+                logger.warning("the reader could not check what it buys: %s", exc)
+                break
+            kept = _sent_back(kept, found - seen, around)
+            seen.update(product.product_id for product in buying)
+        return kept
+
     def _judge(self, article_id: int, article: Article, around: Sequence[ShelfProduct]) -> None:
         marks: dict[int, int] | None = {}
         try:
@@ -259,6 +302,7 @@ class ShelfReader:
             asked = (article.text, article.means, *article.names)
             marks = off_the_shelf(without_the_unasked(marks, asked, around), around)
             marks = as_labelled(marks, article.musts, around)
+            marks = self._checked(article, marks, around)
         except LLMError as exc:
             logger.warning("the reader could not judge a line: %s", exc)
             marks = None
@@ -267,6 +311,32 @@ class ShelfReader:
             marks = None
         with self._sessions() as session:
             store.save_marks(session, article_id, marks, article.musts)
+
+
+def _sent_back(
+    marks: Mapping[int, int], returned: Collection[int], around: Sequence[ShelfProduct]
+) -> dict[int, int]:
+    """The marks without the returned products, shop by shop.
+
+    A shop is never left with nothing: its last product stays as the closest thing, and the
+    shopper is told so. What would be replaced by something twice as dear stays as it was: a
+    brioche bun is a smaller slip than paying double for eight buns.
+    """
+    kept = {**marks, **dict.fromkeys(returned, OTHER)}
+    shops: dict[int, list[ShelfProduct]] = {}
+    for product in around:
+        shops.setdefault(product.chain_id, []).append(product)
+    for products in shops.values():
+        sent = [product for product in products if product.product_id in returned]
+        if not sent:
+            continue
+        left = about_to_buy(kept, products)
+        if left:
+            cheapest = min(product.price for product in left)
+            kept |= {p.product_id: marks[p.product_id] for p in sent if cheapest > 2 * p.price}
+        elif all(kept.get(product.product_id, OTHER) == OTHER for product in products):
+            kept |= {product.product_id: CLOSE for product in sent}
+    return kept
 
 
 #: «3 kg», when it says how much to buy.

@@ -16,6 +16,9 @@ from smart_basket.reader.shelves import load_shelves
 #: The names on sale change with the nightly crawl.
 SHELVES_SECONDS = 21_600.0
 
+#: A list asks for some twenty things at once, and the provider refuses those beyond its limit.
+RETRIES = 6
+
 _lock = threading.Lock()
 _reader: ShelfReader | None = None
 _built = 0.0
@@ -34,13 +37,16 @@ def shelf_reader(session: Session) -> ShelfReader | None:
             timeout = settings.llm_timeout_seconds
             key, model = settings.anthropic_api_key, settings.anthropic_model
             _reader = ShelfReader(
-                AnthropicProvider(key, model, timeout, effort=settings.line_reader_effort),
+                AnthropicProvider(
+                    key, model, timeout, effort=settings.line_reader_effort, retries=RETRIES
+                ),
                 AnthropicProvider(
                     key,
                     model,
                     2 * timeout,
                     effort=settings.line_reader_effort,
                     thinking="adaptive",
+                    retries=RETRIES,
                 ),
                 load_shelves(session),
                 session_scope,

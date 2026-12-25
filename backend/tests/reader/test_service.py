@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -15,8 +16,8 @@ from smart_basket.db.migrate import alembic_config
 from smart_basket.llm import LLMError
 from smart_basket.reader import store
 from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, Article, Must
-from smart_basket.reader.service import ShelfReader, wait_for
-from smart_basket.reader.shelves import load_shelves
+from smart_basket.reader.service import ShelfReader, _sent_back, wait_for
+from smart_basket.reader.shelves import ShelfProduct, load_shelves
 
 from .test_reading import raw
 
@@ -45,10 +46,14 @@ class Judge:
 
     name = "judge"
 
-    def __init__(self, error=None):
+    def __init__(self, error=None, returned=()):
         self.asked, self.error = [], error
+        self.checked, self.returned = [], list(returned)
 
     def generate_json(self, system, user, schema):
+        if "returned" in schema["properties"]:
+            self.checked.append(user)
+            return {"returned": self.returned}
         self.asked.append(user)
         if self.error:
             raise self.error
@@ -313,3 +318,88 @@ def test_the_reader_looks_again_where_others_had_it(sessions) -> None:
     assert [p.name for p in more] == ["Harina tostada"]
     # Nothing good anywhere: there is no shelf to go back to.
     assert reader._look_again(Article(1, "gofio", "", ()), around, {}) == []
+
+
+def test_what_is_about_to_be_bought_is_looked_at_side_by_side(sessions) -> None:
+    """The slip goes back, and what takes its place is looked at too."""
+    judge = Judge(returned=[{"number": 1, "product": "Cola", "why": "no es gaseosa"}])
+    reader = reader_of(sessions, Lines(), judge)
+    shelf = next(iter(reader._shelves.products))
+    around = [
+        replace(shelf, product_id=number, name=name, chain_id=chain, unit_price=price)
+        for number, name, chain, price in (
+            (1, "Cola", 1, 0.1),
+            (2, "Gaseosa", 1, 0.2),
+            (3, "Gaseosa", 2, 0.2),
+            (4, "Gaseosa", 3, 0.2),
+        )
+    ]
+    marks = dict.fromkeys(range(1, 5), EXPECTED)
+
+    kept = reader._checked(Article(1, "gaseosa", "", ()), marks, around)
+
+    assert kept == {1: OTHER, 2: EXPECTED, 3: EXPECTED, 4: EXPECTED}
+    # The second look has the same ones without the cola, and all have been seen.
+    assert len(judge.checked) == 1
+
+
+def test_the_lines_an_answer_skips_are_asked_about_again(sessions) -> None:
+    """«Fuet, dos» was skipped once, and one fuet was bought."""
+
+    class Forgetful(Lines):
+        def generate_json(self, system, user, schema):
+            answer = super().generate_json(system, user, schema)
+            return {
+                "articles": [a for a in answer["articles"] if a["line"] == 1 or len(self.asked) > 1]
+            }
+
+    lines = Forgetful()
+
+    read = reader_of(sessions, lines, Judge()).read(["gofio", "harina"])
+
+    assert [found.article.names for found in read] == [("gofio",), ("harina",)]
+    assert lines.asked == ["1. gofio\n2. harina", "2. harina"]
+    assert None not in (marks_of(sessions, "gofio"), marks_of(sessions, "harina"))
+
+
+def test_what_was_judged_by_its_bare_words_is_judged_again_once_it_is_read(sessions) -> None:
+    bare, known = Article(0, "gofio", "", ()), Article(0, "gofio", "Harina tostada.", ("gofio",))
+    with sessions() as session:
+        first = store.open_article(session, "gofio", bare, "fake")
+        store.save_marks(session, first, {})
+        assert store.open_article(session, "gofio", bare, "fake") is None
+        assert store.open_article(session, "gofio", known, "fake") == first
+        assert store.open_article(session, "gofio", known, "fake") is None
+
+
+def test_a_product_sent_back_neither_empties_a_shop_nor_doubles_its_price() -> None:
+    def item(number, chain, price):
+        return ShelfProduct(
+            product_id=number,
+            chain_id=chain,
+            name=f"P{number}",
+            size="1 ud",
+            canonical_id=number,
+            article=f"P{number}",
+            category_id=1,
+            shelf="S",
+            rank=0,
+            price=Decimal(price),
+            unit_price=float(price),
+        )
+
+    around = [
+        item(1, 1, "1.00"),
+        item(2, 1, "1.10"),
+        item(3, 2, "1.00"),
+        item(4, 3, "1.00"),
+        item(5, 3, "2.50"),
+        item(6, 4, "1.00"),
+        item(7, 4, "1.00"),
+    ]
+    marks = dict.fromkeys(range(1, 7), EXPECTED) | {7: CLOSE}
+
+    kept = _sent_back(marks, {1, 3, 4, 6}, around)
+
+    # Another one there; the only one of its shop; one twice as dear; and the closest thing.
+    assert (kept[1], kept[3], kept[4], kept[6]) == (OTHER, CLOSE, EXPECTED, OTHER)

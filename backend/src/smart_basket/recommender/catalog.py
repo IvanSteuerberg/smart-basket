@@ -997,6 +997,27 @@ def _twice_the_usual(
     return usual is not None and bool(sizes) and sizes[(len(sizes) - 1) // 2] >= 2 * usual
 
 
+def _half_the_usual(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], usual: Decimal | None
+) -> bool:
+    """Whether what a line accepts comes in packs of half the usual size of its type or less."""
+    sizes = sorted(product.net_quantity for _, product in rows)
+    return usual is not None and bool(sizes) and 2 * sizes[len(sizes) // 2] <= usual
+
+
+def _by_packs(item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]]) -> bool:
+    """Whether a line that says no amount is one pack of the shelf, however small.
+
+    «Sal fina» was four jars of 250 g. Fresh food is still added up by the piece: half a kilo of
+    peppers is five of them. And «2 packs de latas» are not two cans.
+    """
+    if item.marks is None or item.marks.piece is not None or item.unit is not Unit.UD:
+        return False
+    if item.quantity > 1 or any(char.isdigit() for char in item.text):
+        return False
+    return not any(row.get("fresh") for row, _ in rows)
+
+
 def _as_packs(
     rows: Sequence[tuple[Mapping[str, Any], Product]], *, several: bool = False
 ) -> list[tuple[Mapping[str, Any], Product]]:
@@ -1105,6 +1126,9 @@ def _generic_entry(
     if item.marks is not None and item.quantity > 1 and _twice_the_usual(chosen, usual):
         # «Dos garrafas de 8 l» are two of those, and not two of the usual bottles.
         usual = None
+    if item.marks is not None and _half_the_usual(chosen, usual):
+        # The tubs of rice for the microwave are not the kilo of rice of their type.
+        usual = None
     read_piece = item.marks.piece if item.marks is not None else None
     if read_piece is not None and item.quantity >= _MANY_PIECES:
         chosen = _holding(chosen, item.quantity)
@@ -1148,6 +1172,7 @@ def _generic_entry(
         default_quantity=default_quantity,
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
         default_is_pack=usual is None,
+        one_pack_each=_by_packs(item, chosen),
         pack_units=None if one_large else _units_of_a_pack(item, chosen, counted=bool(pieces)),
     )
     return CatalogEntry(
@@ -1829,12 +1854,16 @@ def _said_of(asked: Collection[str], without: Collection[str], name: str) -> int
     )
 
 
+#: «Queso s/lactosa», as many write it.
+_SLASHED = re.compile(r"\bs/ ?(?=[a-zñ])", re.IGNORECASE)
+
+
 def _telling(line: str) -> list[Token]:
     """The words of a line that say which product: no amounts, no «de», no «para»."""
     skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS}
     return [
         token
-        for token in tokenize(line.replace("-", " "))
+        for token in tokenize(_SLASHED.sub("sin ", line.replace("-", " ")))
         if token.key.isalpha() and token.key not in skipped
     ]
 
