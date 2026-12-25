@@ -2215,8 +2215,8 @@ def _written_count(line: str) -> tuple[int, str] | None:
         return None
     count = int(said[0]) if said[0].isdigit() else R.NUMBER_WORDS.get(said[0])
     if count is None:
-        # «yogures naturales x8», «magdalenas x 12».
-        after = re.search(r"\sx\s?(\d{1,2})$", line.strip().lower())
+        # «yogures naturales x8», «magdalenas x 12», «cerveza en lata, 12».
+        after = re.search(r"(?:\sx\s?|,\s*)(\d{1,2})$", line.strip().lower())
         return (int(after[1]), said[0]) if after is not None else None
     named = _UNIT_WORDS.get(said[1])
     if named is not None and named.unit == Unit.UD.value and named.factor > 1:

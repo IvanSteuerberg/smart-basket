@@ -18,9 +18,11 @@ from smart_basket.reader.reading import (
     as_labelled,
     judge,
     of_the_brand,
+    off_the_shelf,
     read_lines,
     settled,
     told_by_labels,
+    without_the_unasked,
 )
 from smart_basket.reader.service import _size_written, _without_the_amount
 from smart_basket.reader.shelves import Look, ShelfProduct, Shelves
@@ -437,3 +439,58 @@ def test_what_does_not_say_the_brand_is_of_another() -> None:
 )
 def test_a_brand_is_written_in_several_ways(brand, name) -> None:
     assert of_the_brand({1: EXPECTED}, brand, [product(1, name)]) == {1: EXPECTED}
+
+
+def test_nobody_gets_a_beer_without_alcohol_unasked() -> None:
+    shown = [
+        replace(product(1, "Cerveza Estrella Galicia lata"), shelf="Cerveza"),
+        replace(product(2, "Cerveza 0,0 tostada"), shelf="Cerveza tostada"),
+        replace(product(3, "Desodorante roll on sin alcohol"), shelf="Desodorante"),
+        replace(product(4, "Café molido descafeinado"), shelf="Café"),
+        replace(product(5, "Cacao soluble 0% azúcares"), shelf="Cacao"),
+    ]
+    marks = dict.fromkeys((1, 2, 3, 4, 5), EXPECTED)
+
+    assert without_the_unasked(marks, ["algo"], shown) == {
+        1: EXPECTED,
+        2: OTHER,
+        3: EXPECTED,
+        4: OTHER,
+        5: VERSION,
+    }
+    # The line, or how it was understood, asks for it.
+    asked = ["cerveza para el conductor", "cerveza sin alcohol", "descafeinado", "0% azúcar"]
+    assert without_the_unasked(marks, asked, shown) == marks
+
+
+def test_a_version_stands_where_some_shop_has_the_thing() -> None:
+    shown = [
+        product(1, "San Jacobos", chain=1, category=7),
+        product(2, "Sanjacobos de jamón", chain=2, category=7),
+        product(3, "San Jacobos", chain=3, category=7),
+        product(4, "Croquetas de jamón", chain=4, category=8),
+        product(5, "San Jacobos de pavo", chain=5, category=7),
+    ]
+    marks = {1: EXPECTED, 2: EXPECTED, 3: EXPECTED, 4: VERSION, 5: VERSION}
+
+    assert off_the_shelf(marks, shown) == {**marks, 4: CLOSE}
+    # Two shops do not say where a thing stands.
+    assert off_the_shelf({**marks, 3: VERSION}, shown) == {**marks, 3: VERSION}
+
+
+def test_an_article_does_not_keep_the_words_of_the_other() -> None:
+    line = "taco de jamón y algo de picar"
+    names = ["taco de jamón", "patatas fritas de bolsa"]
+    model = Model(
+        {
+            "articles": [
+                {**raw(1, line), "names": names, "means": "jamón y patatas"},
+                {**raw(1, "algo de picar"), "names": ["patatas fritas"]},
+            ]
+        }
+    )
+
+    ham, snack = read_lines(model, {1: line})
+
+    assert (ham.text, ham.names, ham.means) == ("taco de jamón", ("taco de jamón",), "")
+    assert snack.text == "algo de picar"

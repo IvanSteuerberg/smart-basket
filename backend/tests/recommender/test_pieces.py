@@ -131,6 +131,7 @@ def test_several_packs_together_are_not_pieces() -> None:
         ("una docena de croissants", (12, "croissants")),
         ("2 docenas magdalenas", (24, "magdalenas")),
         ("seis donuts", (6, "donuts")),
+        ("cerveza en lata, 12", (12, "cerveza")),
         ("docena", None),
         ("pan de molde", None),
     ],

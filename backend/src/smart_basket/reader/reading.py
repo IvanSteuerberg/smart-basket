@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 17
+PROMPTS_VERSION = 18
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -283,15 +283,34 @@ def read_lines(
 _BETWEEN = re.compile(r"\s*,\s*|\s+(?:y|e|\+)\s+", re.IGNORECASE)
 
 
+def _without_the_others(
+    article: Article, articles: Sequence[Article], line: str, parts: Sequence[str]
+) -> Article:
+    """An article that kept the text of the whole line, with only its own part of it.
+
+    «Taco de jamón y algo de picar» came back as that and «algo de picar», and the ham was
+    looked for among the crisps.
+    """
+    others = {words(other.text) for other in articles if other is not article}
+    if not others or words(article.text) != words(line):
+        return article
+    own = [part.strip() for part in parts if words(part) not in others]
+    if len(own) != 1 or len(own) == len(parts):
+        return article
+    said = [word for word in words(own[0]) if len(word) > 2]
+    names = [name for name in article.names if any(word in words(name) for word in said)]
+    return replace(article, text=own[0], means="", names=tuple(names) or (own[0],))
+
+
 def _apart(articles: list[Article], line: str) -> list[Article]:
     """The articles of one line, each with its own text.
 
     The model sometimes answers two articles and writes the same text in both, and then the same
     product would be bought twice. The line itself says what each one is.
     """
-    if len(articles) < 2 or len({fold(article.text) for article in articles}) > 1:
-        return articles
     parts = [part for part in _BETWEEN.split(line) if part.strip()]
+    if len(articles) < 2 or len({fold(article.text) for article in articles}) > 1:
+        return [_without_the_others(article, articles, line, parts) for article in articles]
     if len(parts) != len(articles):
         return articles[:1]
     return [
@@ -327,6 +346,25 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
 
 #: A label lacks a word only when this many shops sell a good product whose label says it.
 _SHOPS_THAT_SAY_IT = 2
+#: So many shops with the thing expected on a shelf say where it stands.
+_SHOPS_THAT_AGREE = 3
+#: What a product lacks that makes it another thing, and the shelves where it does: a deodorant
+#: without alcohol is a deodorant.
+_ANOTHER_WITHOUT = (
+    (
+        re.compile(r"\bsin alcohol\b|\b0[,.]0\b|\b0 ?% ?alcohol\b"),
+        re.compile(
+            r"\b(cervezas?|vinos?|sidras?|cavas?|vermuts?|licor(es)?|ginebras?|sangrias?)\b"
+        ),
+    ),
+    (re.compile(r"\bdescafeinad[oa]s?\b|\bsin (cafeina|teina)\b|\bzero zero\b"), re.compile("")),
+)
+#: What makes it only a version of the usual one.
+_A_VERSION_WITHOUT = (
+    re.compile(r"\bsin azucar|\b0 ?%|\bzero\b|\blight\b|\bcero\b"),
+    re.compile(r"\bsin lactosa\b"),
+    re.compile(r"\b(sin|baj[oa] en|reducid[oa] en) sal\b"),
+)
 #: «2,7 kg», «el más grande», «en brik»: the amount and the pack are chosen elsewhere.
 _HOW_MUCH = re.compile(
     r"(?!\d+$)(?:(?:en|de|con|el|la|un|una|media|medio|mas|muy|x|\d+(?:[.,]\d+)?"
@@ -445,6 +483,50 @@ def may_be_of(brand: str | None, name: str) -> bool:
 
 def _together(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", fold(name))
+
+
+def without_the_unasked(
+    marks: Mapping[int, int], asked: Iterable[str], products: Sequence[ShelfProduct]
+) -> dict[int, int]:
+    """The marks once nothing is missing from a product that nobody asked to do without.
+
+    `asked` is the line and how it was understood. A beer without alcohol or a coffee without
+    caffeine is another thing; what has no sugar, lactose or salt is a version of the usual one.
+    """
+    said = fold(" ".join(asked))
+    kept = dict(marks)
+    for product in products:
+        mark = marks.get(product.product_id, OTHER)
+        name = fold(product.name)
+        if mark > OTHER and any(
+            lacks.search(name) and not lacks.search(said) and where.search(fold(product.shelf))
+            for lacks, where in _ANOTHER_WITHOUT
+        ):
+            kept[product.product_id] = OTHER
+        elif mark == EXPECTED and any(
+            lacks.search(name) and not lacks.search(said) for lacks in _A_VERSION_WITHOUT
+        ):
+            kept[product.product_id] = VERSION
+    return kept
+
+
+def off_the_shelf(marks: Mapping[int, int], products: Sequence[ShelfProduct]) -> dict[int, int]:
+    """The marks once what stands where no shop has the thing expected is only the closest one.
+
+    Five shops have «sanjacobos» among the breaded food: the croquettes of the others are no
+    version of them.
+    """
+    chains: dict[int, set[int]] = {}
+    for product in products:
+        if marks.get(product.product_id) == EXPECTED:
+            chains.setdefault(product.category_id, set()).add(product.chain_id)
+    if max(map(len, chains.values()), default=0) < _SHOPS_THAT_AGREE:
+        return dict(marks)
+    elsewhere = {p.product_id for p in products if p.category_id not in chains}
+    return {
+        product_id: CLOSE if mark == VERSION and product_id in elsewhere else mark
+        for product_id, mark in marks.items()
+    }
 
 
 def told_by_labels(

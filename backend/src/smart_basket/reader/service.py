@@ -31,9 +31,11 @@ from smart_basket.reader.reading import (
     as_labelled,
     judge,
     of_the_brand,
+    off_the_shelf,
     read_lines,
     settled,
     told_by_labels,
+    without_the_unasked,
 )
 from smart_basket.reader.shelves import ShelfProduct, Shelves
 
@@ -253,6 +255,8 @@ class ShelfReader:
             marks = agreed(
                 settled(of_the_brand(marks, article.brand, around)), article.text, around
             )
+            asked = (article.text, article.means, *article.names)
+            marks = off_the_shelf(without_the_unasked(marks, asked, around), around)
             marks = as_labelled(marks, article.musts, around)
         except LLMError as exc:
             logger.warning("the reader could not judge a line: %s", exc)

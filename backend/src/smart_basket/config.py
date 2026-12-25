@@ -68,8 +68,9 @@ class Settings(BaseSettings):
     #: on sale are what it asks for. Off, or when the model cannot be asked, the rules choose.
     line_reader: bool = False
     line_reader_effort: Literal["low", "medium", "high"] = "low"
-    #: How long a plan waits for the lines still being judged.
-    line_reader_wait_seconds: float = 20.0
+    #: How long a plan waits for the lines still being judged; what is not ready is bought by the
+    #: rules. Half take under nine seconds and the slowest seen in the app eighteen.
+    line_reader_wait_seconds: float = 30.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.
     agent_policy: str = "default"
