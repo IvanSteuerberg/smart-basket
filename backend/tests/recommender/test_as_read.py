@@ -85,6 +85,8 @@ def test_what_a_name_leaves_out_is_told_in_the_words_of_the_line() -> None:
     assert _unsaid("leche fresca", "Leche fresca entera") == ""
     # What it comes in, only when it is all that is missing.
     assert _unsaid("coca cola 24 latas", "Refresco 2 litros Coca-Cola") == "latas"
+    assert _unsaid("natillas 0% de vainilla", "Natillas de vainilla") == "0%"
+    assert _unsaid("natillas 0%", "Natillas 0% azúcares") == ""
     assert _unsaid("2 latas de atún claro", "Atún en aceite") == "claro"
     assert _unsaid("3 paquetes de arroz", "Arroz redondo") == ""
 

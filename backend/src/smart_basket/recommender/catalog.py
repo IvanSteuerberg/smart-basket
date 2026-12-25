@@ -1756,6 +1756,9 @@ def _concrete_quantity(item: Item, header: Mapping[str, Any]) -> tuple[Decimal, 
     return item.quantity * size, Unit(header["base_unit"])
 
 
+_ZERO = re.compile(r"\b0 ?%")
+
+
 def _unsaid(line: str, name: str) -> str:
     """The words of the line that the name of a product leaves out, as they were written.
 
@@ -1772,6 +1775,8 @@ def _unsaid(line: str, name: str) -> str:
         and not any(same_word(token.key, word) for word in said)
     ]
     kinds = [token.text for token in missing if token.key not in units]
+    if (zero := _ZERO.search(line)) and not _ZERO.search(name):
+        kinds.append(zero[0])
     held = [token.text for token in missing if any(same_word(token.key, w) for w in _CONTAINERS)]
     return " ".join(kinds or held)
 

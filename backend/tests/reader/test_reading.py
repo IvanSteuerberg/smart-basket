@@ -290,3 +290,20 @@ def test_some_of_the_size_of_the_line_are_always_shown() -> None:
     assert 50 not in shown()
     assert shown(size=5.0) == shown() | {50}
     assert shown(piece=Decimal("4.5")) == shown() | {50}
+
+
+@pytest.mark.parametrize(
+    ("line", "plain", "said"),
+    [
+        ("caldo de verduras bajo en sal", "Caldo de verduras", "Caldo de verduras bajo en sal"),
+        ("natillas 0% de vainilla", "Natillas de vainilla", "Natillas de vainilla 0% azúcares"),
+        ("gelatina sin azúcar", "Gelatina de fresa", "Gelatina zero"),
+        ("crema sin perfume", "Crema corporal", "Crema corporal sin perfume"),
+    ],
+)
+def test_what_a_line_leaves_out_is_the_closest_thing_while_the_label_does_not_say_it(
+    line: str, plain: str, said: str
+) -> None:
+    shown = [product(1, plain), product(2, said, article="otro")]
+    marks = judge(Model({"marks": "1A 2A"}), line, "", shown)
+    assert sorted(marks.items()) == [(1, CLOSE), (2, EXPECTED)]

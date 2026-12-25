@@ -2,9 +2,10 @@
 
 ## 2026-12-25
 
+* **Update** [0042](/decisions/0042-a-reader-of-the-shelves.md): fifth and sixth blind exams of the reader (67.7 % and 63.3 % right, 88.7 % and 87.7 % right or debatable). The last three exams are the same score within their margin. The products shown include those of the brand and of the size a line names, the catalog tells the model its name for a word, and what a line leaves out by health is bought with a notice when the label does not say it.
 * **Update** [Catalog agent evaluation](/evaluation/catalog-agent-evaluation.md): section of iteration 24, with the blind sample of 600 products made before the corrections and what the corrections changed.
 * **Update** [0042](/decisions/0042-a-reader-of-the-shelves.md): the products of one message are read at the same time, and the agent no longer waits on its own lock.
-* **Create** [0042 An agent reads the shelves for every line, and the code buys](/decisions/0042-a-reader-of-the-shelves.md) (`draft`), with four blind exams of 300 lines written as people write them.
+* **Create** [0042 An agent reads the shelves for every line, and the code buys](/decisions/0042-a-reader-of-the-shelves.md) (`draft`), with blind exams of 300 lines written as people write them.
 * **Update** Catalog: every product read again by a larger model with the values it holds. 9,776 false values corrected, 5,779 products moved to the canonical they belong to, 69 canonicals created and 2,572 left empty retired, first on a copy and then on the app, with the rows as they were kept to go back.
 * **Create** [0041 The model reads, the code decides, and a blind exam grades both](/decisions/0041-agents-that-read-code-that-decides.md) (`draft`): the message of a shopper is read whole into typed orders that the code checks and applies together; the price watcher gets its sums done; the values of the catalog are corrected with a way back; the scores live in the BI (migration `0041`).
 * **Update** [Recommender agent evaluation](/evaluation/agent-evaluation.md): four sealed exams of whole conversations (480 in all). On the last one the agent solves 93.1 % at the first try, the one it replaces 14.4 % and the app without a model 3.8 %.

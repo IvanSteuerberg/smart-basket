@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 12
+PROMPTS_VERSION = 13
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -40,14 +40,22 @@ _ON_THE_LABEL = {
     "gluten": re.compile(r"gluten|s/? ?gl\b|celiac"),
     "lactosa": re.compile(r"lactosa|s/? ?lac"),
 }
+_NO_SUGAR = re.compile(r"sin azucar|0 ?%|\bzero\b|\bcero\b|\blight\b|edulcora")
 #: And what makes a product no more than the closest thing while the label does not say it.
 _BETTER_ON_THE_LABEL = {
     "secos": re.compile(r"sin (frutos secos|trazas|alergenos)"),
     "avellanas": re.compile(r"sin (avellana|frutos secos|alergenos)"),
     "cacahuetes": re.compile(r"sin (cacahuete|frutos secos|alergenos)"),
     "huevo": re.compile(r"sin huevo|vegan"),
-    "sal": re.compile(r"(sin|baj[oa] en|reducid[oa] en|0%.*) sal|sodio"),
+    "sal": re.compile(r"(sin|baj[oa] en|reducid[oa] (en|de)|menos( de)?|0 ?%.*) sal\b|sodio"),
+    "azucar": _NO_SUGAR,
+    "azucares": _NO_SUGAR,
+    "0%": re.compile(rf"{_NO_SUGAR.pattern}|desnatad|materia grasa"),
+    "perfume": re.compile(r"sin (perfume|fragancia)|neutr"),
 }
+#: The other ways a line has of leaving something out.
+_LOW_IN_SALT = re.compile(r"\b(baj[oa]s?|reducid[oa]s?|poc[oa]) (en |de )?sal\b")
+_ZERO = re.compile(r"\b0 ?%")
 
 LINES_PROMPT = """\
 Lees listas de la compra que la gente escribe en España, con sus abreviaturas y sus faltas. \
@@ -297,7 +305,7 @@ def judge(
     if 2 * len(found) < len(ordered):
         raise LLMError("the reader left most of the products without a mark")
     # Whatever the model says, what somebody cannot eat has to be on the label.
-    without = _WITHOUT.findall(fold(line))
+    without = _left_out(fold(line))
     return {
         product.product_id: min(found[number], _allowed(product, without))
         for number, product in enumerate(ordered, 1)
@@ -339,6 +347,16 @@ def agreed(marks: Mapping[int, int], line: str, products: Sequence[ShelfProduct]
         most = 5 * count >= 3 * votes[thing(product)].total()
         settled[product.product_id] = mark if most else marks[product.product_id]
     return settled
+
+
+def _left_out(line: str) -> list[str]:
+    """What a line wants none or little of: «sin gluten», «bajo en sal», «0 %»."""
+    found = _WITHOUT.findall(line)
+    if _LOW_IN_SALT.search(line):
+        found.append("sal")
+    if _ZERO.search(line):
+        found.append("0%")
+    return found
 
 
 def _allowed(product: ShelfProduct, without: Iterable[str]) -> int:
