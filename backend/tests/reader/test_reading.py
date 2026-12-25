@@ -17,6 +17,7 @@ from smart_basket.reader.reading import (
     agreed,
     as_labelled,
     judge,
+    names_a_thing,
     of_the_brand,
     off_the_shelf,
     read_lines,
@@ -505,3 +506,32 @@ def test_one_shop_is_enough_to_say_how_a_thing_is() -> None:
     assert told_by_labels(article, marks, shown) == (pads,)
     assert as_labelled(marks, (pads,), shown) == {1: EXPECTED, 2: CLOSE}
     assert not Must("x", ("postre",)).met_by("Pasta")
+
+
+@pytest.mark.parametrize(
+    ("line", "names", "says"),
+    [
+        ("Mi champú", ("champú", "champú uso diario"), True),
+        ("algo de fruta ya cortada", ("fruta cortada",), True),
+        ("algo de picar", ("algo de picar", "patatas fritas", "snacks para picar"), False),
+        ("cosas para la merienda", (), False),
+    ],
+)
+def test_a_line_that_names_the_thing_is_not_too_open(line, names, says) -> None:
+    assert names_a_thing(Article(1, line, "", names, is_open=True)) is says
+
+
+def test_a_brand_behind_de_las_de_is_no_use() -> None:
+    litoral = Must("de las de litoral", ("litoral",))
+    article = Article(1, "lentejas de lata de las de litoral", "", (), musts=(litoral,))
+    shown = [product(1, "Lenteja Litoral", chain=1), product(2, "Lentejas cocidas", chain=2)]
+
+    assert told_by_labels(article, {1: EXPECTED, 2: EXPECTED}, shown) == (litoral,)
+
+
+@pytest.mark.parametrize("says", ["que sea vegano", "halal", "ecológicas"])
+def test_a_diet_that_no_label_says_is_missing_from_all(says) -> None:
+    demand = Must(says, ("x",))
+    article = Article(1, "vino verdejo", "", (), musts=(demand,))
+
+    assert told_by_labels(article, {1: EXPECTED}, [product(1, "Verdejo")]) == (demand,)

@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes, or a rule of the marks: the kept ones are made again.
-PROMPTS_VERSION = 19
+PROMPTS_VERSION = 20
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -288,6 +288,20 @@ def read_lines(
 _BETWEEN = re.compile(r"\s*,\s*|\s+(?:y|e|\+)\s+", re.IGNORECASE)
 
 
+def names_a_thing(article: Article) -> bool:
+    """Whether a line says what it wants, whatever the model says of how open it is.
+
+    «Mi champú» was once too open to buy, although the names the model gave began with «champú».
+    «Algo de picar» stays open: none of the snacks it could be is written there.
+    """
+    written = set(words(article.text))
+    return any(
+        set(name) <= written and name[0] not in _ANYTHING
+        for name in map(words, article.names)
+        if name
+    )
+
+
 def _without_the_others(
     article: Article, articles: Sequence[Article], line: str, parts: Sequence[str]
 ) -> Article:
@@ -351,8 +365,12 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
 
 #: A label lacks a word only when this many shops sell a good product whose label says it.
 _SHOPS_THAT_SAY_IT = 2
+#: What a product is only when its label says so, however few of them do.
+_A_DIET = re.compile(r"\b(vegan|vegetarian|halal|kosher|ecologic)[oa]?s?\b")
+#: The words of a line that names nothing.
+_ANYTHING = frozenset({"algo", "cosa", "cosas"})
 #: «Para la parrilla», «si hay recambio»: how it will be used, and not how it is.
-_A_USE = re.compile(r"(para|si|de las? de|de los? de)\b")
+_A_USE = re.compile(r"(para|si)\b")
 #: So many shops with the thing expected on a shelf say where it stands.
 _SHOPS_THAT_AGREE = 3
 #: What a product lacks that makes it another thing, and the shelves where it does: a deodorant
@@ -550,7 +568,11 @@ def told_by_labels(
 
     def counts(must: Must) -> bool:
         says = fold(must.says)
-        if _WITHOUT.search(says) or (article.brand and fold(article.brand) in says):
+        if (
+            _WITHOUT.search(says)
+            or _A_DIET.search(says)
+            or (article.brand and fold(article.brand) in says)
+        ):
             return True
         shops = {p.chain_id for p in good if must.met_by(_label(p))}
         return len(shops) >= (_SHOPS_THAT_SAY_IT if _A_USE.match(says) else 1)

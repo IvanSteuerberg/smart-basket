@@ -30,6 +30,7 @@ from smart_basket.reader.reading import (
     agreed,
     as_labelled,
     judge,
+    names_a_thing,
     of_the_brand,
     off_the_shelf,
     read_lines,
@@ -137,7 +138,7 @@ class ShelfReader:
         read, rare = [], []
         for index, article, bare in found:
             shelf = None
-            if article.is_open and is_general(bare):
+            if article.is_open and (is_general(bare) or names_a_thing(article)):
                 article = replace(article, is_open=False)
             if not article.is_open:
                 hinted = frozenset(shelves_of(bare))

@@ -39,7 +39,7 @@ Another rule per failure does not end: the next list brings new words. What was 
 
 # Consequences
 
-Eight exams of 300 lines, each written by an agent that knew nothing of the program, sealed with its SHA-256 before the run and graded by other agents that saw what the writer had meant and what the app bought in each chain:
+Nine exams of 300 lines, each written by an agent that knew nothing of the program, sealed with its SHA-256 before the run and graded by other agents that saw what the writer had meant and what the app bought in each chain:
 
 | Exam | What read the lines | Right | Right or debatable | Wrong | Bought nothing |
 | --- | --- | --- | --- | --- | --- |
@@ -51,8 +51,9 @@ Eight exams of 300 lines, each written by an agent that knew nothing of the prog
 | 6 | The reader, prompts version 12 | 63.3 % | 87.7 % | 36 | 1 |
 | 7 | The reader, prompts version 15 | 59.7 % | 84.3 % | 39 | 8 |
 | 8 | The reader, prompts version 17 | 62.7 % | 84.7 % | 39 | 7 |
+| 9 | The reader, prompts version 19 | 67.0 % | 86.7 % | 36 | 4 |
 
-Each exam has new lists, and with 300 lines a score moves about five points either way: from the rules to the reader the improvement is real, between two in a row it may not be. The last five are the same score within that margin: together, 959 of 1,500 lines right (63.9 %) and 1,296 right or debatable (86.4 %). Correcting the repeated failures of an exam fixed those lines and did not raise the score of new ones.
+Each exam has new lists, and with 300 lines a score moves about five points either way: from the rules to the reader the improvement is real, between two in a row it may not be. The last six are the same score within that margin: together, 1,160 of 1,800 lines right (64.4 %) and 1,556 right or debatable (86.4 %). Correcting the repeated failures of an exam fixed those lines and did not raise the score of new ones.
 
 To compare two versions without the luck of the lists, both bought the lines of the seventh and of the eighth exam, new to both, and other agents chose blind the better purchase of each line that differed:
 
@@ -63,7 +64,9 @@ To compare two versions without the luck of the lists, both bought the lines of 
 
 Neither difference is larger than chance. The demands of a label stay for what they tell, not for the score: that a pad is not «posparto» or that no label says «sin cuajo animal». After the eighth exam only the brand changed: a product that says nothing of the brand a line names is told as of another brand by the code, because the model had taken other hand creams for «neutrogena». Nor does a product the model was not shown inherit the mark of its article when it is of another brand: «monster» had bought Rodeo, which shares the article «bebida energética».
 
-Three rules of the code came after it too, each measured on the reference below (ten saved readings of 99 lines): a beer without alcohol or a coffee without caffeine that nobody asked for is another thing, and what has no sugar, lactose or salt is only a version (13 readings better, 1 worse); and a version that stands where no shop has the thing expected, while three shops agree on the shelf, is only the closest thing (36 better, 1 worse). The demands of a label were said by two shops at first; asking only one of how a thing is took the notices from 12.4 % to 14.5 % of what was bought in the lists of four exams, most of them origins and varieties («de León», «raza grande»). None of this has a blind score.
+Three rules of the code came with them before the ninth exam, each measured on the reference below (ten saved readings of 99 lines): a beer without alcohol or a coffee without caffeine that nobody asked for is another thing, and what has no sugar, lactose or salt is only a version (13 readings better, 1 worse); and a version that stands where no shop has the thing expected, while three shops agree on the shelf, is only the closest thing (36 better, 1 worse). The demands of a label were said by two shops at first; asking only one of how a thing is took the notices from 12.4 % to 14.5 % of what was bought in the lists of four exams, most of them origins and varieties («de León», «raza grande»). An article called open, although one of the names the model gave is written in the line («mi champú»), is not: the shopper would have been asked what it is.
+
+Two things changed after the ninth exam and have no blind score. What a line asks for by diet or certificate («vegano», «halal», «ecológico») is told as missing even when no label says it, as what it wants none of. And «de las de Litoral» is no longer taken for a use, which needed two shops to count. Judging a line again without its demand when nothing met it was tried and removed: it found the verdejo of «verdejo que sea vegano», and ham croquettes for «croquetas veganas». Of the eleven lines of that exam that bought nothing, eight name things the catalog does not have (a ham bone, feed for laying hens, Corega powder), where an empty line is the right answer, and two say too little («lo del desayuno del finde»); only the verdejo was a failure.
 
 - **Where the limit is.** A reference of 6,445 products of 99 lines was marked by a larger model. The marks of the reader score 0.880 against it. More effort (0.882) or three votes (0.882) give nothing, nor do nine (0.887 to 0.890 over ten readings), nor asking for the name next to each mark; being told what the writer meant gives 0.913. What is missing is knowing what a person meant by «gulas» or «danoninos», not looking harder at the shelf. Nor does the judge gain by seeing the type of each product (0.880), nor the reader by seeing what the shelves hold for the words of the line (0.879 against 0.876).
 - **The exams are a little harsh.** They buy for several lists at once, and 58 of 911 lines were bought in some shop before their marks had come, by the rules. In the app, with one list, half the lines are judged in 9 seconds and the slowest took 18; a plan waits 30.
