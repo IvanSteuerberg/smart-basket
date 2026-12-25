@@ -1049,10 +1049,13 @@ def _the_large(
 
 
 def _units_of_a_pack(
-    item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]]
+    item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]], *, counted: bool = False
 ) -> Decimal | None:
-    """What a usual pack brings, for a line the reader understood as counting packs."""
-    if item.marks is None or item.marks.piece is not None:
+    """What a usual pack brings, for a line the reader understood as counting packs.
+
+    Twelve cans already `counted` one by one are not twelve packs of six.
+    """
+    if counted or item.marks is None or item.marks.piece is not None:
         return None
     if item.unit is not Unit.UD or item.quantity <= 1:
         return None
@@ -1130,13 +1133,9 @@ def _generic_entry(
         usual = weight
     default_quantity = _default_quantity(item, usual, measure, chosen)
     # «Sal gorda» is a kilo of it, and not ten jars of the only shop that sells it in jars.
-    unasked = item.unit is Unit.UD and item.quantity == 1
+    # Nor are two packets of it nineteen of those jars.
     chosen = _without_the_tiny(
-        chosen,
-        _requested(item, measure, default_quantity),
-        _MOST_UNASKED_PACKS
-        if unasked
-        else max(_MOST_PACKS, int(item.quantity) if read_piece is not None else 0),
+        chosen, _requested(item, measure, default_quantity), _most_packs(item, read_piece)
     )
     chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
@@ -1149,7 +1148,7 @@ def _generic_entry(
         default_quantity=default_quantity,
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
         default_is_pack=usual is None,
-        pack_units=None if one_large else _units_of_a_pack(item, chosen),
+        pack_units=None if one_large else _units_of_a_pack(item, chosen, counted=bool(pieces)),
     )
     return CatalogEntry(
         index,
@@ -2183,6 +2182,8 @@ _PACKED_SHARE = 0.4
 #: Nobody fills a line with more packs than these, nor with so many when no amount was written.
 _MOST_PACKS = 24
 _MOST_UNASKED_PACKS = 5
+#: Six or eight loose cans are the pack a line counts; ten jars of salt are not a packet of it.
+_MOST_FOR_EACH = 8
 #: A pack without a count that costs this many times a piece of the others is no single piece.
 _PIECE_DEAR = 3
 
@@ -2354,6 +2355,17 @@ def _with_guessed_counts(
         else (row, product)
         for row, product in rows
     ]
+
+
+def _most_packs(item: Item, piece: Decimal | None) -> int:
+    """How many packs may stand for what a line asks: a few for each one it counts."""
+    if piece is not None and item.quantity > 1:
+        return max(_MOST_PACKS, int(item.quantity))
+    if item.unit is not Unit.UD:
+        return _MOST_PACKS
+    if item.quantity <= 1:
+        return _MOST_UNASKED_PACKS
+    return min(_MOST_PACKS, int(item.quantity) * _MOST_FOR_EACH)
 
 
 def _without_the_tiny(

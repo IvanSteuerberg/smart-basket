@@ -362,9 +362,10 @@ def resize_sold_by_kilo(database_url: str | None = None, *, dry_run: bool = Fals
 
     `"Pimiento rojo kg"` was stored with the weight of one piece (0.367 kg, from Froiz's own
     field) and `"Langostino cocido 40-60 piezas/kg"` as 60 units, though their price is the one
-    of a kilogram: the unit price came out several times too high. Only a name that ends in its
-    selling unit and gives no other number is read again (`sold_by_the_kilo`), and only when
-    that unit is `kg`, which the parser did not read before: a name that ends in `kilo` or `al
+    of a kilogram: the unit price came out several times too high. `"Filete 1ª de ternera el
+    kilo"` was one unit, and four steaks were four kilos. Only a name that says its selling unit
+    is read again (`sold_by_the_kilo`), and only when that is `kg` or `el kilo`, which the parser
+    did not read before: a name that ends in `kilo` or `al
     peso` and was stored with another weight took it from the chain on purpose (Alcampo sells
     `"Mandarina al peso."` by 0.75 kg). The outlier guard decides per zone as in
     `resize_missing_sizes`. Running it twice changes nothing.
@@ -382,7 +383,7 @@ def resize_sold_by_kilo(database_url: str | None = None, *, dry_run: bool = Fals
                 "left join price_current c on c.chain_product_id = p.id "
                 "where p.is_active and p.base_quantity is not null "
                 "  and p.stated_quantity is null and ch.code <> all(:excluded) "
-                r"  and p.name ~* '\mkg\.? *$' "
+                r"  and p.name ~* '\mkg\.? *$|\mel kilo\M' "
                 "order by p.id, c.zone_id"
             ),
             {"excluded": list(NAME_SIZE_EXCLUDED)},

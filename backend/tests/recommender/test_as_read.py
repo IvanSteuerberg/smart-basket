@@ -15,10 +15,12 @@ from smart_basket.recommender.catalog import (
     _by_the_piece,
     _in_carafes,
     _in_containers,
+    _most_packs,
     _RowIndex,
     _saying_the_most,
     _the_large,
     _twice_the_usual,
+    _units_of_a_pack,
     _unsaid,
 )
 
@@ -268,3 +270,29 @@ def test_the_words_of_a_line_choose_among_equals(line, worse, better) -> None:
 def test_how_it_comes_does_not_choose_among_equals() -> None:
     rows = [row(1, 1, name="Macarrones 1 kg"), row(2, 1, name="Macarrones paquete grande 500 g")]
     assert _saying_the_most("macarrones, el paquete grande", rows) == {1, 2}
+
+
+def test_cans_counted_one_by_one_are_not_packs() -> None:
+    line = Item(text="cerveza lata, 12", category_key="cerveza", quantity=Decimal(12))
+    line = replace(line, marks=Marks(1, line.text))
+    rows = packs(("a", "1", 6), ("b", "1", 6), ("c", "1", 6), unit=BaseUnit.UD)
+
+    assert _units_of_a_pack(line, rows) == 6
+    assert _units_of_a_pack(line, rows, counted=True) is None
+
+
+@pytest.mark.parametrize(
+    ("quantity", "unit", "piece", "most"),
+    [
+        ("1", Unit.UD, None, 5),
+        ("2", Unit.UD, None, 16),
+        ("12", Unit.UD, None, 24),
+        ("2", Unit.KG, None, 24),
+        ("30", Unit.UD, Decimal("0.33"), 30),
+        ("1", Unit.UD, Decimal("0.33"), 5),
+    ],
+)
+def test_a_few_small_packs_may_stand_for_each_one_counted(quantity, unit, piece, most) -> None:
+    line = Item(text="sal gorda", category_key="sal", quantity=Decimal(quantity), unit=unit)
+
+    assert _most_packs(line, piece) == most

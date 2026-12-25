@@ -434,6 +434,22 @@ def test_a_name_that_ends_in_kg_without_a_number_is_priced_per_kilo(name):
     assert sold_by_the_kilo(name)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FILETE 1ª DE TERNERA ASTURIANA EL KILO Xata Roxa",
+        "Jamón cocido extra 96% carne naturarte el kilo Campofrío",
+        "Hueso ternera de 1/2 canal asturiana el kilo",
+        "Jamón extra natural premium gourmet 1954 el kilo Elpozo",
+        "Queso reserva 12 el kilo García Baquero",
+        "rodaballo 1-2 el kilo",
+    ],
+)
+def test_el_kilo_is_the_selling_unit_whatever_other_number_there_is(name):
+    assert parse_size(name) == (D("1.0000"), "kg", 1)
+    assert sold_by_the_kilo(name)
+
+
 def test_a_kg_after_a_number_or_a_slash_is_no_selling_unit():
     assert parse_size("Naranja malla 3 kg") == (D("3.0000"), "kg", 1)
     assert not sold_by_the_kilo("Naranja malla 3 kg")

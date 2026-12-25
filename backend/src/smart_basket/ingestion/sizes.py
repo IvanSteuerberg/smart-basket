@@ -162,6 +162,9 @@ _NEW_UNIT_SIZE = re.compile(
 _BULK_WORDS = re.compile(r"\b(?:kilos?|al peso|granel)\b", re.IGNORECASE)
 # A fraction next to a bulk word (`"kilo y medio"`, `"1/2 kilo"`) is not one kilogram.
 _BULK_FRACTIONS = re.compile(r"\b(?:medio|cuarto)\b|1\s*/\s*[24]", re.IGNORECASE)
+# Whatever other number the name has (`"filete 1ª de ternera el kilo"`, `"jamón 96% carne el
+# kilo Campofrío"`), its price is the one of a kilogram.
+_PRICED_BY_KILO = re.compile(r"\bel kilo\b", re.IGNORECASE)
 # Every weight or volume of a name, with the count in front when it is per unit
 # (`"16 unidades de 11,5 g"`, `"6 x 60 g"`); a bare number before `de` is not a count.
 _COUNT_WORDS = (
@@ -427,7 +430,7 @@ def parse_size(
         if quantity is not None:
             return (quantity, unit, 1)
     bulk = _BULK_TAIL.search(text) or (not _DIGIT.search(text) and _BULK_WORDS.search(text))
-    if bulk and not _BULK_FRACTIONS.search(text):
+    if (bulk and not _BULK_FRACTIONS.search(text)) or _PRICED_BY_KILO.search(text):
         return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
     late = _late_size(text)
     if late is not None:
@@ -684,6 +687,8 @@ def sold_by_the_kilo(name: str, packaging: str | None = None) -> bool:
     text = _GRADE.sub(" ", unicodedata.normalize("NFC", name))
     if _THE_KILO.search(text) and not _DIGIT.search(text):
         return True
+    if _PRICED_BY_KILO.search(text):
+        return parse_size(name) == (Decimal(1), "kg", 1)
     tail = _BULK_TAIL.search(text)
     return tail is not None and not _DIGIT.search(text[: tail.start()])
 
