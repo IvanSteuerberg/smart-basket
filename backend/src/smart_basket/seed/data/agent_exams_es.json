@@ -180,6 +180,18 @@
    "p50_ms": null,
    "p95_ms": null,
    "note": "61 más discutibles: 86,7 % aceptable"
+  },
+  {
+   "agent": "reader",
+   "exam": "Listas 5: 300 líneas",
+   "variant": "Lector, versión 9 de las instrucciones",
+   "blind": true,
+   "taken_on": "2026-12-25",
+   "cases": 300,
+   "solved": 203,
+   "p50_ms": null,
+   "p95_ms": null,
+   "note": "63 más discutibles: 88,7 % aceptable"
   }
  ]
 }

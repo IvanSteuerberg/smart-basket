@@ -27,8 +27,8 @@ Another rule per failure does not end: the next list brings new words. What was 
 
 # Decision
 
-1. **The reader is an agent with two questions.** First, for the whole list in groups of five lines: which articles each line asks for, what the shopper expects to find, what the labels call it, how much, and whether it is too open to buy. Then, for each article: a mark for each product shown.
-2. **The code finds the products to show.** An index in memory of every product on sale, by the words of its name, its article and its type, gives up to eight products of each chain for the line and its other names, no more than five of the same type so that juice does not hide the oranges of «naranjas para zumo».
+1. **The reader is an agent with two questions.** First, for the whole list in groups of five lines: which articles each line asks for, what the shopper expects to find, what the labels call it, how much, and whether it is too open to buy. When the catalog has another name for a word of the line («petisuis» is «Petit suisse»), the question says so. A general word that is a shelf of the catalog, such as «fruta», is bought and never left as too open. Then, for each article: a mark for each product shown.
+2. **The code finds the products to show.** An index in memory of every product on sale, by the words of its name, its article and its type, gives up to eight products of each chain for the line and its other names, no more than five of the same type so that juice does not hide the oranges of «naranjas para zumo». Those of the brand the line names go first, and up to two more of each chain are of the size it writes or counts: without them the model never saw the carafe of «aceite girasol 5L».
 3. **Four marks.** What was expected; a version of it; the closest thing where there is nothing else; another thing. The same article of another brand is noted apart: it is the closest thing when no shop has the brand the line names, and nothing when some does. Each shop sells the best mark it has. The closest thing is offered with what it lacks («No dice «ecológico»: es lo más parecido aquí»).
 4. **The code has the last word on what can be checked.** A line «sin gluten» or «sin lactosa» never buys a product whose label does not say so, whatever the model marks, and one «sin sal» or «sin frutos secos» buys it only with a notice. The same article in the same size has the same mark in every shop. A line, a number or a product that was not in the question is dropped. The model says how the line counts (packs, pieces, a measure, people) and what one piece weighs; the code turns that into packs: «24 latas» are cans and not eight litres in bottles, «el bote más grande» is the largest of each shop, and «bolsas de 30 l» are not thirty litres. Prices, packs and the plan stay in the optimizer.
 5. **The shopper has the last word on what they mean.** A type, a brand, a variant or a product chosen by hand is not overridden by the marks.
@@ -38,7 +38,7 @@ Another rule per failure does not end: the next list brings new words. What was 
 
 # Consequences
 
-Four exams of 300 lines, each written by an agent that knew nothing of the program, sealed with its SHA-256 before the run and graded by other agents that saw what the writer had meant and what the app bought in each chain:
+Five exams of 300 lines, each written by an agent that knew nothing of the program, sealed with its SHA-256 before the run and graded by other agents that saw what the writer had meant and what the app bought in each chain:
 
 | Exam | What read the lines | Right | Right or debatable | Wrong | Bought nothing |
 | --- | --- | --- | --- | --- | --- |
@@ -46,8 +46,9 @@ Four exams of 300 lines, each written by an agent that knew nothing of the progr
 | 2 | The reader, first version | 60.3 % | 78.0 % | 60 | 6 |
 | 3 | The reader, second version | 61.3 % | 88.3 % | 30 | 5 |
 | 4 | The reader, third version | 66.3 % | 86.7 % | 37 | 3 |
+| 5 | The reader, prompts version 9 | 67.7 % | 88.7 % | 32 | 2 |
 
-Each exam has new lists, and with 300 lines a score moves about five points either way: from the first to the last the improvement is real, between two in a row it may not be. After the fourth, its failures of amounts and formats were corrected and not graded again.
+Each exam has new lists, and with 300 lines a score moves about five points either way: from the first to the last the improvement is real, between two in a row it may not be. After the fifth, its repeated failures were corrected; that version has no blind score yet.
 
 - **Where the limit is.** A reference of 6,445 products of 99 lines was marked by a larger model. The marks of the reader score 0.880 against it. More effort (0.882) or three votes (0.882) give nothing; being told what the writer meant gives 0.913. What is missing is knowing what a person meant by «gulas» or «danoninos», not looking harder at the shelf.
 - **Marks need reasoning.** Without it the model lost its place in the numbered products and gave a product the mark of its neighbour.
