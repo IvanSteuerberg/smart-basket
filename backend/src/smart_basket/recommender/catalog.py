@@ -46,7 +46,7 @@ from smart_basket.optimizer.models import (
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.preprocessor import MOST_COUNTED
 from smart_basket.preprocessor.text import Token, same_word, tokenize, words
-from smart_basket.reader.reading import CLOSE
+from smart_basket.reader.reading import CLOSE, may_be_of
 from smart_basket.reader.store import Marks, line_key, marks_for
 from smart_basket.seed import DEFAULT_DATA_DIR
 
@@ -1845,15 +1845,18 @@ def _as_read(
 ) -> list[Mapping[str, Any]]:
     """The products the reader of the shelves marked for the line, the best of each shop.
 
-    A product it was not shown has the mark of its article when all those shown share one. A
-    shop where nothing was marked keeps what the rules chose if it stands on a shelf the reader
-    bought from and it did not turn down most of what they chose elsewhere: otherwise they had
-    read the line as something else.
+    A product it was not shown has the mark of its article when all those shown share one, unless
+    it is good and the product is not of the brand the line names. A shop where nothing was marked
+    keeps what the rules chose if it stands on a shelf the reader bought from and it did not turn
+    down most of what they chose elsewhere: otherwise they had read the line as something else.
     """
 
     def mark_of(row: Mapping[str, Any]) -> int | None:
         own = marks.by_product.get(row["product_id"])
-        return marks.by_canonical.get(row["canonical_id"]) if own is None else own
+        if own is not None:
+            return own
+        mark = marks.by_canonical.get(row["canonical_id"])
+        return mark if (mark or 0) <= CLOSE or may_be_of(marks.brand, row["name"]) else None
 
     articles = (rows.by_canonical.get(key, ()) for key, mark in marks.by_canonical.items() if mark)
     alone = (rows.by_product.get(product_id, ()) for product_id in marks.wanted)
@@ -1880,7 +1883,9 @@ def _as_read(
     if 2 * accepted >= len(judged) and chosen:
         for row in by_the_rules:
             same_shelf = frozenset(row["ancestor_ids"] or ()) in shelves
-            if same_shelf and row["zone_id"] not in best and mark_of(row) is None:
+            if not same_shelf or not may_be_of(marks.brand, row["name"]):
+                continue
+            if row["zone_id"] not in best and mark_of(row) is None:
                 met = all(must.met_by(row["name"]) for must in marks.musts)
                 near = {**row, "near": _lacking(marks, line, row["name"])}
                 chosen[row["product_id"], row["zone_id"]] = row if met else near

@@ -40,6 +40,8 @@ class Marks:
     large: bool = False
     #: What the label of a product has to say for the line.
     musts: tuple[Must, ...] = ()
+    #: The brand the line names.
+    brand: str | None = None
     by_product: Mapping[int, int] = field(default_factory=dict)
     #: The mark every product shown of an article shares; None when they differ, or when a good
     #: one stands on a single product: a slip there would be bought in every shop.
@@ -125,12 +127,14 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
     """
     return session.execute(
         text(
-            "insert into article_reading (words, line, means, names, musts, piece, large, model) "
-            "values (:words, :line, :means, :names, cast(:musts as jsonb), :piece, :large, :model) "
+            "insert into article_reading "
+            "  (words, line, means, names, musts, brand, piece, large, model) "
+            "values (:words, :line, :means, :names, cast(:musts as jsonb), :brand, :piece, "
+            "  :large, :model) "
             "on conflict (words) do update set asked_at = now(), failed = false, "
             "  line = excluded.line, means = excluded.means, names = excluded.names, "
-            "  musts = excluded.musts, piece = excluded.piece, large = excluded.large, "
-            "  model = excluded.model "
+            "  musts = excluded.musts, brand = excluded.brand, piece = excluded.piece, "
+            "  large = excluded.large, model = excluded.model "
             "where (article_reading.failed "
             f"       or article_reading.asked_at < now() - interval '{RETRY}'"
             "       or article_reading.model <> excluded.model) "
@@ -145,6 +149,7 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
             "means": article.means,
             "names": list(article.names),
             "musts": json.dumps(_kept(article.musts), ensure_ascii=False),
+            "brand": article.brand,
             "piece": article.piece,
             "large": article.large,
             "model": model,
@@ -211,7 +216,7 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
         return {}
     rows = session.execute(
         text(
-            "select a.id, a.words, a.line, a.category_key, a.piece, a.large, a.musts, "
+            "select a.id, a.words, a.line, a.category_key, a.piece, a.large, a.musts, a.brand, "
             "       m.chain_product_id, m.mark, p.canonical_id "
             "from article_reading a "
             "left join article_mark m on m.article_id = a.id "
@@ -229,6 +234,7 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
             Decimal | None,
             bool,
             tuple[Must, ...],
+            str | None,
             dict[int, int],
             dict[int, int | None],
         ],
@@ -237,7 +243,17 @@ def marks_for(session: Session, lines: Iterable[str]) -> dict[str, Marks]:
     for row in rows:
         *_, products, canonicals = read.setdefault(
             row.words,
-            (row.id, row.line, row.category_key, row.piece, row.large, _musts(row.musts), {}, {}),
+            (
+                row.id,
+                row.line,
+                row.category_key,
+                row.piece,
+                row.large,
+                _musts(row.musts),
+                row.brand,
+                {},
+                {},
+            ),
         )
         if row.mark is None:
             continue

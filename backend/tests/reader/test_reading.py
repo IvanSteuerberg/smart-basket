@@ -17,6 +17,7 @@ from smart_basket.reader.reading import (
     agreed,
     as_labelled,
     judge,
+    of_the_brand,
     read_lines,
     settled,
     told_by_labels,
@@ -411,3 +412,28 @@ def test_what_no_label_says_is_missing_from_none() -> None:
 
     # One shop says «parrilla» of a good product, and the other says it of a sauce.
     assert told_by_labels(article, marks, shown) == (rennet, sushi, brand)
+
+
+def test_what_does_not_say_the_brand_is_of_another() -> None:
+    shown = [
+        product(1, "Crema de manos concentrada Neutrogena 50 ml"),
+        product(2, "Crema de manos con aloe"),
+        product(3, "Jamón"),
+    ]
+    marks = {1: EXPECTED, 2: VERSION, 3: OTHER}
+
+    assert of_the_brand(marks, "Neutrogena", shown) == {1: EXPECTED, 2: OTHER_BRAND, 3: OTHER}
+    assert of_the_brand(marks, None, shown) == marks
+
+
+@pytest.mark.parametrize(
+    ("brand", "name"),
+    [
+        ("ColaCao", "Cacao soluble COLA CAO Original"),
+        ("KH7", "Quitagrasas KH-7 780 ml"),
+        ("Mahou 5 Estrellas", "Cerveza especial Mahou"),
+        ("La Casera", "Gaseosa casera"),
+    ],
+)
+def test_a_brand_is_written_in_several_ways(brand, name) -> None:
+    assert of_the_brand({1: EXPECTED}, brand, [product(1, name)]) == {1: EXPECTED}

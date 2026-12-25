@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+* **Update** [0042](/decisions/0042-a-reader-of-the-shelves.md): seventh and eighth blind exams (59.7 % and 62.7 % right, 84.3 % and 84.7 % right or debatable) and two blind comparisons with the version before on the same new lines, both within chance. The reader looks again on the shelf where other shops had it, says what a label has to say so that the code can tell what is missing (migration `0044`), and the code checks the brand.
 * **Update** [0042](/decisions/0042-a-reader-of-the-shelves.md): fifth and sixth blind exams of the reader (67.7 % and 63.3 % right, 88.7 % and 87.7 % right or debatable). The last three exams are the same score within their margin. The products shown include those of the brand and of the size a line names, the catalog tells the model its name for a word, and what a line leaves out by health is bought with a notice when the label does not say it.
 * **Update** [Catalog agent evaluation](/evaluation/catalog-agent-evaluation.md): section of iteration 24, with the blind sample of 600 products made before the corrections and what the corrections changed.
 * **Update** [0042](/decisions/0042-a-reader-of-the-shelves.md): the products of one message are read at the same time, and the agent no longer waits on its own lock.

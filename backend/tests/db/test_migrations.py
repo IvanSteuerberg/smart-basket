@@ -21,7 +21,7 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 #: The newest revision; every downgrade test comes back to it.
-HEAD = "0043"
+HEAD = "0044"
 
 
 @pytest.fixture(scope="module")
@@ -1870,3 +1870,22 @@ def test_downgrade_refuses_while_a_consolidation_is_active(engine):
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert scalar(c, "select version_num from alembic_version") == HEAD
+
+
+def test_article_musts_downgrade_and_upgrade(engine):
+    cfg = alembic_config(URL)
+    command.upgrade(cfg, "head")
+
+    def has_it() -> bool:
+        with engine.connect() as c:
+            return scalar(
+                c,
+                "select exists (select 1 from information_schema.columns "
+                "where table_name = 'article_reading' and column_name = 'musts')",
+            )
+
+    assert has_it()
+    command.downgrade(cfg, "0043")
+    assert not has_it()
+    command.upgrade(cfg, "head")
+    assert has_it()

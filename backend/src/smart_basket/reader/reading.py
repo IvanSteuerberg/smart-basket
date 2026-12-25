@@ -16,7 +16,7 @@ from typing import Any
 
 from smart_basket.llm.base import LLMError, LLMProvider
 from smart_basket.llm.usage import usage_component
-from smart_basket.preprocessor.text import fold, words
+from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
@@ -417,6 +417,34 @@ def judge(
         for number, product in enumerate(ordered, 1)
         if number in found
     }
+
+
+def of_the_brand(
+    marks: Mapping[int, int], brand: str | None, products: Sequence[ShelfProduct]
+) -> dict[int, int]:
+    """The marks once what says nothing of the brand a line names is told as another brand."""
+    others = {product.product_id for product in products if not may_be_of(brand, product.name)}
+    return {
+        product_id: OTHER_BRAND if mark > OTHER and product_id in others else mark
+        for product_id, mark in marks.items()
+    }
+
+
+def may_be_of(brand: str | None, name: str) -> bool:
+    """Whether the name of a product says something of a brand.
+
+    One word of the brand is enough, or the brand written together («Cola Cao», «KH-7»): the
+    model has the last word on the products that could be of it.
+    """
+    together = _together(brand or "")
+    if not together or together in _together(name):
+        return True
+    called = [word for word in words(brand or "") if len(word) > 2]
+    return any(same_word(word, said) for word in called for said in words(name))
+
+
+def _together(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", fold(name))
 
 
 def told_by_labels(

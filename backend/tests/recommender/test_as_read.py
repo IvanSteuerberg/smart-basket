@@ -75,6 +75,22 @@ def test_a_product_that_was_not_shown_has_the_mark_of_its_article() -> None:
     }
 
 
+def test_another_brand_does_not_take_the_mark_of_the_article() -> None:
+    rows = [
+        row(1, 10, canonical=7, name="Monster Energy 500 ml"),
+        row(2, 20, canonical=7, name="Monster lata"),
+        row(3, 20, canonical=7, name="Rodeo Energy Drink"),
+        row(4, 30, canonical=7, name="Powerking"),
+        row(5, 40, canonical=9, name="El Diablo"),
+    ]
+    marks = Marks(
+        1, "monster", brand="Monster", by_product={1: EXPECTED}, by_canonical={7: EXPECTED}
+    )
+
+    # Neither from the marks of its article nor from what the rules chose.
+    assert [r["product_id"] for r in _as_read("monster", marks, _RowIndex(rows), rows)] == [1, 2]
+
+
 def test_a_shop_without_marks_keeps_what_the_rules_chose_on_the_same_shelf() -> None:
     rows = [row(1, 10), row(2, 20), row(3, 30, shelf=2)]
 

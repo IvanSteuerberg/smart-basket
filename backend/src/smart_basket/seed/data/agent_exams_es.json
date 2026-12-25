@@ -204,6 +204,30 @@
    "p50_ms": null,
    "p95_ms": null,
    "note": "73 más discutibles: 87,7 % aceptable"
+  },
+  {
+   "agent": "reader",
+   "exam": "Listas 7: 300 líneas",
+   "variant": "Lector, versión 15 de las instrucciones",
+   "blind": true,
+   "taken_on": "2026-12-25",
+   "cases": 300,
+   "solved": 179,
+   "p50_ms": null,
+   "p95_ms": null,
+   "note": "74 más discutibles: 84,3 % aceptable"
+  },
+  {
+   "agent": "reader",
+   "exam": "Listas 8: 300 líneas",
+   "variant": "Lector, versión 17 de las instrucciones",
+   "blind": true,
+   "taken_on": "2026-12-25",
+   "cases": 300,
+   "solved": 188,
+   "p50_ms": null,
+   "p95_ms": null,
+   "note": "66 más discutibles: 84,7 % aceptable"
   }
  ]
 }

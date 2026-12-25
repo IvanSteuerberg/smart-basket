@@ -30,6 +30,7 @@ from smart_basket.reader.reading import (
     agreed,
     as_labelled,
     judge,
+    of_the_brand,
     read_lines,
     settled,
     told_by_labels,
@@ -242,13 +243,16 @@ class ShelfReader:
             marks = self._marks(article, around)
             article = replace(article, musts=told_by_labels(article, marks, around))
             marks = as_labelled(marks, article.musts, around)
+            marks = of_the_brand(marks, article.brand, around)
             if more := self._look_again(article, around, marks):
                 try:
                     marks |= self._marks(article, more)
                     around = [*around, *more]
                 except LLMError as exc:
                     logger.warning("the reader could not look again: %s", exc)
-            marks = agreed(settled(marks), article.text, around)
+            marks = agreed(
+                settled(of_the_brand(marks, article.brand, around)), article.text, around
+            )
             marks = as_labelled(marks, article.musts, around)
         except LLMError as exc:
             logger.warning("the reader could not judge a line: %s", exc)
