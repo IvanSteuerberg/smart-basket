@@ -19,6 +19,7 @@ from smart_basket.agent.characteristic_import import (
     coverage,
     import_answers,
 )
+from smart_basket.agent.characteristic_review import apply_corrections, undo_corrections
 from smart_basket.db import session_scope
 
 #: Column labels of the coverage table, in the order the rows print them.
@@ -60,6 +61,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     importer.add_argument("--report", type=Path, default=None, help="write the import report")
 
+    corrector = commands.add_parser("correct", help="correct the values a reviewer found false")
+    corrector.add_argument("file", type=Path, help='JSON list of {"id", "c", "v"}')
+    corrector.add_argument("--model", required=True, help="who reviewed them")
+    corrector.add_argument("--undo-file", type=Path, required=True, help="the rows as they were")
+    corrector.add_argument("--dry-run", action="store_true", help="write and roll everything back")
+    undo = commands.add_parser("undo-correct", help="put back the rows of an undo file")
+    undo.add_argument("file", type=Path)
+
     reporter = commands.add_parser("report", help="coverage of the characteristics per family")
     reporter.add_argument("--family", default=None, help="only this family key")
     reporter.add_argument("--json", type=Path, default=None, help="write the coverage as JSON")
@@ -71,7 +80,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "import":
         return _import(args)
+    if args.command == "correct":
+        return _correct(args)
+    if args.command == "undo-correct":
+        with session_scope() as session:
+            restored = undo_corrections(session, json.loads(args.file.read_text(encoding="utf-8")))
+        print(f"characteristics: restored={restored}")
+        return 0
     return _report(args)
+
+
+def _correct(args: argparse.Namespace) -> int:
+    corrections = json.loads(args.file.read_text(encoding="utf-8"))
+    with session_scope() as session:
+        report = apply_corrections(session, corrections, args.model)
+        # Before the commit: a review that cannot be undone is not applied.
+        _write_json(args.undo_file, report.before)
+        if args.dry_run:
+            session.rollback()
+    for (key, old, new), count in report.changes.most_common(40):
+        print(f"{count:6} {key}: {old} -> {new}")
+    refused = ", ".join(f"{count} {why}" for why, count in report.refused.items()) or "none"
+    print(
+        f"characteristics: corrected={report.corrected}, unchanged={report.unchanged}, "
+        f"refused: {refused}" + (" (dry run)" if args.dry_run else "")
+    )
+    return 0
 
 
 def _import(args: argparse.Namespace) -> int:

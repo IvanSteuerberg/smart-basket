@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from smart_basket.agent import characteristic_audit
 from smart_basket.agent.catalog_regroup import load_grouping, plan_regroup
 from smart_basket.agent.characteristic_audit import audit, grouping, signatures
+from smart_basket.agent.characteristic_review import apply_corrections, undo_corrections
 from smart_basket.db.migrate import alembic_config
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -578,3 +579,71 @@ def test_the_grouping_json_passes_load_grouping_and_planning(
     assert still[small_product] == small
     assert still[naturals[0]] == mixed
     assert still[fresa] == mixed
+
+
+# --- Corrections of a reviewer (characteristic_review) ------------------------------------------
+
+
+def _held(db: World, product: int, characteristic: int) -> tuple[str, str | None, str]:
+    return tuple(
+        db.session.execute(
+            text(
+                "select status, value_key, source from product_characteristic "
+                "where chain_product_id = :product and characteristic_id = :characteristic"
+            ),
+            {"product": product, "characteristic": characteristic},
+        ).one()
+    )
+
+
+def test_a_review_corrects_what_holds_and_can_be_taken_back(db: World) -> None:
+    card = add_canonical(db, "Yogur natural")
+    strawberry, plain, brush, odd = (
+        add_product(db, sku, canonical_id=card) for sku in ("f1", "n1", "b1", "o1")
+    )
+    db.session.execute(text("update characteristic set silent = 'natural' where key = 'sabor'"))
+    set_value(db, strawberry, db.sabor_id, "natural")
+    set_value(db, plain, db.sabor_id, "natural")
+    set_value(db, brush, db.calibre_id, "grande")
+    set_value(db, odd, db.sabor_id, "fresa")
+
+    report = apply_corrections(
+        db.session,
+        [
+            {"id": strawberry, "c": "sabor", "v": "fresa"},
+            {"id": plain, "c": "sabor", "v": "natural"},
+            {"id": plain, "c": "sabor_raro", "v": "fresa"},
+            {"id": brush, "c": "calibre", "v": "no_aplica"},
+            {"id": odd, "c": "sabor", "v": "desconocido"},
+            {"id": odd, "c": "calibre", "v": "grande"},
+        ],
+        "reviewer",
+    )
+
+    assert (report.corrected, report.unchanged) == (3, 1)
+    assert sum(report.refused.values()) == 2
+    assert _held(db, strawberry, db.sabor_id) == ("value", "fresa", "tiebreak")
+    assert _held(db, brush, db.calibre_id) == ("not_applicable", None, "tiebreak")
+    # False, and the true one is not known: what a name that says nothing holds.
+    assert _held(db, odd, db.sabor_id) == ("value", "natural", "tiebreak")
+
+    assert undo_corrections(db.session, report.before) == 3
+    assert _held(db, strawberry, db.sabor_id) == ("value", "natural", "rule")
+    assert _held(db, brush, db.calibre_id) == ("value", "grande", "rule")
+
+
+def test_a_review_refuses_a_value_out_of_the_list(db: World) -> None:
+    product = add_product(db, "f1", canonical_id=add_canonical(db, "Yogur"))
+    set_value(db, product, db.sabor_id, "natural")
+    set_value(db, product, db.calibre_id, "grande")
+    report = apply_corrections(
+        db.session,
+        [
+            {"id": product, "c": "sabor", "v": "limón"},
+            {"id": product, "c": "calibre", "v": "desconocido"},
+        ],
+        "reviewer",
+    )
+    assert report.refused == {"not a value of its list": 1}
+    # Without a silent value the family has nothing to put in its place.
+    assert _held(db, product, db.calibre_id) == ("unknown", None, "tiebreak")
