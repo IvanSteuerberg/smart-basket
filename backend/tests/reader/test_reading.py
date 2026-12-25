@@ -221,3 +221,10 @@ def test_the_judge_is_told_that_the_count_is_not_its_job() -> None:
     counted, plain = (asked for asked in model.asked)
     assert "CANTIDAD:" in counted
     assert "CANTIDAD:" not in plain
+
+
+def test_a_line_carries_what_the_catalog_calls_its_word() -> None:
+    model = Model({"articles": []})
+    read_lines(model, {1: "petisuis", 2: "pan"}, {1: "petisuis = Petit suisse"})
+
+    assert model.asked == ["1. petisuis || petisuis = Petit suisse\n2. pan"]

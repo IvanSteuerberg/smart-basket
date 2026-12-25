@@ -2,12 +2,14 @@
 
 import os
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
 
 from smart_basket.api import catalog as api
 from smart_basket.llm import LLMError
+from smart_basket.preprocessor.lexicon import GenericTerm
 from smart_basket.reader.reading import Article
 from smart_basket.reader.service import ReadArticle
 
@@ -24,7 +26,7 @@ class FakeReader:
     def note_shown(self, shown):
         self.shown = shown
 
-    def read(self, lines, shelves_of=lambda text: ()):
+    def read(self, lines, shelves_of=lambda text: (), known_as=lambda text: None):
         self.lines = list(lines)
         if self.error:
             raise self.error
@@ -115,3 +117,21 @@ def test_what_a_bag_holds_is_not_how_much_to_buy(interpret, monkeypatch, sold_by
     )
 
     assert (body["items"][0]["quantity"], body["items"][0]["unit"]) == kept
+
+
+@pytest.mark.parametrize(
+    ("line", "said", "vague", "hint"),
+    [
+        ("petisuis (yogur)", "petisuis", False, "petisuis = Petit suisse"),
+        # The name the line already says, a general word and one the catalog does not list.
+        ("petit suisse de fresa", "petit suisse", False, None),
+        ("petisuis", "petisuis", True, None),
+        ("danoninos", "danoninos", False, None),
+    ],
+)
+def test_the_reader_hears_what_the_catalog_calls_a_word(line, said, vague, hint):
+    term = GenericTerm("petit_suisse", "Petit suisse", ("petit suisse", "petisuis"), vague=vague)
+    preprocessor = SimpleNamespace(generic_by_key={"petit_suisse": term})
+    item = SimpleNamespace(generic_key="petit_suisse", item=said)
+
+    assert api._other_name(preprocessor, item, line) == hint

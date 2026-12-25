@@ -44,7 +44,7 @@ from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
 from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.reading import Article
-from smart_basket.reader.service import ShelfReader
+from smart_basket.reader.service import ReadArticle, ShelfReader
 from smart_basket.recommender.catalog import CategoryInfo, Item, load_categories
 from smart_basket.vocabulary.shelf_words import ShelfWords, with_descendants
 
@@ -896,6 +896,40 @@ def interpret(
     )
 
 
+def _read_with_the_rules(
+    session: Session, preprocessor: Preprocessor, reader: ShelfReader, lines: Sequence[str]
+) -> list[ReadArticle]:
+    """The lines read by the model, which is told what the rules know of them."""
+
+    def shelves_of(line: str) -> frozenset[int]:
+        item, _ = _by_the_rules(session, preprocessor, line)
+        if item is None or item.generic_key is None:
+            return frozenset()
+        info = load_categories(session, {item.generic_key}).get(item.generic_key)
+        return frozenset() if info is None else _reach(session, info)
+
+    def known_as(line: str) -> str | None:
+        item, _ = _by_the_rules(session, preprocessor, line)
+        return None if item is None else _other_name(preprocessor, item, line)
+
+    return reader.read(lines, shelves_of, known_as)
+
+
+def _other_name(preprocessor: Preprocessor, item: PreprocessedItem, line: str) -> str | None:
+    """What the catalog calls the thing when the line does not: «petisuis = Petit suisse»."""
+    term = preprocessor.generic_by_key.get(item.generic_key or "")
+    if term is None or term.vague:
+        return None
+    said = fold(item.item)
+    if said not in {fold(form) for form in term.forms}:
+        return None
+    # A plural or another ending of the same word tells the model nothing.
+    of_the_name = {word[:4] for word in fold(term.name).split() if len(word) > 2}
+    if any(word[:4] in of_the_name for word in fold(line).split()):
+        return None
+    return f"{said} = {term.name}"
+
+
 def _read_by_the_shelves(
     session: Session, preprocessor: Preprocessor, reader: ShelfReader, body: str
 ) -> InterpretResponse:
@@ -905,16 +939,7 @@ def _read_by_the_shelves(
     shows of them: the shelf and, for a bare general word, what else it could mean. The products
     are marked in the background while the shopper looks at the list.
     """
-    lines = preprocessor.lines(body)
-
-    def shelves_of(line: str) -> frozenset[int]:
-        item, _ = _by_the_rules(session, preprocessor, line)
-        if item is None or item.generic_key is None:
-            return frozenset()
-        info = load_categories(session, {item.generic_key}).get(item.generic_key)
-        return frozenset() if info is None else _reach(session, info)
-
-    found = reader.read(lines, shelves_of)
+    found = _read_with_the_rules(session, preprocessor, reader, preprocessor.lines(body))
     shelf_ids = {read.shelf_id for read in found if read.shelf_id is not None}
     shelves = {
         row.id: (row.key, row.name)
@@ -1040,7 +1065,12 @@ class LineReading:
         if reader is None:
             return
         try:
-            reader.read([value.replace("\n", " ") for value in values])
+            _read_with_the_rules(
+                self._session,
+                preprocessor_for(self._session),
+                reader,
+                [value.replace("\n", " ") for value in values],
+            )
         except LLMError as exc:
             logger.warning("the products of a message were not read together: %s", exc)
 

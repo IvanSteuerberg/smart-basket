@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 7
+PROMPTS_VERSION = 8
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -52,6 +52,10 @@ _BETTER_ON_THE_LABEL = {
 LINES_PROMPT = """\
 Lees listas de la compra que la gente escribe en España, con sus abreviaturas y sus faltas. \
 Recibes las líneas numeradas. Di qué artículos pide cada una:
+
+Tras «||» va, en algunas, cómo llama el catálogo a una palabra de la línea («petisuis = Petit \
+suisse»): sirve para no inventar qué es, pero no manda; si no cuadra con el resto de la línea, no \
+hagas caso.
 
 - `line`: el número de la línea. Casi siempre es un solo artículo por línea; da varios solo si \
 nombra cosas distintas («lechuga y tomates para ensalada»), cada una con su propio `text` \
@@ -193,9 +197,18 @@ class Article:
     is_open: bool = False
 
 
-def read_lines(provider: LLMProvider, lines: Mapping[int, str]) -> list[Article]:
-    """What each numbered line asks for; raises `LLMError` when the answer is unusable."""
-    asked = "\n".join(f"{number}. {line}" for number, line in lines.items())
+def read_lines(
+    provider: LLMProvider, lines: Mapping[int, str], known: Mapping[int, str] | None = None
+) -> list[Article]:
+    """What each numbered line asks for; raises `LLMError` when the answer is unusable.
+
+    `known` says what the catalog calls a word of the line («petisuis = Petit suisse»).
+    """
+    hints = known or {}
+    asked = "\n".join(
+        f"{number}. {line}" + (f" || {hints[number]}" if hints.get(number) else "")
+        for number, line in lines.items()
+    )
     with usage_component("reader_lines"):
         answer = provider.generate_json(LINES_PROMPT, asked, LINES_SCHEMA)
     found = answer.get("articles") if isinstance(answer, dict) else None

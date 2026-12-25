@@ -78,10 +78,12 @@ class ShelfReader:
         self,
         lines: Sequence[str],
         shelves_of: Callable[[str], Collection[int]] = lambda text: (),
+        known_as: Callable[[str], str | None] = lambda text: None,
     ) -> list[ReadArticle]:
         """The articles of every line, in order; their products are judged in the background.
 
-        `shelves_of` gives the types the rules read an article as. Raises `LLMError` when the
+        `shelves_of` gives the types the rules read an article as, and `known_as` what the
+        catalog calls a word of the line. Raises `LLMError` when the
         model cannot be asked, and nothing is kept of the lines it did not answer.
         """
         with self._sessions() as session:
@@ -92,7 +94,8 @@ class ShelfReader:
             if store.line_key(line) not in known
         }
         if missing:
-            fresh = self._ask(missing)
+            hints = {n: hint for n, line in missing.items() if (hint := known_as(line))}
+            fresh = self._ask(missing, hints)
             with self._sessions() as session:
                 for number, articles in fresh.items():
                     store.save_line(session, lines[number - 1], articles, self._model)
@@ -143,7 +146,7 @@ class ShelfReader:
         with self._sessions() as session:
             store.note_shown(session, shown)
 
-    def _ask(self, lines: Mapping[int, str]) -> dict[int, list[Article]]:
+    def _ask(self, lines: Mapping[int, str], hints: Mapping[int, str]) -> dict[int, list[Article]]:
         numbers = sorted(lines)
         groups = [
             numbers[at : at + LINES_PER_CALL] for at in range(0, len(numbers), LINES_PER_CALL)
@@ -154,6 +157,7 @@ class ShelfReader:
                 read_lines,
                 self._lines_model,
                 {number: lines[number] for number in group},
+                hints,
             )
             for group in groups
         ]
