@@ -1,12 +1,17 @@
 """What the marks of the reader of the shelves make a line buy, without a database."""
 
+from dataclasses import replace
 from decimal import Decimal
 
-from smart_basket.optimizer import BaseUnit, Product
+from smart_basket.optimizer import BaseUnit, Product, Unit
 from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, VERSION
 from smart_basket.reader.store import Marks
 from smart_basket.recommender.catalog import (
+    Item,
+    _as_packs,
     _as_read,
+    _by_the_piece,
+    _in_carafes,
     _in_containers,
     _RowIndex,
     _the_large,
@@ -140,3 +145,33 @@ def test_a_line_that_accepts_only_large_bottles_is_not_counted_in_small_ones() -
     assert _twice_the_usual(packs(("a", "8", 1), ("b", "8", 1), ("b", "5", 1)), Decimal("1.5"))
     assert not _twice_the_usual(packs(("a", "1.5", 1), ("b", "2", 1)), Decimal("1.5"))
     assert not _twice_the_usual(packs(("a", "8", 1)), None)
+
+
+def test_two_large_bottles_sold_together_are_two() -> None:
+    rows = packs(("a", 2, 2))
+
+    assert [product.net_quantity for _, product in _as_packs(rows)] == [1]
+    assert [product.net_quantity for _, product in _as_packs(rows, several=True)] == [2]
+
+
+def test_a_carafe_is_the_large_one() -> None:
+    def item(text, unit=Unit.UD):
+        return Item(text=text, category_key="lejia", quantity=Decimal(2), unit=unit)
+
+    assert _in_carafes(item("Lejía 2 garrafas"))
+    assert not _in_carafes(item("Lejía 2 botellas"))
+    # Its litres are written: the measure decides.
+    assert not _in_carafes(item("lejía, garrafa de 5 l", Unit.L))
+
+
+def test_a_pizza_is_not_one_of_the_nine_of_a_box() -> None:
+    def pizza(product_id, grams, count=1):
+        product = packs(("a", grams, count), unit=BaseUnit.KG)[0][1]
+        row = {"product_id": product_id, "zone_id": 1, "name": "Pizza de atún", "packaging": None}
+        return row, product
+
+    line = Item(text="2 pizzas", category_key="pizza", quantity=Decimal(2))
+    read = replace(line, marks=Marks(1, "2 pizzas", piece=Decimal("0.35")))
+    counted = _by_the_piece(read, [pizza(1, "0.03", 9), pizza(2, "0.35")])
+
+    assert [(row["product_id"], product.pack_count) for row, product in counted] == [(2, 1)]

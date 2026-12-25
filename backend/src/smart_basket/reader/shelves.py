@@ -34,6 +34,9 @@ _VOTES = 0.9
 _VOTERS = 20
 #: What it adds to be on the shelf the rules read the line as.
 _ON_THEIR_SHELF = 0.25
+#: Besides those, the first ones of each chain of the size the line writes or counts: the carafe
+#: of five litres after the glass bottles that also say «sin gas».
+OF_THE_SIZE = 2
 #: A word of the type or of the article counts less than one of the product's own name.
 _BESIDE_THE_NAME = 0.7
 
@@ -65,6 +68,9 @@ class ShelfProduct:
     rank: int
     price: Decimal
     unit_price: float
+    #: Kilos or litres it brings and of each of its pieces; None for what is sold by the unit.
+    net: float | None = None
+    each: float | None = None
 
 
 def _size(quantity: Decimal, unit: str, packs: int | None) -> str:
@@ -76,6 +82,10 @@ def _content(line_words: Iterable[str]) -> list[str]:
     """The stems that say something, in order and without repeats."""
     kept = (stem(w) for w in line_words if w not in R.CONNECTORS and w not in R.FILLERS)
     return list(dict.fromkeys(word for word in kept if word))
+
+
+def _near(size: float | None, wanted: float, times: float) -> bool:
+    return size is not None and wanted / times <= size <= wanted * times
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,10 +102,12 @@ class Shelves:
     def __init__(self, products: Iterable[ShelfProduct]) -> None:
         self.products = list(products)
         self.by_id = {product.product_id: product for product in self.products}
+        self._own: list[set[str]] = []
         self._named: dict[str, array[int]] = {}
         self._beside: dict[str, array[int]] = {}
         for index, product in enumerate(self.products):
             own = set(_content(words(product.name)))
+            self._own.append(own)
             beside = {*_content(words(product.article)), *_content(words(product.shelf))} - own
             for word in own:
                 self._named.setdefault(word, array("q")).append(index)
@@ -120,12 +132,29 @@ class Shelves:
                 scores[index] = scores.get(index, 0.0) + _BESIDE_THE_NAME * weight / total
         return scores
 
-    def around(self, phrases: Sequence[str], shelf_ids: Collection[int] = ()) -> Look:
+    def around(
+        self,
+        phrases: Sequence[str],
+        shelf_ids: Collection[int] = (),
+        *,
+        brand: str | None = None,
+        piece: Decimal | None = None,
+        size: float | None = None,
+    ) -> Look:
         """The products a line may mean, a few of every chain, the closest first, and their type.
 
         `phrases` are the line and the other names of what it asks for; `shelf_ids`, the types
         the rules read it as, whose products count as said even when no word of theirs is.
+        Those of the `brand` go first. Some of about the size of the `piece` counted, or of the
+        `size` the line writes, are always there: a shop that prints «33 cl» does not say «lata».
         """
+        of_brand = set(_content(words(brand))) if brand else set()
+
+        def fits(product: ShelfProduct) -> bool:
+            if size is not None:
+                return _near(product.net, size, 1.1) or _near(product.each, size, 1.1)
+            return piece is not None and _near(product.each, float(piece), 1.6)
+
         best: dict[int, float] = {}
         said_by_all: dict[int, float] = {}
         votes: Counter[int] = Counter()
@@ -147,6 +176,7 @@ class Shelves:
         ranked = sorted(
             (index for index, score in best.items() if score >= least),
             key=lambda index: (
+                not of_brand <= self._own[index],
                 -round(best[index], 1),
                 # Of all that say «coca cola», the cans first when the other names say «lata».
                 -round(said_by_all.get(index, 0.0), 1),
@@ -172,6 +202,13 @@ class Shelves:
             of_shelf[shelf] = of_shelf.get(shelf, 0) + 1
             of_article[article] = of_article.get(article, 0) + 1
             shown.append(product)
+        sized: dict[int, int] = {}
+        for index in ranked if size is not None or piece is not None else ():
+            product = self.products[index]
+            if fits(product) and sized.get(product.chain_id, 0) < OF_THE_SIZE:
+                sized[product.chain_id] = sized.get(product.chain_id, 0) + 1
+                if product not in shown:
+                    shown.append(product)
         for product in shown[:_VOTERS]:
             votes[product.category_id] += 0.1
         return Look(shown, _most_voted(votes, shelf_ids) if said >= _LEAST_FOR_A_SHELF else None)
@@ -212,6 +249,10 @@ def load_shelves(session: Session) -> Shelves:
             rank(row.ordinary, row.particular),
             row.price,
             float(row.price / row.base_quantity),
+            None if row.base_unit == "ud" else float(row.base_quantity),
+            None
+            if row.base_unit == "ud"
+            else float(row.base_quantity) / max(1, row.pack_count or 1),
         )
         for row in session.execute(_PRODUCTS_SQL)
     )

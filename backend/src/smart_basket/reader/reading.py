@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 9
+PROMPTS_VERSION = 12
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -67,7 +67,7 @@ corregidas. Conserva todo lo que dice de cómo lo quiere: tipo, marca, formato, 
 gluten», «con cebolla», «en rodajas», «para la parrilla», «en lata» si cuenta latas.
 - `means`: en una frase, qué espera encontrar esa persona en la bolsa y qué no le valdría. Si \
 la línea no concreta, di tú cuál es el corriente que compra la mayoría en España (la leche, de \
-vaca y entera; el vino, tinto), no «cualquiera».
+vaca y entera; el vino, tinto), no «cualquiera». No hables de cuánto compra: solo de qué.
 - `names`: de 2 a 5 formas en que los supermercados llaman a ese artículo en la etiqueta. Un \
 «chicle de la muela» no lo rotula nadie: piensa en el nombre comercial. Si nombra una marca, \
 inclúyela.
@@ -75,7 +75,8 @@ inclúyela.
 sacos, briks o barras enteros («2 paquetes de pan» son 2, «folios paquete 500» es 1); `pieces`, si \
 cuenta piezas sueltas o envases pequeños que se venden varios juntos: 3 pepinos, 6 huevos, 12 \
 latas, 8 yogures («pack 8» son 8), 24 rollos, 50 vasos, 4 panecillos («2 cajas de 24 cervezas» son \
-48; «tomate frito, el pack de 3», 3); `measure`, si da un peso o un volumen («1 kg x2» son 2 kg, \
+48; «una caja de leche», 6; «tomate frito, el pack de 3», 3); `measure`, si da un peso o un \
+volumen («1 kg x2» son 2 kg, \
 «garrafa 5 l» son 5 l y «garrafa 5 l x2», 10 l); `people`, si dice para cuántas personas es. Una \
 talla, una edad, un porcentaje, un calibre («fideos del 2») o la medida o la capacidad de la cosa \
 («60x90», «0-6», «bolsas de basura 30 l») no dicen cuánto comprar.
@@ -154,10 +155,10 @@ que la línea pide cuenta como que le falta.
 - `N`: no lo quiere. Es otra cosa aunque comparta palabras (la bebida de soja no es salsa de soja, \
 el caldo de jamón no es jamón, el vinagre de manzana no es manzana), es la pieza entera y pedía \
 una parte de ella o lo que se hace con ella, es para otro uso o para otro (de gato si era de \
-perro), es de otra clase de las que nadie cambia (fiambre por filetes frescos, comida húmeda por \
-pienso, en polvo por ya hecho, botella grande por briks para el cole), la línea lo descarta o le \
-falta lo que pide por salud, dieta o religión (sin gluten, sin lactosa, \
-vegano, halal).
+perro), es de otra clase de las que nadie cambia (ron ya mezclado con cola por ron, fiambre por \
+filetes frescos, comida húmeda por pienso, en polvo por ya hecho, botella grande por \
+briks para el cole), la línea lo descarta o le falta lo que pide por salud, dieta o religión \
+(sin gluten, sin lactosa, vegano, halal).
 
 Lee cada nombre entero antes de decidir: a menudo una sola palabra lo cambia todo (girasol en vez \
 de oliva, para lavadora, de bebé, congelado, un calcetín o un juguete con la marca). Piensa para \
@@ -167,7 +168,8 @@ cosa. Ante la duda entre dos notas, la más baja."""
 
 _COUNTED = (
     "CANTIDAD: del número se encarga otro, que coge los envases que hagan falta. No bajes la nota "
-    "porque un envase traiga una sola pieza, o más o menos de las que pide."
+    "porque un envase traiga una sola pieza, sea más pequeño o más grande, o no llegue a lo que "
+    "pide."
 )
 
 JUDGE_SCHEMA: dict[str, Any] = {
@@ -224,7 +226,7 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
     said = str(raw.get("text") or "").strip()
     if not said:
         return None
-    amount, unit, piece = _amount(raw)
+    amount, unit, piece = _amount(raw, lines[raw["line"]])
     names, brand = raw.get("names"), raw.get("brand")
     return Article(
         line=raw["line"],
@@ -242,14 +244,20 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
     )
 
 
-def _amount(raw: Mapping[str, Any]) -> tuple[Decimal | None, str, Decimal | None]:
+#: What a line that gives a weight or a volume has written somewhere.
+_AMOUNT_WRITTEN = re.compile(r"\d|\b(kilos?|litros?|medi[oa]|cuartos?|gramos?|kg)\b")
+
+
+def _amount(raw: Mapping[str, Any], line: str) -> tuple[Decimal | None, str, Decimal | None]:
     """The quantity of an answer, its unit and what one piece weighs in kilos or litres."""
     says, amount, unit = raw.get("says"), raw.get("amount"), raw.get("unit")
     if says not in SAYS[1:] or not isinstance(amount, int | float) or not 0 < amount <= 1000:
         return None, "ud", None
     quantity = Decimal(str(amount))
     if says == "measure":
-        return (quantity, str(unit), None) if unit in UNITS[1:] else (None, "ud", None)
+        # «Una garrafa de vino» says no litres, whatever a carafe usually holds.
+        written = unit in UNITS[1:] and _AMOUNT_WRITTEN.search(fold(line))
+        return (quantity, str(unit), None) if written else (None, "ud", None)
     each = raw.get("each_g")
     known = isinstance(each, int | float) and 5 <= each <= 5000
     piece = Decimal(str(each)) / 1000 if known else None

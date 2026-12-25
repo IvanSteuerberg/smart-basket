@@ -1,5 +1,6 @@
 """What the reader asks the model and what it keeps of the answers, without a database."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -11,11 +12,13 @@ from smart_basket.reader.reading import (
     OTHER,
     OTHER_BRAND,
     VERSION,
+    Article,
     agreed,
     judge,
     read_lines,
     settled,
 )
+from smart_basket.reader.service import _size_written, _without_the_amount
 from smart_basket.reader.shelves import Look, ShelfProduct, Shelves
 
 
@@ -102,7 +105,7 @@ def test_every_article_of_a_line_is_read_with_its_amount() -> None:
     ],
 )
 def test_how_much_a_line_asks_for(said, read) -> None:
-    (article,) = read_lines(Model({"articles": [raw(1, "algo", **said)]}), {1: "algo"})
+    (article,) = read_lines(Model({"articles": [raw(1, "algo", **said)]}), {1: "algo de 10"})
 
     assert (article.quantity, article.unit, article.piece) == read
 
@@ -228,3 +231,62 @@ def test_a_line_carries_what_the_catalog_calls_its_word() -> None:
     read_lines(model, {1: "petisuis", 2: "pan"}, {1: "petisuis = Petit suisse"})
 
     assert model.asked == ["1. petisuis || petisuis = Petit suisse\n2. pan"]
+
+
+def test_the_brand_of_the_line_and_the_size_it_counts_go_first() -> None:
+    others = [
+        product(n, "Lavavajillas a mano", article=f"L{n}", unit_price=0.1) for n in range(1, 9)
+    ]
+    shelves = Shelves([*others, product(50, "Vajillas Fairy ultra", unit_price=5.0)])
+    names = ["fairy", "Lavavajillas a mano"]
+
+    assert 50 not in {p.product_id for p in shelves.around(names).products}
+    assert shelves.around(names, brand="Fairy").products[0].product_id == 50
+
+
+@pytest.mark.parametrize(
+    ("line", "amount", "unit", "read"),
+    [
+        ("vino tinto, garrafa", 5, "l", (None, "ud", None)),
+        ("vino, garrafa de 5 l", 5, "l", (Decimal(5), "l", None)),
+        ("medio kilo de fresas", 500, "g", (Decimal(500), "g", None)),
+    ],
+)
+def test_a_measure_nobody_wrote_is_not_an_amount(line, amount, unit, read) -> None:
+    said = raw(1, line, says="measure", amount=amount, unit=unit)
+    (article,) = read_lines(Model({"articles": [said]}), {1: line})
+
+    assert (article.quantity, article.unit, article.piece) == read
+
+
+def test_the_amount_is_not_a_word_to_look_for() -> None:
+    sugar = Article(1, "azúcar 3 kg", "", (), Decimal(3), "kg")
+
+    assert _without_the_amount(sugar, ["azúcar 3 kg", "Azúcar blanco 3 kg"]) == [
+        "azúcar",
+        "Azúcar blanco",
+    ]
+    assert _without_the_amount(Article(1, "pañales 3 kg", "", ()), ["pañales 3 kg"]) == [
+        "pañales 3 kg"
+    ]
+
+
+def test_the_size_a_line_writes_is_looked_for_as_a_size() -> None:
+    oil = Article(1, "aceite de girasol 5L x2", "", (), Decimal(10), "l")
+    assert _size_written(oil, "aceite de girasol 5L x2") == 5
+    assert _size_written(replace(oil, unit="ud"), "bolsas de 30 l") is None
+
+
+def test_some_of_the_size_of_the_line_are_always_shown() -> None:
+    small = [
+        replace(product(n, "Agua sin gas", article=f"a{n}"), net=1.0, each=1.0) for n in range(1, 9)
+    ]
+    carafe = replace(product(50, "Agua sin gas", article="b", unit_price=9.0), net=5.0, each=5.0)
+    shelves = Shelves([*small, carafe])
+
+    def shown(**more):
+        return {p.product_id for p in shelves.around(["agua sin gas"], **more).products}
+
+    assert 50 not in shown()
+    assert shown(size=5.0) == shown() | {50}
+    assert shown(piece=Decimal("4.5")) == shown() | {50}

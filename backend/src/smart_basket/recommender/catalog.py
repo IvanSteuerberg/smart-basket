@@ -969,26 +969,43 @@ def _twice_the_usual(
 
 
 def _as_packs(
-    rows: Sequence[tuple[Mapping[str, Any], Product]],
+    rows: Sequence[tuple[Mapping[str, Any], Product]], *, several: bool = False
 ) -> list[tuple[Mapping[str, Any], Product]]:
-    """Every pack counted as one, whatever it brings."""
+    """Every pack counted as one, whatever it brings.
+
+    When the line asks for `several`, two bottles sold together are two.
+    """
     return [
-        (row, replace(product, base_quantity=Decimal(1), base_unit=BaseUnit.UD, pack_count=1))
+        (
+            row,
+            replace(
+                product,
+                base_quantity=Decimal(1),
+                base_unit=BaseUnit.UD,
+                pack_count=product.pack_count if several else 1,
+            ),
+        )
         for row, product in rows
     ]
 
 
+def _in_carafes(item: Item) -> bool:
+    """«Lejía, 2 garrafas»: the large one of the shop, though the line does not say large."""
+    return item.unit is Unit.UD and any(same_word(word, "garrafa") for word in words(item.text))
+
+
 def _the_large(
-    rows: Sequence[tuple[Mapping[str, Any], Product]],
+    rows: Sequence[tuple[Mapping[str, Any], Product]], times: int = _LARGEST
 ) -> list[tuple[Mapping[str, Any], Product]]:
     """The large packs of each shop, for a line that asks for one without saying how large.
 
-    A size far from the usual one of the shelf is for a bar and not for a home.
+    A size far from the usual one of the shelf, so many `times` it, is for a bar and not for a
+    home.
     """
     sizes: dict[str, list[Decimal]] = {}
     for _, product in rows:
         sizes.setdefault(product.base_unit.value, []).append(product.net_quantity)
-    most = {unit: _LARGEST * sorted(found)[(len(found) - 1) // 2] for unit, found in sizes.items()}
+    most = {unit: times * sorted(found)[(len(found) - 1) // 2] for unit, found in sizes.items()}
     largest: dict[tuple[int, str], Decimal] = {}
     for row, product in rows:
         place = (row["zone_id"], product.base_unit.value)
@@ -1060,12 +1077,12 @@ def _generic_entry(
     if read_piece is not None and item.quantity >= _MANY_PIECES:
         chosen = _holding(chosen, item.quantity)
     one_large = False
-    if item.marks is not None and item.marks.large:
+    if item.marks is not None and (item.marks.large or _in_carafes(item)):
         chosen = _the_large(chosen)
         one_large = read_piece is None and item.unit is Unit.UD
     if one_large:
         # One of the largest of each shop, and not three small ones where they are small.
-        weight, pieces = None, _as_packs(chosen)
+        weight, pieces = None, _as_packs(chosen, several=item.quantity > 1)
     elif read_piece and item.unit is Unit.UD and measure in _WEIGHED:
         # Twenty-four cans, and not the bottles its type usually comes in.
         weight, usual, pieces = (
@@ -1103,7 +1120,7 @@ def _generic_entry(
         default_quantity=default_quantity,
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
         default_is_pack=usual is None,
-        pack_units=_units_of_a_pack(item, chosen),
+        pack_units=None if one_large else _units_of_a_pack(item, chosen),
     )
     return CatalogEntry(
         index,
@@ -2067,6 +2084,8 @@ _PIECE_WORDS = frozenset({"lata", "latas", "unidad", "unidades", "ud", "uds"})
 _PIECE_MIN = Decimal("0.75")
 #: One sold alone this much larger is another thing too: a litre next to cartons of 200 ml.
 _PIECE_MAX = Decimal("1.6")
+#: And one this many times what the packs count is not what they count.
+_ANOTHER_PIECE = 3
 #: More than this share of a shelf must come in packs of several for a number to count the pieces.
 _PACKED_SHARE = 0.4
 #: Nobody fills a line with more packs than these, nor with so many when no amount was written.
@@ -2304,6 +2323,10 @@ def _by_the_piece(
             return []
     sizes = sorted(size for _, size in known.values() if size is not None)
     usual = sizes[(len(sizes) - 1) // 2] if sizes else None
+    read = item.marks.piece if item.marks is not None else None
+    if read and usual is not None and usual * _ANOTHER_PIECE < read:
+        # Two pizzas are not two of the nine mini pizzas of the only box that counts them.
+        usual = read
     prices = sorted(
         product.price / known[row["product_id"]][0]
         for row, product in rows
@@ -2314,6 +2337,23 @@ def _by_the_piece(
     out = []
     for row, product in rows:
         found = known.get(row["product_id"])
+        if (
+            read
+            and found is None
+            and product.base_unit is BaseUnit.KG
+            and sold_by_the_kilo(row["name"], row.get("packaging"))
+        ):
+            # Two slices from the counter are cut and weighed, and not a whole kilo.
+            price = product.price * written[0] * read / product.net_quantity
+            cut = replace(
+                product,
+                price=price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                base_quantity=Decimal(1),
+                base_unit=BaseUnit.UD,
+                pack_count=written[0],
+            )
+            out.append((row, cut))
+            continue
         if found is not None:
             count, size = found
             if size is not None and usual is not None and size < usual * _PIECE_MIN:

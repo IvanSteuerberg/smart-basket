@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import re
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -124,7 +125,13 @@ class ShelfReader:
                 article = replace(article, is_open=False)
             if not article.is_open:
                 hinted = frozenset(shelves_of(bare))
-                around = self._shelves.around([bare, *article.names], hinted)
+                around = self._shelves.around(
+                    _without_the_amount(article, [bare, *article.names]),
+                    hinted,
+                    brand=article.brand,
+                    piece=article.piece or None,
+                    size=_size_written(article, article.text),
+                )
                 # What it buys says its type better than the words, once it is known.
                 shelf = bought.get(store.line_key(article.text), around.shelf_id)
                 self._start(article, around.products)
@@ -196,7 +203,7 @@ class ShelfReader:
                     article.text,
                     article.means,
                     part,
-                    counts=article.piece is not None and (article.quantity or 0) > 1,
+                    counts=article.unit != "ud" or (article.quantity or 0) > 1,
                 )
                 for part in parts
             ]
@@ -211,6 +218,28 @@ class ShelfReader:
             marks = None
         with self._sessions() as session:
             store.save_marks(session, article_id, marks)
+
+
+#: «3 kg», when it says how much to buy.
+_MEASURED = re.compile(
+    r"\b(\d+(?:[.,]\d+)?)\s*(kilos?|kgs?|gramos?|grs?|g|litros?|lt?s?|ml|cl)\b\.?", re.IGNORECASE
+)
+
+
+def _without_the_amount(article: Article, phrases: Sequence[str]) -> list[str]:
+    """The names to look for: «azúcar 3 kg» is not the nappies of babies of three kilos."""
+    if article.unit == "ud":
+        return list(phrases)
+    return [_MEASURED.sub(" ", phrase).strip() or phrase for phrase in phrases]
+
+
+def _size_written(article: Article, line: str) -> float | None:
+    """The kilos or litres the line writes: two carafes of «5 l x2» are of five, and not of ten."""
+    if article.unit == "ud" or (found := _MEASURED.search(line)) is None:
+        return None
+    unit = found[2].lower()
+    small = 1000 if unit[0] == "g" or unit == "ml" else 100 if unit == "cl" else 1
+    return float(found[1].replace(",", ".")) / small or None
 
 
 def _own_text(article: Article, line: str) -> str:
