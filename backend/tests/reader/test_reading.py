@@ -494,3 +494,14 @@ def test_an_article_does_not_keep_the_words_of_the_other() -> None:
 
     assert (ham.text, ham.names, ham.means) == ("taco de jamón", ("taco de jamón",), "")
     assert snack.text == "algo de picar"
+
+
+def test_one_shop_is_enough_to_say_how_a_thing_is() -> None:
+    pads = Must("postparto", ("postparto", "post parto"))
+    article = Article(1, "compresas postparto", "", (), musts=(pads,))
+    shown = [product(1, "Posparto compresas", chain=1), product(2, "Compresas maxi", chain=2)]
+    marks = {1: EXPECTED, 2: VERSION}
+
+    assert told_by_labels(article, marks, shown) == (pads,)
+    assert as_labelled(marks, (pads,), shown) == {1: EXPECTED, 2: CLOSE}
+    assert not Must("x", ("postre",)).met_by("Pasta")

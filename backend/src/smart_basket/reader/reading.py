@@ -19,8 +19,8 @@ from smart_basket.llm.usage import usage_component
 from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
-#: Raise it when a prompt below changes.
-PROMPTS_VERSION = 18
+#: Raise it when a prompt below changes, or a rule of the marks: the kept ones are made again.
+PROMPTS_VERSION = 19
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -227,9 +227,14 @@ class Must:
 
     def met_by(self, name: str) -> bool:
         """Whether the name of a product says it, in any of its ways."""
-        label = fold(name).replace("-", " ")
-        forms = (form.replace("-", " ") for form in self.labels)
+        label = _spelled(fold(name))
+        forms = (_spelled(form) for form in self.labels)
         return any(re.search(rf"(?<![a-z0-9]){re.escape(form)}", label) for form in forms)
+
+
+def _spelled(text: str) -> str:
+    """«Post-parto», «postparto» and «posparto» are one word."""
+    return re.sub(r"\bpost ?(?=[b-df-hj-np-tv-z])", "pos", text.replace("-", " "))
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,6 +351,8 @@ def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:
 
 #: A label lacks a word only when this many shops sell a good product whose label says it.
 _SHOPS_THAT_SAY_IT = 2
+#: «Para la parrilla», «si hay recambio»: how it will be used, and not how it is.
+_A_USE = re.compile(r"(para|si|de las? de|de los? de)\b")
 #: So many shops with the thing expected on a shelf say where it stands.
 _SHOPS_THAT_AGREE = 3
 #: What a product lacks that makes it another thing, and the shelves where it does: a deodorant
@@ -534,9 +541,10 @@ def told_by_labels(
 ) -> tuple[Must, ...]:
     """The musts that say something of a product when its label leaves them out.
 
-    Those that the label of a good product says in two shops at least: when nearly no label says
-    «para sopa» of the noodles, none lacks it. What a line wants none of and its brand are told
-    all the same: nobody knows whether the cheese has animal rennet.
+    Those that the label of a good product says, in two shops at least when they are about its
+    use: when nearly no label says «para sopa» of the noodles, none lacks it. What a line wants
+    none of and its brand are told all the same: nobody knows whether the cheese has animal
+    rennet.
     """
     good = [p for p in products if marks.get(p.product_id, OTHER) in (EXPECTED, VERSION)]
 
@@ -544,7 +552,8 @@ def told_by_labels(
         says = fold(must.says)
         if _WITHOUT.search(says) or (article.brand and fold(article.brand) in says):
             return True
-        return len({p.chain_id for p in good if must.met_by(_label(p))}) >= _SHOPS_THAT_SAY_IT
+        shops = {p.chain_id for p in good if must.met_by(_label(p))}
+        return len(shops) >= (_SHOPS_THAT_SAY_IT if _A_USE.match(says) else 1)
 
     return tuple(must for must in article.musts if counts(must))
 
