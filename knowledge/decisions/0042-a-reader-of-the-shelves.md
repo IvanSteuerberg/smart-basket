@@ -52,6 +52,7 @@ Each exam has new lists, and with 300 lines a score moves about five points eith
 - **Where the limit is.** A reference of 6,445 products of 99 lines was marked by a larger model. The marks of the reader score 0.880 against it. More effort (0.882) or three votes (0.882) give nothing; being told what the writer meant gives 0.913. What is missing is knowing what a person meant by «gulas» or «danoninos», not looking harder at the shelf.
 - **Marks need reasoning.** Without it the model lost its place in the numbered products and gave a product the mark of its neighbour.
 - Reading a list of fifteen lines takes about six seconds; its products are marked while the shopper looks at it.
+- **The agent names several products at once and they are read at once.** A message that added two products nobody had asked for took 24 seconds. They were read one after another, and the request held the very row the marks were being written on, so it waited until its limit. The type shown is now written in its own transaction: the same kind of message takes about 13 seconds.
 
 - A line nobody wrote before costs two calls and a few seconds; one already read costs nothing.
 - What a line buys can be explained: the marks of every product are in `article_mark`.

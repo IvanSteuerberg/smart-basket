@@ -6,7 +6,7 @@ tags: [architecture]
 status: draft
 generated:
   by: claude-code/claude-opus-5-6
-  at: 2026-12-24T20:30:00+01:00
+  at: 2026-12-25T09:30:00+01:00
 sources:
   - id: concept
     resource: ../../docs/idea-base/idea.tex
@@ -19,7 +19,7 @@ sources:
 | Ingestion | Daily reading of catalogs, prices, promotions and flyers of twelve chains, over plain HTTP or with a real browser ([0006](/decisions/0006-data-collection-with-a-real-browser.md), [0016](/decisions/0016-ingestion-adapters.md), [0033](/decisions/0033-flyer-offers-per-store.md)); store locations from OpenStreetMap ([0018](/decisions/0018-osm-stores-and-backend-geocoding.md)). Runs in the `worker` service. |
 | Catalog | Canonical products compared in one unit ([0029](/decisions/0029-comparable-unit-and-product-measures.md)), under mutually exclusive article types with characteristics ([0036](/decisions/0036-disjoint-article-types-and-characteristics.md)). An agent places what each crawl brings ([0034](/decisions/0034-catalog-entry-agent.md)). |
 | Persistence | Single PostgreSQL instance with PostGIS and pgvector: catalog, price history, promotions, stores, agent runs. See [0003](/decisions/0003-postgresql-single-database.md) and the [data model](/architecture/data-model.md). |
-| Recommender | Rules read the list ([0014](/decisions/0014-rule-based-preprocessor.md)) and a model only the lines they cannot explain; the optimizer picks stores and packs ([0013](/decisions/0013-basket-optimizer-rules.md), [0010](/decisions/0010-covering-quantities-with-packs.md)); an agent negotiates alternatives with the shopper ([0022](/decisions/0022-recommender-agent-and-system-agents.md)). |
+| Recommender | An agent reads each line against the products on sale and marks which ones answer it ([0042](/decisions/0042-a-reader-of-the-shelves.md)), with the rules ([0014](/decisions/0014-rule-based-preprocessor.md)) underneath; the optimizer picks stores and packs ([0013](/decisions/0013-basket-optimizer-rules.md), [0010](/decisions/0010-covering-quantities-with-packs.md)); an agent negotiates alternatives with the shopper ([0022](/decisions/0022-recommender-agent-and-system-agents.md)). |
 | Price watcher | An agent that classifies the odd prices of each crawl under guards enforced in code ([0025](/decisions/0025-price-watcher-agent.md)). |
 | Alerts and forecast | Alerts told only from recorded prices ([0038](/decisions/0038-price-alerts-from-recorded-prices.md)) and «buy now» from published ends of offers ([0039](/decisions/0039-buy-now-from-published-offer-ends.md)). |
 | Analytics (BI) | Star schema in the `bi` schema of the same PostgreSQL, refreshed by the worker, read by Metabase through a read-only role. See [0007](/decisions/0007-data-model.md). |
@@ -52,7 +52,7 @@ As of 2026-12-24, in the app's database: 12 chains, 58 stores, 91,969 products o
 | Reading the twelve chains and the flyers of Carrefour and Alcampo every day | Done. A chain can refuse a day: El Corte Inglés answered 403 to everything on 2026-12-11 and 2026-12-24; its last prices are kept |
 | Comparable catalog with article types and characteristics, and its public snapshot | Done ([0036](/decisions/0036-disjoint-article-types-and-characteristics.md)); some article types still mix things or lack values |
 | List, plan, map, savings, catalog and alerts in the web | Done, with end-to-end tests |
-| Agents: recommender, price watcher and catalog entry | Done, each with its [evaluation](/evaluation/recommender-evaluation.md) |
+| Agents: recommender, reader of the shelves, price watcher and catalog entry | Done, each with its [evaluation](/evaluation/recommender-evaluation.md) |
 | Star schema and dashboards | Done; no prices from 2 to 8 December 2026, when the app did not run |
 | «Buy now» | Done as a first version; 1,473 forecasts wait to be checked from 2026-12-28 |
 

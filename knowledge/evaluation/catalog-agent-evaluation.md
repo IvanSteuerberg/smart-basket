@@ -1,12 +1,12 @@
 ---
 type: Evaluation
-title: Catalog agent calibration, audits, canonical split and regroup (I14–I21)
+title: Catalog agent calibration, audits, canonical split, regroup and correction (I14–I24)
 description: Calibration of pgvector cosine similarity on Mercadona (I14), blind audits of the LLM-verified Catalog Agent (I15–I17), the I20 measurements of the size parser, the unit and segment splits and the OpenCode Go embedding selection, and the I21 comparability metrics and blind audits before and after the catalog regroup.
 tags: [evaluation, agents, pgvector, embeddings, matching]
 status: draft
 generated:
-  by: claude-code/claude-fable-5-2
-  at: 2026-12-08T18:30:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-25T09:30:00+01:00
 sources:
   - id: adr0020
     resource: /decisions/0020-rule-based-canonical-matching.md
@@ -280,3 +280,38 @@ Regroups 10 to 20 were applied on the live catalog after the corrections above; 
 * R6 could not be measured: it counts the products first seen in the last seven days and the last ingestion is older than that.
 * The leaf of the 20,871 canonicals in official leaves was audited by a judge and a refuter, with the rejections read by hand (regroups 16 to 19). The 6,744 canonicals in the 2,023 leaves the agent created were not audited one by one, and the 15,691 single-product canonicals were not searched for a twin under another name. Purity was corrected only where a judge flagged it. The blind purity and twin audits were not repeated.
 * Replaying the author's three real lists against the recommender (no model call) leaves nothing missing. Two faults they showed were corrected: a line without a quantity bought the smallest single units at a high price per kilo, and a line "lechuga" skipped the heads that stated a weight.
+
+# Types and Characteristics (I24, 2026-12-25)
+
+The catalog of iteration 24 files every product under a type and gives it characteristics (decision [0036](/decisions/0036-disjoint-article-types-and-characteristics.md)). It was read as a whole before being corrected.
+
+## Blind sample, before the corrections
+
+600 random products were judged by reviewers that saw the name, the brand, the size, the shelf of the chain and the place the app gives it, and not the program.
+
+| Is the product where a person would look for it? | Products | Share |
+| --- | --- | --- |
+| Yes | 575 | 95.8 % |
+| Debatable, another place is as good | 20 | 3.3 % |
+| No | 5 | 0.8 % |
+
+The place was right far more often than the values: false characteristics were what remained to be corrected.
+
+## Full reading and corrections
+
+Every product was then read again with the values it holds, naming only the false ones. The corrections were applied on a copy of the database first and then on the app, with the previous rows kept (`smart-basket-characteristics undo-correct`, and `undo-regroup` for the moves).
+
+| Measure | App |
+| --- | --- |
+| False values corrected | 9,776 |
+| Products moved to the canonical they belong to | 5,779 |
+| Canonicals created | 69 |
+| Canonicals left empty and retired | 2,572 |
+| Active products | 91,821 |
+| Active products without a canonical | 71 |
+| Canonicals in use | 28,824 |
+| Canonicals sold by two or more chains | 10,891 |
+| Names held by two canonicals | 1 |
+
+* The sample was not repeated after the corrections, so there is no blind score of the corrected values.
+* 158 catch-all leaves remain. Alcampo has almost no household products in what the crawler reads.

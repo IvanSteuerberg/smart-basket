@@ -32,12 +32,12 @@ What the web does today:
 | Ingestion | Daily reading of the catalog, prices, offers and flyers of each chain, with a real browser where the site needs one. |
 | Catalog | Which products of different chains are the same article, and its characteristics; an agent places the new ones. |
 | Persistence | One PostgreSQL: catalog, price history, offers, stores and the `bi` star schema. |
-| Recommender | Reads the list, finds the candidates, gets the travel times from Valhalla and optimizes the basket; an agent proposes alternatives. |
+| Recommender | Reads the list, finds the candidates, gets the travel times from Valhalla and optimizes the basket. One agent reads each line against the products on sale (`LINE_READER=true`, it needs a key; without it the rules read) and another carries out what the shopper asks of the plan. |
 | Price watcher | An agent that classifies the odd prices of each crawl before they reach a basket. |
 | Interface | Responsive web app (PWA): list, catalog, plan with its map, alerts and savings history. |
 | Analytics | Metabase over the `bi` schema, with a read-only role. |
 
-The decisions behind it (39 so far) are recorded in the [knowledge base](knowledge/index.md).
+The decisions behind it (42 so far) are recorded in the [knowledge base](knowledge/index.md).
 
 ## Repository layout
 

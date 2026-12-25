@@ -38,7 +38,7 @@ Claude Sonnet (subagentes) & Revisor de entregas, juez y refutador en la curaci�
 Claude Haiku (subagentes) & Tercer modelo que mide sin haber arreglado (muestras de 300 productos) y juez de relevo. & I12, diciembre \\
 DeepSeek V4.1 Flash por OpenCode Go & Implementador principal de las entregas, juez por lotes del catálogo y segunda fuente de la memoria de prompts (con búsqueda web). & I12--I21 \\
 GLM 5.3 por OpenCode Go & Revisor de las entregas de la I17 y de una ronda de pruebas en vivo. & Noviembre \\
-Gemini 3.8 Flash, 4 Hydrogen y 4 Neon (CLI \texttt{agy}) & Implementador en las iteraciones 11 a 13, segunda fuente de la memoria de prompts (Gemini 4 Neon para decisiones de fondo desde el 2 de diciembre) y juez de relevo. & Octubre--diciembre \\
+Gemini 3.8 Flash, 4 Hydrogen y 4 Neon (CLI \texttt{agy}) & Implementador en las iteraciones 11 a 13, segunda fuente de la memoria de prompts (Gemini 4 Neon para decisiones de fondo desde el 2 de diciembre), juez de relevo y, con Neon, escritor de exámenes ciegos y lector de fichas del catálogo (25 de diciembre). & Octubre--diciembre \\
 Gemini Decision 1 & Triaje visual de capturas en las pruebas; evaluado como política del agente y descartado por seguridad. & Noviembre \\
 Muse Ember 1.1 y SubQ Savant 1.4 (gratis por OpenCode Go) & Primer juez y refutador de la segunda ronda del catálogo (pureza, gemelos y hojas duplicadas), calibrados antes sobre casos resueltos. Ember auditó además a ciegas los 248 textos de oferta de nueve cadenas; sus avisos se comprobaron con las respuestas guardadas. & 10 de diciembre \\
 Ollama con Qwen3.5, Gemma 4 y Granite 4.2 & Banco de pruebas de IA local en la gráfica integrada Intel Arc 140V; ninguno cumplió la latencia en producción. & Noviembre \\
@@ -58,7 +58,7 @@ También se usaron como fuentes de la memoria de prompts, en septiembre, Gemini 
 \midrule
 Gemini 3.5 Flash-Lite & Modelo del agente recomendador, del vigilante de precios y del verificador del agente de catálogo hasta diciembre; sigue disponible como alternativa. & ADR 0023, 0024, 0025 \\
 DeepSeek V4.1 Flash (API de DeepSeek) & Modelo de los agentes del 5 al 10 de diciembre, tras medirlo sobre los mismos escenarios congelados; sigue disponible como alternativa. & ADR 0026 \\
-Claude Haiku 5.5 (API de Anthropic, SDK oficial \texttt{anthropic}) & Modelo de los agentes y del intérprete de listas desde el 10 de diciembre: pasa las mismas metas, el servidor impone el formato de la respuesta y se paga con el crédito mensual de API de la suscripción Max. & ADR 0032 \\
+Claude Haiku 5.5 (API de Anthropic, SDK oficial \texttt{anthropic}) & Modelo de los agentes y del intérprete de listas desde el 10 de diciembre, y desde el 25 también del lector de estantes (unos 0,02 dólares por cada lista nueva de diez líneas): pasa las mismas metas, el servidor impone el formato de la respuesta y se paga con el crédito mensual de API de la suscripción Max. & ADR 0032 \\
 Claude Haiku 5.5 y Opus 5.5 con visión & Lector de folletos de Carrefour y Alcampo: Haiku lee cada página y empareja cada oferta con un producto, o con su gemelo en otras cadenas cuando la tienda de RadarSuper no tiene el artículo; Opus decide una vez por folleto en qué tiendas vale, porque Haiku falló en dos de cuatro. & ADR 0033 \\
 Embeddings: gemini-embedding-001, después text-embedding-3-small (por OpenCode Go) & Búsqueda por significado de la ficha de cada producto (768 dimensiones). & ADR 0024, 0027 \\
 Ollama (Qwen3.5 0.8B, Gemma 4 E4B) & Modo local y de respaldo. & ADR 0005, 0023 \\
