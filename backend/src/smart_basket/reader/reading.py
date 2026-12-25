@@ -287,12 +287,18 @@ def read_lines(
     return [
         article
         for number in lines
-        for article in _apart([a for a in articles if a.line == number], lines[number])
+        for article in _less_those(
+            _apart([a for a in articles if a.line == number], lines[number]), lines[number]
+        )
     ]
 
 
 #: Between two things of a line: «platos de cartón y vasos», «sal, aceite».
 _BETWEEN = re.compile(r"\s*,\s*|\s+(?:y|e|\+)\s+", re.IGNORECASE)
+
+
+#: «4 botellas y 2 de ellas zero», «6 yogures, 3 de ellos de fresa».
+_OF_THEM = re.compile(r"\b(\d+) de ell[oa]s\b")
 
 
 def names_a_thing(article: Article) -> bool:
@@ -355,6 +361,25 @@ def _apart(articles: list[Article], line: str) -> list[Article]:
         replace(article, text=part.strip(), means="", names=(part.strip(),))
         for article, part in zip(articles, parts, strict=True)
     ]
+
+
+def _less_those(articles: list[Article], line: str) -> list[Article]:
+    """The articles of a line that counts some and says what a part of them has to be.
+
+    «4 botellas y 2 de ellas zero» are four in all, and came back as four and two more.
+    """
+    part = _OF_THEM.search(fold(line))
+    if part is None or len(articles) != 2:
+        return articles
+    some = Decimal(part[1])
+    for whole, other in (articles, articles[::-1]):
+        total = whole.quantity
+        if other.quantity != some or total is None or total <= some:
+            continue
+        # A total the line does not write is one the model has already taken them from.
+        if re.search(rf"\b{total:f}\b", line):
+            return [replace(a, quantity=total - some) if a is whole else a for a in articles]
+    return articles
 
 
 def _article(raw: Any, lines: Mapping[int, str]) -> Article | None:

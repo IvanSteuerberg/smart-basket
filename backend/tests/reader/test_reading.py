@@ -604,3 +604,22 @@ def test_a_product_goes_back_when_its_number_and_its_name_agree() -> None:
     assert returned((2, "Cola Dia"), (9, "Cola Dia"), (1, "")) == set()
     # Sending most of them back is reading the line as another thing.
     assert returned((1, "Cola Dia"), (2, "Gaseosa Dia"), (3, "Gaseosa Froiz")) == set()
+
+
+@pytest.mark.parametrize(
+    ("line", "answered", "read"),
+    [
+        ("cola 2L, 4 botellas y 2 de ellas zero", (4, 2), [2, 2]),
+        ("5 colas y 2 de ellas zero", (3, 2), [3, 2]),
+        ("6 yogures, 2 de ellos de fresa", (2, 6), [2, 4]),
+        ("4 colas y 2 aguas", (4, 2), [4, 2]),
+    ],
+)
+def test_some_of_them_are_not_bought_twice(line, answered, read) -> None:
+    first, second = (
+        raw(1, name, says="packs", amount=n) for name, n in zip("ab", answered, strict=True)
+    )
+
+    articles = read_lines(Model({"articles": [first, second]}), {1: line})
+
+    assert [article.quantity for article in articles] == read
