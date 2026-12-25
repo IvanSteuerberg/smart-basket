@@ -45,7 +45,6 @@ from smart_basket.preprocessor import PreprocessedItem, Preprocessor, Preprocess
 from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.reading import Article
 from smart_basket.reader.service import ShelfReader
-from smart_basket.reader.store import note_shown
 from smart_basket.recommender.catalog import CategoryInfo, Item, load_categories
 from smart_basket.vocabulary.shelf_words import ShelfWords, with_descendants
 
@@ -981,7 +980,7 @@ def _read_by_the_shelves(
         )
         if term is None and key is not None and key in moved:
             items[-1].category_name = moved[key]
-    note_shown(session, {item.text: item.category_key for item in items})
+    reader.note_shown({item.text: item.category_key for item in items})
     return InterpretResponse(items=items, llm_used=True, degraded=False)
 
 
@@ -1024,6 +1023,26 @@ def _amount(article: Article) -> tuple[Decimal, Any]:
     0-6» is an age and «empapadores 60x90» a size.
     """
     return (Decimal(1), "ud") if article.quantity is None else (article.quantity, article.unit)
+
+
+class LineReading:
+    """How the agent reads the products of a message: `read_line`, several at once if it can."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def __call__(self, value: str) -> ReadLine | None:
+        return read_line(self._session, value)
+
+    def prepare(self, values: Sequence[str]) -> None:
+        """Start reading them all, so that asking for each later waits for the slowest only."""
+        reader = shelf_reader(self._session) if len(values) > 1 else None
+        if reader is None:
+            return
+        try:
+            reader.read([value.replace("\n", " ") for value in values])
+        except LLMError as exc:
+            logger.warning("the products of a message were not read together: %s", exc)
 
 
 def read_line(session: Session, value: str) -> ReadLine | None:

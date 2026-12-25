@@ -25,6 +25,7 @@ from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.requests import (
     UNREADABLE_ES,
     _add_as_said,
+    _apply_orders,
     _Outcome,
     _Refused,
     check_order,
@@ -584,3 +585,27 @@ def test_the_same_comparison_again_without_a_question_is_a_yes() -> None:
     again = _say(state, "¿seguro que en una sola?", Reader([supposed])).state
     assert again.max_stores == 2
     assert _say(state, "vale, hazlo", Reader([supposed])).state.max_stores == 1
+
+
+class PreparingEngine:
+    def __init__(self) -> None:
+        self.prepared: list[list[str]] = []
+
+    def prepare_lines(self, values: list[str]) -> None:
+        self.prepared.append(list(values))
+
+
+@pytest.mark.parametrize(
+    ("added", "prepared"),
+    [(["pan", "leche"], [["pan", "leche"]]), (["pan"], [])],
+)
+def test_the_products_of_a_message_are_read_at_the_same_time(added, prepared) -> None:
+    engine = PreparingEngine()
+    actions = [
+        CandidateAction(f"anadir:{text}", ActionKind.ANADIR_LINEA, {"text": text}, text)
+        for text in added
+    ]
+    # No executor is given: only what happens before applying them matters here.
+    _apply_orders(_state(), actions, {}, engine, lambda: 0.0)
+
+    assert engine.prepared == prepared

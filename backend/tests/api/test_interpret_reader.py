@@ -21,6 +21,9 @@ class FakeReader:
     def __init__(self, session, *read, error=None):
         self.session, self.read_as, self.error, self.lines = session, read, error, None
 
+    def note_shown(self, shown):
+        self.shown = shown
+
     def read(self, lines, shelves_of=lambda text: ()):
         self.lines = list(lines)
         if self.error:

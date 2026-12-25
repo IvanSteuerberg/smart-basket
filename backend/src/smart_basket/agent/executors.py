@@ -1521,6 +1521,11 @@ class _RecommenderEngine:
             )
         return told
 
+    def prepare_lines(self, values: Sequence[str]) -> None:
+        """The products several orders of a message will add, read at the same time."""
+        if (prepare := getattr(self._read_line, "prepare", None)) is not None:
+            prepare(values)
+
     def _reading(self, value: str) -> ReadLine | None:
         """`value` read as a line of the list; without a reader, only its category."""
         if self._read_line is not None:

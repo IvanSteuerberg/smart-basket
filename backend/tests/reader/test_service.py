@@ -206,3 +206,16 @@ def test_an_article_keeps_the_type_it_was_shown_as(sessions) -> None:
 
     assert (found.category_key, used, found.piece) == ("gofio", 2, None)
     assert Decimal(len(found.wanted)) == 2
+
+
+def test_who_waits_for_the_marks_does_not_hold_the_row_they_are_written_on(sessions) -> None:
+    reader = reader_of(sessions, Lines(), Judge())
+    reader.read(["gofio"])
+    marks_of(sessions, "gofio")
+
+    with sessions() as waiting:
+        waiting.execute(text("select 1"))
+        reader.note_shown({"gofio": "gofio"})
+        with sessions() as other:
+            other.execute(text("set local lock_timeout = '1s'"))
+            other.execute(text("update article_reading set judged_at = now()"))

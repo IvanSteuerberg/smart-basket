@@ -14,7 +14,6 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from functools import partial
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -59,7 +58,7 @@ from smart_basket.agent.trace import (
     get_run,
     update_run,
 )
-from smart_basket.api.catalog import read_line
+from smart_basket.api.catalog import LineReading
 from smart_basket.api.recommendations import (
     BASKET_FAILED,
     NO_STORES,
@@ -574,7 +573,7 @@ def _fresh_start(
         query,
         today=today,
         settings=settings,
-        read_line=partial(read_line, session),
+        read_line=LineReading(session),
     )
     return query, response, state, executors
 
@@ -623,7 +622,7 @@ def _continued(
         settings=settings,
         items=items,
         next_index=next_index,
-        read_line=partial(read_line, session),
+        read_line=LineReading(session),
     )
     state = replace(
         state,
@@ -823,7 +822,7 @@ def _resume_waiting(
         settings=settings,
         items=items,
         next_index=max((line.index for line in state.lines), default=-1) + 1,
-        read_line=partial(read_line, session),
+        read_line=LineReading(session),
     )
 
     reads_requests = callable(getattr(policy, "read_request", None))

@@ -134,6 +134,15 @@ class ShelfReader:
             for found in read
         ]
 
+    def note_shown(self, shown: Mapping[str, str | None]) -> None:
+        """Keeps the type shown for each article, at once.
+
+        In the transaction of who asks, a caller that then waits for the marks would hold the
+        very row they are written on, and wait until its time ran out.
+        """
+        with self._sessions() as session:
+            store.note_shown(session, shown)
+
     def _ask(self, lines: Mapping[int, str]) -> dict[int, list[Article]]:
         numbers = sorted(lines)
         groups = [

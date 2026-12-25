@@ -910,6 +910,9 @@ def _apply_orders(
             )
         return current, outcomes
 
+    named = [str(a.args["text"]) for a in actions if a.args.get("text") and _adds(a)]
+    if len(named) > 1 and hasattr(engine, "prepare_lines"):
+        engine.prepare_lines(named)
     if len(actions) > 1 and hasattr(engine, "together"):
         kept = engine.checkpoint()
         try:
@@ -922,6 +925,10 @@ def _apply_orders(
         except Exception:
             engine.rollback(kept)
     return run(state)
+
+
+def _adds(action: CandidateAction) -> bool:
+    return action.kind is ActionKind.ANADIR_LINEA
 
 
 def _engine_of(executors: Mapping[ActionKind, ActionExecutor]) -> Any:
