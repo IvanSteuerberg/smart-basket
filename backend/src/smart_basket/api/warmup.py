@@ -24,6 +24,7 @@ from fastapi import FastAPI
 from sqlalchemy import make_url, text
 
 from smart_basket.api.catalog import prefill_lists
+from smart_basket.api.reader import shelf_reader
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.navigation.freshness import refresh_now, refresh_started, watch
@@ -238,6 +239,11 @@ def _watch(app: FastAPI, stop: threading.Event, restored: str | None = None) -> 
         return refresh_catalog(app, unchanged)
 
     watcher = CatalogWatcher(refresh)
+    try:
+        with session_scope() as session:
+            shelf_reader(session)
+    except Exception:
+        log.warning("the shelves will be read with the first list", exc_info=True)
     while not stop.is_set():
         try:
             if watcher.check() and watcher.settled and watcher.seen is not None:

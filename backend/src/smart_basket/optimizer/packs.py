@@ -141,7 +141,11 @@ def _best_purchase(
     line_base, factor = UNIT_TO_BASE[line.unit]
 
     cap = None
-    if line_base is base:
+    if line_base is base is BaseUnit.UD and line.pack_units is not None:
+        requested = line.quantity * line.pack_units
+        packs = int(line.quantity.to_integral_value(rounding=ROUND_CEILING))
+        cap = _PackCap(packs=packs, piece=_milli(line.pack_units) // 2)
+    elif line_base is base:
         requested = line.quantity * factor
     elif line.default_quantity is not None:  # units of a product sold by weight or volume
         requested = line.quantity * line.default_quantity

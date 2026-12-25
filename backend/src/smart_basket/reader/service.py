@@ -1,0 +1,213 @@
+"""Reads the lines of a list and has their articles judged while the shopper looks at it.
+
+`read` answers as soon as the model says what each line asks for; the marks of the products come
+later, from threads of this process, and the plan waits for them (`wait_for`). Everything is
+kept, so a line somebody already wrote costs nothing and is there at once.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import logging
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
+
+from sqlalchemy.orm import Session
+
+from smart_basket.llm.base import LLMError, LLMProvider
+from smart_basket.reader import store
+from smart_basket.reader.reading import (
+    PROMPTS_VERSION,
+    Article,
+    agreed,
+    judge,
+    read_lines,
+    settled,
+)
+from smart_basket.reader.shelves import ShelfProduct, Shelves
+
+logger = logging.getLogger(__name__)
+
+#: Lines sent in one call: more calls at once answer sooner than one long answer.
+LINES_PER_CALL = 5
+#: Products judged in one call.
+PRODUCTS_PER_CALL = 45
+_POLL_SECONDS = 0.25
+#: How long a list waits for the lines whose words no shop says well: only what they buy, if
+#: anything, tells their type.
+_RARE_SECONDS = 12
+
+#: The articles being judged, and the calls to the model of all of them.
+_articles = ThreadPoolExecutor(16, thread_name_prefix="reader")
+_calls = ThreadPoolExecutor(24, thread_name_prefix="reader-call")
+
+Sessions = Callable[[], AbstractContextManager[Session]]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadArticle:
+    """An article of a line and the shelf where most of what is called so stands."""
+
+    line: int
+    article: Article
+    shelf_id: int | None
+
+
+class ShelfReader:
+    """The two models, the shelves and the sessions the background threads open."""
+
+    def __init__(
+        self,
+        lines_model: LLMProvider,
+        judge_model: LLMProvider,
+        shelves: Shelves,
+        sessions: Sessions,
+        model: str,
+    ) -> None:
+        self._lines_model = lines_model
+        self._judge_model = judge_model
+        self._shelves = shelves
+        self._sessions = sessions
+        # What the prompts say is part of who read: a change makes everything be read again.
+        self._model = f"{model}/{PROMPTS_VERSION}"
+
+    def read(
+        self,
+        lines: Sequence[str],
+        shelves_of: Callable[[str], Collection[int]] = lambda text: (),
+    ) -> list[ReadArticle]:
+        """The articles of every line, in order; their products are judged in the background.
+
+        `shelves_of` gives the types the rules read an article as. Raises `LLMError` when the
+        model cannot be asked, and nothing is kept of the lines it did not answer.
+        """
+        with self._sessions() as session:
+            known = store.saved_lines(session, lines, self._model)
+        missing = {
+            number: line
+            for number, line in enumerate(lines, 1)
+            if store.line_key(line) not in known
+        }
+        if missing:
+            fresh = self._ask(missing)
+            with self._sessions() as session:
+                for number, articles in fresh.items():
+                    store.save_line(session, lines[number - 1], articles, self._model)
+                    known[store.line_key(lines[number - 1])] = articles
+        found = []
+        for index, line in enumerate(lines):
+            articles = known.get(store.line_key(line)) or [Article(index, line, "", ())]
+            for article in articles:
+                # One article is the line itself, in the shopper's own words.
+                text = line
+                if len(articles) > 1:
+                    text = _own_text(article, line)
+                found.append((index, replace(article, line=index, text=text), article.text))
+        with self._sessions() as session:
+            bought = store.bought_shelves(
+                session, [article.text for _, article, _ in found], self._model
+            )
+        read, rare = [], []
+        for index, article, bare in found:
+            shelf = None
+            if not article.is_open:
+                hinted = frozenset(shelves_of(bare))
+                around = self._shelves.around([bare, *article.names], hinted)
+                # What it buys says its type better than the words, once it is known.
+                shelf = bought.get(store.line_key(article.text), around.shelf_id)
+                self._start(article, around.products)
+                if shelf is None and around.products:
+                    rare.append(article.text)
+            read.append(ReadArticle(index, article, shelf))
+        if not rare:
+            return read
+        with self._sessions() as session:
+            wait_for(session, rare, _RARE_SECONDS)
+            bought = store.bought_shelves(session, rare, self._model)
+        return [
+            replace(found, shelf_id=bought.get(store.line_key(found.article.text)))
+            if found.shelf_id is None and not found.article.is_open
+            else found
+            for found in read
+        ]
+
+    def _ask(self, lines: Mapping[int, str]) -> dict[int, list[Article]]:
+        numbers = sorted(lines)
+        groups = [
+            numbers[at : at + LINES_PER_CALL] for at in range(0, len(numbers), LINES_PER_CALL)
+        ]
+        tasks = [
+            _calls.submit(
+                contextvars.copy_context().run,
+                read_lines,
+                self._lines_model,
+                {number: lines[number] for number in group},
+            )
+            for group in groups
+        ]
+        read: dict[int, list[Article]] = {}
+        for task in tasks:
+            for article in task.result():
+                read.setdefault(article.line, []).append(article)
+        return read
+
+    def _start(self, article: Article, around: Sequence[ShelfProduct]) -> None:
+        with self._sessions() as session:
+            claimed = store.open_article(session, article.text, article, self._model)
+        if claimed is not None:
+            _articles.submit(contextvars.copy_context().run, self._judge, claimed, article, around)
+
+    def _judge(self, article_id: int, article: Article, around: Sequence[ShelfProduct]) -> None:
+        marks: dict[int, int] | None = {}
+        try:
+            # Whole articles side by side, so the same thing gets the same mark in every shop.
+            ordered = sorted(around, key=lambda p: (p.shelf, p.article, p.name))
+            parts = [
+                ordered[at : at + PRODUCTS_PER_CALL]
+                for at in range(0, len(ordered), PRODUCTS_PER_CALL)
+            ]
+            tasks = [
+                _calls.submit(
+                    contextvars.copy_context().run,
+                    judge,
+                    self._judge_model,
+                    article.text,
+                    article.means,
+                    part,
+                )
+                for part in parts
+            ]
+            for task in tasks:
+                marks |= task.result()
+            marks = agreed(settled(marks), article.text, around)
+        except LLMError as exc:
+            logger.warning("the reader could not judge a line: %s", exc)
+            marks = None
+        except Exception:
+            logger.exception("the reader failed on a line")
+            marks = None
+        with self._sessions() as session:
+            store.save_marks(session, article_id, marks)
+
+
+def _own_text(article: Article, line: str) -> str:
+    """What the list shows for one of the several articles of a line, with its amount."""
+    text = article.text
+    if store.line_key(text) == store.line_key(line) and article.names:
+        text = article.names[0]
+    if article.quantity in (None, 1) or any(char.isdigit() for char in text):
+        return text
+    # «Pepinos» and «pepinos 2» are read apart: only one of them counts pieces.
+    amount = f"{article.quantity:f}"
+    return f"{text} {amount}" if article.unit == "ud" else f"{text} {amount} {article.unit}"
+
+
+def wait_for(session: Session, lines: Iterable[str], seconds: float) -> None:
+    """Holds until the lines being judged are ready, `seconds` at most."""
+    asked = list(lines)
+    limit = time.monotonic() + seconds
+    while asked and store.pending(session, asked) and time.monotonic() < limit:
+        time.sleep(_POLL_SECONDS)

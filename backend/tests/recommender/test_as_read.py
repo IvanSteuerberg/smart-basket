@@ -1,0 +1,131 @@
+"""What the marks of the reader of the shelves make a line buy, without a database."""
+
+from decimal import Decimal
+
+from smart_basket.optimizer import BaseUnit, Product
+from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, VERSION
+from smart_basket.reader.store import Marks
+from smart_basket.recommender.catalog import (
+    _as_read,
+    _in_containers,
+    _RowIndex,
+    _the_large,
+    _twice_the_usual,
+    _unsaid,
+)
+
+
+def row(product_id, zone_id, *, canonical=None, name="Pan", shelf=1):
+    return {
+        "product_id": product_id,
+        "zone_id": zone_id,
+        "canonical_id": canonical or product_id,
+        "name": name,
+        "ancestor_ids": [shelf],
+        "link_ancestor_ids": [],
+    }
+
+
+def bought(rows, by_product, by_the_rules=(), by_canonical=None, line="pan"):
+    marks = Marks(1, line, by_product=by_product, by_canonical=by_canonical or {})
+    chosen = _as_read(line, marks, _RowIndex(rows), list(by_the_rules))
+    return {(r["product_id"], r["zone_id"]): r.get("near") for r in chosen}
+
+
+def test_each_shop_sells_the_best_it_has() -> None:
+    rows = [row(1, 10), row(2, 10), row(3, 20), row(4, 30)]
+
+    assert bought(rows, {1: EXPECTED, 2: VERSION, 3: VERSION, 4: OTHER}) == {
+        (1, 10): None,
+        (3, 20): None,
+    }
+
+
+def test_the_closest_thing_says_what_it_lacks() -> None:
+    rows = [row(1, 10, name="Hummus clásico")]
+
+    assert bought(rows, {1: CLOSE}, line="hummus ecológico") == {(1, 10): "ecológico"}
+
+
+def test_a_product_that_was_not_shown_has_the_mark_of_its_article() -> None:
+    rows = [row(1, 10, canonical=7), row(2, 20, canonical=7), row(3, 20, canonical=8)]
+
+    assert bought(rows, {1: EXPECTED}, by_canonical={7: EXPECTED}) == {
+        (1, 10): None,
+        (2, 20): None,
+    }
+
+
+def test_a_shop_without_marks_keeps_what_the_rules_chose_on_the_same_shelf() -> None:
+    rows = [row(1, 10), row(2, 20), row(3, 30, shelf=2)]
+
+    assert bought(rows, {1: EXPECTED}, by_the_rules=rows) == {(1, 10): None, (2, 20): None}
+
+
+def test_the_rules_are_not_heard_when_the_reader_turned_down_what_they_chose() -> None:
+    rows = [row(1, 10), row(2, 10), row(3, 10), row(4, 20)]
+    marks = {1: EXPECTED, 2: OTHER, 3: OTHER}
+
+    assert bought(rows, marks, by_the_rules=[rows[1], rows[2], rows[3]]) == {(1, 10): None}
+
+
+def test_nothing_is_bought_when_nothing_was_accepted() -> None:
+    rows = [row(1, 10), row(2, 20)]
+
+    assert bought(rows, {1: OTHER}, by_the_rules=rows) == {}
+
+
+def test_what_a_name_leaves_out_is_told_in_the_words_of_the_line() -> None:
+    assert _unsaid("2 l de leche fresca ecológica", "Leche fresca entera") == "ecológica"
+    assert _unsaid("leche fresca", "Leche fresca entera") == ""
+
+
+def packs(*sizes, unit=BaseUnit.L):
+    """A shop per letter: (shop, size of one, how many)."""
+    return [
+        (
+            {"product_id": number, "zone_id": ord(shop), "name": "Cola"},
+            Product(
+                product_id=number,
+                canonical_id=1,
+                price=Decimal(1),
+                base_quantity=Decimal(size),
+                base_unit=unit,
+                pack_count=count,
+            ),
+        )
+        for number, (shop, size, count) in enumerate(sizes, 1)
+    ]
+
+
+def shown(rows):
+    return {product.product_id: product.net_quantity for _, product in rows}
+
+
+def test_cans_are_counted_and_not_the_litres_they_add_up_to() -> None:
+    rows = packs(
+        ("a", "0.33", 24), ("a", "2", 1), ("b", "0.33", 1), ("b", "0.25", 6), ("c", "2", 2)
+    )
+
+    # The bottles are left out where there are cans, and stand for some where there are none.
+    assert shown(_in_containers(rows, Decimal("0.33"))) == {1: 24, 3: 1, 4: 6, 5: 12}
+
+
+def test_a_shelf_that_is_not_sold_in_containers_is_asked_by_weight() -> None:
+    rows = packs(("a", "1", 1), ("b", "0.5", 1), ("c", "0.8", 1), unit=BaseUnit.KG)
+
+    assert _in_containers(rows, Decimal("0.2")) is None
+
+
+def test_the_large_pack_is_the_largest_of_each_shop_but_for_the_ones_of_a_bar() -> None:
+    rows = packs(
+        ("a", "0.4", 1), ("a", "3.8", 1), ("a", "0.8", 1), ("b", "0.4", 1), ("b", "0.3", 1)
+    )
+
+    assert set(shown(_the_large(rows))) == {3, 4, 5}
+
+
+def test_a_line_that_accepts_only_large_bottles_is_not_counted_in_small_ones() -> None:
+    assert _twice_the_usual(packs(("a", "8", 1), ("b", "8", 1), ("b", "5", 1)), Decimal("1.5"))
+    assert not _twice_the_usual(packs(("a", "1.5", 1), ("b", "2", 1)), Decimal("1.5"))
+    assert not _twice_the_usual(packs(("a", "8", 1)), None)

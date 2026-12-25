@@ -177,9 +177,11 @@ class AnthropicProvider:
         client: anthropic.Anthropic | None = None,
         *,
         effort: str = DEFAULT_EFFORT,
+        thinking: str = "disabled",
     ) -> None:
         self.model = model
         self.effort = effort
+        self.thinking = thinking
         self._client = client or claude_client(api_key, timeout)
 
     def generate_json(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
@@ -189,8 +191,9 @@ class AnthropicProvider:
             system,
             [{"role": "user", "content": user}],
             schema=schema,
-            max_tokens=8192,
+            max_tokens=8192 if self.thinking == "disabled" else 16_000,
             effort=self.effort,
+            thinking=self.thinking,
         )
         try:
             answer = json.loads(text)

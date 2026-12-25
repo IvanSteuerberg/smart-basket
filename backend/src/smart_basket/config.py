@@ -64,13 +64,19 @@ class Settings(BaseSettings):
     #: writing the questions it lacks to its `pending.jsonl`: batch work on the subscription.
     catalog_entry_answers: Path | None = None
     llm_timeout_seconds: float = 30.0
+    #: The reader of the shelves (decision 0042): a model marks, for each line, which products
+    #: on sale are what it asks for. Off, or when the model cannot be asked, the rules choose.
+    line_reader: bool = False
+    line_reader_effort: Literal["low", "medium", "high"] = "low"
+    #: How long a plan waits for the lines still being judged.
+    line_reader_wait_seconds: float = 20.0
 
     #: Recommender agent (ADR 0022): `default` is the deterministic degradation mode.
     agent_policy: str = "default"
     agent_model: str | None = None
     agent_low_confidence_threshold: float | None = 0.6
     agent_max_steps: int = 6
-    agent_time_budget_ms: int = 10_000
+    agent_time_budget_ms: int = 30_000
     agent_fewshot: bool = False
 
     #: Price watcher agent (ADR 0022, iteration 19). Thresholds are ratios or percentages,

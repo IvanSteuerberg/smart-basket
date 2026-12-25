@@ -49,6 +49,7 @@ from smart_basket.recommender.catalog import (
     load_categories,
     load_product_headers,
     with_live_canonicals,
+    with_marks,
 )
 from smart_basket.recommender.explanation import cents, decimal_text, explain
 from smart_basket.recommender.offers import (
@@ -275,7 +276,7 @@ def recommend_with_basket(
     HTTP response does not expose. Pass `persist=False` for internal agent comparisons and
     re-optimizations so they do not inflate the `recommendation` BI table.
     """
-    query = replace(query, items=with_live_canonicals(session, query.items))
+    query = replace(query, items=with_marks(session, with_live_canonicals(session, query.items)))
     categories = load_categories(
         session, {item.category_key for item in query.items if item.category_key is not None}
     )
@@ -479,7 +480,7 @@ def line_prices(
     It buys as the plan does (same products, packs and offers), so the answer to «where is it
     cheaper?» never contradicts the plan. Each chain appears once, with its cheapest store.
     """
-    query = replace(query, items=with_live_canonicals(session, query.items))
+    query = replace(query, items=with_marks(session, with_live_canonicals(session, query.items)))
     categories = load_categories(
         session, {item.category_key for item in query.items if item.category_key is not None}
     )

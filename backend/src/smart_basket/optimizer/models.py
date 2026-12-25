@@ -281,6 +281,9 @@ class Line:
     preferences: LinePreferences = field(default_factory=LinePreferences)
     default_quantity: Decimal | None = None
     default_is_pack: bool = False
+    #: The line counts packs of a product sold by the unit («2 paquetes de pañales»): what a usual
+    #: one brings. None when it counts the units.
+    pack_units: Decimal | None = None
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:

@@ -21,7 +21,7 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 #: The newest revision; every downgrade test comes back to it.
-HEAD = "0040"
+HEAD = "0043"
 
 
 @pytest.fixture(scope="module")

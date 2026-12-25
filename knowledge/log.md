@@ -1,5 +1,14 @@
 # Log
 
+## 2026-12-25
+
+* **Create** [0042 An agent reads the shelves for every line, and the code buys](/decisions/0042-a-reader-of-the-shelves.md) (`draft`), with four blind exams of 300 lines written as people write them.
+* **Update** Catalog: every product read again by a larger model with the values it holds. 9,776 false values corrected, 5,779 products moved to the canonical they belong to, 69 canonicals created and 2,572 left empty retired, first on a copy and then on the app, with the rows as they were kept to go back.
+* **Create** [0041 The model reads, the code decides, and a blind exam grades both](/decisions/0041-agents-that-read-code-that-decides.md) (`draft`): the message of a shopper is read whole into typed orders that the code checks and applies together; the price watcher gets its sums done; the values of the catalog are corrected with a way back; the scores live in the BI (migration `0041`).
+* **Update** [Recommender agent evaluation](/evaluation/agent-evaluation.md): four sealed exams of whole conversations (480 in all). On the last one the agent solves 93.1 % at the first try, the one it replaces 14.4 % and the app without a model 3.8 %.
+* **Update** [Price watcher evaluation](/evaluation/watcher-evaluation.md): a blind exam of 56 anomalies, 91.1 % against 78.6 % of the previous version and 28.6 % of the rules.
+* **Update** [0040 A line buys what it says, read from the names on sale](/decisions/0040-a-line-buys-what-it-says.md): a line with a word that only its shelf knows («manzanas golden») is read without the model, and one the model helps to read keeps the shopper's own words. 215 of 1,415 test lines asked the model, now 43. «Y» separates two products («peras y naranjas», «leche entera y desnatada») and not two flavours («yogur de fresa y plátano»).
+
 ## 2026-12-24
 
 * **Create** [0040 A line buys what it says, read from the names on sale](/decisions/0040-a-line-buys-what-it-says.md) (`draft`), after reading what several hundred ordinary lines bought in the twelve chains.

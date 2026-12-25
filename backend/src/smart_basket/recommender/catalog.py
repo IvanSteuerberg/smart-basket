@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -44,6 +45,8 @@ from smart_basket.optimizer.models import (
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.preprocessor import MOST_COUNTED
 from smart_basket.preprocessor.text import same_word, tokenize, words
+from smart_basket.reader.reading import CLOSE
+from smart_basket.reader.store import Marks, line_key, marks_for
 from smart_basket.seed import DEFAULT_DATA_DIR
 
 #: How strictly a line accepts the products of its canonical product. A generic line ("yogur")
@@ -91,6 +94,8 @@ class Item:
     unit: Unit = Unit.UD
     brand: str | None = None
     private_label_ok: bool = True
+    #: The marks the reader of the shelves gave the products for this line (decision 0042).
+    marks: Marks | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,6 +567,57 @@ def build_catalog(
     )
 
 
+def with_marks(session: Session, items: Sequence[Item]) -> tuple[Item, ...]:
+    """The typed lines with what the reader of the shelves decided for their words.
+
+    A line with a product, a card or a view of the navigation already says what it buys. A line
+    the rules found no shelf for gets the one most of its products are on.
+    """
+
+    def typed(item: Item) -> bool:
+        pointed = (item.product_id, item.canonical_id, item.family, item.variants)
+        return pointed == (None, None, None, None)
+
+    found = marks_for(session, [item.text for item in items if typed(item)])
+    if not found:
+        return tuple(items)
+    shelves = _shelves_of(session, [marks.wanted for marks in found.values()])
+    read = []
+    for item in items:
+        marks = found.get(line_key(item.text)) if typed(item) else None
+        shelf = shelves.get(tuple(marks.wanted)) if marks is not None else None
+        if marks is None or item.category_key not in (None, marks.category_key, shelf):
+            # Another type than the one shown for the words: the shopper changed it.
+            read.append(item)
+        else:
+            read.append(replace(item, marks=marks, category_key=item.category_key or shelf))
+    return tuple(read)
+
+
+def _shelves_of(
+    session: Session, groups: Sequence[Sequence[int]]
+) -> dict[tuple[int, ...], str | None]:
+    """The type most of the products of each group are."""
+    ids = sorted({product_id for group in groups for product_id in group})
+    leaf = dict(
+        session.execute(
+            text(
+                "select p.id, c.key from chain_product p "
+                "join canonical_product k on k.id = p.canonical_id "
+                "join category c on c.id = k.category_id where p.id = any(:ids)"
+            ),
+            {"ids": ids},
+        )
+        .tuples()
+        .all()
+    )
+    shelves: dict[tuple[int, ...], str | None] = {}
+    for group in groups:
+        votes = Counter(leaf[product_id] for product_id in group if product_id in leaf)
+        shelves[tuple(group)] = votes.most_common(1)[0][0] if votes else None
+    return shelves
+
+
 def with_live_canonicals(session: Session, items: Sequence[Item]) -> tuple[Item, ...]:
     """The items with the canonical of each card as it is today.
 
@@ -719,6 +775,10 @@ def fetch_catalog_rows(
             category_ids.update(category.elsewhere)
             for leaf in category.usual:
                 category_ids.update((leaf.category_id, *leaf.elsewhere))
+        if item.marks:
+            product_ids.update(item.marks.wanted)
+            # The article of a marked product comes in more sizes and shops than were shown.
+            canonical_ids.update(key for key, mark in item.marks.by_canonical.items() if mark)
     if not (category_ids or canonical_ids or product_ids):
         return []
     rows = _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
@@ -833,6 +893,128 @@ def _view_canonical_ids(
     return chosen
 
 
+_WEIGHED = (BaseUnit.KG.value, BaseUnit.L.value)
+#: A large pack has at least this share of the largest of its shop, and the largest is no more
+#: than this many times the usual size.
+_LARGE = Decimal("0.7")
+_LARGEST = 8
+#: A tin, a can or a tub is one of the pieces asked when its size is within this many times it.
+_LIKE_A_PIECE = 2
+
+
+def _holding(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], pieces: Decimal
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """The packs that do not say how many they bring, taken for one that brings the many asked.
+
+    «Vasos de cartón 50» is one pack of cups, not the fifty packs of a shop that only prints
+    «Vasos de cartón».
+    """
+    return [
+        (row, replace(product, base_quantity=pieces))
+        if product.base_unit is BaseUnit.UD and product.net_quantity == 1
+        else (row, product)
+        for row, product in rows
+    ]
+
+
+def _in_containers(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], piece: Decimal
+) -> list[tuple[Mapping[str, Any], Product]] | None:
+    """The packs of each shop counted in tins, cans or tubs of about the size of a piece.
+
+    «6 latas de sardinas» are six tins, of 65 g or of 90 g. None on a shelf that is not sold in
+    them, like cucumbers: there the line asks for the weight of so many.
+    """
+
+    def is_one(product: Product) -> bool:
+        return piece / _LIKE_A_PIECE <= product.base_quantity <= piece * _LIKE_A_PIECE
+
+    weighed = [
+        (row, product)
+        for row, product in rows
+        if product.base_unit is not BaseUnit.UD
+        and not sold_by_the_kilo(row["name"], row.get("packaging"))
+    ]
+    ones = {row["product_id"] for row, product in weighed if is_one(product)}
+    if len(ones) < _PIECE_PRODUCTS or 3 * len(ones) < len({row["product_id"] for row, _ in rows}):
+        return None
+    served = {row["zone_id"] for row, product in weighed if is_one(product)}
+    counted = []
+    for row, product in rows:
+        if product.base_unit is BaseUnit.UD:
+            continue
+        if is_one(product):
+            count = Decimal(1)
+        elif row["zone_id"] in served:
+            # A bottle of two litres is not six cans where there are cans.
+            continue
+        else:
+            count = max(Decimal(1), (product.base_quantity / piece).to_integral_value())
+        counted.append((row, replace(product, base_quantity=count, base_unit=BaseUnit.UD)))
+    return counted
+
+
+def _twice_the_usual(
+    rows: Sequence[tuple[Mapping[str, Any], Product]], usual: Decimal | None
+) -> bool:
+    """Whether what a line accepts comes in packs of twice the usual size of its type or more."""
+    sizes = sorted(product.net_quantity for _, product in rows)
+    return usual is not None and bool(sizes) and sizes[(len(sizes) - 1) // 2] >= 2 * usual
+
+
+def _as_packs(
+    rows: Sequence[tuple[Mapping[str, Any], Product]],
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """Every pack counted as one, whatever it brings."""
+    return [
+        (row, replace(product, base_quantity=Decimal(1), base_unit=BaseUnit.UD, pack_count=1))
+        for row, product in rows
+    ]
+
+
+def _the_large(
+    rows: Sequence[tuple[Mapping[str, Any], Product]],
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """The large packs of each shop, for a line that asks for one without saying how large.
+
+    A size far from the usual one of the shelf is for a bar and not for a home.
+    """
+    sizes: dict[str, list[Decimal]] = {}
+    for _, product in rows:
+        sizes.setdefault(product.base_unit.value, []).append(product.net_quantity)
+    most = {unit: _LARGEST * sorted(found)[(len(found) - 1) // 2] for unit, found in sizes.items()}
+    largest: dict[tuple[int, str], Decimal] = {}
+    for row, product in rows:
+        place = (row["zone_id"], product.base_unit.value)
+        if product.net_quantity <= most[product.base_unit.value]:
+            largest[place] = max(largest.get(place, Decimal(0)), product.net_quantity)
+    return [
+        (row, product)
+        for row, product in rows
+        if (top := largest.get((row["zone_id"], product.base_unit.value))) is None
+        or _LARGE * top <= product.net_quantity <= most[product.base_unit.value]
+    ]
+
+
+def _units_of_a_pack(
+    item: Item, rows: Sequence[tuple[Mapping[str, Any], Product]]
+) -> Decimal | None:
+    """What a usual pack brings, for a line the reader understood as counting packs."""
+    if item.marks is None or item.marks.piece is not None:
+        return None
+    if item.unit is not Unit.UD or item.quantity <= 1:
+        return None
+    counts = sorted(
+        {
+            row["product_id"]: product.net_quantity
+            for row, product in rows
+            if product.base_unit is BaseUnit.UD
+        }.values()
+    )
+    return counts[(len(counts) - 1) // 2] if counts else None
+
+
 def _generic_entry(
     index: int,
     item: Item,
@@ -843,6 +1025,12 @@ def _generic_entry(
     synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> CatalogEntry:
     item_rows = _generic_rows(item, category, rows, brands, forms, synonyms)
+    if item.marks is not None:
+        read_rows = _as_read(item.text, item.marks, rows, item_rows)
+        # A brand the shopper chose afterwards may be on none of the products they were read.
+        terms = brands.terms(item.brand) if item.brand else ()
+        if not terms or any(matches_brand(row["name"], terms) for row in read_rows):
+            item_rows = read_rows
     if usual_rows := _usual_rows(item, category, item_rows, rows, brands, forms):
         # The line is then measured as the leaf it means: a pack of sliced cheese.
         item_rows, category = usual_rows, category.usual[0]
@@ -860,9 +1048,26 @@ def _generic_entry(
     usual = category.default_quantity if measure in (None, category.base_unit) else None
     if measure is None:
         chosen = _with_guessed_counts(chosen)
-    weight = _piece_weight(item, measure, chosen)
-    pieces = [] if weight is not None and _packs_of_packs(chosen, weight) else None
-    if pieces is None:
+    if item.marks is not None and item.quantity > 1 and _twice_the_usual(chosen, usual):
+        # «Dos garrafas de 8 l» are two of those, and not two of the usual bottles.
+        usual = None
+    read_piece = item.marks.piece if item.marks is not None else None
+    if read_piece is not None and item.quantity >= _MANY_PIECES:
+        chosen = _holding(chosen, item.quantity)
+    one_large = False
+    if item.marks is not None and item.marks.large:
+        chosen = _the_large(chosen)
+        one_large = read_piece is None and item.unit is Unit.UD
+    if one_large:
+        # One of the largest of each shop, and not three small ones where they are small.
+        weight, pieces = None, _as_packs(chosen)
+    elif read_piece and item.unit is Unit.UD and measure in _WEIGHED:
+        # Twenty-four cans, and not the bottles its type usually comes in.
+        weight, usual, pieces = read_piece, read_piece, _in_containers(chosen, read_piece)
+    else:
+        weight = _piece_weight(item, measure, chosen)
+        pieces = [] if weight is not None and _packs_of_packs(chosen, weight) else None
+    if pieces is None and (weight is None or weight != read_piece):
         pieces = _by_the_piece(item, chosen)
     if pieces:
         chosen, measure, usual = pieces, None, None
@@ -874,7 +1079,9 @@ def _generic_entry(
     chosen = _without_the_tiny(
         chosen,
         _requested(item, measure, default_quantity),
-        _MOST_UNASKED_PACKS if unasked else _MOST_PACKS,
+        _MOST_UNASKED_PACKS
+        if unasked
+        else max(_MOST_PACKS, int(item.quantity) if read_piece is not None else 0),
     )
     chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
     products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
@@ -887,6 +1094,7 @@ def _generic_entry(
         default_quantity=default_quantity,
         # Without a usual quantity of the leaf, the one above is the median pack on sale.
         default_is_pack=usual is None,
+        pack_units=_units_of_a_pack(item, chosen),
     )
     return CatalogEntry(
         index,
@@ -1266,6 +1474,7 @@ def _asked_rows(
                     [row for row in item_rows if row["canonical_id"] in chosen_ids], groups, held
                 )
                 without_plain = _least_unusual(item_rows, plain_rows, unusual)
+                without_plain += _beside_the_particular(item_rows, plain_rows, unusual)
                 item_rows = plain_rows
         item_rows = [row for row in item_rows if row["canonical_id"] in chosen_ids]
         item_rows += without_plain
@@ -1276,7 +1485,66 @@ def _asked_rows(
         item_rows = _called_as_the_line(item_rows, item, brands)
         item_rows = _without_offcuts(_without_lookalikes(item_rows, item), item)
         item_rows = _without_meat(item_rows, item)
+        if item.accept != "any":
+            item_rows = _the_common_ones(item_rows, item.text, category.name)
     return item_rows
+
+
+#: Share of a shop's shelf that its common kind must hold to leave the particular ones out.
+_COMMON_SHARE = 0.1
+
+
+def _the_common_ones(
+    rows: Sequence[Mapping[str, Any]], line: str, category: str
+) -> list[Mapping[str, Any]]:
+    """In each shop, the common article before the particular ones a bare line also accepts.
+
+    A line that names no species takes any, but «chorizo» in a shop that sells the pork one is
+    not the wild boar, however cheap. The canonicals called what the line says are not
+    particular for it («mortadela de pavo»), and a shop with nothing else keeps them.
+    """
+    kind = words(category)
+    said = [*words(line), *kind]
+    # What the line adds to its category, article by article: a grated mix is no stand-in for
+    # «queso gouda».
+    extra = {word for word in words(line) if not any(same_word(word, own) for own in kind)}
+    names = {row["canonical_name"] or "" for row in rows}
+    answered = {
+        name: frozenset(word for word in extra if any(same_word(word, own) for own in words(name)))
+        for name in names
+    }
+
+    def shelf(row: Mapping[str, Any]) -> tuple[Any, Any]:
+        # Only a product measured alike replaces another: a line is compared by the kilo or by
+        # the litre, and what is measured otherwise can end up out of it.
+        return row["zone_id"], row["base_unit"]
+
+    common = [
+        row
+        for row in rows
+        if not row.get("particular") or _contains_all(said, words(row["canonical_name"] or ""))
+    ]
+    kept = {id(row) for row in common}
+    held = Counter(shelf(row) for row in rows)
+    plain = Counter((shelf(row), answered[row["canonical_name"] or ""]) for row in common)
+
+    def replaced(row: Mapping[str, Any]) -> bool:
+        # Where the common kind is a small part of the shelf, it is not what the shop calls so:
+        # most sausages mix meats.
+        own = answered[row["canonical_name"] or ""]
+        alike = sum(
+            count for (where, said_), count in plain.items() if where == shelf(row) and said_ >= own
+        )
+        return alike >= max(1, _COMMON_SHARE * held[shelf(row)])
+
+    return [row for row in rows if id(row) in kept or not replaced(row)]
+
+
+def _contains_all(line: Sequence[str], name: Sequence[str]) -> bool:
+    """Whether the line says every word of a name that is not a link."""
+    return all(
+        any(same_word(word, own) for own in line) for word in name if word not in _LINK_WORDS
+    )
 
 
 #: The size a container means where a drink comes in several: litres of one, or units together.
@@ -1317,6 +1585,8 @@ _OFFCUTS = tuple(
 )
 #: Who writes one of these does not want the ordinary product in its place.
 _VEGAN = tuple((word,) for word in ("vegano", "vegana", "vegetariano", "vegetariana", "vegetal"))
+#: How the name of a product says that it stands in for the meat or the cheese of its shelf.
+_MEATLESS = (*_VEGAN[:4], ("proteina", "vegetal"), ("proteinas", "vegetales"))
 
 
 def _without_offcuts(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Mapping[str, Any]]:
@@ -1346,6 +1616,11 @@ def _without_lookalikes(rows: Sequence[Mapping[str, Any]], item: Item) -> list[M
 
 def _without_meat(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Mapping[str, Any]]:
     """A vegan line buys what says so or nothing: «chorizo vegano» is not a chorizo."""
+    if not _contains_any(words(item.text), _VEGAN):
+        # And the other way round: «salchichas» are not the ones of vegetable protein.
+        meat = [row for row in rows if not _contains_any(words(row["name"]), _MEATLESS)]
+        served = {row["zone_id"] for row in meat}
+        return [row for row in rows if row["zone_id"] not in served] + meat
     if not _contains_any(words(item.text), _VEGAN[:4]):
         return list(rows)
     return [row for row in rows if _contains_any(words(row["name"]), _VEGAN)]
@@ -1433,6 +1708,63 @@ def _concrete_quantity(item: Item, header: Mapping[str, Any]) -> tuple[Decimal, 
     if size is None or header["base_unit"] is None:
         return item.quantity, Unit.UD
     return item.quantity * size, Unit(header["base_unit"])
+
+
+def _unsaid(line: str, name: str) -> str:
+    """The words of the line that the name of a product leaves out, as they were written."""
+    skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS, *(term.form for term in R.UNITS)}
+    said = words(name)
+    return " ".join(
+        token.text
+        for token in tokenize(line)
+        if token.key.isalpha()
+        and token.key not in skipped
+        and not any(same_word(token.key, word) for word in said)
+    )
+
+
+def _as_read(
+    line: str, marks: Marks, rows: _RowIndex, by_the_rules: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The products the reader of the shelves marked for the line, the best of each shop.
+
+    A product it was not shown has the mark of its article when all those shown share one. A
+    shop where nothing was marked keeps what the rules chose if it stands on a shelf the reader
+    bought from and it did not turn down most of what they chose elsewhere: otherwise they had
+    read the line as something else.
+    """
+
+    def mark_of(row: Mapping[str, Any]) -> int | None:
+        own = marks.by_product.get(row["product_id"])
+        return marks.by_canonical.get(row["canonical_id"]) if own is None else own
+
+    articles = (rows.by_canonical.get(key, ()) for key, mark in marks.by_canonical.items() if mark)
+    alone = (rows.by_product.get(product_id, ()) for product_id in marks.wanted)
+    best: dict[int, list[tuple[int, Mapping[str, Any]]]] = {}
+    for row in (row for group in (*articles, *alone) for row in group):
+        if mark := mark_of(row):
+            best.setdefault(row["zone_id"], []).append((mark, row))
+    chosen: dict[tuple[int, int], Mapping[str, Any]] = {}
+    for zone_id, found in best.items():
+        top = max(mark for mark, _ in found)
+        for mark, row in found:
+            if mark == top:
+                shown = row if mark > CLOSE else {**row, "near": _unsaid(line, row["name"])}
+                chosen[row["product_id"], zone_id] = shown
+    shelves = {
+        frozenset(row["ancestor_ids"] or ())
+        for found in best.values()
+        for mark, row in found
+        if mark > CLOSE
+    }
+    judged = [row for row in by_the_rules if mark_of(row) is not None]
+    accepted = sum((row["product_id"], row["zone_id"]) in chosen for row in judged)
+    if 2 * accepted >= len(judged) and chosen:
+        for row in by_the_rules:
+            same_shelf = frozenset(row["ancestor_ids"] or ()) in shelves
+            if same_shelf and row["zone_id"] not in best and mark_of(row) is None:
+                chosen[row["product_id"], row["zone_id"]] = row
+    return [chosen[place] for place in sorted(chosen)]
 
 
 def _collect(
@@ -1549,7 +1881,7 @@ def _product_rows(
                            cp.base_quantity, cp.base_unit, cp.pack_count,
                            (cp.measures->>'ud')::numeric as stated_pieces,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
-                           canon.ordinary, canon.unusual,
+                           canon.ordinary, canon.unusual, canon.particular,
                            canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            cp.chain_category_id in (select id from frozen_aisles) as frozen,
@@ -1584,6 +1916,7 @@ def _product_rows(
                 select m.product_id, m.chain_id, m.name, m.packaging, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count, m.stated_pieces,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
+                       m.particular,
                        m.canonical_leaf,
                        m.zone_id, m.price, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
@@ -1739,6 +2072,10 @@ _SEVERAL_PIECES = 4
 _MANY_PIECES = 10
 
 
+#: A word that counts pieces and nothing else.
+_PIECE_WORD = "unidades"
+
+
 def _written_count(line: str) -> tuple[int, str] | None:
     """The number a line starts with and the word after it: «8 yogures» is (8, "yogures").
 
@@ -1760,6 +2097,21 @@ def _written_count(line: str) -> tuple[int, str] | None:
         if len(said) < 2:
             return None
     return int(count), said[1]
+
+
+def _pieces_asked(item: Item) -> tuple[int, str] | None:
+    """How many pieces a line counts and the word it counts them with.
+
+    The reader of the shelves already told the pieces from the packs; without it, what the line
+    has written says so.
+    """
+    if item.unit is not Unit.UD:
+        return None
+    if item.marks is None:
+        return _written_count(item.text)
+    if item.marks.piece is None:
+        return None
+    return int(item.quantity.to_integral_value(ROUND_HALF_UP)), _PIECE_WORD
 
 
 @cache
@@ -1784,7 +2136,7 @@ def _piece_weight(
     small pack brings: «2 magdalenas» is still two packs. A large number is always of pieces.
     Fresh food is counted by the piece from the first one, at its usual weight.
     """
-    written = _written_count(item.text) if item.unit is Unit.UD else None
+    written = _pieces_asked(item)
     if measure != BaseUnit.KG.value or written is None or written[0] < 1:
         return None
     named = _UNIT_WORDS.get(written[1])
@@ -1916,7 +2268,7 @@ def _by_the_piece(
     as those of the packs. A line from the catalog has no number written and its stepper keeps
     adding packs.
     """
-    written = _written_count(item.text) if item.unit is Unit.UD else None
+    written = _pieces_asked(item)
     if written is None or written[0] < 2:
         return []
     known = {
@@ -2711,6 +3063,30 @@ def _least_unusual(
         for found in left.values()
         for count, row in found
         if count == min(other for other, _ in found)
+    ]
+
+
+def _beside_the_particular(
+    rows: Sequence[Mapping[str, Any]],
+    plain: Sequence[Mapping[str, Any]],
+    unusual_by_canonical: Mapping[int, frozenset[int] | None],
+) -> list[Mapping[str, Any]]:
+    """What says a single thing more, in the zones whose only plain products are particular.
+
+    The only plain chorizo of a shop is the wild boar one, and the pork ones say «extra» or «de
+    León»: they are as close to «chorizo», and `_the_common_ones` then chooses among them all.
+    """
+    zones: dict[int, bool] = {}
+    for row in plain:
+        zones[row["zone_id"]] = zones.get(row["zone_id"], True) and bool(row.get("particular"))
+    chosen = {id(row) for row in plain}
+    return [
+        {**row, "near": ""}
+        for row in rows
+        if zones.get(row["zone_id"])
+        and id(row) not in chosen
+        and not row.get("particular")
+        and len(unusual_by_canonical.get(row["canonical_id"]) or ()) == 1
     ]
 
 

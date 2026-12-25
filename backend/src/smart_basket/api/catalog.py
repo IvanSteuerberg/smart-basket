@@ -7,6 +7,7 @@ surface as a bare 500.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -29,6 +30,7 @@ from smart_basket.api.lexicon_cache import (
     shelf_words_for,
 )
 from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
+from smart_basket.api.reader import shelf_reader, wait_for_reading
 from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
@@ -40,10 +42,14 @@ from smart_basket.navigation.service import KeyedCache
 from smart_basket.optimizer import Unit
 from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
-from smart_basket.preprocessor.text import fold
+from smart_basket.preprocessor.text import fold, words
+from smart_basket.reader.reading import Article
+from smart_basket.reader.service import ShelfReader
+from smart_basket.reader.store import note_shown
 from smart_basket.recommender.catalog import CategoryInfo, Item, load_categories
-from smart_basket.vocabulary.shelf_words import with_descendants
+from smart_basket.vocabulary.shelf_words import ShelfWords, with_descendants
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["catalog"])
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -434,6 +440,7 @@ def _interpreted_item(
     image_url: str | None,
     options: Sequence[OptionOut],
     line_item: PreprocessedItem | None = None,
+    their_words: str = "",
     usual_names: Sequence[str] = (),
     shelf_name: str | None = None,
 ) -> InterpretedItem:
@@ -444,7 +451,7 @@ def _interpreted_item(
     )
     return InterpretedItem(
         line=line,
-        text=source.raw if source is not None else text,
+        text=source.raw if source is not None else their_words or text,
         item=text,
         quantity=_quantity_text(quantity),
         unit=unit,
@@ -479,7 +486,8 @@ def _on_their_shelf(
 
     A line whose category sells nothing named like it («romero» among the dried herbs, «fanta de
     limón» among the lemons), or that no form explained («cabrales»), goes where the products
-    with its words are. Only what is left without a shelf is asked to the LLM.
+    with its words are. One whose own shelf has
+    what it says («manzanas golden») is explained too. Only what is left is asked to the LLM.
     """
     shelves = shelf_words_for(session)
     brand_of = brands_for(session).brand_for
@@ -490,18 +498,49 @@ def _on_their_shelf(
     items = []
     for item in result.items:
         shelf = None
+        current = reach.get(item.generic_key or "", frozenset())
         if item.said and item.canonical_id is None and not item.alternatives:
             shelf = shelves.shelf_for(
                 item.said,
-                reach.get(item.generic_key or "", frozenset()),
+                current,
                 explained=item.explained,
                 brand_of=brand_of,
             )
         if shelf is not None:
             names[shelf.key] = shelf.name
             item = replace(item, generic_key=shelf.key, resolved=True, ambiguous=False, reasons=())
+        elif item.needs_llm and current and shelves.sells(item.said, current):
+            reasons = tuple(r for r in item.reasons if not r.startswith("unknown_words:"))
+            item = replace(item, resolved=not reasons, reasons=reasons)
         items.append(item)
     return PreprocessResult(tuple(items)), names
+
+
+def _in_their_words(
+    shelves: ShelfWords,
+    item: dict[str, Any],
+    line: PreprocessedItem,
+    key: str | None,
+    side_by_side: bool,
+) -> str:
+    """What the line of a model's item says, without losing what the shopper wrote.
+
+    The model answers the bare name of the product, with the brand and the nuances apart:
+    «leche Asturiana» came back as «leche» and any milk was bought. The line keeps its own words
+    when the model read it as the rules did and the shops use them; otherwise the nuances and
+    the brand it did write go back to the name. An answer that splits or joins lines cannot be
+    laid `side_by_side` with them.
+    """
+    if side_by_side and line.generic_key == key and all(map(shelves.knows, line.said)):
+        return line.raw
+    written = set(words(line.raw))
+    text = str(item.get("item", "")).strip()
+    apart = [*(item.get("attributes") or ()), item.get("brand")]
+    for part in apart:
+        new = set(words(part)) - set(words(text)) if isinstance(part, str) else set()
+        if new and new <= written:
+            text = f"{text} {part.strip()}"
+    return text
 
 
 def _llm_brand(preprocessor: Preprocessor, brand: Any) -> str | None:
@@ -794,6 +833,12 @@ def interpret(
 ) -> InterpretResponse:
     """Turn a free-text list into items, asking the LLM only for the unresolved lines."""
     preprocessor = preprocessor_for(session)
+    reader = shelf_reader(session)
+    if reader is not None:
+        try:
+            return _read_by_the_shelves(session, preprocessor, reader, body.text)
+        except LLMError as exc:
+            logger.warning("the list was read by the rules: %s", exc)
     result, moved = _on_their_shelf(session, preprocessor.preprocess(body.text))
     # The LLM can take seconds: release the connection before waiting on it.
     session.close()
@@ -824,6 +869,9 @@ def interpret(
             (images[leaf] for leaf, _ in leaves if images.get(leaf)), images.get(key)
         )
     by_line = {item.line: item for item in result.items}
+    shelves = shelf_words_for(session)
+    asked = [line for source, line in sources if source is None]
+    side_by_side = len(asked) == len(result.llm_lines)
     items = [
         _interpreted_item(
             preprocessor,
@@ -836,6 +884,9 @@ def interpret(
             images.get(key),
             options.get(key, ()),
             by_line.get(line),
+            _in_their_words(shelves, item, by_line[line], key, side_by_side)
+            if source is None
+            else "",
             [name for _, name in usual.get(key, ())],
             moved.get(key) if key is not None else None,
         )
@@ -846,13 +897,148 @@ def interpret(
     )
 
 
+def _read_by_the_shelves(
+    session: Session, preprocessor: Preprocessor, reader: ShelfReader, body: str
+) -> InterpretResponse:
+    """The list as the reader of the shelves understands it (decision 0042).
+
+    The model says which articles each line asks for and how much; the rules add what the web
+    shows of them: the shelf and, for a bare general word, what else it could mean. The products
+    are marked in the background while the shopper looks at the list.
+    """
+    lines = preprocessor.lines(body)
+
+    def shelves_of(line: str) -> frozenset[int]:
+        item, _ = _by_the_rules(session, preprocessor, line)
+        if item is None or item.generic_key is None:
+            return frozenset()
+        info = load_categories(session, {item.generic_key}).get(item.generic_key)
+        return frozenset() if info is None else _reach(session, info)
+
+    found = reader.read(lines, shelves_of)
+    shelf_ids = {read.shelf_id for read in found if read.shelf_id is not None}
+    shelves = {
+        row.id: (row.key, row.name)
+        for row in session.execute(
+            text("select id, key, name from category where id = any(:ids)"),
+            {"ids": sorted(shelf_ids)},
+        )
+    }
+    rows = []
+    for read in found:
+        item, moved = _by_the_rules(session, preprocessor, read.article.text)
+        key = item.generic_key if item is not None else None
+        if read.article.is_open or read.shelf_id is None:
+            key = None
+        else:
+            info = load_categories(session, {key}).get(key) if key is not None else None
+            if info is None or read.shelf_id not in _reach(session, info):
+                key = shelves[read.shelf_id][0]
+        rows.append((read, item, key, moved))
+    keys = {key for _, _, key, _ in rows if key is not None}
+    vague = {key for key in keys if getattr(preprocessor.generic_by_key.get(key), "vague", False)}
+    options = _category_options(session, vague)
+    usual = _usual_leaves(session, vague)
+    prices = _option_prices(session, keys | {k for leaves in usual.values() for k, _ in leaves})
+    images = {key: price["image_url"] for key, price in prices.items()}
+    for key, leaves in usual.items():
+        images[key] = next(
+            (images[leaf] for leaf, _ in leaves if images.get(leaf)), images.get(key)
+        )
+    names = dict(shelves.values())
+    exact_only_keys = _exact_only_keys(session, keys)
+    #: What most shops sell by the unit.
+    counted = {key for key, price in prices.items() if price["base_unit"] == "ud"}
+    items = []
+    for read, item, key, moved in rows:
+        quantity, unit = _amount(read.article)
+        if unit != "ud" and key in counted:
+            # Thirty litres of rubbish bags are what one of them holds.
+            quantity, unit = Decimal(1), "ud"
+        term = preprocessor.generic_by_key.get(key) if key is not None else None
+        # «Mahou o Estrella» names two: the marks already say which products are of either.
+        one_brand = read.article.brand and " o " not in read.article.brand.lower()
+        brand = item.brand if item is not None and one_brand else None
+        items.append(
+            InterpretedItem(
+                line=read.line,
+                text=read.article.text,
+                item=item.item if item is not None and item.item else read.article.text,
+                quantity=_quantity_text(quantity),
+                unit=unit,
+                category_key=key,
+                category_name=term.name if term is not None else names.get(key or ""),
+                brand=brand,
+                alternatives=list(item.alternatives) if item is not None else [],
+                resolved=key is not None and key not in vague | exact_only_keys,
+                needs_llm=False,
+                exact_only=key in exact_only_keys,
+                generic=key in vague,
+                usual_names=[name for _, name in usual.get(key or "", ())],
+                image_url=images.get(key or ""),
+                options=list(options.get(key or "", ())),
+            )
+        )
+        if term is None and key is not None and key in moved:
+            items[-1].category_name = moved[key]
+    note_shown(session, {item.text: item.category_key for item in items})
+    return InterpretResponse(items=items, llm_used=True, degraded=False)
+
+
+def _read_one(
+    session: Session, preprocessor: Preprocessor, reader: ShelfReader, value: str
+) -> ReadLine | None:
+    """A product named to the agent, as the reader of the shelves understands it."""
+    shown = _read_by_the_shelves(session, preprocessor, reader, value.replace("\n", " ")).items
+    if not shown or shown[0].category_key is None:
+        return None
+    line = shown[0]
+    wait_for_reading(session, [line.text])
+    stated = (line.quantity, line.unit) != ("1", "ud")
+    return ReadLine(
+        item=Item(
+            text=line.text,
+            category_key=line.category_key,
+            accept="any" if line.generic else "equivalent",
+            quantity=Decimal(line.quantity),
+            unit=Unit(line.unit),
+            brand=line.brand,
+        ),
+        name=line.item,
+        quantity_stated=stated,
+    )
+
+
+def _by_the_rules(
+    session: Session, preprocessor: Preprocessor, line: str
+) -> tuple[PreprocessedItem | None, dict[str, str]]:
+    """What the rules make of a line that is a single article."""
+    result, moved = _on_their_shelf(session, PreprocessResult((preprocessor.one_line(line),)))
+    return result.items[0], moved
+
+
+def _amount(article: Article) -> tuple[Decimal, Any]:
+    """How much the line asks for, as the model read it.
+
+    When it read no amount there is none, whatever the numbers of the line look like: «chupete
+    0-6» is an age and «empapadores 60x90» a size.
+    """
+    return (Decimal(1), "ud") if article.quantity is None else (article.quantity, article.unit)
+
+
 def read_line(session: Session, value: str) -> ReadLine | None:
     """One product named to the agent, read by the same rules as a line of the list.
 
     Only the rules: the agent already had its model write the name of the product, and a name
     they do not know is something the shopper should hear about.
     """
-    result, _ = _on_their_shelf(session, preprocessor_for(session).preprocess(value))
+    preprocessor = preprocessor_for(session)
+    if (reader := shelf_reader(session)) is not None:
+        try:
+            return _read_one(session, preprocessor, reader, value)
+        except LLMError as exc:
+            logger.warning("a line of the agent was read by the rules: %s", exc)
+    result, _ = _on_their_shelf(session, preprocessor.preprocess(value))
     item = next(iter(result.items), None)
     if item is None or item.generic_key is None:
         return None

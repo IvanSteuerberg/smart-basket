@@ -1,0 +1,211 @@
+"""What the reader asks the model and what it keeps of the answers, without a database."""
+
+from decimal import Decimal
+
+import pytest
+
+from smart_basket.llm import LLMError
+from smart_basket.reader.reading import (
+    CLOSE,
+    EXPECTED,
+    OTHER,
+    OTHER_BRAND,
+    VERSION,
+    agreed,
+    judge,
+    read_lines,
+    settled,
+)
+from smart_basket.reader.shelves import Look, ShelfProduct, Shelves
+
+
+class Model:
+    name = "fake"
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def generate_json(self, system, user, schema):
+        self.asked.append(user)
+        return self.answer
+
+
+def product(product_id, name, *, chain=1, shelf="Galletas", article=None, size="1 kg", **more):
+    return ShelfProduct(
+        product_id=product_id,
+        chain_id=chain,
+        name=name,
+        size=size,
+        canonical_id=more.get("canonical", product_id),
+        article=article or name,
+        category_id=more.get("category", 1),
+        shelf=shelf,
+        rank=more.get("rank", 0),
+        price=Decimal("1.00"),
+        unit_price=more.get("unit_price", 1.0),
+    )
+
+
+def raw(line, text, **more):
+    return {
+        "line": line,
+        "text": text,
+        "means": "",
+        "names": [],
+        "says": "nothing",
+        "amount": 1,
+        "unit": "ud",
+        "each_g": 0,
+        "brand": None,
+        "open": False,
+        **more,
+    }
+
+
+def test_every_article_of_a_line_is_read_with_its_amount() -> None:
+    model = Model(
+        {
+            "articles": [
+                raw(2, "aguacates", says="pieces", amount=3, each_g=200),
+                raw(1, "lechuga"),
+                raw(1, "tomates", says="measure", amount=1, unit="kg", each_g=100),
+                raw(7, "una línea que nadie escribió"),
+                raw(2, "  "),
+            ]
+        }
+    )
+
+    read = read_lines(model, {1: "lechuga y 1 kg de tomates", 2: "3 aguacates"})
+
+    assert [(a.line, a.text, a.quantity, a.unit, a.piece) for a in read] == [
+        (1, "lechuga", None, "ud", None),
+        # A weight already says how much: the pieces do not count.
+        (1, "tomates", Decimal(1), "kg", None),
+        (2, "aguacates", Decimal(3), "ud", Decimal("0.2")),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("said", "read"),
+    [
+        ({"says": "nothing", "amount": 1}, (None, "ud", None)),
+        ({"says": "packs", "amount": 2, "each_g": 400}, (Decimal(2), "ud", None)),
+        # Paper cups are pieces, but nobody weighs them.
+        ({"says": "pieces", "amount": 50}, (Decimal(50), "ud", Decimal(0))),
+        ({"says": "people", "amount": 8, "each_g": 250}, (Decimal(8), "ud", Decimal("0.25"))),
+        ({"says": "people", "amount": 8}, (None, "ud", None)),
+        ({"says": "measure", "amount": 10, "unit": "l"}, (Decimal(10), "l", None)),
+        # A measure without its unit, a negative amount and an unknown way say nothing.
+        ({"says": "measure", "amount": 10}, (None, "ud", None)),
+        ({"says": "pieces", "amount": -2}, (None, "ud", None)),
+        ({"says": "algo", "amount": 2}, (None, "ud", None)),
+    ],
+)
+def test_how_much_a_line_asks_for(said, read) -> None:
+    (article,) = read_lines(Model({"articles": [raw(1, "algo", **said)]}), {1: "algo"})
+
+    assert (article.quantity, article.unit, article.piece) == read
+
+
+def test_an_answer_without_articles_is_an_error() -> None:
+    with pytest.raises(LLMError):
+        read_lines(Model({"articles": "ninguno"}), {1: "arroz"})
+
+
+def test_each_product_gets_the_mark_of_its_number() -> None:
+    shown = [product(10, "B galletas"), product(20, "A galletas"), product(30, "C galletas")]
+    model = Model({"marks": "1A, 2: b; 3-N 9A"})
+
+    marks = judge(model, "galletas", "", shown)
+
+    # Numbered by shelf and name, whatever order they came in.
+    assert marks == {20: EXPECTED, 10: VERSION, 30: OTHER}
+
+
+def test_a_judge_that_skips_most_products_is_an_error() -> None:
+    shown = [product(n, f"Galletas {n}") for n in range(1, 6)]
+
+    with pytest.raises(LLMError):
+        judge(Model({"marks": "1A 2A"}), "galletas", "", shown)
+
+
+def test_a_product_that_does_not_say_gluten_free_is_never_bought_for_a_coeliac() -> None:
+    shown = [
+        product(1, "Galletas"),
+        product(2, "Galletas s/gl"),
+        product(3, "Galletas X", article="Galletas sin gluten"),
+    ]
+
+    marks = judge(Model({"marks": "1A 2A 3A"}), "galletas sin gluten", "", shown)
+
+    assert marks == {1: OTHER, 2: EXPECTED, 3: EXPECTED}
+
+
+def test_another_brand_only_serves_when_nobody_sells_the_one_named() -> None:
+    assert settled({1: EXPECTED, 2: OTHER_BRAND}) == {1: EXPECTED, 2: OTHER}
+    assert settled({1: OTHER, 2: OTHER_BRAND}) == {1: OTHER, 2: CLOSE}
+
+
+def test_an_allergen_the_label_does_not_rule_out_is_told_to_the_shopper() -> None:
+    shown = [product(1, "Galletas María"), product(2, "Galletas sin frutos secos")]
+
+    marks = judge(Model({"marks": "1A 2A"}), "galletas sin frutos secos", "", shown)
+
+    assert marks == {1: CLOSE, 2: EXPECTED}
+
+
+def test_the_same_article_has_the_same_mark_in_every_shop() -> None:
+    shown = [
+        product(n, "Cola zero zero 2 l", chain=n, canonical=5, size="2 l") for n in range(1, 5)
+    ] + [product(9, "Cola zero zero pack", canonical=5, size="4 l en 2")]
+    marks = {1: VERSION, 2: VERSION, 3: EXPECTED, 4: VERSION, 9: CLOSE}
+
+    assert agreed(marks, "cola zero", shown) == {
+        1: VERSION,
+        2: VERSION,
+        3: VERSION,
+        4: VERSION,
+        9: CLOSE,
+    }
+
+
+def test_the_brand_the_line_names_keeps_its_own_mark() -> None:
+    shown = [product(1, "Crema de cacao Nutella", canonical=5)] + [
+        product(n, "Crema de cacao", chain=n, canonical=5) for n in (2, 3, 4)
+    ]
+    marks = {1: EXPECTED, 2: OTHER, 3: OTHER, 4: OTHER}
+
+    assert agreed(marks, "nutella", shown) == marks
+
+
+def test_the_shelves_are_searched_by_every_name_of_the_article() -> None:
+    shelves = Shelves(
+        [
+            product(1, "Rodillo quitapelusas", shelf="Limpieza de la ropa"),
+            product(2, "Rodillo de cocina", shelf="Menaje", unit_price=0.5),
+            product(3, "Leche entera", shelf="Leche"),
+        ]
+    )
+
+    around = shelves.around(["rodillo quitapelos", "rodillo quitapelusas"]).products
+
+    assert around[0].product_id == 1
+    assert 3 not in {p.product_id for p in around}
+
+
+def test_nothing_is_shown_for_what_no_shop_sells() -> None:
+    shelves = Shelves([product(n, f"Queso {n} de cabra") for n in range(1, 30)])
+
+    assert shelves.around(["transportín homologado de avión"]) == Look([])
+
+
+def test_one_type_does_not_hide_the_others() -> None:
+    juices = [
+        product(n, f"Zumo de naranja {n}", shelf="Zumos", category=1, unit_price=0.1)
+        for n in range(1, 30)
+    ]
+    others = [product(n, f"Leche {n}", shelf="Leche", category=3) for n in range(100, 300)]
+    orange = product(99, "Naranja de mesa", shelf="Naranjas", category=2)
+    shelves = Shelves([*juices, *others, orange])
+
+    assert 99 in {p.product_id for p in shelves.around(["naranjas para zumo"]).products}

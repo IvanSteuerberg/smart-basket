@@ -1,0 +1,208 @@
+"""Reading a list against the database: what is kept, what is asked again and what is bought."""
+
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from decimal import Decimal
+
+import pytest
+from alembic import command
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from smart_basket.db.migrate import alembic_config
+from smart_basket.llm import LLMError
+from smart_basket.reader import store
+from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER
+from smart_basket.reader.service import ShelfReader, wait_for
+from smart_basket.reader.shelves import load_shelves
+
+from .test_reading import raw
+
+URL = os.environ.get("TEST_DATABASE_URL")
+pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
+
+
+class Lines:
+    """Reads each line as itself, and counts what it is asked."""
+
+    name = "lines"
+
+    def __init__(self, error=None):
+        self.asked, self.error = [], error
+
+    def generate_json(self, system, user, schema):
+        self.asked.append(user)
+        if self.error:
+            raise self.error
+        numbered = (line.split(". ", 1) for line in user.splitlines())
+        return {"articles": [raw(int(number), said, names=[said]) for number, said in numbered]}
+
+
+class Judge:
+    """Wants what says «bueno», would take «regular» and turns down the rest."""
+
+    name = "judge"
+
+    def __init__(self, error=None):
+        self.asked, self.error = [], error
+
+    def generate_json(self, system, user, schema):
+        self.asked.append(user)
+        if self.error:
+            raise self.error
+        rows = user.split("PRODUCTOS:\n")[1].splitlines()
+        mark = {True: "A", False: "N"}
+        return {
+            "marks": " ".join(
+                f"{number}{'C' if 'regular' in name else mark['bueno' in name]}"
+                for number, name in (row.split(". ", 1) for row in rows)
+            )
+        }
+
+
+@pytest.fixture
+def sessions() -> Iterator[object]:
+    command.upgrade(alembic_config(URL), "head")
+    engine = create_engine(URL)
+
+    @contextmanager
+    def scope() -> Iterator[Session]:
+        with Session(engine) as session:
+            yield session
+            session.commit()
+
+    def clean(session: Session) -> None:
+        session.execute(text("truncate line_reading, article_reading restart identity cascade"))
+        session.execute(text("truncate chain, category, brand restart identity cascade"))
+
+    with scope() as session:
+        clean(session)
+        chain, zone = session.execute(
+            text(
+                "with c as (insert into chain (code, name) values ('una', 'Una') returning id) "
+                "insert into zone (chain_id, code, name, kind) select id, 'z', 'Z', 'chain' from c "
+                "returning chain_id, id"
+            )
+        ).one()
+        category = session.execute(
+            text(
+                "insert into category (key, name, level) values ('gofio', 'Gofio', 1) returning id"
+            )
+        ).scalar_one()
+        for name in ("Gofio bueno", "Gofio regular", "Gofio malo"):
+            canonical = session.execute(
+                text(
+                    "insert into canonical_product (name, category_id, base_unit) "
+                    "values (:name, :category, 'kg') returning id"
+                ),
+                {"name": name, "category": category},
+            ).scalar_one()
+            product = session.execute(
+                text(
+                    "insert into chain_product (chain_id, chain_sku, name, canonical_id, "
+                    "base_quantity, base_unit, match_method, is_active) "
+                    "values (:chain, :name, :name, :canonical, 1, 'kg', 'rule', true) returning id"
+                ),
+                {"chain": chain, "name": name, "canonical": canonical},
+            ).scalar_one()
+            for sql in (
+                "insert into chain_product_zone (chain_product_id, zone_id, is_available) "
+                "values (:product, :zone, true)",
+                "insert into price_current (chain_product_id, zone_id, price, valid_from) "
+                "values (:product, :zone, 2, current_date)",
+            ):
+                session.execute(text(sql), {"product": product, "zone": zone})
+    yield scope
+    with scope() as session:
+        clean(session)
+    engine.dispose()
+
+
+def reader_of(sessions, lines, judge, model="fake") -> ShelfReader:
+    with sessions() as session:
+        return ShelfReader(lines, judge, load_shelves(session), sessions, model)
+
+
+def marks_of(sessions, line):
+    with sessions() as session:
+        wait_for(session, [line], 5)
+        found = store.marks_for(session, [line]).get(store.line_key(line))
+        if found is None:
+            return None
+        names = dict(session.execute(text("select id, name from chain_product")).tuples().all())
+        return {names[product_id]: mark for product_id, mark in found.by_product.items()}
+
+
+def test_the_products_of_a_line_are_marked_and_kept(sessions) -> None:
+    lines, judge = Lines(), Judge()
+    reader = reader_of(sessions, lines, judge)
+
+    (read,) = reader.read(["Gofio"])
+
+    assert read.line == 0
+    assert read.shelf_id is not None
+    assert marks_of(sessions, "gofio") == {
+        "Gofio bueno": EXPECTED,
+        "Gofio regular": CLOSE,
+        "Gofio malo": OTHER,
+    }
+    # The same words, however they are written, are not asked again.
+    reader.read(["GOFIO  "])
+    assert (len(lines.asked), len(judge.asked)) == (1, 1)
+
+
+def test_what_a_line_buys_says_its_type_the_next_time(sessions) -> None:
+    class Nothing(Judge):
+        def generate_json(self, system, user, schema):
+            return {"marks": "1N 2N 3N"}
+
+    reader = reader_of(sessions, Lines(), Judge())
+    (first,) = reader.read(["gofio"])
+    marks_of(sessions, "gofio")
+    assert reader.read(["gofio"])[0].shelf_id == first.shelf_id
+
+    # Nothing on sale serves this one, so it is shown as nothing the shops have.
+    reader = reader_of(sessions, Lines(), Nothing(), model="otro")
+    reader.read(["gofio"])
+    marks_of(sessions, "gofio")
+    assert reader.read(["gofio"])[0].shelf_id is None
+
+
+def test_another_model_reads_everything_again(sessions) -> None:
+    reader_of(sessions, Lines(), Judge()).read(["gofio"])
+    marks_of(sessions, "gofio")
+    lines, judge = Lines(), Judge()
+
+    reader_of(sessions, lines, judge, model="otro").read(["gofio"])
+    marks_of(sessions, "gofio")
+
+    assert len(lines.asked) == 1
+
+
+def test_a_reading_that_fails_leaves_the_line_to_the_rules(sessions) -> None:
+    reader_of(sessions, Lines(), Judge(LLMError("caído"))).read(["gofio"])
+
+    assert marks_of(sessions, "gofio") is None
+
+    # The next time the line is asked for, it is judged again.
+    reader_of(sessions, Lines(), Judge()).read(["gofio"])
+    assert marks_of(sessions, "gofio") is not None
+
+
+def test_a_model_that_does_not_answer_is_heard_by_who_asks(sessions) -> None:
+    with pytest.raises(LLMError):
+        reader_of(sessions, Lines(LLMError("caído")), Judge()).read(["gofio"])
+
+
+def test_an_article_keeps_the_type_it_was_shown_as(sessions) -> None:
+    reader_of(sessions, Lines(), Judge()).read(["gofio"])
+    marks_of(sessions, "gofio")
+
+    with sessions() as session:
+        store.note_shown(session, {"Gofio": "gofio"})
+        found = store.marks_for(session, ["gofio"])["gofio"]
+        used = session.execute(text("select uses from article_reading")).scalar_one()
+
+    assert (found.category_key, used, found.piece) == ("gofio", 2, None)
+    assert Decimal(len(found.wanted)) == 2

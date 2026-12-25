@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
+from smart_basket.api.reader import wait_for_reading
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
@@ -128,6 +129,7 @@ def create_recommendation(
 ) -> RecommendationResponse:
     """What to buy and where. A trial (tests, quality checks) is answered but not stored, so the
     use and savings of the dashboards stay those of real lists."""
+    wait_for_reading(session, [item.text for item in request.items if item.product_id is None])
     query = RecommendationQuery(
         items=tuple(
             Item(
