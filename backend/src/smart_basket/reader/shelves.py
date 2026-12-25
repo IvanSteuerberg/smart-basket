@@ -102,6 +102,7 @@ class Shelves:
     def __init__(self, products: Iterable[ShelfProduct]) -> None:
         self.products = list(products)
         self.by_id = {product.product_id: product for product in self.products}
+        self.chain_ids = frozenset(product.chain_id for product in self.products)
         self._own: list[set[str]] = []
         self._named: dict[str, array[int]] = {}
         self._beside: dict[str, array[int]] = {}
@@ -212,6 +213,52 @@ class Shelves:
         for product in shown[:_VOTERS]:
             votes[product.category_id] += 0.1
         return Look(shown, _most_voted(votes, shelf_ids) if said >= _LEAST_FOR_A_SHELF else None)
+
+    def on_shelves(
+        self,
+        shelf_ids: Collection[int],
+        chain_ids: Collection[int],
+        phrases: Sequence[str],
+        seen: Collection[int],
+        *,
+        brand: str | None = None,
+    ) -> list[ShelfProduct]:
+        """What those shops have on some types that has not been shown, the closest names first.
+
+        Another word of the line may have filled the first look: «ladrón» is a cider before it
+        is a power strip.
+        """
+        of_brand = set(_content(words(brand))) if brand else set()
+        best: dict[int, float] = {}
+        for phrase in dict.fromkeys(phrases):
+            for index, score in self._scores(phrase).items():
+                best[index] = max(score, best.get(index, 0.0))
+        there = [
+            index
+            for index, product in enumerate(self.products)
+            if product.category_id in shelf_ids
+            and product.chain_id in chain_ids
+            and product.product_id not in seen
+            and of_brand <= self._own[index]
+        ]
+        there.sort(
+            key=lambda index: (
+                -round(best.get(index, 0.0), 1),
+                self.products[index].rank,
+                self.products[index].unit_price,
+            )
+        )
+        shown: list[ShelfProduct] = []
+        of_chain: Counter[int] = Counter()
+        of_article: Counter[tuple[int, int]] = Counter()
+        for index in there:
+            product = self.products[index]
+            article = (product.chain_id, product.canonical_id)
+            if of_chain[product.chain_id] < PER_SHELF and of_article[article] < PER_ARTICLE:
+                of_chain[product.chain_id] += 1
+                of_article[article] += 1
+                shown.append(product)
+        return shown
 
     def _votes(self, scores: Mapping[int, float]) -> Counter[int]:
         """The types of the products that say the most of a phrase; together they add its score."""

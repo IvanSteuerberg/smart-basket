@@ -3,6 +3,8 @@
 from dataclasses import replace
 from decimal import Decimal
 
+import pytest
+
 from smart_basket.optimizer import BaseUnit, Product, Unit
 from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, VERSION
 from smart_basket.reader.store import Marks
@@ -14,6 +16,7 @@ from smart_basket.recommender.catalog import (
     _in_carafes,
     _in_containers,
     _RowIndex,
+    _saying_the_most,
     _the_large,
     _twice_the_usual,
     _unsaid,
@@ -201,3 +204,40 @@ def test_two_slices_from_the_counter_are_not_the_whole_kilo() -> None:
     pairs = [salmon(1, 1, "0.2", 2, "Rodajas"), salmon(2, 2, "0.2", 2, "Rodajas"), rows[3]]
     loose = {row["product_id"]: product for row, product in _by_the_piece(line, pairs)}[4]
     assert (loose.pack_count, loose.price) == (2, Decimal("4.00"))
+
+
+def test_among_equals_a_shop_sells_what_says_the_most_of_the_line() -> None:
+    line = "pimentón de la vera dulce"
+    rows = [
+        {**row(1, 1, name="Pimentón dulce"), "price": Decimal(1), "base_quantity": Decimal(1)},
+        {
+            **row(2, 1, name="Pimentón dulce de la Vera"),
+            "price": Decimal("1.5"),
+            "base_quantity": Decimal(1),
+        },
+        # Another shop has only the plain one.
+        {**row(3, 2, name="Pimentón dulce"), "price": Decimal(1), "base_quantity": Decimal(1)},
+    ]
+    marks = dict.fromkeys((1, 2, 3), EXPECTED)
+    assert set(bought(rows, marks, line=line)) == {(2, 1), (3, 2)}
+
+    # Unless the words cost far more than the thing.
+    rows[1]["price"] = Decimal(4)
+    assert set(bought(rows, marks, line=line)) == {(1, 1), (2, 1), (3, 2)}
+
+
+@pytest.mark.parametrize(
+    ("line", "worse", "better"),
+    [
+        ("pan tostado sin sal", "Pan tostado con sal marina", "Pan tostado sin sal"),
+        ("fiambre de pavo", "Pechuga de pavo", "Fiambre de pavo"),
+    ],
+)
+def test_the_words_of_a_line_choose_among_equals(line, worse, better) -> None:
+    rows = [row(1, 1, name=worse), row(2, 1, name=better)]
+    assert _saying_the_most(line, rows) == {2}
+
+
+def test_how_it_comes_does_not_choose_among_equals() -> None:
+    rows = [row(1, 1, name="Macarrones 1 kg"), row(2, 1, name="Macarrones paquete grande 500 g")]
+    assert _saying_the_most("macarrones, el paquete grande", rows) == {1, 2}

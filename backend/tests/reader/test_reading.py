@@ -307,3 +307,26 @@ def test_what_a_line_leaves_out_is_the_closest_thing_while_the_label_does_not_sa
     shown = [product(1, plain), product(2, said, article="otro")]
     marks = judge(Model({"marks": "1A 2A"}), line, "", shown)
     assert sorted(marks.items()) == [(1, CLOSE), (2, EXPECTED)]
+
+
+def test_cans_are_not_bottles_without_saying_so() -> None:
+    shown = [
+        product(1, "Cerveza Mahou botella 25 cl"),
+        product(2, "Cerveza Mahou lata 33 cl", article="b"),
+        product(3, "Cerveza Mahou 33 cl", article="c"),
+    ]
+    marks = judge(Model({"marks": "1A 2A 3A"}), "mahou 24 latas", "", shown)
+    assert marks[1] == CLOSE
+    assert marks[2] == marks[3] == EXPECTED
+
+
+def test_a_shop_with_nothing_good_is_looked_at_on_the_shelf_of_the_others() -> None:
+    strip = replace(product(1, "Regleta de 4 tomas", article="Regleta"), chain_id=1, category_id=7)
+    hidden = replace(product(2, "Base múltiple", article="Regleta"), chain_id=2, category_id=7)
+    cider = replace(product(3, "Cider Ladrón", article="Sidra"), chain_id=2, category_id=9)
+    shelves = Shelves([strip, hidden, cider])
+
+    more = shelves.on_shelves({7}, {2}, ["ladrón de enchufes", "regleta"], {1, 3})
+
+    assert [p.product_id for p in more] == [2]
+    assert shelves.on_shelves({7}, {2}, ["regleta"], {1, 2, 3}) == []

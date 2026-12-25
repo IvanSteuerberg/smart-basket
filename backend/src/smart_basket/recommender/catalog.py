@@ -17,6 +17,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cache, lru_cache
+from itertools import pairwise
 from typing import Any, Literal
 
 from sqlalchemy import bindparam, text
@@ -44,7 +45,7 @@ from smart_basket.optimizer.models import (
 )
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.preprocessor import MOST_COUNTED
-from smart_basket.preprocessor.text import same_word, tokenize, words
+from smart_basket.preprocessor.text import Token, same_word, tokenize, words
 from smart_basket.reader.reading import CLOSE
 from smart_basket.reader.store import Marks, line_key, marks_for
 from smart_basket.seed import DEFAULT_DATA_DIR
@@ -894,6 +895,14 @@ def _view_canonical_ids(
 
 
 _WEIGHED = (BaseUnit.KG.value, BaseUnit.L.value)
+#: How many times dearer what says more of the line may be before the price decides.
+_DEAR_WORDS = Decimal("1.6")
+#: Words of a line that say how it comes and not what it is.
+_HOW_IT_COMES = (
+    *("paquete", "pack", "bolsa", "saco", "caja", "bote", "tarrina", "bandeja", "malla"),
+    *("lata", "botella", "botellin", "brik", "garrafa", "vaso", "tarro", "sobre", "pieza"),
+    *("grande", "pequeno", "mediano", "familiar", "ahorro", "barato", "normal", "suelto"),
+)
 #: What something comes in, when a line asks for it so.
 _CONTAINERS = ("lata", "botella", "botellin", "brik", "garrafa", "vaso", "tarro", "sobre")
 #: A large pack has at least this share of the largest of its shop, and the largest is no more
@@ -1764,21 +1773,65 @@ def _unsaid(line: str, name: str) -> str:
 
     What it comes in («24 latas») is told only when nothing else is missing.
     """
-    skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS}
     units = {term.form for term in R.UNITS}
     said = words(name.replace("-", " "))
     missing = [
-        token
-        for token in tokenize(line.replace("-", " "))
-        if token.key.isalpha()
-        and token.key not in skipped
-        and not any(same_word(token.key, word) for word in said)
+        token for token in _telling(line) if not any(same_word(token.key, word) for word in said)
     ]
     kinds = [token.text for token in missing if token.key not in units]
     if (zero := _ZERO.search(line)) and not _ZERO.search(name):
         kinds.append(zero[0])
     held = [token.text for token in missing if any(same_word(token.key, w) for w in _CONTAINERS)]
     return " ".join(kinds or held)
+
+
+def _saying_the_most(line: str, rows: Sequence[Mapping[str, Any]]) -> set[int]:
+    """The products of a shop, all as good for the line, whose names say the most of it.
+
+    «Pimentón de la Vera dulce» takes the tin that says so before a cheaper one that does not,
+    unless saying it costs far more. How it comes («el paquete grande») is no such word: the pack
+    is chosen by its size and its price.
+    """
+    units = {term.form for term in R.UNITS}
+    asked = {
+        word.key
+        for word in _telling(line)
+        if word.key not in units and not any(same_word(word.key, w) for w in _HOW_IT_COMES)
+    }
+    # What it goes without is not said by «con sal marina».
+    without = {left.key for sin, left in pairwise(tokenize(line)) if sin.key == "sin"}
+    said = {row["product_id"]: _said_of(asked, without, row["name"]) for row in rows}
+    most = max(said.values(), default=0)
+
+    def cheapest(those: Iterable[Mapping[str, Any]]) -> Decimal | None:
+        sized = [row for row in those if row.get("price") and row.get("base_quantity")]
+        return min((row["price"] / row["base_quantity"] for row in sized), default=None)
+
+    kept = [row for row in rows if said[row["product_id"]] == most]
+    usual, dear = cheapest(rows), cheapest(kept)
+    same_unit = len({row.get("base_unit") for row in rows}) == 1
+    if same_unit and usual and dear and dear > _DEAR_WORDS * usual:
+        kept = list(rows)
+    return {row["product_id"] for row in kept}
+
+
+def _said_of(asked: Collection[str], without: Collection[str], name: str) -> int:
+    said = words(name.replace("-", " "))
+    free = [left for sin, left in pairwise(said) if sin == "sin"]
+    return sum(
+        any(same_word(word, other) for other in (free if word in without else said))
+        for word in asked
+    )
+
+
+def _telling(line: str) -> list[Token]:
+    """The words of a line that say which product: no amounts, no «de», no «para»."""
+    skipped = {*R.CONNECTORS, *R.FILLERS, *R.NUMBER_WORDS}
+    return [
+        token
+        for token in tokenize(line.replace("-", " "))
+        if token.key.isalpha() and token.key not in skipped
+    ]
 
 
 def _as_read(
@@ -1805,8 +1858,9 @@ def _as_read(
     chosen: dict[tuple[int, int], Mapping[str, Any]] = {}
     for zone_id, found in best.items():
         top = max(mark for mark, _ in found)
+        kept = _saying_the_most(line, [row for mark, row in found if mark == top])
         for mark, row in found:
-            if mark == top:
+            if mark == top and row["product_id"] in kept:
                 shown = row if mark > CLOSE else {**row, "near": _unsaid(line, row["name"])}
                 chosen[row["product_id"], zone_id] = shown
     shelves = {

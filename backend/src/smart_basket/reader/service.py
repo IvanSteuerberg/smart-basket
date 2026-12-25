@@ -11,6 +11,7 @@ import contextvars
 import logging
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
@@ -21,7 +22,10 @@ from sqlalchemy.orm import Session
 from smart_basket.llm.base import LLMError, LLMProvider
 from smart_basket.reader import store
 from smart_basket.reader.reading import (
+    EXPECTED,
+    OTHER,
     PROMPTS_VERSION,
+    VERSION,
     Article,
     agreed,
     judge,
@@ -36,10 +40,13 @@ logger = logging.getLogger(__name__)
 LINES_PER_CALL = 5
 #: Products judged in one call.
 PRODUCTS_PER_CALL = 45
+#: The second look goes to the shelf most of what serves the line is on, and to those with at
+#: least a third as much.
+_SHARE_OF_A_SHELF = 3
 _POLL_SECONDS = 0.25
 #: How long a list waits for the lines whose words no shop says well: only what they buy, if
 #: anything, tells their type.
-_RARE_SECONDS = 12
+_RARE_SECONDS = 20
 
 #: The articles being judged, and the calls to the model of all of them.
 _articles = ThreadPoolExecutor(16, thread_name_prefix="reader")
@@ -108,7 +115,11 @@ class ShelfReader:
         found = []
         for index, line in enumerate(lines):
             articles = known.get(store.line_key(line)) or [Article(index, line, "", ())]
+            # «Platos y vasos»: what is said of both would make plates of the cups.
+            both = len(articles) > 1 and len({article.means for article in articles}) == 1
             for article in articles:
+                if both:
+                    article = replace(article, means="")
                 # One article is the line itself, in the shopper's own words.
                 text = line
                 if len(articles) > 1:
@@ -186,29 +197,53 @@ class ShelfReader:
         if claimed is not None:
             _articles.submit(contextvars.copy_context().run, self._judge, claimed, article, around)
 
+    def _marks(self, article: Article, products: Sequence[ShelfProduct]) -> dict[int, int]:
+        # Whole articles side by side, so the same thing gets the same mark in every shop.
+        ordered = sorted(products, key=lambda p: (p.shelf, p.article, p.name))
+        tasks = [
+            _calls.submit(
+                contextvars.copy_context().run,
+                judge,
+                self._judge_model,
+                article.text,
+                article.means,
+                ordered[at : at + PRODUCTS_PER_CALL],
+                counts=article.unit != "ud" or (article.quantity or 0) > 1,
+            )
+            for at in range(0, len(ordered), PRODUCTS_PER_CALL)
+        ]
+        return {product_id: mark for task in tasks for product_id, mark in task.result().items()}
+
+    def _look_again(
+        self, article: Article, around: Sequence[ShelfProduct], marks: Mapping[int, int]
+    ) -> list[ShelfProduct]:
+        """More of the shelves where some shops had it, for the shops that seem not to have it."""
+        served, found = set(), Counter[int]()
+        for product in around:
+            if marks.get(product.product_id, OTHER) in (EXPECTED, VERSION):
+                served.add(product.chain_id)
+                found[product.category_id] += 1
+        if not found:
+            return []
+        most = found.most_common(1)[0][1]
+        return self._shelves.on_shelves(
+            {shelf for shelf, count in found.items() if _SHARE_OF_A_SHELF * count >= most},
+            self._shelves.chain_ids - served,
+            _without_the_amount(article, [article.text, *article.names]),
+            {product.product_id for product in around},
+            brand=article.brand,
+        )
+
     def _judge(self, article_id: int, article: Article, around: Sequence[ShelfProduct]) -> None:
         marks: dict[int, int] | None = {}
         try:
-            # Whole articles side by side, so the same thing gets the same mark in every shop.
-            ordered = sorted(around, key=lambda p: (p.shelf, p.article, p.name))
-            parts = [
-                ordered[at : at + PRODUCTS_PER_CALL]
-                for at in range(0, len(ordered), PRODUCTS_PER_CALL)
-            ]
-            tasks = [
-                _calls.submit(
-                    contextvars.copy_context().run,
-                    judge,
-                    self._judge_model,
-                    article.text,
-                    article.means,
-                    part,
-                    counts=article.unit != "ud" or (article.quantity or 0) > 1,
-                )
-                for part in parts
-            ]
-            for task in tasks:
-                marks |= task.result()
+            marks = self._marks(article, around)
+            if more := self._look_again(article, around, marks):
+                try:
+                    marks |= self._marks(article, more)
+                    around = [*around, *more]
+                except LLMError as exc:
+                    logger.warning("the reader could not look again: %s", exc)
             marks = agreed(settled(marks), article.text, around)
         except LLMError as exc:
             logger.warning("the reader could not judge a line: %s", exc)

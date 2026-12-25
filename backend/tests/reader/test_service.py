@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from smart_basket.db.migrate import alembic_config
 from smart_basket.llm import LLMError
 from smart_basket.reader import store
-from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER
+from smart_basket.reader.reading import CLOSE, EXPECTED, OTHER, Article
 from smart_basket.reader.service import ShelfReader, wait_for
 from smart_basket.reader.shelves import load_shelves
 
@@ -232,3 +232,47 @@ def test_a_general_word_is_judged_even_when_the_model_finds_it_too_open(sessions
 
     assert [read.article.is_open for read in left + bought] == [True, False]
     assert marks_of(sessions, "gofio") is not None
+
+
+def test_the_reader_looks_again_where_others_had_it(sessions) -> None:
+    with sessions() as session:
+        other = session.execute(
+            text("insert into chain (code, name) values ('dos', 'Dos') returning id")
+        ).scalar_one()
+        zone = session.execute(
+            text(
+                "insert into zone (chain_id, code, name, kind) "
+                "values (:chain, 'z2', 'Z', 'chain') returning id"
+            ),
+            {"chain": other},
+        ).scalar_one()
+        category, canonical = session.execute(
+            text("select category_id, id from canonical_product where name = 'Gofio bueno'")
+        ).one()
+        assert category
+        product = session.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, canonical_id, "
+                "base_quantity, base_unit, match_method, is_active) "
+                "values (:chain, 's', 'Harina tostada', :canonical, 1, 'kg', 'rule', true) "
+                "returning id"
+            ),
+            {"chain": other, "canonical": canonical},
+        ).scalar_one()
+        for sql in (
+            "insert into chain_product_zone (chain_product_id, zone_id, is_available) "
+            "values (:product, :zone, true)",
+            "insert into price_current (chain_product_id, zone_id, price, valid_from) "
+            "values (:product, :zone, 2, current_date)",
+        ):
+            session.execute(text(sql), {"product": product, "zone": zone})
+    judge = Judge()
+    reader = reader_of(sessions, Lines(), judge)
+    around = [p for p in reader._shelves.products if p.name != "Harina tostada"]
+    good = next(p for p in around if p.name == "Gofio bueno")
+
+    more = reader._look_again(Article(1, "gofio", "", ()), around, {good.product_id: EXPECTED})
+
+    assert [p.name for p in more] == ["Harina tostada"]
+    # Nothing good anywhere: there is no shelf to go back to.
+    assert reader._look_again(Article(1, "gofio", "", ()), around, {}) == []

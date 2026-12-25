@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 13
+PROMPTS_VERSION = 15
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.
@@ -57,6 +57,13 @@ _BETTER_ON_THE_LABEL = {
 _LOW_IN_SALT = re.compile(r"\b(baj[oa]s?|reducid[oa]s?|poc[oa]) (en |de )?sal\b")
 _ZERO = re.compile(r"\b0 ?%")
 
+#: What a drink or a tin comes in, when a shopper would not take one for the other.
+_HELD_IN = {
+    "lata": re.compile(r"\blatas?\b"),
+    "botella": re.compile(r"\b(botell(as?|in|ines)|vidrio|garrafas?)\b"),
+    "brik": re.compile(r"\bbri(k|ck)s?\b"),
+}
+
 LINES_PROMPT = """\
 Lees listas de la compra que la gente escribe en España, con sus abreviaturas y sus faltas. \
 Recibes las líneas numeradas. Di qué artículos pide cada una:
@@ -66,8 +73,9 @@ suisse»): sirve para no inventar qué es, pero no manda; si no cuadra con el re
 hagas caso.
 
 - `line`: el número de la línea. Casi siempre es un solo artículo por línea; da varios solo si \
-nombra cosas distintas («lechuga y tomates para ensalada»), cada una con su propio `text` \
-(«cúrcuma y jengibre en polvo» son «cúrcuma en polvo» y «jengibre en polvo»; «queso curado y \
+nombra cosas distintas («lechuga y tomates para ensalada», «platos y vasos de usar y tirar»), \
+cada una con su propio `text` y su propio `means` («cúrcuma y jengibre en polvo» son «cúrcuma \
+en polvo» y «jengibre en polvo»; «queso curado y \
 tierno», «queso curado» y «queso tierno»). Lo que va tras una \
 coma suele aclarar el mismo artículo («pasta integral, espaguetis»). No te saltes ninguna.
 - `text`: el artículo con las palabras de la persona, sin la cantidad y con las faltas \
@@ -305,9 +313,14 @@ def judge(
     if 2 * len(found) < len(ordered):
         raise LLMError("the reader left most of the products without a mark")
     # Whatever the model says, what somebody cannot eat has to be on the label.
-    without = _left_out(fold(line))
+    folded = fold(line)
+    without = _left_out(folded)
     return {
-        product.product_id: min(found[number], _allowed(product, without))
+        product.product_id: min(
+            found[number],
+            _allowed(product, without),
+            CLOSE if _in_another_container(folded, fold(product.name)) else EXPECTED,
+        )
         for number, product in enumerate(ordered, 1)
         if number in found
     }
@@ -357,6 +370,13 @@ def _left_out(line: str) -> list[str]:
     if _ZERO.search(line):
         found.append("0%")
     return found
+
+
+def _in_another_container(line: str, name: str) -> bool:
+    """Whether the line says cans and the label says bottles, or the other way round."""
+    asked = {kind for kind, said in _HELD_IN.items() if said.search(line)}
+    comes = {kind for kind, said in _HELD_IN.items() if said.search(name)}
+    return bool(asked and comes) and not asked & comes
 
 
 def _allowed(product: ShelfProduct, without: Iterable[str]) -> int:
