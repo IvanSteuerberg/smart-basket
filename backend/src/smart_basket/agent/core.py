@@ -388,6 +388,7 @@ class AgentHarness:
                 model_name = read_model or model_name
                 steps.extend(read_steps)
                 followed += max(0, len(read_steps) - 1)
+                state = replace(state, observations=_still_open(state))
                 continue
             candidates = self.candidate_generator(state, observation)
             decision, action, retries, used_default, error = self._choose(
@@ -563,3 +564,17 @@ def _question_for(action: CandidateAction, observation: Observation) -> PendingQ
 def _describe(exc: Exception) -> str:
     message = str(exc)
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+
+
+def _still_open(state: AgentState) -> tuple[Observation, ...]:
+    """What is left to look at once a message was answered.
+
+    The list was observed before the message, which may have settled it, and the answer already
+    says what cannot be bought: only a line whose type is still unknown needs a question.
+    """
+    vague = {line.index for line in state.lines if line.status == "vague"}
+    return tuple(
+        seen
+        for seen in state.observations
+        if seen.kind is ObservationKind.VAGUE_LINE and seen.line_index in vague
+    )

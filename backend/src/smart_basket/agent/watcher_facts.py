@@ -259,10 +259,33 @@ def _shrinkage(details: Mapping[str, Any]) -> list[str]:
         facts.append(
             "El título no dice cuánto trae: nada confirma cuál de los dos contenidos es el bueno."
         )
+    if (
+        title
+        and old
+        and new
+        and before
+        and before == now
+        and new < old
+        and abs(title / old - 1) <= _FACTOR_SLACK
+    ):
+        facts.append(
+            "Ni el título ni el precio han cambiado: lo que no cuadra es el contenido leído."
+        )
+    if old and new and new <= old / 2:
+        facts.append(
+            "El contenido se queda en la mitad o menos: un envase no encoge tanto; será otro "
+            "formato u otra lectura."
+        )
     if old and new and before and now:
         change = (now / new) / (before / old) - 1
-        moved = "sube" if change > 0 else "baja"
-        facts.append(f"El precio por cantidad {moved} un {abs(change) * 100:.0f} %.")
+        if abs(change) <= Decimal("0.02"):
+            facts.append(
+                "El precio por cantidad es el mismo: baja lo mismo que el contenido, como en lo "
+                "que se vende al peso. No se paga más por menos."
+            )
+        else:
+            moved = "sube" if change > 0 else "baja"
+            facts.append(f"El precio por cantidad {moved} un {abs(change) * 100:.0f} %.")
         if any(abs(old / new / f - 1) <= _FACTOR_SLACK for f in _FACTORS):
             facts.append("El contenido nuevo es el de antes dividido entre 10 o 100.")
     return facts
@@ -310,7 +333,7 @@ def _prices_of_flyer(said: str, observed: Decimal, previous: Decimal | None) -> 
     if matching[0] == "card":
         return [
             f"El precio observado ({_eur(observed)}) es el que el folleto da solo CON tarjeta, "
-            "club o app: no es el de la estantería."
+            "club o app: no es el de la estantería, así que se guardó un precio que no es."
         ]
     facts = [
         f"El precio observado ({_eur(observed)}) es el que el folleto da a cualquiera, SIN "

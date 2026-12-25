@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from smart_basket.agent import policies
 from smart_basket.agent.actions import ActionKind, CandidateAction
 from smart_basket.agent.core import DefaultPolicy
 from smart_basket.agent.observations import Observation, ObservationKind
@@ -591,3 +592,22 @@ def test_policy_from_settings_builds_anthropic_only_with_its_key_and_a_claude_mo
     assert isinstance(policy, AnthropicChatPolicy)
     assert policy.model == "claude-haiku-5-5"
     assert policy_from_settings(claude_model).model == "claude-sonnet-5-5"
+
+
+def test_a_schema_the_server_refuses_travels_in_the_prompt(monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def complete(_client: Any, _model: str, system: str, _messages: Any, **options: Any) -> str:
+        calls.append({"system": system, **options})
+        if options.get("schema") is not None:
+            raise LLMError("anthropic request failed: 400 The compiled grammar is too large")
+        return '```json\n{"lectura": "", "ordenes": []}\n```'
+
+    monkeypatch.setattr(policies, "claude_complete", complete)
+    policy = AnthropicChatPolicy("test-key", client=object())
+    schema = {"type": "object", "properties": {"ordenes": {"type": "array"}}}
+
+    assert policy.read_request("system", "user", schema)[0] == '{"lectura": "", "ordenes": []}'
+    assert '"ordenes"' in calls[1]["system"]
+    policy.read_request("system", "user", schema)
+    assert len(calls) == 3  # the refusal is remembered

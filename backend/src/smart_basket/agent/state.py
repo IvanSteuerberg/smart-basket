@@ -73,6 +73,8 @@ class LineState:
     habit: LineHabit | None = None
     candidate_options: tuple[dict[str, Any], ...] = ()
     substitute_options: tuple[dict[str, Any], ...] = ()
+    #: How much the plan buys and what it costs: `amount` and `cost`.
+    buys: Mapping[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +91,7 @@ class LineState:
             "habit": self.habit.to_dict() if self.habit is not None else None,
             "candidate_options": jsonable(self.candidate_options),
             "substitute_options": jsonable(self.substitute_options),
+            "buys": dict(self.buys) if self.buys is not None else None,
         }
 
     @classmethod
@@ -108,6 +111,7 @@ class LineState:
             habit=LineHabit.from_dict(habit) if habit is not None else None,
             candidate_options=_options(data.get("candidate_options")),
             substitute_options=_options(data.get("substitute_options")),
+            buys=data.get("buys"),
         )
 
 

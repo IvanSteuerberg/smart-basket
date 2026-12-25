@@ -18,7 +18,7 @@ proposed.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
@@ -51,6 +51,7 @@ from smart_basket.agent.state import (
 )
 from smart_basket.config import Settings, get_settings
 from smart_basket.optimizer import BasketResult, PriorityMode, Unit
+from smart_basket.preprocessor.text import same_word, words
 from smart_basket.recommender.candidates import candidate_stores
 from smart_basket.recommender.catalog import Item
 from smart_basket.recommender.service import (
@@ -523,11 +524,79 @@ class _Deshacer(_ExecutorBase):
         )
         if entry is None:
             return {}, "no hay ningún cambio que deshacer desde ese turno"
-        return {"before": entry["before"]}, None
+        names = [str(name) for name in action.args.get("only") or () if str(name).strip()]
+        if not names:
+            return {"before": entry["before"]}, None
+        merged, told = _partly_restored(self.engine.snapshot(state), entry["before"], names)
+        if merged is None:
+            return {}, f"no sé qué era «{told}» antes de ese turno"
+        return {"before": merged, "told": told}, None
 
     def _apply(self, state: AgentState, proposal: Proposal) -> AgentState:
         updated = self.engine.restore(state, proposal.payload["before"])
-        return _confirmed(updated, "He dejado el plan como estaba antes.")
+        told = proposal.payload.get("told")
+        sentence = f"He dejado {told} como estaba antes." if told else _UNDONE_ES
+        return _confirmed(updated, sentence)
+
+
+_UNDONE_ES = "He dejado el plan como estaba antes."
+
+#: What a partial undo may name besides the products, with the settings it brings back.
+UNDO_SETTINGS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "modo": ("el desplazamiento", ("mode",)),
+    "tiendas": ("el máximo de tiendas", ("max_stores",)),
+    "prioridad": ("la prioridad", ("priority",)),
+    "cadenas": ("los supermercados", ("excluded_chains", "allowed_chains")),
+}
+
+
+def _partly_restored(
+    now: Mapping[str, Any], before: Mapping[str, Any], names: Sequence[str]
+) -> tuple[dict[str, Any] | None, str]:
+    """`now` with only what `names` say as it was in `before`, and how to tell it.
+
+    A name is a setting (`UNDO_SETTINGS`) or a product, found by its words in either list: a
+    line that was not there goes, one that was removed comes back with its quantity. The first
+    name that is neither returns `(None, name)`.
+    """
+    merged = dict(now)
+    lines = {int(line["index"]): dict(line) for line in now["lines"]}
+    items = dict(now.get("items") or {})
+    old_lines = {int(line["index"]): dict(line) for line in before["lines"]}
+    old_items = before.get("items") or {}
+    told: list[str] = []
+    for name in names:
+        setting = UNDO_SETTINGS.get(_fold(name).strip())
+        if setting is not None:
+            label, fields = setting
+            merged |= {field: before[field] for field in fields}
+            told.append(label)
+            continue
+        wanted = set(words(name))
+        touched = {
+            index
+            for index, line in (*lines.items(), *old_lines.items())
+            if wanted and _all_said(wanted, words(str(line["raw_text"])))
+        }
+        # A line that changed product is the same line: its old name is in `before`.
+        if not touched:
+            return None, name
+        for index in touched:
+            lines.pop(index, None)
+            items.pop(str(index), None)
+            if index in old_lines:
+                lines[index] = old_lines[index]
+                if str(index) in old_items:
+                    items[str(index)] = old_items[str(index)]
+        told.append(f"«{name}»")
+    merged["lines"] = [lines[index] for index in sorted(lines)]
+    if "items" in now:
+        merged["items"] = items
+    return merged, _joined(list(dict.fromkeys(told)))
+
+
+def _all_said(wanted: Iterable[str], said: Sequence[str]) -> bool:
+    return all(any(same_word(word, other) for other in said) for word in wanted)
 
 
 class _CompararPrecios(_ExecutorBase):
@@ -865,6 +934,15 @@ def explain_plan(state: AgentState, chain_label: Callable[[str], str] = str.titl
             f"La alternativa principal es {' + '.join(alternative.store_names)} "
             f"({_money(alternative.total_cost)} €, {_count(alternative.travel_minutes)} min)"
             + (f": {alternative.reason.rstrip('.')}." if alternative.reason else ".")
+        )
+    paid = next((turn["paid"] for turn in reversed(state.history) if turn.get("paid")), None)
+    if paid is not None and plan.store_names:
+        cost, minutes = Decimal(paid[0]), Decimal(paid[1])
+        more = plan.total_cost - cost
+        change = f"{_money(abs(more))} € {'más' if more > 0 else 'menos'}" if more else "lo mismo"
+        sentences.append(
+            f"Antes del último cambio eran {_money(cost)} € y {_count(minutes)} min: "
+            f"ahora pagas {change}."
         )
     return " ".join(sentences)
 
@@ -1409,6 +1487,40 @@ class _RecommenderEngine:
             told.append((line.raw_text, sentence))
         return told
 
+    def bigger_packs(
+        self, state: AgentState, before: Mapping[str, Any] | None
+    ) -> list[tuple[str, str]]:
+        """The lines nobody touched that now cost more because more of them is bought.
+
+        Asked to save, the plan may take a sack of 18 kg that is cheaper by the kilo, and a
+        total that goes up needs its reason.
+        """
+        old = {int(line["index"]): line for line in (before or {}).get("lines") or ()}
+        told: list[tuple[str, str]] = []
+        for line in state.lines:
+            was = old.get(line.index)
+            if was is None or not line.buys or not was.get("buys"):
+                continue
+            if (str(was["raw_text"]), Decimal(str(was["quantity"])), was["unit"]) != (
+                line.raw_text,
+                line.quantity,
+                line.unit,
+            ):
+                continue
+            amount, cost = (Decimal(line.buys[key]) for key in ("amount", "cost"))
+            then, paid = (Decimal(was["buys"][key]) for key in ("amount", "cost"))
+            if amount <= then or cost - paid < 1 or cost / amount >= paid / then:
+                continue
+            times = (amount / then).quantize(Decimal("0.1")).normalize()
+            told.append(
+                (
+                    line.raw_text,
+                    f"De «{line.raw_text}» sale mejor un envase mayor: {_money(cost)} € en vez de "
+                    f"{_money(paid)} €, con {f'{times:f}'.replace('.', ',')} veces la cantidad.",
+                )
+            )
+        return told
+
     def _reading(self, value: str) -> ReadLine | None:
         """`value` read as a line of the list; without a reader, only its category."""
         if self._read_line is not None:
@@ -1464,7 +1576,9 @@ class _RecommenderEngine:
             return self._commit(
                 _update(state, index, brand=brand, brand_pinned=brand is not None), items=items
             )
-        name = _without_words(line.raw_text, line.brand) if line.brand else line.raw_text
+        name = line.raw_text
+        for old in filter(None, (item.brand, line.brand)):
+            name = _without_words(name, old)
         if brand is None:
             accept = "equivalent" if item.product_id is not None else item.accept
             items[index] = replace(
@@ -2018,6 +2132,11 @@ class _RecommenderEngine:
         )
         return query, positions
 
+    def _asked_brand(self, line: LineState) -> str | None:
+        """The brand the shopper fixed: the catalogue may not know the one of what is bought."""
+        item = self._items.get(line.index)
+        return item.brand if line.brand_pinned and item is not None else None
+
     def _state_from_result(
         self,
         state: AgentState,
@@ -2043,13 +2162,14 @@ class _RecommenderEngine:
                         status="ok",
                         canonical_id=product.canonical_id,
                         canonical_name=product.product_name,
-                        brand=product.brand,
+                        brand=self._asked_brand(line) or product.brand,
                         exact_only=product.exact_only,
+                        buys={"amount": product.quantity_bought, "cost": product.cost},
                     )
                 )
                 continue
             if reasons.get(position) == "not_available":
-                lines.append(replace(line, status="missing"))
+                lines.append(replace(line, status="missing", buys=None))
             else:
                 lines.append(replace(line, status=line.status))
         plan = plan_snapshot_from_result(self.session, response, basket)

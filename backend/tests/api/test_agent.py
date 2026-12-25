@@ -698,7 +698,7 @@ def test_one_message_changes_several_things_and_recalculates_once(world, monkeyp
         [
             {"accion": "modificar_cantidad", "linea": 1, "cantidad": 3, "unidad": "kg"},
             _add("plátanos", 500, "g"),
-            {"accion": "cambiar_max_tiendas", "tiendas": 1},
+            {"accion": "cambiar_max_tiendas", "valor": "1"},
         ],
     )
     assert calls == [1]
@@ -756,11 +756,13 @@ def test_a_turn_is_undone_with_its_quantities_and_settings(world):
         "sin leche y en coche",
         [
             {"accion": "quitar_linea", "lineas": [0]},
-            {"accion": "cambiar_modo", "modo": "en_coche"},
+            {"accion": "cambiar_modo", "valor": "en_coche"},
         ],
     )
     assert (changed["mode"], _bought(changed)) == ("car", ["Arroz redondo Carrefour"])
-    back = _ask(world, run_id, "déjalo como estaba", [{"accion": "deshacer", "turno": 1}])
+    back = _ask(
+        world, run_id, "déjalo como estaba", [{"accion": "deshacer", "turno": 1, "solo": []}]
+    )
     assert back["mode"] == "walk"
     assert sorted(_bought(back)) == sorted(_bought(first))
     assert back["recommendation"]["total_cost"] == first["recommendation"]["total_cost"]
@@ -791,7 +793,7 @@ def test_a_line_chosen_browsing_keeps_its_values_after_a_message(world):
         text("update agent_run set state_json = cast(:s as jsonb) where id = cast(:i as uuid)"),
         {"s": json.dumps(stored), "i": run_id},
     )
-    _ask(world, run_id, "en coche", [{"accion": "cambiar_modo", "modo": "en_coche"}])
+    _ask(world, run_id, "en coche", [{"accion": "cambiar_modo", "valor": "en_coche"}])
     kept = _stored_state(world, run_id)["_plan_spec"]["items"][0]
     assert (kept["family"], kept["nav"], kept["values"]) == ("lacteos", "leche", ["a:b"])
 

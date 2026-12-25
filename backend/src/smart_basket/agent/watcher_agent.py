@@ -50,6 +50,9 @@ EXTREME_OUTLIER_HIGH = Decimal("10")
 EXTREME_OUTLIER_LOW = Decimal("0.1")
 EXTREME_OUTLIER_MIN_PEERS = 5
 
+#: A content this near the one in the title is the same: the page was read well.
+_READ_WELL = Decimal("0.05")
+
 
 class WatcherObservationKind(StrEnum):
     """The six anomaly phenomena the SQL detector emits; values equal its `anomaly_kind`."""
@@ -286,13 +289,17 @@ def forbidden_watcher_actions(
     cannot be dismissed as a false positive or silenced), the extreme-outlier rule that also
     forbids recording it as a market alert, and the backing rule of iteration 22: a price jump
     whose detector found no evidence cannot be recorded as a market event either. The backing
-    rule never forbids a silencing action, so it never makes an observation critical.
+    rule never forbids a silencing action, so it never makes an observation critical. An odd price
+    per unit whose content is the one the title says was read well: it can be ordinary in its
+    segment or need a person, but it is no data error.
     """
     forbidden: set[WatcherActionKind] = set(_silencing_rules(observation))
     if _is_extreme_outlier(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
     if _lacks_backing(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
+    if _content_is_verified(observation):
+        forbidden.add(WatcherActionKind.MARCAR_ERROR_DATO)
     return frozenset(forbidden)
 
 
@@ -551,6 +558,23 @@ def _lacks_backing(observation: WatcherObservation) -> bool:
     if "flyer" in found and not _flyer_states_a_price(observation):
         found.discard("flyer")
     return not found
+
+
+def _content_is_verified(observation: WatcherObservation) -> bool:
+    """Whether a unit-price outlier has the content of its title and no misplaced comma."""
+    if observation.kind is not WatcherObservationKind.UNIT_PRICE_OUTLIER:
+        return False
+    stored = _decimal(observation.details.get("current_net_content"))
+    title = _decimal(observation.details.get("title_net_content"))
+    if not stored or not title or abs(title / stored - 1) > _READ_WELL:
+        return False
+    ratio = outlier_ratio(observation)
+    if not ratio:
+        return False
+    return not any(
+        abs(ratio / factor - 1) <= _READ_WELL or abs(ratio * factor - 1) <= _READ_WELL
+        for factor in (Decimal(10), Decimal(100), Decimal(1000))
+    )
 
 
 def _flyer_states_a_price(observation: WatcherObservation) -> bool:

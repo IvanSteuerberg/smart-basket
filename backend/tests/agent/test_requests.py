@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from smart_basket.agent.actions import ActionKind
+from smart_basket.agent.actions import ActionKind, CandidateAction
 from smart_basket.agent.core import AgentHarness, HarnessConfig, RunResult
 from smart_basket.agent.executors import (
     answer_applier,
@@ -24,6 +24,8 @@ from smart_basket.agent.executors import (
 from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.requests import (
     UNREADABLE_ES,
+    _add_as_said,
+    _Outcome,
     _Refused,
     check_order,
     follow_request,
@@ -93,9 +95,9 @@ def test_everything_a_message_asks_is_done_with_a_step_for_each_order() -> None:
             {"accion": "quitar_linea", "lineas": [1]},
             {"accion": "modificar_cantidad", "linea": 0, "cantidad": 1.5, "unidad": "kg"},
             _add("mostaza"),
-            {"accion": "cambiar_modo", "modo": "en_coche"},
-            {"accion": "cambiar_max_tiendas", "tiendas": 1},
-            {"accion": "cambiar_prioridad", "prioridad": "ahorro"},
+            {"accion": "cambiar_modo", "valor": "en_coche"},
+            {"accion": "cambiar_max_tiendas", "valor": "1"},
+            {"accion": "cambiar_prioridad", "valor": "ahorro"},
             {"accion": "excluir_cadena", "cadenas": ["El Corte Inglés", "lidl"]},
         ]
     )
@@ -226,12 +228,12 @@ def test_the_conversation_is_remembered_and_a_turn_can_be_undone() -> None:
         Reader(
             [
                 {"accion": "quitar_linea", "lineas": [1]},
-                {"accion": "cambiar_modo", "modo": "en_coche"},
+                {"accion": "cambiar_modo", "valor": "en_coche"},
             ]
         ),
     ).state
     second = _say(first, "gracias", Reader([{"accion": "no_hacer_nada", "motivo": "charla"}])).state
-    reader = Reader([{"accion": "deshacer", "turno": 1}])
+    reader = Reader([{"accion": "deshacer", "turno": 1, "solo": []}])
     third = _say(second, "déjalo como estaba al principio", reader).state
     assert "Turno 1. Comprador: «sin pan y en coche»" in reader.prompts[0]
     assert _texts(third) == ["leche", "pan"]
@@ -286,8 +288,9 @@ def test_catalogue_text_cannot_leave_its_section() -> None:
 
 def test_the_schema_offers_only_known_actions() -> None:
     offered = {
-        order["properties"]["accion"]["enum"][0]
+        name
         for order in request_schema()["properties"]["ordenes"]["items"]["anyOf"]
+        for name in order["properties"]["accion"]["enum"]
     }
     assert offered <= {kind.value for kind in ActionKind}
     # Changing what is bought without the shopper asking belongs to the other observations.
@@ -313,3 +316,271 @@ def test_a_line_keeps_everything_that_decides_what_it_buys() -> None:
         private_label_ok=False,
     )
     assert item_from_dict(json.loads(json.dumps(item_to_dict(item)))) == item
+
+
+def _undo(turn: int, *only: str) -> dict[str, Any]:
+    return {"accion": "deshacer", "turno": turn, "solo": list(only)}
+
+
+def _after_two_turns() -> AgentState:
+    """«arroz» removed in turn 1; in turn 2 four of milk, and by car."""
+    start = _state("leche", "arroz", max_stores=3)
+    first = _say(start, "sin arroz", Reader([{"accion": "quitar_linea", "lineas": [1]}])).state
+    more = {"accion": "modificar_cantidad", "linea": 0, "cantidad": 4, "unidad": "ud"}
+    car = {"accion": "cambiar_modo", "valor": "en_coche"}
+    one = {"accion": "cambiar_max_tiendas", "valor": "1"}
+    return _say(first, "4 de leche, en coche y a una", Reader([more, car, one])).state
+
+
+def test_only_what_is_named_goes_back() -> None:
+    state = _after_two_turns()
+    result = _say(state, "la leche como antes", Reader([_undo(2, "Leches")])).state
+    assert [(line.raw_text, line.quantity) for line in result.lines] == [("leche", Decimal(1))]
+    assert (result.mode, result.max_stores) == ("car", 1)
+    assert "He dejado «Leches» como estaba antes." in (result.buyer_summary or "")
+
+    result = _say(state, "arroz sí, y las tiendas de antes", Reader([_undo(1, "arroz", "tiendas")]))
+    assert _texts(result.state) == ["leche", "arroz"]
+    assert result.state.lines[0].quantity == Decimal(4)
+    assert (result.state.mode, result.state.max_stores) == ("car", 3)
+
+
+def test_what_a_turn_added_goes_when_it_is_undone() -> None:
+    added = _say(_state("leche"), "sal y pan", Reader([_add("sal"), _add("pan")])).state
+    result = _say(added, "lo del pan no", Reader([_undo(1, "pan")])).state
+    assert _texts(result) == ["leche", "sal"]
+    unknown = _say(added, "lo del vino no", Reader([_undo(1, "vino")], [])).state
+    assert "no sé qué era «vino»" in (unknown.buyer_summary or "")
+
+
+def test_undoing_two_turns_is_going_back_to_the_first() -> None:
+    result = _say(_after_two_turns(), "olvida las dos cosas", Reader([_undo(1), _undo(2)])).state
+    assert _texts(result) == ["leche", "arroz"]
+    assert (result.mode, result.max_stores) == ("walk", 3)
+
+
+def test_the_model_sees_what_each_turn_replaced_and_how_it_all_began() -> None:
+    reader = Reader([{"accion": "explicar"}])
+    _say(_after_two_turns(), "¿cómo estaba?", reader)
+    prompt = reader.prompts[0]
+    assert "AL EMPEZAR: «leche» 1 ud, «arroz» 1 ud; a pie; máximo 3 tiendas" in prompt
+    assert "Antes de ese turno: «arroz» 1 ud\n" in prompt
+    assert "Antes de ese turno: «leche» 1 ud; a pie; máximo 3 tiendas" in prompt
+
+
+def test_a_long_conversation_keeps_its_beginning() -> None:
+    state = _after_two_turns()
+    for number in range(10):
+        state = _say(state, f"pon {number + 1}", Reader([_add(f"producto {number}")])).state
+    assert [turn["turn"] for turn in state.history] == [1, 6, 7, 8, 9, 10, 11, 12]
+    assert _texts(_say(state, "como al principio", Reader([_undo(1)])).state) == ["leche", "arroz"]
+
+
+def test_a_line_that_could_be_another_is_asked_about() -> None:
+    state = _state("queso curado", "queso fresco", "pan")
+    remove = {"accion": "quitar_linea", "lineas": [0]}
+    ask = {"accion": "preguntar", "pregunta": "¿Cuál?", "opciones": ["queso curado"]}
+    reader = Reader([remove, _add("sal")], [ask])
+    result = _say(state, "quita el queso y pon sal", reader)
+    assert result.status is RunStatus.WAITING_SHOPPER
+    assert _texts(result.state) == ["queso curado", "queso fresco", "pan", "sal"]
+    assert "encaja igual con «queso curado» y con «queso fresco»" in reader.prompts[1]
+
+    insisted = _say(state, "queso fuera", Reader([remove], [remove]))
+    assert _texts(insisted.state) == ["queso fresco", "pan"]
+
+
+@pytest.mark.parametrize(
+    ("lines", "message", "aimed"),
+    [
+        (("queso curado", "queso fresco"), "quita el curado", [0]),
+        (("queso curado", "queso fresco"), "quita los quesos", [0, 1]),
+        (("leche", "leche desnatada"), "quita la leche", [0]),
+        (("queso curado", "queso fresco"), "quita eso", [0]),
+        (("queso curado", "queso fresco"), "el otro queso, quítalo", [0]),
+    ],
+)
+def test_a_clear_line_is_not_asked_about(
+    lines: tuple[str, ...], message: str, aimed: list[int]
+) -> None:
+    reader = Reader([{"accion": "quitar_linea", "lineas": aimed}])
+    result = _say(_state(*lines), message, reader)
+    assert len(result.state.lines) == len(lines) - len(aimed)
+    assert len(reader.prompts) == 1
+
+
+def test_a_product_already_removed_does_not_take_another_line_with_it() -> None:
+    state = _say(
+        _state("leche", "tomates"),
+        "sin tomates",
+        Reader([{"accion": "quitar_linea", "lineas": [1]}]),
+    ).state
+    reader = Reader([{"accion": "quitar_linea", "lineas": [0]}], [])
+    result = _say(state, "los tomates sí, fuera", reader).state
+    assert _texts(result) == ["leche"]
+    assert "«tomates» ya no está en la lista" in reader.prompts[1]
+
+
+def test_undoing_a_supermarket_is_undoing_the_supermarkets() -> None:
+    avoid = {"accion": "excluir_cadena", "cadenas": ["dia"]}
+    state = _say(_state("leche"), "sin dia", Reader([avoid])).state
+    assert state.excluded_chains == ("dia",)
+    result = _say(state, "me da igual, en dia también", Reader([_undo(1, "Dia")])).state
+    assert result.excluded_chains == ()
+
+
+def test_what_was_seen_before_the_message_is_not_asked_after_it() -> None:
+    old = (
+        Observation(kind=ObservationKind.MISSING_EVERYWHERE, summary="no está", line_index=0),
+        Observation(kind=ObservationKind.NEAR_TIE, summary="casi empatados"),
+        Observation(kind=ObservationKind.VAGUE_LINE, summary="qué tipo", line_index=0),
+    )
+    request = Observation(kind=ObservationKind.SHOPPER_REQUEST, summary="pan")
+    state = replace(_state("leche"), shopper_message="pan", observations=(request, *old))
+    harness = AgentHarness(HarnessConfig(), request_handler=follow_request)
+    result = harness.run(state, Reader([_add("pan")]), build_simulated_executors())
+    assert result.status is RunStatus.COMPLETED
+    assert _texts(result.state) == ["leche", "pan"]
+    assert len(result.steps) == 1
+
+
+def test_the_limit_of_chains_is_lifted_before_leaving_one_out() -> None:
+    only = {"accion": "filtrar_cadena", "cadenas": ["dia"]}
+    state = _say(_state("leche"), "solo dia", Reader([only])).state
+    assert state.allowed_chains == ("dia",)
+    orders = [
+        {"accion": "excluir_cadena", "cadenas": ["dia"]},
+        {"accion": "filtrar_cadena", "cadenas": []},
+    ]
+    reader = Reader(orders)
+    result = _say(state, "evita dia, las demás me valen", reader).state
+    assert (result.allowed_chains, result.excluded_chains) == ((), ("dia",))
+    assert len(reader.prompts) == 1
+
+
+def test_a_chain_nobody_named_is_not_added() -> None:
+    both = {"accion": "filtrar_cadena", "cadenas": ["dia", "lidl"]}
+    reader = Reader([both], [{"accion": "filtrar_cadena", "cadenas": ["dia"]}])
+    result = _say(_state("leche"), "solo quiero ir a dia", reader).state
+    assert result.allowed_chains == ("dia",)
+    assert "el mensaje no nombra" in reader.prompts[1]
+
+    # Without any name, which ones are meant is in the conversation.
+    reader = Reader([both])
+    assert len(_say(_state("leche"), "solo esas dos", reader).state.allowed_chains) == 2
+
+
+def test_a_limit_nobody_spoke_of_stays() -> None:
+    only = {"accion": "filtrar_cadena", "cadenas": ["dia"]}
+    state = _say(_state("leche"), "solo dia", Reader([only])).state
+    every = {"accion": "filtrar_cadena", "cadenas": []}
+    kept = _say(state, "¿cuántas calorías tiene toda esta compra?", Reader([every], []))
+    assert kept.state.allowed_chains == ("dia",)
+    assert _say(state, "quita el filtro", Reader([every])).state.allowed_chains == ()
+
+
+def test_that_after_adding_several_things_is_asked_about() -> None:
+    state = _say(_state("leche"), "pan y sal", Reader([_add("pan"), _add("sal")])).state
+    ask = {"accion": "preguntar", "pregunta": "¿El pan o la sal?", "opciones": ["pan", "sal"]}
+    reader = Reader([{"accion": "quitar_linea", "lineas": [2]}], [ask])
+    result = _say(state, "ay, quita eso", reader)
+    assert _texts(result.state) == ["leche", "pan", "sal"]
+    assert result.status is RunStatus.WAITING_SHOPPER
+    one = _say(_state("leche"), "pan", Reader([_add("pan")])).state
+    done = _say(one, "quita eso", Reader([{"accion": "quitar_linea", "lineas": [1]}]))
+    assert _texts(done.state) == ["leche"]
+
+
+def test_a_change_is_not_answered_with_nothing_changed() -> None:
+    same = {"accion": "no_hacer_nada", "motivo": "ya_esta_asi"}
+    result = _say(_state("leche"), "pan, y la leche así", Reader([_add("pan"), same])).state
+    assert result.done == ("He añadido «pan» a la lista.",)
+    cannot = {"accion": "no_hacer_nada", "motivo": "fuera_de_alcance"}
+    result = _say(_state("leche"), "pan y una receta", Reader([_add("pan"), cannot])).state
+    assert "Eso no lo puedo hacer" in " ".join(result.done)
+    assert "sigue igual" not in " ".join(result.done)
+
+
+def test_what_makes_no_sense_is_asked_again() -> None:
+    lost = {"accion": "no_hacer_nada", "motivo": "no_se_entiende"}
+    result = _say(_state("leche"), "kskdjf ponm", Reader([lost]))
+    assert result.status is RunStatus.WAITING_SHOPPER
+    assert result.state.pending_question is not None
+    assert "No te he entendido" in result.state.pending_question.prompt
+
+
+def test_a_correction_that_repeats_what_is_done_settles_nothing() -> None:
+    bad = {"accion": "quitar_linea", "lineas": [7]}
+    result = _say(
+        _state("leche"), "pan y quita eso raro", Reader([_add("pan"), bad], [_add("pan")])
+    )
+    assert _texts(result.state) == ["leche", "pan"]
+    assert any("No he podido hacer esto" in sentence for sentence in result.state.done)
+
+
+def test_a_correction_does_not_repeat_an_order_on_top_of_itself() -> None:
+    more = {"accion": "modificar_cantidad", "linea": 0, "cantidad": 1, "unidad": "kg"}
+    twice = {**more, "cantidad": 2}
+    bad = {"accion": "quitar_linea", "lineas": [7]}
+    reader = Reader([more, bad], [twice])
+    result = _say(_state("carne picada"), "sube la carne a un kilo y quita lo raro", reader).state
+    assert result.lines[0].quantity == Decimal(1)
+
+
+def test_every_chain_allowed_is_no_limit() -> None:
+    every = {"accion": "permitir_cadena", "cadenas": list(CHAINS)}
+    state = _state("leche", allowed_chains=("dia",))
+    result = _say(state, "busca en cualquier cadena", Reader([every])).state
+    assert result.allowed_chains == ()
+
+
+def test_a_word_the_model_made_up_is_left_out() -> None:
+    class Picky:
+        """An executor that only knows «eneldo»."""
+
+        def propose(self, state: AgentState, action: Any) -> Any:
+            return action
+
+        def validate(self, state: AgentState, action: Any) -> str | None:
+            text = action.args["text"]
+            return None if text == "eneldo" else f"no reconozco «{text}» en el catálogo"
+
+        def apply(self, state: AgentState, action: Any) -> AgentState:
+            line = LineState(index=9, raw_text=action.args["text"])
+            return replace(state, lines=(*state.lines, line))
+
+    kind = ActionKind.ANADIR_LINEA
+    action = CandidateAction(key="a", kind=kind, args={"text": "eneldo fresco"}, label="Añadir")
+    outcome = _Outcome(action, "Añadir", "no reconozco «eneldo fresco» en el catálogo")
+    state = _add_as_said(_state("pan"), [outcome], {kind: Picky()}, "y añade eneldo")
+    assert _texts(state) == ["pan", "eneldo"]
+    assert outcome.error is None
+
+
+def test_what_was_paid_before_the_last_change_is_told() -> None:
+    cheaper = {"accion": "quitar_linea", "lineas": [0]}
+    asked = {"accion": "comparar_escenarios", "modo": "", "tiendas": 0, "prioridad": ""}
+    state = _state("leche", "pan")
+    state = replace(state, plan=replace(state.plan, store_names=("Dia",), total_cost=Decimal(9)))
+    state = _say(state, "quita la leche", Reader([cheaper])).state
+    state = replace(state, plan=replace(state.plan, store_names=("Dia",), total_cost=Decimal(7)))
+    answer = _say(state, "¿cuánto he bajado respecto a antes?", Reader([asked])).state
+    assert "Antes del último cambio eran 9,00 €" in answer.done[0]
+    assert "ahora pagas 2,00 € menos" in answer.done[0]
+
+
+def test_the_same_comparison_again_without_a_question_is_a_yes() -> None:
+    supposed = {
+        "accion": "comparar_escenarios",
+        "modo": "",
+        "tiendas": 1,
+        "prioridad": "",
+        "solo_cadenas": [],
+        "sin_cadenas": [],
+        "sin_lineas": [],
+    }
+    state = _say(_state("leche"), "¿y en una sola tienda?", Reader([supposed])).state
+    assert state.max_stores == 2
+    again = _say(state, "¿seguro que en una sola?", Reader([supposed])).state
+    assert again.max_stores == 2
+    assert _say(state, "vale, hazlo", Reader([supposed])).state.max_stores == 1

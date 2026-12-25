@@ -884,6 +884,22 @@ def test_real_cambiar_marca_reoptimizes(session: Session) -> None:
 
 
 @pytest.mark.db
+def test_a_brand_the_catalogue_does_not_know_is_still_dropped(session: Session) -> None:
+    query = _db_query()
+    asked = replace(query.items[1], text="yogur Hacendado", brand="Hacendado")
+    query = replace(query, items=(query.items[0], asked, *query.items[2:]))
+    state, executors = _db_setup(session, query)
+    assert state.lines[1].brand == "Hacendado"
+    # What is bought may come without its brand; the one the shopper asked for is what counts.
+    unknown = replace(state.lines[1], brand=None)
+    state = replace(state, lines=(state.lines[0], unknown, *state.lines[2:]))
+
+    engine = executors[ActionKind.CAMBIAR_MARCA].engine
+    free = engine.set_brand(state, 1, None).lines[1]
+    assert (free.raw_text, free.brand_pinned) == ("yogur", False)
+
+
+@pytest.mark.db
 def test_real_aplicar_habitual_uses_the_canonical_product(session: Session) -> None:
     state, executors = _db_setup(session, _db_query())
     canonical_id, canonical_name = session.execute(
