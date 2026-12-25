@@ -20,7 +20,7 @@ from smart_basket.preprocessor.text import fold, words
 from smart_basket.reader.shelves import ShelfProduct
 
 #: Raise it when a prompt below changes.
-PROMPTS_VERSION = 8
+PROMPTS_VERSION = 9
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.

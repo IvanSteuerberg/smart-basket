@@ -912,7 +912,15 @@ def _read_with_the_rules(
         item, _ = _by_the_rules(session, preprocessor, line)
         return None if item is None else _other_name(preprocessor, item, line)
 
-    return reader.read(lines, shelves_of, known_as)
+    def is_general(line: str) -> bool:
+        return _is_general(_by_the_rules(session, preprocessor, line)[0])
+
+    return reader.read(lines, shelves_of, known_as, is_general)
+
+
+def _is_general(item: PreprocessedItem | None) -> bool:
+    """«Fruta» or «embutido», and nothing else: a shelf of the catalog that holds others."""
+    return item is not None and item.generic_key is not None and item.reasons == ("vague_item",)
 
 
 def _other_name(preprocessor: Preprocessor, item: PreprocessedItem, line: str) -> str | None:
@@ -924,8 +932,8 @@ def _other_name(preprocessor: Preprocessor, item: PreprocessedItem, line: str) -
     if said not in {fold(form) for form in term.forms}:
         return None
     # A plural or another ending of the same word tells the model nothing.
-    of_the_name = {word[:4] for word in fold(term.name).split() if len(word) > 2}
-    if any(word[:4] in of_the_name for word in fold(line).split()):
+    of_the_name = {word.rstrip("s")[:5] for word in fold(term.name).split() if len(word) > 2}
+    if any(word.rstrip("s")[:5] in of_the_name for word in fold(line).split()):
         return None
     return f"{said} = {term.name}"
 
@@ -952,7 +960,9 @@ def _read_by_the_shelves(
     for read in found:
         item, moved = _by_the_rules(session, preprocessor, read.article.text)
         key = item.generic_key if item is not None else None
-        if read.article.is_open or read.shelf_id is None:
+        if _is_general(item):
+            pass
+        elif read.article.is_open or read.shelf_id is None:
             key = None
         else:
             info = load_categories(session, {key}).get(key) if key is not None else None

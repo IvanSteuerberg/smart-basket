@@ -26,7 +26,8 @@ class FakeReader:
     def note_shown(self, shown):
         self.shown = shown
 
-    def read(self, lines, shelves_of=lambda text: (), known_as=lambda text: None):
+    def read(self, lines, shelves_of, known_as, is_general):
+        self.general = [is_general(line) for line in lines]
         self.lines = list(lines)
         if self.error:
             raise self.error
@@ -135,3 +136,15 @@ def test_the_reader_hears_what_the_catalog_calls_a_word(line, said, vague, hint)
     item = SimpleNamespace(generic_key="petit_suisse", item=said)
 
     assert api._other_name(preprocessor, item, line) == hint
+
+
+def test_a_general_word_of_the_catalog_is_not_left_for_the_shopper(interpret):
+    body, reader = interpret(
+        "queso\nalgo para cenar",
+        (Article(0, "queso", "", (), is_open=True), None),
+        (Article(1, "algo para cenar", "", (), is_open=True), None),
+    )
+
+    assert reader.general == [True, False]
+    assert body["items"][0]["category_key"] is not None
+    assert body["items"][1]["category_key"] is None

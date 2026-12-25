@@ -79,12 +79,16 @@ class ShelfReader:
         lines: Sequence[str],
         shelves_of: Callable[[str], Collection[int]] = lambda text: (),
         known_as: Callable[[str], str | None] = lambda text: None,
+        is_general: Callable[[str], bool] = lambda text: False,
     ) -> list[ReadArticle]:
         """The articles of every line, in order; their products are judged in the background.
 
         `shelves_of` gives the types the rules read an article as, and `known_as` what the
-        catalog calls a word of the line. Raises `LLMError` when the
-        model cannot be asked, and nothing is kept of the lines it did not answer.
+        catalog calls a word of the line. A general word of the catalog («fruta») is never too
+        open to buy, whatever the model says: `is_general` tells which are.
+
+        Raises `LLMError` when the model cannot be asked, and nothing is kept of the lines it did
+        not answer.
         """
         with self._sessions() as session:
             known = store.saved_lines(session, lines, self._model)
@@ -116,6 +120,8 @@ class ShelfReader:
         read, rare = [], []
         for index, article, bare in found:
             shelf = None
+            if article.is_open and is_general(bare):
+                article = replace(article, is_open=False)
             if not article.is_open:
                 hinted = frozenset(shelves_of(bare))
                 around = self._shelves.around([bare, *article.names], hinted)

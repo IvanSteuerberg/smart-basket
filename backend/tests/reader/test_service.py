@@ -219,3 +219,16 @@ def test_who_waits_for_the_marks_does_not_hold_the_row_they_are_written_on(sessi
         with sessions() as other:
             other.execute(text("set local lock_timeout = '1s'"))
             other.execute(text("update article_reading set judged_at = now()"))
+
+
+def test_a_general_word_is_judged_even_when_the_model_finds_it_too_open(sessions) -> None:
+    class Open(Lines):
+        def generate_json(self, system, user, schema):
+            answer = super().generate_json(system, user, schema)
+            return {"articles": [{**article, "open": True} for article in answer["articles"]]}
+
+    left = reader_of(sessions, Open(), Judge()).read(["gofio"])
+    bought = reader_of(sessions, Open(), Judge()).read(["gofio"], is_general=lambda text: True)
+
+    assert [read.article.is_open for read in left + bought] == [True, False]
+    assert marks_of(sessions, "gofio") is not None
