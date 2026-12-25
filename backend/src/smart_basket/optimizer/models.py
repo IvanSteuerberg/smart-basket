@@ -210,7 +210,9 @@ class Product:
     base_quantity 1, pack_count 6). `category_ids` holds the product's category and all its
     ancestors, so category promotions match descendants. `store_ids`, when set, are the only
     stores of its zone that sell it: a product a flyer added (decision 0033). `near` is a product
-    that lacks a nuance of the line, taken where nothing has it (decision 0040).
+    that lacks a nuance of the line, taken where nothing has it (decision 0040). `offer_scale` is
+    how many times the quantity an offer prices the pack holds: 0.63 for 630 g weighed to order
+    of a product whose offers, like its shelf price, are per kilo.
     """
 
     product_id: int
@@ -224,6 +226,7 @@ class Product:
     category_ids: frozenset[int] = frozenset()
     store_ids: frozenset[int] | None = None
     near: bool = False
+    offer_scale: Decimal = Decimal(1)
 
     def sold_in(self, store_id: int) -> bool:
         return self.store_ids is None or store_id in self.store_ids

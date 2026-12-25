@@ -52,20 +52,27 @@ where offer.last_day <= cast(:today as date) + :horizon
 on conflict (chain_product_id, zone_id, ends_on) do nothing
 """
 
-# The first crawl of the chain after the last day, that brought products.
+# The first crawl of the chain in the zone after the last day, that brought products. A partial
+# one that did not reach the product says nothing of it and only counts while it is the last one,
+# because from the next one on there is no telling which of the two read the product.
 _CHECK_SQL = """
-with due as (
+with crawl as (
+    select r.*, lead(r.id) over (partition by r.chain_id, r.zone_id order by r.started_at) as next
+    from ingest_run r
+    where r.kind = 'catalog' and r.products_seen > 0
+      and r.status in ('succeeded', 'partial') and r.finished_at is not null
+      and (r.started_at at time zone 'Europe/Madrid')::date <= :today
+), due as (
     select f.id, f.chain_product_id, f.zone_id, f.price, f.price_per_unit, f.ends_on,
            run.started_at, run.finished_at, run.status
     from offer_end_forecast f
     join chain_product cp on cp.id = f.chain_product_id
     left join lateral (
         select r.started_at, r.finished_at, r.status
-        from ingest_run r
-        where r.chain_id = cp.chain_id and r.kind = 'catalog' and r.products_seen > 0
-          and r.status in ('succeeded', 'partial') and r.finished_at is not null
+        from crawl r
+        where r.chain_id = cp.chain_id and r.zone_id = f.zone_id
+          and (r.status = 'succeeded' or r.next is null)
           and (r.started_at at time zone 'Europe/Madrid')::date > f.ends_on
-          and (r.started_at at time zone 'Europe/Madrid')::date <= :today
         order by r.started_at
         limit 1
     ) run on true
@@ -91,7 +98,8 @@ with due as (
             when read_on is null and ends_on + cast(:check_days as int) < :today then 'unread'
             when read_on is null then null
             when read_on > ends_on + cast(:check_days as int) then 'unread'
-            when not coalesce(seen, false) and status = 'partial' then 'unread'
+            when not coalesce(seen, false) and status = 'partial' then
+                case when ends_on + cast(:check_days as int) < :today then 'unread' end
             when not coalesce(seen, false) then 'gone'
             when price_per_unit > 0 and later_unit > 0
                  and abs((later / later_unit) / (price / price_per_unit) - 1) >= 0.03 then 'gone'

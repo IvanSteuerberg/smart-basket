@@ -68,6 +68,7 @@ from smart_basket.api.recommendations import (
     get_routing_engine,
     get_today,
 )
+from smart_basket.api.validation import StorableText
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import get_session
 from smart_basket.optimizer import PriorityMode
@@ -112,7 +113,7 @@ class AgentRunRequest(BaseModel):
     #: Continue the conversation of another run: its lines, mode, priority, store limit and chain
     #: restrictions are inherited, and only `request.origin` and `shopper_message` are new.
     previous_run_id: UUID | None = None
-    shopper_message: str | None = None
+    shopper_message: StorableText | None = None
     habits: dict[str, HabitInput] = Field(default_factory=dict)
     dietary_rules: list[str] = Field(default_factory=list)
     #: Optional policy override; `"default"` forces the deterministic ablation mode.
@@ -128,7 +129,7 @@ class AgentMessageRequest(BaseModel):
     every message; a run still `waiting_shopper` keeps its own in the temporary `_query`.
     """
 
-    message: str = Field(min_length=1, max_length=1000)
+    message: StorableText = Field(min_length=1, max_length=1000)
     origin: OriginRequest | None = None
 
 

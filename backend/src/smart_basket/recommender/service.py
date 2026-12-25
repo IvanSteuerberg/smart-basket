@@ -31,6 +31,7 @@ from smart_basket.optimizer import (
     PricingContext,
     PriorityMode,
     Product,
+    PromotionKind,
     Purchases,
     Store,
     StorePurchase,
@@ -700,16 +701,18 @@ def _wait_saving(
         )
         saved = cents(basket.total_cost) - cents(plan.total_cost)
         covered = bought <= {line.line_id for store in plan.stores for line in store.lines}
-        if covered and saved >= CHEAPER_MIN_SAVINGS and (best is None or saved > best[0]):
+        if (
+            covered
+            and saved >= CHEAPER_MIN_SAVINGS
+            and (best is None or saved > best[0])
+            and not offers_ending_before(session, _at_shelf_price(plan), today, day)
+        ):
             best = (saved, day, plan)
     if best is None:
         return None
     saved, day, plan = best
-    chosen = {pack.product_id for s in plan.stores for ln in s.lines for pack in ln.packs}
-    if offers_ending_before(session, chosen, day):
-        return None
     by_id = {c.store_id: c for c in candidates}
-    prices = {(offer.zone_id, offer.product_id): offer.promotion for offer in coming}
+    announced = {offer.promotion.promotion_id: offer.promotion for offer in coming}
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
     items = [
         ComingItem(
@@ -723,14 +726,25 @@ def _wait_saving(
         for store in plan.stores
         for line in store.lines
         for pack in line.packs
-        if (promotion := prices.get((by_id[store.store_id].zone_id, pack.product_id))) is not None
-        and pack.promotion_id == promotion.promotion_id
+        if (promotion := announced.get(pack.promotion_id)) is not None
     ]
     if not items:
         return None
     return WaitSaving(
         starts_on=day, total_cost=_money(plan.total_cost), savings=_money(saved), items=items
     )
+
+
+def _at_shelf_price(plan: BasketResult) -> set[int]:
+    """The products of the plan whose cost comes from the shelf price, not from an offer's own."""
+    own_price = (PromotionKind.PROMO_PRICE, PromotionKind.LOYALTY_PRICE)
+    return {
+        pack.product_id
+        for store in plan.stores
+        for line in store.lines
+        for pack in line.packs
+        if pack.promotion_kind not in own_price
+    }
 
 
 def _beats_a_line(

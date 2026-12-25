@@ -1064,13 +1064,20 @@ def test_route_goes_origin_store_when_not_returning(world):
 
 
 def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
-    columns = {"promo_price": None, "percent": None, "requires_loyalty": False, **values}
+    columns = {
+        "promo_price": None,
+        "percent": None,
+        "requires_loyalty": False,
+        "applied_in_price": False,
+        **values,
+    }
     dates = {"start": "2026-11-01", "end": None, **values}
     promotion_id = world.connection.execute(
         text(
             "insert into promotion (chain_id, kind, promo_price, percent, requires_loyalty, "
-            "valid, source, raw_text) select chain_id, :kind, :promo_price, :percent, "
-            ":requires_loyalty, daterange(cast(:start as date), cast(:end as date)), 'web', :label "
+            "applied_in_price, valid, source, raw_text) select chain_id, :kind, :promo_price, "
+            ":percent, :requires_loyalty, :applied_in_price, "
+            "daterange(cast(:start as date), cast(:end as date)), 'web', :label "
             "from chain_product where id = :product returning id"
         ),
         {"kind": kind, "product": product_id, "label": values.get("label"), **dates, **columns},
@@ -1194,3 +1201,135 @@ def test_waiting_is_not_suggested_when_it_does_not_pay(world, offer):
     request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
 
     assert world.client.post("/api/recommendations", json=request).json()["wait"] is None
+
+
+@pytest.mark.parametrize("ends", ["2026-11-14", "2026-11-16", "2026-11-18"])
+def test_waiting_is_not_suggested_past_the_end_of_an_offer_in_the_new_plan(world, ends):
+    # The yogurt of both days is on offer today, and that offer is over by the 18th, when the
+    # milk gets cheaper: nobody knows what the yogurt will cost then.
+    _offer(
+        world,
+        _carrefour_milk(world, "1.20"),
+        world.ids["z3"],
+        "promo_price",
+        promo_price=Decimal("0.40"),
+        start="2026-11-18",
+    )
+    request = payload(
+        [
+            item("leche semidesnatada", "leche", "1", "ud"),
+            item("yogur natural", "yogur", "4", "ud"),
+        ],
+        priority_mode="savings",
+    )
+    before = world.client.post("/api/recommendations", json=request).json()
+    assert before["wait"]["starts_on"] == "2026-11-18"
+
+    _offer(
+        world,
+        product_row(world, "Y1")["id"],
+        world.ids["z1"],
+        "promo_price",
+        promo_price=Decimal("1.20"),
+        applied_in_price=True,
+        end=ends,
+    )
+    assert world.client.post("/api/recommendations", json=request).json()["wait"] is None
+
+
+def test_an_announced_price_is_known_even_when_todays_price_is_an_offer_too(world):
+    # Two offers in a row on the same milk: what it costs from the 18th is published.
+    milk = _carrefour_milk(world, "1.20")
+    on_shelf = {"promo_price": Decimal("1.20"), "applied_in_price": True, "end": "2026-11-18"}
+    _offer(world, milk, world.ids["z3"], "promo_price", **on_shelf)
+    _offer(
+        world,
+        milk,
+        world.ids["z3"],
+        "promo_price",
+        promo_price=Decimal("0.40"),
+        start="2026-11-18",
+    )
+    request = payload([item("leche semidesnatada", "leche", "1", "ud")], priority_mode="savings")
+
+    wait = world.client.post("/api/recommendations", json=request).json()["wait"]
+    assert (wait["starts_on"], wait["total_cost"]) == ("2026-11-18", "0.40")
+
+
+def test_a_day_whose_prices_are_not_known_does_not_hide_an_earlier_one(world):
+    # The yogurt is on offer until the 17th: the 18th, with a cheaper milk, is unknown, but
+    # the plan of the 16th buys everything at published prices.
+    milk = _carrefour_milk(world, "1.20")
+    for start, end, price in (
+        ("2026-11-16", "2026-11-18", "0.40"),
+        ("2026-11-18", None, "0.30"),
+    ):
+        _offer(
+            world,
+            milk,
+            world.ids["z3"],
+            "promo_price",
+            promo_price=Decimal(price),
+            start=start,
+            end=end,
+        )
+    _offer(
+        world,
+        product_row(world, "Y1")["id"],
+        world.ids["z1"],
+        "promo_price",
+        promo_price=Decimal("1.20"),
+        applied_in_price=True,
+        end="2026-11-18",
+    )
+    request = payload(
+        [
+            item("leche semidesnatada", "leche", "1", "ud"),
+            item("yogur natural", "yogur", "4", "ud"),
+        ],
+        priority_mode="savings",
+    )
+
+    wait = world.client.post("/api/recommendations", json=request).json()["wait"]
+    assert (wait["starts_on"], wait["total_cost"]) == ("2026-11-16", "1.60")
+    assert [found["price"] for found in wait["items"]] == ["0.40"]
+
+
+@pytest.mark.parametrize(("grams", "cost"), [("2000", "8.00"), ("500", "2.00"), ("1000", "4.00")])
+def test_the_card_price_of_a_weighed_product_is_per_kilo(world, grams, cost):
+    # Minced pork at the counter: 6 €/kg, 4 €/kg with the card.
+    chain_category = world.connection.execute(
+        text("select id from chain_category where category_id = :carne"),
+        {"carne": world.ids["carne"]},
+    ).scalar_one()
+    pork = _chain_product(
+        world.connection,
+        world.ids,
+        chain_category,
+        "CA4",
+        "Carne picada de cerdo el kilo",
+        "1",
+        "kg",
+        1,
+        "6.00",
+        "6.00",
+        canonical_category=world.ids["carne"],
+    )
+    _offer(
+        world,
+        pork,
+        world.ids["z1"],
+        "loyalty_price",
+        promo_price=Decimal("4.00"),
+        requires_loyalty=True,
+    )
+    lines = [item("carne picada de cerdo el kilo", "carne", grams, "g")]
+
+    body = world.client.post(
+        "/api/recommendations",
+        json=payload(lines, priority_mode="savings", loyalty_chains=["mercadona"]),
+    ).json()
+
+    line = body["stores"][0]["lines"][0]
+    assert line["product_name"] == "Carne picada de cerdo el kilo"
+    assert (line["cost"], line["offer_kind"]) == (cost, "loyalty_price")

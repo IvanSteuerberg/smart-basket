@@ -14,10 +14,12 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from smart_basket.api.reader import wait_for_reading
+from smart_basket.api.validation import RowId, StorableText
 from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
-from smart_basket.optimizer import PriorityMode, Unit
+from smart_basket.optimizer import BaseUnit, PriorityMode, Unit
+from smart_basket.optimizer.models import UNIT_TO_BASE
 from smart_basket.recommender import NoCandidateStores, RecommendationQuery
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
 from smart_basket.recommender.service import (
@@ -36,24 +38,30 @@ ROUTING_FAILED = "No se ha podido calcular la ruta. Inténtalo de nuevo en unos 
 BASKET_FAILED = "No se ha podido calcular la cesta con esta lista."
 
 
+#: The most a line may ask for, in the base unit. The mixes of packs that cover a quantity grow
+#: with its square, so half a ton of rice would keep the server busy for minutes.
+MAX_QUANTITY = {BaseUnit.UD: 1000, BaseUnit.KG: 100, BaseUnit.L: 100}
+
+
 class ItemRequest(BaseModel):
-    text: str = Field(min_length=1)
+    #: As long as the text of a whole list at most.
+    text: StorableText = Field(min_length=1, max_length=2000)
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
-    category_key: str | None = Field(default=None, min_length=1)
-    product_id: int | None = Field(default=None, gt=0)
+    category_key: StorableText | None = Field(default=None, min_length=1)
+    product_id: RowId | None = None
     #: The canonical of the catalog card a generic line was added from: any product of it.
-    canonical_id: int | None = Field(default=None, gt=0)
+    canonical_id: RowId | None = None
     accept: Literal["exact", "equivalent", "any"] = "equivalent"
     #: Variant keys of `variants_es.json`; when absent they are read from `text`.
     variants: list[str] | None = None
     #: Navigation view of a level-2 family (decision 0035): the family, one of its sections
     #: and `characteristic:value` pairs. The line takes the cheapest canonical of that view.
-    family: str | None = Field(default=None, min_length=1)
-    nav: str | None = Field(default=None, min_length=1)
-    values: list[str] | None = None
+    family: StorableText | None = Field(default=None, min_length=1)
+    nav: StorableText | None = Field(default=None, min_length=1)
+    values: list[StorableText] | None = None
     quantity: Decimal = Field(gt=0)
     unit: Unit
-    brand: str | None = None
+    brand: StorableText | None = None
     private_label_ok: bool = True
 
     @model_validator(mode="after")
@@ -70,6 +78,9 @@ class ItemRequest(BaseModel):
             raise ValueError("a card's canonical goes on a plain generic line")
         if self.product_id is not None and self.unit is not Unit.UD:
             raise ValueError("a concrete product line counts units")
+        base, factor = UNIT_TO_BASE[self.unit]
+        if self.quantity * factor > MAX_QUANTITY[base]:
+            raise ValueError("La cantidad es demasiado grande.")
         if self.variants is not None:
             unknown = sorted(set(self.variants) - variant_keys())
             if unknown:
@@ -100,9 +111,9 @@ class RecommendationRequest(BaseModel):
     priority_mode: PriorityMode = PriorityMode.BALANCED
     return_to_origin: bool = True
     degraded: bool = False
-    chains: list[str] | None = None
+    chains: list[StorableText] | None = None
     #: Chain codes whose card or app the shopper holds («Mis tarjetas»).
-    loyalty_chains: list[str] | None = None
+    loyalty_chains: list[StorableText] | None = None
 
 
 def get_routing_engine() -> Iterator[RoutingEngine]:

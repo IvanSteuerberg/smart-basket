@@ -70,6 +70,11 @@ function defaultStorage(): Storage | null {
   }
 }
 
+/** An id as the server accepts it: one that is not makes it refuse the whole request. */
+export function isId(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) > 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
@@ -94,16 +99,18 @@ function isDraftItem(value: unknown): value is StoredDraftItem {
     isUnit(value.unit) &&
     typeof value.brand === "string" &&
     typeof value.privateLabelOk === "boolean" &&
-    (value.productId === undefined ||
-      value.productId === null ||
-      (typeof value.productId === "number" && Number.isInteger(value.productId))) &&
+    (value.productId === undefined || value.productId === null || isId(value.productId)) &&
     (value.accept === undefined || value.accept === "exact" || value.accept === "equivalent") &&
     (value.locked === undefined || typeof value.locked === "boolean") &&
     (value.exactOnly === undefined || typeof value.exactOnly === "boolean") &&
     (value.imageUrl === undefined || value.imageUrl === null || typeof value.imageUrl === "string") &&
-    (value.canonicalId === undefined ||
-      value.canonicalId === null ||
-      typeof value.canonicalId === "number") &&
+    (value.canonicalId === undefined || value.canonicalId === null || isId(value.canonicalId)) &&
+    (value.genericKey === undefined ||
+      value.genericKey === null ||
+      typeof value.genericKey === "string") &&
+    (value.usualNames === undefined ||
+      (Array.isArray(value.usualNames) &&
+        value.usualNames.every((name) => typeof name === "string"))) &&
     (value.family === undefined || value.family === null || typeof value.family === "string") &&
     (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
     (value.values === undefined ||
@@ -140,7 +147,7 @@ function isCartLine(value: unknown): value is StoredCartLine {
   if (!isRecord(value)) return false;
   return (
     typeof value.id === "string" &&
-    (value.product_id === null || typeof value.product_id === "number") &&
+    (value.product_id === null || isId(value.product_id)) &&
     typeof value.name === "string" &&
     (value.brand === null || typeof value.brand === "string") &&
     (value.packaging === null || typeof value.packaging === "string") &&
@@ -155,7 +162,7 @@ function isCartLine(value: unknown): value is StoredCartLine {
     (value.exact_only === undefined || typeof value.exact_only === "boolean") &&
     (value.canonical_id === undefined ||
       value.canonical_id === null ||
-      typeof value.canonical_id === "number") &&
+      isId(value.canonical_id)) &&
     (value.family === undefined || value.family === null || typeof value.family === "string") &&
     (value.nav === undefined || value.nav === null || typeof value.nav === "string") &&
     (value.values === undefined ||
@@ -167,9 +174,9 @@ function isStoredOrigin(value: unknown): value is StoredOrigin {
   if (!isRecord(value)) return false;
   return (
     typeof value.lat === "number" &&
-    Number.isFinite(value.lat) &&
+    Math.abs(value.lat) <= 90 &&
     typeof value.lon === "number" &&
-    Number.isFinite(value.lon) &&
+    Math.abs(value.lon) <= 180 &&
     typeof value.label === "string"
   );
 }
@@ -181,8 +188,7 @@ function isStoredRouteOptions(value: unknown): value is StoredRouteOptions {
   return (
     typeof value.mode === "string" &&
     modes.includes(value.mode as TravelMode) &&
-    typeof value.maxStores === "number" &&
-    Number.isFinite(value.maxStores) &&
+    [1, 2, 3].includes(value.maxStores as number) &&
     typeof value.priority === "string" &&
     priorities.includes(value.priority as PriorityMode) &&
     typeof value.returnToOrigin === "boolean"
@@ -308,14 +314,24 @@ function sessionStorageOrNull(): Storage | null {
   }
 }
 
+/** The part of a plan every screen walks through; without it the plan cannot be shown. */
+function isPlan(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.stores) &&
+    value.stores.every((store) => isRecord(store) && Array.isArray(store.lines))
+  );
+}
+
 export function loadLastPlan(storage: Storage | null = sessionStorageOrNull()): LastPlan | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(LAST_PLAN_KEY);
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || !isRecord(value.recommendation)) return null;
+    if (!isRecord(value) || !isPlan(value.recommendation)) return null;
     if (value.agentRun !== null && !isRecord(value.agentRun)) return null;
+    if (value.agentRun?.recommendation && !isPlan(value.agentRun.recommendation)) return null;
     return {
       recommendation: value.recommendation as unknown as Recommendation,
       agentRun: (value.agentRun ?? null) as AgentRunResponse | null,

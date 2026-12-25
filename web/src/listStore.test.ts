@@ -7,6 +7,7 @@ import {
   toDraftItems,
   unifiedLineCount,
   type UnifiedLine,
+  withProduct,
 } from "./listStore";
 
 function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
@@ -155,6 +156,18 @@ describe("listReducer", () => {
     expect(listReducer(lines, { type: "remove", id: "l1" })).toHaveLength(1);
     expect(listReducer(lines, { type: "update", id: "l2", patch: { text: "x" } })[1].text).toBe("x");
     expect(listReducer(lines, { type: "clear" })).toEqual([]);
+  });
+});
+
+describe("withProduct", () => {
+  it("counts the packs of the plan on a line written by weight", () => {
+    const rice = line({ productId: null, quantity: "500", unit: "g", canonicalId: 7 });
+    const swapped = withProduct(rice, 99, 2);
+    expect(swapped).toMatchObject({ productId: 99, quantity: "2", unit: "ud", canonicalId: null });
+  });
+
+  it("keeps the packs of a line that already names a product", () => {
+    expect(withProduct(line({ productId: 1, quantity: "3", unit: "ud" }), 99, 1).quantity).toBe("3");
   });
 });
 

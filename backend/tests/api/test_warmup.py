@@ -7,7 +7,9 @@ import os
 import threading
 
 import pytest
+from sqlalchemy import create_engine, text
 
+from smart_basket.api import warmup
 from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.warmup import (
     BUSY_REFRESH_SECONDS,
@@ -17,7 +19,7 @@ from smart_basket.api.warmup import (
     refresh_catalog,
     warm_catalog,
 )
-from smart_basket.navigation.freshness import watch
+from smart_basket.navigation.freshness import refresh_now, watch
 from smart_basket.navigation.service import KeyedCache
 from tests.api.conftest import forget_category_caches
 from tests.api.test_catalog_filters import seed_filter_catalog
@@ -44,6 +46,7 @@ def test_the_warm_up_reads_every_section_the_web_opens(client):
 def watched():
     yield
     watch.active = False
+    watch.refreshed_from = float("-inf")
 
 
 def test_a_kept_answer_is_sent_again_until_the_catalog_is_refreshed(client, watched):
@@ -132,3 +135,112 @@ def test_the_same_catalog_keeps_the_answers_of_the_last_run(client, watched):
     generation = watch.generation
     refresh_catalog(client.app, unchanged=True)
     assert watch.generation == generation
+
+
+class _Looks:
+    """Stands in for the stop event of the watcher: it stops after some looks at the catalog."""
+
+    def __init__(self, looks: int) -> None:
+        self.left = looks
+
+    def is_set(self) -> bool:
+        return self.left == 0
+
+    def wait(self, _seconds: float) -> None:
+        self.left -= 1
+
+
+@pytest.fixture
+def quick_watch(client, watched, monkeypatch, tmp_path):
+    """The watcher over a catalog that does not change, without reading it."""
+
+    def refresh(_app, _unchanged=False) -> int:
+        watch.active = True
+        return 1
+
+    async def prefill(_app, _stop) -> int:
+        return 1
+
+    monkeypatch.setattr(warmup, "refresh_catalog", refresh)
+    monkeypatch.setattr(warmup, "prefill_catalog", prefill)
+    monkeypatch.setattr(warmup, "answers_file", lambda: tmp_path / "answers.jsonl.gz")
+    monkeypatch.setattr(CatalogWatcher.__init__, "__defaults__", (lambda: "monday:1", refresh_now))
+    return client.app
+
+
+def test_a_copy_that_cannot_be_written_does_not_stop_the_watch(quick_watch, monkeypatch, tmp_path):
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    monkeypatch.setattr(warmup, "answers_file", lambda: tmp_path / "file" / "answers.jsonl.gz")
+    warmup._watch(quick_watch, _Looks(1))
+    # The catalog is in memory and it is watched: only its copy on disk is missing.
+    assert watch.active
+
+
+def test_the_watch_goes_on_after_the_database_was_away_for_a_moment(quick_watch, monkeypatch):
+    looks = iter(["monday:1", ConnectionError("restarting"), "monday:1"])
+
+    def state() -> str:
+        look = next(looks)
+        if isinstance(look, Exception):
+            assert watch.active
+            raise look
+        return look
+
+    monkeypatch.setattr(CatalogWatcher.__init__, "__defaults__", (state, refresh_now))
+    warmup._watch(quick_watch, _Looks(3))
+    assert watch.active
+
+
+def test_a_refresh_leaves_nothing_of_the_old_catalog(client, session, watched):
+    catalog = seed_filter_catalog(session)
+    forget_category_caches()
+    refresh_catalog(client.app)
+
+    def bonito() -> int:
+        return client.get("/api/canonicals", params={"category": "bonito"}).json()["total"]
+
+    assert bonito() == 0
+    session.execute(
+        text(
+            "insert into canonical_category_link (canonical_id, category_id, accepted, source)"
+            " select :canonical, id, true, 'llm' from category where key = 'bonito'"
+        ),
+        {"canonical": catalog.canonicals["atun"]},
+    )
+    assert bonito() == 0  # Still the answer of before, until the watcher refreshes.
+
+    refresh_catalog(client.app)
+
+    assert bonito() == 1
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        # The chains the web lists and the zone each one shows its prices of.
+        "insert into store (chain_id, zone_id, name, geom) "
+        "values (1, 1, 'Nueva', st_setsrid(st_makepoint(-5.57, 42.6), 4326)::geography)",
+        # The leaf of a product without a canonical.
+        "insert into chain_category (chain_id, code, name) values (1, 'W-1', 'Nueva')",
+        # «Compra ya» on the page of a product.
+        "insert into offer_end_forecast (chain_product_id, zone_id, ends_on, made_on, price) "
+        "values (1, 1, '2026-12-01', '2026-11-20', 1)",
+    ],
+    ids=["store", "chain_category", "offer_end_forecast"],
+)
+def test_what_a_kept_answer_shows_is_watched(client, insert):
+    engine = create_engine(os.environ["TEST_DATABASE_URL"])
+    with engine.connect() as connection:
+
+        def state() -> str:
+            connection.execute(text("select pg_stat_force_next_flush()"))
+            connection.commit()
+            return str(connection.execute(warmup._CATALOG_STATE_SQL).scalar_one())
+
+        before = state()
+        # PostgreSQL counts the rows of a transaction that is undone too.
+        connection.execute(text("set local session_replication_role = replica"))
+        connection.execute(text(insert))
+        connection.rollback()
+        assert state() != before
+    engine.dispose()

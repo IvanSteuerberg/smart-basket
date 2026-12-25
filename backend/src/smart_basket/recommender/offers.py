@@ -66,16 +66,19 @@ class Offers:
 
     def changed_by(self, later: Offers, today: date, day: date) -> dict[int, set[int]]:
         """The products of each zone whose offers on `day`, read from `later`, are not today's."""
-        changed: dict[int, set[int]] = {}
-        for zone in self.by_zone.keys() | later.by_zone.keys():
-            now = {p.promotion_id: p for p in self.by_zone.get(zone, ()) if p.is_valid_on(today)}
-            then = {p.promotion_id: p for p in later.by_zone.get(zone, ()) if p.is_valid_on(day)}
-            changed[zone] = {
-                target.id
-                for promotion_id in now.keys() ^ then.keys()
-                for target in (now.get(promotion_id) or then[promotion_id]).targets
+
+        def on(offers: Offers, zone: int, when: date) -> set[tuple[int, int]]:
+            return {
+                (promotion.promotion_id, target.id)
+                for promotion in offers.by_zone.get(zone, ())
+                if promotion.is_valid_on(when)
+                for target in promotion.targets
             }
-        return changed
+
+        return {
+            zone: {product for _, product in on(self, zone, today) ^ on(later, zone, day)}
+            for zone in self.by_zone.keys() | later.by_zone.keys()
+        }
 
     def _in_store(self, promotion_id: int, store_id: int | None) -> bool:
         stores = self.store_ids.get(promotion_id)
@@ -237,8 +240,10 @@ def load_coming_offers(
     ]
 
 
-def offers_ending_before(session: Session, product_ids: Iterable[int], day: date) -> set[int]:
-    """The products whose shelf price today is an offer that is over by `day`."""
+def offers_ending_before(
+    session: Session, product_ids: Iterable[int], today: date, day: date
+) -> set[int]:
+    """The products whose shelf price `today` is an offer that is over by `day`."""
     return {
         int(product_id)
         for product_id in session.execute(
@@ -246,9 +251,9 @@ def offers_ending_before(session: Session, product_ids: Iterable[int], day: date
                 "select distinct pt.chain_product_id from promotion p "
                 "join promotion_target pt on pt.promotion_id = p.id "
                 "where p.applied_in_price and upper(p.valid) <= :day "
-                "and p.valid @> cast(:day as date) - 1 "
+                "and p.valid @> cast(:today as date) "
                 "and pt.chain_product_id = any(cast(:products as bigint[]))"
             ),
-            {"day": day, "products": sorted(set(product_ids))},
+            {"today": today, "day": day, "products": sorted(set(product_ids))},
         ).scalars()
     }

@@ -2219,6 +2219,9 @@ _PIECE_DEAR = 3
 
 #: Words that measure or name a container: «2 paquetes de salchichas» counts packs.
 _UNIT_WORDS = {unit.form: unit for unit in R.UNITS}
+_DOZENS = {
+    form for form, unit in _UNIT_WORDS.items() if unit.unit == Unit.UD.value and unit.factor > 1
+}
 #: The products and the share of the shelf that must say how many pieces their pack brings.
 _PIECE_PRODUCTS = 3
 _PIECE_SHARE = Decimal("0.10")
@@ -2237,19 +2240,22 @@ def _written_count(line: str) -> tuple[int, str] | None:
     """The number a line starts with and the word after it: «8 yogures» is (8, "yogures").
 
     The number may be a word, and a dozen counts its pieces: «una docena de croissants» is
-    (12, "croissants").
+    (12, "croissants") and «media docena de manzanas» (6, "manzanas").
     """
     said = words(line)
     if len(said) < 2:
         return None
+    if said[0] in _DOZENS:
+        said = ("una", *said)
     count = int(said[0]) if said[0].isdigit() else R.NUMBER_WORDS.get(said[0])
+    if count is None and said[1] in _DOZENS:
+        count = R.FRACTION_WORDS.get(said[0])
     if count is None:
         # «yogures naturales x8», «magdalenas x 12», «cerveza en lata, 12».
         after = re.search(r"(?:\sx\s?|,\s*)(\d{1,2})$", line.strip().lower())
         return (int(after[1]), said[0]) if after is not None else None
-    named = _UNIT_WORDS.get(said[1])
-    if named is not None and named.unit == Unit.UD.value and named.factor > 1:
-        count *= named.factor
+    if said[1] in _DOZENS:
+        count *= _UNIT_WORDS[said[1]].factor
         said = [said[0], *(word for word in said[2:] if word != "de")]
         if len(said) < 2:
             return None
@@ -2269,6 +2275,16 @@ def _pieces_asked(item: Item) -> tuple[int, str] | None:
     if item.marks.piece is None:
         return None
     return int(item.quantity.to_integral_value(ROUND_HALF_UP)), _PIECE_WORD
+
+
+def _count_at_the_end(line: str) -> tuple[int, str] | None:
+    """The number a line ends with and its first word: «manzanas x4» is (4, "manzanas")."""
+    said = words(line)
+    if len(said) > 2 and said[-1] in _PIECE_WORDS:
+        said = said[:-1]
+    if len(said) < 2 or not said[-1].isdigit() or said[0].isdigit():
+        return None
+    return int(said[-1]), said[0]
 
 
 @cache
@@ -2291,21 +2307,27 @@ def _piece_weight(
     ones that print both («5 piezas, 200 g») say what a piece weighs, and the line asks for that
     many times it. Like `_by_the_piece`, the number has to be written and be at least what a
     small pack brings: «2 magdalenas» is still two packs. A large number is always of pieces.
-    Fresh food is counted by the piece from the first one, at its usual weight.
+    Fresh food is counted by the piece from the first one, at its usual weight, and wherever the
+    number is: «manzanas 4» is four apples too.
     """
     written = _pieces_asked(item)
+    at_the_end = written is None and item.marks is None and item.unit is Unit.UD
+    if at_the_end:
+        written = _count_at_the_end(item.text)
     if measure != BaseUnit.KG.value or written is None or written[0] < 1:
         return None
     named = _UNIT_WORDS.get(written[1])
     if named is not None and (named.container or named.unit != Unit.UD.value):
         return None
     counted, leaves, packed = _usual_weights()
-    for word, weight in counted.items():
-        if same_word(written[1], word):
-            return weight
+    # A fillet of a tin of anchovies or a peach in syrup is not the one of the fresh counter.
+    if any(row.get("fresh") for row, _ in rows):
+        for word, weight in counted.items():
+            if same_word(written[1], word):
+                return weight
     if item.category_key in leaves:
         return leaves[item.category_key]
-    if written[0] < 2:
+    if at_the_end or written[0] < 2:
         return None
     stated: dict[int, tuple[Decimal, Decimal]] = {}
     for row, product in rows:
@@ -2536,7 +2558,9 @@ def _weighed_to_order(
             and sold_by_the_kilo(row["name"], row.get("packaging"))
         ):
             price = (product.price * weight).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            product = replace(product, price=price, base_quantity=weight, pack_count=1)
+            product = replace(
+                product, price=price, base_quantity=weight, pack_count=1, offer_scale=weight
+            )
         out.append((row, product))
     return out
 

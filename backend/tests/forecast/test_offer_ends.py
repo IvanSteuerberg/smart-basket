@@ -71,13 +71,15 @@ class Chain:
             c=product,
         )
 
-    def crawl(self, day: str, status: str = "succeeded", products: int = 5) -> None:
+    def crawl(
+        self, day: str, status: str = "succeeded", products: int = 5, zone: int | None = None
+    ) -> None:
         self.run(
             "insert into ingest_run (chain_id, zone_id, kind, started_at, finished_at, status, "
             "products_seen) values (:c, :z, 'catalog', cast(:a as timestamptz), "
             "cast(:b as timestamptz), :status, :n)",
             c=self.id,
-            z=self.zone,
+            z=zone or self.zone,
             a=f"{day} 09:00+01",
             b=f"{day} 11:00+01",
             status=status,
@@ -170,6 +172,46 @@ def test_an_offer_is_compared_with_the_first_price_read_after_it(chain: Chain) -
         "down": ("2026-11-17", "fell", "0.80"),
         "away": ("2026-11-17", "gone", None),
     }
+
+
+def test_a_partial_crawl_that_misses_a_product_leaves_it_for_the_next_one(chain: Chain) -> None:
+    products = {sku: chain.product(sku, "1.00", "2026-11-13") for sku in ("read", "next", "never")}
+    for product in products.values():
+        chain.offer(product, "2026-11-18", "2026-11-13")
+    record(chain.session, date(2026, 11, 13))
+
+    chain.crawl("2026-11-18", status="partial")
+    chain.now(products["read"], "1.30", "2026-11-18")
+    assert check(chain.session, date(2026, 11, 18)) == 1
+    chain.crawl("2026-11-19", status="partial")
+    chain.now(products["next"], "1.40", "2026-11-19")
+    assert check(chain.session, date(2026, 11, 19)) == 1
+    assert chain.outcomes() == {
+        "read": ("2026-11-17", "rose", "1.30"),
+        "next": ("2026-11-17", "rose", "1.40"),
+        "never": ("2026-11-17", None, None),
+    }
+
+    # Nobody read it within ten days of its end.
+    assert check(chain.session, date(2026, 11, 28)) == 1
+    assert chain.outcomes()["never"][1:] == ("unread", None)
+
+
+def test_the_crawl_of_another_zone_says_nothing_of_the_price(chain: Chain) -> None:
+    product = chain.product("p", "1.00", "2026-11-13")
+    chain.offer(product, "2026-11-18", "2026-11-13")
+    record(chain.session, date(2026, 11, 13))
+    other = chain.one(
+        "insert into zone (chain_id, kind, code) values (:c, 'postal_code', '24002') returning id",
+        c=chain.id,
+    )
+
+    chain.crawl("2026-11-18", zone=other)
+    assert check(chain.session, date(2026, 11, 18)) == 0
+    chain.crawl("2026-11-19")
+    chain.now(product, "1.30", "2026-11-19")
+    assert check(chain.session, date(2026, 11, 19)) == 1
+    assert chain.outcomes()["p"][1:] == ("rose", "1.30")
 
 
 def test_a_price_read_too_late_does_not_count(chain: Chain) -> None:

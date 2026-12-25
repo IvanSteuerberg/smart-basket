@@ -126,6 +126,30 @@ def test_a_failing_chain_does_not_stop_the_next(monkeypatch):
     assert calls == ["W1", "W2", "24001", "W1", "W2"]
 
 
+def test_a_chain_that_cannot_open_or_close_its_site_does_not_stop_the_next(monkeypatch):
+    calls = _patch_ingestion(monkeypatch, chains=("mercadona", "dia"))
+    matched = []
+    monkeypatch.setattr(jobs, "match_products", lambda: matched.append(True))
+
+    class Stuck(_Adapter):
+        """A browser that has already gone away: closing it fails, but the crawl is stored."""
+
+        def close(self) -> None:
+            raise RuntimeError("Target closed")
+
+    def broken(*, delay: float) -> _Adapter:
+        raise RuntimeError("no browser")
+
+    jobs.ADAPTERS["mercadona"] = ChainEntry(Stuck, zones=lambda s: ["W1"])
+    jobs.ADAPTERS["gadis"] = ChainEntry(broken, zones=lambda s: ["G1"])
+    jobs.ADAPTERS["lupa"] = ChainEntry(_Adapter, zones=lambda s: ["L1"])
+
+    jobs.ingest_catalogs()
+
+    assert calls == ["W1", "24001", "L1"]
+    assert matched == [True]
+
+
 def test_the_classifier_runs_once_after_every_chain_and_zone(monkeypatch):
     _patch_ingestion(monkeypatch, warehouses="W1, W2, W3", chains=("mercadona", "dia"))
     classified = []

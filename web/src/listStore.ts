@@ -93,6 +93,21 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
   return a.categoryKey !== null && a.categoryKey === b.categoryKey && sameName(a.text, b.text);
 }
 
+/** The line on one concrete product. It then counts packs: `packs` of them, unless it already did. */
+export function withProduct(line: UnifiedLine, productId: number, packs: number): UnifiedLine {
+  return {
+    ...line,
+    productId,
+    pinBrand: true,
+    quantity: line.productId !== null ? line.quantity : normalizeQuantity(String(packs), "ud"),
+    unit: "ud",
+    canonicalId: null,
+    family: null,
+    nav: null,
+    values: [],
+  };
+}
+
 export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLine[] {
   switch (action.type) {
     case "add": {

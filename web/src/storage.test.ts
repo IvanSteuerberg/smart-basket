@@ -477,6 +477,46 @@ describe("origin and options storage (schema 3)", () => {
   });
 });
 
+describe("stored values the server would refuse", () => {
+  function stored(patch: Record<string, unknown>): Storage {
+    const storage = memoryStorage();
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema_version: SCHEMA_VERSION, lists: [], cart: [], ...patch }),
+    );
+    return storage;
+  }
+
+  it("falls back to the default options and to no origin", () => {
+    // Every plan would answer 422 until the shopper found which control to touch.
+    for (const maxStores of [0, 1.5, 7]) {
+      const options = { ...DEFAULT_ROUTE_OPTIONS, mode: "car", maxStores };
+      expect(loadOptions(stored({ options }))).toEqual(DEFAULT_ROUTE_OPTIONS);
+    }
+    for (const place of [{ lat: 200 }, { lon: -181 }]) {
+      const origin = { lat: 42.6, lon: -5.57, label: "León", ...place };
+      expect(loadOrigin(stored({ origin }))).toBeNull();
+    }
+  });
+
+  it("leaves out a line with a broken id or broken names", () => {
+    const broken = [
+      { canonicalId: 1.5 },
+      { canonicalId: -1 },
+      { productId: 0 },
+      { usualNames: "queso" },
+      { usualNames: null },
+      { genericKey: 5 },
+    ].map((patch) => ({ ...item(), ...patch }));
+    expect(loadDraft(stored({ draftItems: [...broken, item()] })).draftItems).toHaveLength(1);
+    const cart = [{ product_id: 1.5 }, { canonical_id: 1e30 }].map((patch) => ({
+      ...cartLine(),
+      ...patch,
+    }));
+    expect(loadCart(stored({ cart: [...cart, cartLine()] }))).toHaveLength(1);
+  });
+});
+
 describe("schema version 4: list draft", () => {
   it("is version 4 and still reads versions 1, 2 and 3", () => {
     expect(SCHEMA_VERSION).toBe(4);
@@ -522,7 +562,7 @@ describe("schema version 4: list draft", () => {
 });
 
 describe("last plan in the session", () => {
-  const recommendation = { id: "rec-1", total: "10.00" } as unknown as Recommendation;
+  const recommendation = { id: "rec-1", total: "10.00", stores: [] } as unknown as Recommendation;
 
   it("round-trips and clears", () => {
     const storage = memoryStorage();
@@ -539,8 +579,15 @@ describe("last plan in the session", () => {
     const storage = memoryStorage();
     storage.setItem(LAST_PLAN_KEY, "{broken");
     expect(loadLastPlan(storage)).toBeNull();
-    storage.setItem(LAST_PLAN_KEY, JSON.stringify({ recommendation: 3 }));
-    expect(loadLastPlan(storage)).toBeNull();
+    for (const broken of [3, {}, { stores: {} }, { stores: [{}] }]) {
+      storage.setItem(LAST_PLAN_KEY, JSON.stringify({ recommendation: broken, agentRun: null }));
+      expect(loadLastPlan(storage)).toBeNull();
+      storage.setItem(
+        LAST_PLAN_KEY,
+        JSON.stringify({ recommendation, agentRun: { recommendation: broken } }),
+      );
+      expect(loadLastPlan(storage)).toBeNull();
+    }
     expect(loadLastPlan(null)).toBeNull();
     expect(() => saveLastPlan({ recommendation, agentRun: null }, null)).not.toThrow();
     expect(() => clearLastPlan(null)).not.toThrow();

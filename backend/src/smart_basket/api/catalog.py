@@ -31,6 +31,7 @@ from smart_basket.api.lexicon_cache import (
 )
 from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
 from smart_basket.api.reader import shelf_reader, wait_for_reading
+from smart_basket.api.validation import StorableText
 from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
@@ -334,7 +335,7 @@ def search(q: Annotated[str, Query()], session: SessionDep) -> SearchResponse:
 
 
 class InterpretRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    text: StorableText = Field(min_length=1, max_length=2000)
 
 
 class OptionOut(BaseModel):

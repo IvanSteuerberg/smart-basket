@@ -46,9 +46,10 @@ _CATALOG_STATE_SQL = text(
     from pg_stat_user_tables
     where relname in (
         'brand', 'canonical_category_link', 'canonical_product', 'category', 'chain',
-        'chain_product', 'chain_product_zone', 'characteristic', 'characteristic_value',
-        'price_current', 'product_characteristic', 'promotion', 'promotion_target',
-        'promotion_zone', 'zone'
+        'chain_category', 'chain_product', 'chain_product_zone', 'characteristic',
+        'characteristic_value',
+        'offer_end_forecast', 'price_current', 'product_characteristic', 'promotion',
+        'promotion_target', 'promotion_zone', 'store', 'zone'
     )
     """
 )
@@ -166,11 +167,13 @@ def refresh_catalog(app: FastAPI, unchanged: bool = False) -> int:
 
     With `unchanged`, the answers brought from the last run are of this same catalog and stay.
     """
-    token = refresh_started.set(refresh_now())
+    started = refresh_now()
+    token = refresh_started.set(started)
     try:
         answered = asyncio.run(warm_catalog(app))
     finally:
         refresh_started.reset(token)
+    watch.refreshed_from = started
     if not unchanged:
         watch.generation += 1
     watch.active = True
@@ -195,6 +198,11 @@ class CatalogWatcher:
         self._warmed_at = 0.0
         #: The last look found the catalog as the one before did.
         self.settled = False
+
+    @property
+    def current(self) -> bool:
+        """What is in memory is the catalog of the last look."""
+        return self._warmed is not None and self.seen == self._warmed
 
     def check(self) -> bool:
         """One look at the catalog; whether it was refreshed."""
@@ -245,16 +253,23 @@ def _watch(app: FastAPI, stop: threading.Event, restored: str | None = None) -> 
     except Exception:
         log.warning("the shelves will be read with the first list", exc_info=True)
     while not stop.is_set():
+        refreshed = False
         try:
-            if watcher.check() and watcher.settled and watcher.seen is not None:
+            refreshed = watcher.check()
+            # A look that failed for a moment turned it off, and nothing changed meanwhile.
+            watch.active = watch.active or watcher.current
+        except Exception:
+            # Without a watcher the entries go back to expiring by themselves.
+            watch.active = False
+            log.warning("catalog not refreshed; trying again later", exc_info=True)
+        try:
+            if refreshed and watcher.settled and watcher.seen is not None:
                 made, state = asyncio.run(prefill_catalog(app, stop)), watcher.seen
                 if not stop.is_set():
                     app.state.answers.save(answers_file(), watch.generation, _database(), state)
                 log.info("catalog prefilled: %d", made)
         except Exception:
-            # Without a watcher the entries go back to expiring by themselves.
-            watch.active = False
-            log.warning("catalog not refreshed; trying again later", exc_info=True)
+            log.warning("catalog not prefilled; the answers are made when asked", exc_info=True)
         stop.wait(CHECK_SECONDS)
 
 

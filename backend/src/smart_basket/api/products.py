@@ -31,7 +31,7 @@ from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import COPIED_SQL, PhotoUrl
+from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import tokenize
 from smart_basket.recommender.explanation import decimal_text
@@ -52,7 +52,9 @@ SECTIONS_TTL_SECONDS = 600.0
 CATALOG_ORDER_TTL_SECONDS = 600.0
 
 SIZE_ERROR = "El tamaño de la página debe estar entre 1 y 60."
-PAGE_ERROR = "La página debe ser al menos 1."
+#: No listing is this long, and the offset of the page has to fit in a `bigint`.
+MAX_PAGE = 1_000_000
+PAGE_ERROR = f"La página debe estar entre 1 y {MAX_PAGE}."
 SORT_ERROR = "El orden debe ser relevance, popular, unit_price, price o name."
 SECTION_ERROR = "La sección no existe."
 CATEGORY_ERROR = "La categoría no existe."
@@ -388,7 +390,7 @@ class ProductDetail(ProductOut):
     @property
     def image_full_url(self) -> str | None:
         """The photo as the chain publishes it: a page of its own shows it large."""
-        return self.image_url
+        return large_photo(self.image_url)
 
 
 # Helpers -------------------------------------------------------------------
@@ -1111,7 +1113,7 @@ def products(
     """A page of the chain products of a section or category, filtered, searched and sorted."""
     if not 1 <= size <= MAX_PAGE_SIZE:
         raise HTTPException(status_code=422, detail=SIZE_ERROR)
-    if page < 1:
+    if not 1 <= page <= MAX_PAGE:
         raise HTTPException(status_code=422, detail=PAGE_ERROR)
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail=SORT_ERROR)
@@ -1284,7 +1286,9 @@ def product(
         ]
     reading = read_signals(session, [product_id], today).get(product_id)
     return ProductDetail(
-        **_to_product(row, brands).model_dump(),
+        # Dumping turns the photo into the address of its copy, and the page needs the original.
+        **_to_product(row, brands).model_dump(exclude={"image_url"}),
+        image_url=row["image_url"],
         alternatives=alternatives,
         price_signal=reading.signal if reading is not None else PriceSignal(),
     )

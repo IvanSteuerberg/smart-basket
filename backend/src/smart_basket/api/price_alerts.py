@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.price_signals import DROP_DAYS, FRESH_DAYS, PriceSignal, Reading, read_signals
 from smart_basket.api.recommendations import get_today
+from smart_basket.api.validation import RowId, StorableText
+from smart_basket.api.zones import _CHAIN_ZONE
 from smart_basket.db.engine import get_session
 from smart_basket.photos import PhotoUrl
 
@@ -29,26 +31,32 @@ MAX_ALERTS = 20
 #: An offer is told to be ending from this many days before its last one.
 ENDING_DAYS = 7
 
-_PRODUCTS_SQL = """
+_PRODUCTS_SQL = (
+    _CHAIN_ZONE
+    + """
 select cp.id, cp.name, cp.image_url, cp.canonical_id, cp.base_unit, c.name as chain,
        cp.id = any(cast(:products as bigint[])) as chosen,
        min(pc.price_per_unit) over (partition by cp.canonical_id, cp.base_unit) as best_unit_price
 from chain_product cp
 join chain c on c.id = cp.chain_id
-join price_current pc on pc.chain_product_id = cp.id
+join chosen cz on cz.chain_id = cp.chain_id
+join chain_product_zone cpz
+    on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
+join price_current pc on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
 where cp.is_active
   and (cp.id = any(cast(:products as bigint[]))
        or cp.canonical_id = any(cast(:canonicals as bigint[])))
   and (cast(:chains as text[]) is null or c.code = any(cast(:chains as text[])))
   and pc.price > 0 and pc.last_seen_at > cast(:today as date) - :fresh
 """
+)
 
 
 class AlertsRequest(BaseModel):
-    products: list[int] = Field(default_factory=list, max_length=MAX_IDS)
-    canonicals: list[int] = Field(default_factory=list, max_length=MAX_IDS)
+    products: list[RowId] = Field(default_factory=list, max_length=MAX_IDS)
+    canonicals: list[RowId] = Field(default_factory=list, max_length=MAX_IDS)
     #: Chains the shopper buys in; null means all of them.
-    chains: list[str] | None = None
+    chains: list[StorableText] | None = None
 
 
 class AlertOut(BaseModel):
