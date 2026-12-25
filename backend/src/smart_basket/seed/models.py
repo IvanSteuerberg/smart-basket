@@ -10,8 +10,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -419,3 +421,32 @@ def validate_seed(
                     f"chain category {category.code!r} of chain {mapping.chain!r} maps to "
                     f"unknown taxonomy category {category.category!r}"
                 )
+
+
+class AgentExam(BaseModel):
+    """One score of an agent (or of what it is compared with) in one exam."""
+
+    agent: Literal["recommender", "reader", "watcher", "catalog"]
+    exam: str = Field(min_length=1)
+    variant: str = Field(min_length=1)
+    #: Whether the cases were sealed before the agent was run on them.
+    blind: bool
+    taken_on: date
+    cases: int = Field(gt=0)
+    solved: int = Field(ge=0)
+    p50_ms: int | None = None
+    p95_ms: int | None = None
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _check_solved(self) -> AgentExam:
+        if self.solved > self.cases:
+            raise ValueError(f"{self.exam}, {self.variant}: more solved than cases")
+        return self
+
+
+class AgentExamsFile(BaseModel):
+    """`agent_exams_es.json`: how the agents did, for the BI panel (decision 0041)."""
+
+    version: int
+    exams: list[AgentExam]
