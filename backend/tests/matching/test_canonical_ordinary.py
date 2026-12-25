@@ -65,6 +65,13 @@ SCHEMA = {
                     "leaves": ["queso"],
                     "values": [{"key": "tierno"}, {"key": "curado"}],
                 },
+                {
+                    "key": "especie",
+                    "role": "separates",
+                    "plain": "any",
+                    "leaves": ["queso"],
+                    "values": [{"key": "vaca", "ordinary": True}, {"key": "bufala"}],
+                },
             ],
         }
     ],
@@ -148,7 +155,7 @@ def _seed(session: Session) -> World:
             "select id from characteristic where key = :key",
             key=key,
         )
-        for key in ("sabor", "calibre", "grasa", "curacion")
+        for key in ("sabor", "calibre", "grasa", "curacion", "especie")
     }
     return World(session, chain_id, categories, characteristics)
 
@@ -560,3 +567,25 @@ def test_a_full_run_clears_the_unusual_values_of_a_canonical_out_of_scope(db: Wo
 
     assert report == OrdinaryReport(unknown=1)
     assert unusual_values(db) == {canonical: None}
+
+
+def test_another_value_than_the_common_one_makes_it_particular_but_not_unusual(db: World) -> None:
+    # A bare line takes any species, and cow is the common one; no curing is.
+    marks = {}
+    for species, curing in (("vaca", "curado"), ("bufala", "tierno")):
+        cheese = add_canonical(db, "queso", f"Queso de {species}")
+        product = add_product(db, f"queso-{species}", cheese)
+        for key, value in (
+            ("sabor", "natural"),
+            ("grasa", "entera"),
+            ("curacion", curing),
+            ("especie", species),
+        ):
+            state(db, product, key, value)
+        marks[cheese] = species == "bufala"
+
+    refresh_canonical_ordinary(db.session)
+
+    assert set(verdicts(db).values()) == {True}
+    rows = db.session.execute(text("select id, particular from canonical_product")).all()
+    assert {row.id: row.particular for row in rows} == marks

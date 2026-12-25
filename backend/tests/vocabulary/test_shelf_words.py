@@ -133,3 +133,11 @@ KITCHEN = ShelfWords(
 )
 def test_a_line_keeps_its_meaning_when_its_shelf_sells_nothing(line, current, explained):
     assert KITCHEN.shelf_for(line.split(), {current}, explained=explained) is None
+
+
+def test_a_shelf_knows_what_is_called_like_the_line():
+    assert SHELVES.sells(["queso", "cabrales"], {CHEESE})
+    assert not SHELVES.sells(["queso", "cabrales"], {PASTA})
+    assert not SHELVES.sells(["queso", "gamonedo"], {CHEESE})
+    # Two things joined by «y» need more than one lonely mix.
+    assert not SHELVES.sells(["tomillo", "y", "romero"], {HERBS})

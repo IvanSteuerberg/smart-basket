@@ -43,6 +43,8 @@ After the catalog moved to article types ([0036](/decisions/0036-disjoint-articl
 13. **A family without a unit takes that of nearly all its products.** «Vino» or «galletas» compare
     by the litre or the kilo when 80 % of what they hold comes in it, so a bottle whose label hides
     its size does not win for being «one». Bread is bought by the piece and is left out.
+14. **The words of the shopper survive the model.** The model reads the few lines nothing else explains (43 of 1,415; they were 215 while a word that only the shelf knows, like «golden» on the apples, sent the line to it). It answers the bare name and sets the brand and the nuances apart, so the line keeps what the shopper wrote when the model read it as the rules did, and otherwise gets back the nuances and the brand that were in it.
+15. **«Y» separates products and joins flavours.** «Peras y naranjas» are two lines and «leche entera y desnatada» two cartons (kinds of which a product is only one are listed in `EITHER_OR`); «yogur de fresa y plátano» is one yogurt, because both fruits belong to a section that is not the one of the yogurt.
 
 # Consequences
 

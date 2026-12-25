@@ -169,6 +169,21 @@ class ShelfWords:
                 return False
         return False
 
+    def sells(self, line_words: Iterable[str], current: Collection[int]) -> bool:
+        """Whether something on the `current` shelves is called what the line says.
+
+        «Manzanas golden» leaves the rules a word they do not know, but the shelf of the apples
+        does: there is nothing in the line to interpret.
+        """
+        line_words = tuple(line_words)
+        named = [i for i in self._named(_said(line_words)) if self._category[i] in current]
+        # «Pimientos rojos y verdes» are two things, though a shop has a bag with both.
+        return len(named) >= (_LEAST_PRODUCTS if "y" in line_words else 1)
+
+    def knows(self, word: str) -> bool:
+        """Whether some product on sale carries the word."""
+        return stem(word) in self._by_word
+
     def shelf_for(
         self,
         line_words: Iterable[str],

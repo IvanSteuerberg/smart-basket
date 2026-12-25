@@ -27,6 +27,7 @@ from smart_basket.preprocessor.text import Token, fold, join, same_word, tokeniz
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 SPLIT_RE = re.compile(r"\r?\n|;|(?<!\d),|,(?!\d)|\s\+\s|•|·")
+_LINE_RE = re.compile(r"\r?\n|;|•|·")
 EDGE_CHARS = " \t-*.:"
 
 
@@ -255,16 +256,64 @@ class Preprocessor:
                 items.append(self._line(piece, len(items)))
         return PreprocessResult(tuple(items))
 
+    def lines(self, text: str) -> list[str]:
+        """The lines of a list as they were written.
+
+        In a list of several lines a comma belongs to its line («cerveza lata, 12»); one written
+        all along is separated by them.
+        """
+        parts = [part.strip(EDGE_CHARS) for part in _LINE_RE.split(text)]
+        lines = [part for part in parts if part]
+        if len(lines) == 1:
+            lines = [p.strip(EDGE_CHARS) for p in SPLIT_RE.split(lines[0]) if p.strip(EDGE_CHARS)]
+        return lines
+
+    def one_line(self, text: str) -> PreprocessedItem:
+        """A line that is known to be a single article."""
+        return self._line(text, 0)
+
     def _split_on_and(self, part: str) -> list[str]:
         """Split "pan y leche" when both halves resolve on their own ("kilo y medio" stays).
         A line with alternatives resolves on one of them, so it is tried as well
         ("leche/zumo y huevos")."""
         whole = self._line(part, 0)
-        halves = re.split(r"\s+y\s+", part, maxsplit=1)
-        if (whole.resolved and not whole.alternatives) or len(halves) != 2:
+        halves = re.split(r"\s+(?:y|e)\s+", part, maxsplit=1)
+        if len(halves) != 2:
             return [part]
+        each = _one_of_each(*halves)
+        if each is not None and not whole.explained:
+            return each
         a, b = self._line(halves[0], 0), self._line(halves[1], 0)
-        return halves if a.resolved and b.resolved else [part]
+        if whole.resolved and not whole.alternatives and not self._two_of_a_kind(whole, a, b):
+            return [part]
+        if a.needs_llm or b.needs_llm or self._two_flavours(halves[0], a, b):
+            return [part]
+        return halves
+
+    def _section(self, item: PreprocessedItem) -> str | None:
+        """The section of the shop an item is in."""
+        term = self.generic_by_key.get(item.generic_key or "")
+        return term.category if term is not None else None
+
+    def _two_of_a_kind(
+        self, whole: PreprocessedItem, a: PreprocessedItem, b: PreprocessedItem
+    ) -> bool:
+        """«Peras y naranjas» are two fruits, though «naranja» is also a flavour of a product."""
+        return (
+            not whole.explained
+            and a.resolved
+            and b.resolved
+            and a.generic_key == whole.generic_key != b.generic_key
+            and self._section(a) == self._section(b)
+        )
+
+    def _two_flavours(self, first: str, a: PreprocessedItem, b: PreprocessedItem) -> bool:
+        """«Yogur de fresa y plátano» is one yogurt: both fruits say what it is made of."""
+        flavour = re.split(r"\s+(?:de|con|sabor(?:\s+a)?)\s+", first)[-1]
+        if flavour == first or flavour.endswith("s") != b.raw.endswith("s"):
+            return False
+        named = self._line(flavour, 0)
+        return named.resolved and self._section(named) == self._section(b) != self._section(a)
 
     # One line -----------------------------------------------------------------
 
@@ -891,6 +940,15 @@ def _pluralize(word: str, suffix: str) -> str:
             if word[i] in "aeiouáéíóú":
                 return word[:i] + word[i].translate(_UNACCENT) + word[i + 1 :] + suffix
     return word + suffix
+
+
+def _one_of_each(first: str, second: str) -> list[str] | None:
+    """«Leche entera» and «leche desnatada» from «leche entera» and «desnatada»."""
+    *head, last = first.split()
+    kinds = {re.sub(r"[aoe]?s?$", "", fold(word)) for word in (last, second.strip())}
+    if not head or len(kinds) != 2 or not any(kinds <= group for group in R.EITHER_OR):
+        return None
+    return [first, " ".join((*head, second.strip()))]
 
 
 def _find(keys: list[str], pattern: list[str], plural: bool = False) -> int | None:

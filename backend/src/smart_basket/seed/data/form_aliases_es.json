@@ -2425,7 +2425,9 @@
    "hierbas aromáticas",
    "hierbas aromaticas frescas",
    "cebollino",
-   "cilantro fresco"
+   "cilantro fresco",
+   "menta",
+   "menta fresca"
   ],
   "hierbas_secas": [
    "hierbas provenzales"
@@ -2595,7 +2597,8 @@
    "judías frescas",
    "fréjoles",
    "fréjol verde",
-   "vainas"
+   "vainas",
+   "habichuelas"
   ],
   "juego_de_mesa": [
    "juegos de mesa y destreza",
@@ -2699,7 +2702,8 @@
    "lejía perfumada",
    "lejía tradicional",
    "lejia",
-   "lejía para ropa"
+   "lejía para ropa",
+   "cloro"
   ],
   "lengua_de_ternera": [
    "lengua de ternera"
@@ -2926,6 +2930,9 @@
    "pata de cerdo",
    "manitas de cerdo",
    "manitas"
+  ],
+  "manteca_de_cerdo_aceite_condimentos": [
+   "manteca"
   ],
   "mantecados_polvorones": [
    "polvorones y mantecados",
@@ -3778,6 +3785,9 @@
   ],
   "pimiento": [
    "pimientos"
+  ],
+  "pimientos": [
+   "morrón"
   ],
   "pimientos_conserva": [
    "pimientos de piquillo",

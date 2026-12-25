@@ -1,5 +1,6 @@
 """One group of tests per normalization rule of the preprocessor (decision 0014)."""
 
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -121,6 +122,32 @@ def test_a_typo_prefers_the_word_with_the_same_letters() -> None:
     reader = Preprocessor(InMemoryLexicon(terms, []))
     found = [reader.preprocess(line).items[0].generic_key for line in ("cerevza", "zanaorias")]
     assert found == ["cerveza", "zanahoria"]
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("porotos", "alubia"),
+        ("2 kilos de papas", "patata"),
+        ("papas fritas", "patatas fritas"),
+        ("duraznos", "melocotón"),
+        ("porotos verdes", "judía verde"),
+        ("mantequilla de maní", "crema de cacahuete"),
+    ],
+)
+def test_words_of_other_places_are_not_typos(said: str, expected: str) -> None:
+    names = (
+        "alubia",
+        "patata",
+        "patatas fritas",
+        "melocotón",
+        "judía verde",
+        "crema de cacahuete",
+        "vino pórtico",
+        "chocolate papa",
+    )
+    reader = Preprocessor(InMemoryLexicon([GenericTerm(n, n, (n,)) for n in names], []))
+    assert reader.preprocess(said).items[0].generic_key == expected
 
 
 def test_short_words_and_far_words_are_not_corrected(one):
@@ -529,3 +556,18 @@ def test_a_quarter_at_the_counter_is_of_a_kilo(one, text, kilos):
     item = one(text)
     assert (item.quantity, item.unit) == (D(kilos), "kg")
     assert item.item == "queso"
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("leche entera y desnatada", ["leche entera", "leche desnatada"]),
+        ("2 l de leche entera y desnatada", ["leche entera", "leche desnatada"]),
+        ("yogur de fresa y plátano", ["yogur de fresa y plátano"]),
+        ("tomates y plátanos", ["tomates", "plátanos"]),
+    ],
+)
+def test_and_joins_two_products_or_says_two_things_of_one(pp, line, read):
+    items = pp.preprocess(line).items
+    assert [re.sub(r"^2 l de ", "", item.raw) for item in items] == read
+    assert len({item.quantity for item in items}) == 1

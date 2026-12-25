@@ -207,7 +207,9 @@ def test_a_nuance_can_be_left_out_and_a_need_cannot(
     assert (left.text, said) == (plain, nuance)
 
 
-def _shelf(*sold: tuple[int, str], unusual: tuple[str, ...] = ()) -> _RowIndex:
+def _shelf(
+    *sold: tuple[int, str], unusual: tuple[str, ...] = (), particular: tuple[str, ...] = ()
+) -> _RowIndex:
     return _RowIndex(
         {
             "product_id": i,
@@ -219,6 +221,7 @@ def _shelf(*sold: tuple[int, str], unusual: tuple[str, ...] = ()) -> _RowIndex:
             "variant_key": "",
             "ordinary": name not in unusual,
             "unusual": [i] if name in unusual else [],
+            "particular": name in particular,
             "base_quantity": Decimal("0.5"),
             "base_unit": "kg",
             "pack_count": 1,
@@ -348,3 +351,13 @@ def test_a_shop_without_the_usual_leaf_has_the_rest_of_the_family() -> None:
         ("Carne picada mixta", None),
         ("Picada de pavo", ""),
     ]
+
+
+def test_a_bare_line_takes_the_common_kind_where_the_shop_has_it() -> None:
+    chorizo = CategoryInfo(1, None, "Chorizo", None, "kg", False)
+    boar = "Chorizo de jabalí"
+    sold = _shelf((1, "Chorizo casero"), (1, boar), (2, boar), particular=(boar,))
+    found = _generic_rows(item("chorizo"), chorizo, sold, BRANDS, {})
+    assert [(row["zone_id"], row["name"]) for row in found] == [(1, "Chorizo casero"), (2, boar)]
+    asked = _generic_rows(item("chorizo de jabalí"), chorizo, sold, BRANDS, {})
+    assert named(asked) == [boar, boar]

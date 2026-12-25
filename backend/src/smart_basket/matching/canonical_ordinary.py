@@ -22,6 +22,12 @@ The verdict of one canonical, computed from the values of its active products:
   counts as ordinary there;
 * otherwise → null: the products disagree, or nobody has read them.
 
+Apart from that verdict, some characteristics say what the article is (`KINDS`: species, flavour,
+alcohol). A canonical that states a value of them other than the common one is `particular`: a bare
+line may still take it, after the common ones of the same shop. «Chorizo» is pork before wild
+boar and a beer has alcohol, though the characteristic accepts any value or the leaf the canonical
+came from sold nothing else.
+
 A line may name a value that is not ordinary itself («nata para cocinar»): such a line wants the
 canonicals whose non-ordinary values are exactly the ones it named. That is why the verdict also
 writes `canonical_product.unusual`, the ids of the agreed values that are not ordinary, of the
@@ -43,6 +49,28 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.db import session_scope
+
+#: The characteristics that say what an article is, and not how it is sold or what it adds.
+KINDS = (
+    "cereal",
+    "especie",
+    "ingrediente_base",
+    "ingrediente_principal",
+    "picante",
+    "preparacion",
+    "publico",
+    "rebozado",
+    "relleno",
+    "sabor",
+    "sabor_estilo",
+    "sabor_principal",
+    "segunda_fruta",
+    "sin_alcohol",
+    "tipo_articulo",
+    "tipo_de_queso",
+    "tipo_producto",
+    "variedad",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +104,7 @@ def refresh_canonical_ordinary(
     """
     params = {
         "canonical_ids": None if canonical_ids is None else sorted(set(canonical_ids)),
+        "kinds": list(KINDS),
     }
     values = list(session.execute(_REFRESH, params).scalars())
     if canonical_ids is None:
@@ -234,19 +263,63 @@ _REFRESH = text(
         from settled
         group by canonical_id
     ),
+    kinds as (
+        -- What the article is (its species, its flavour, whether it has alcohol) judged by the
+        -- type it is in now, whatever leaf it came from: the alcohol-free beers fill a leaf where
+        -- having none is no distinction, and a line for a beer still means one that has it.
+        select scope.id as canonical_id, scope.shelf_name, characteristic.id as characteristic_id
+        from scope
+        join canonical_product canon on canon.id = scope.id
+        join category leaf on leaf.id = canon.category_id
+        join category_closure closure on closure.descendant_id = leaf.id
+        join category family on family.id = closure.ancestor_id and family.level = 2
+        join characteristic on characteristic.family_category_id = family.id
+                           and characteristic.role = 'separates'
+                           and characteristic.key = any(cast(:kinds as text[]))
+        where (cardinality(characteristic.leaf_keys) = 0
+               or leaf.key = any(characteristic.leaf_keys))
+          and (characteristic.plain <> 'any' or exists (
+              select 1 from characteristic_value common
+              where common.characteristic_id = characteristic.id and common.ordinary
+                and common.key <> 'sin_especificar'
+          ))
+    ),
+    particulars as (
+        select distinct canonical_id
+        from (
+            select kinds.canonical_id
+            from kinds
+            join chain_product product
+              on product.canonical_id = kinds.canonical_id and product.is_active
+            left join product_characteristic state
+                   on state.chain_product_id = product.id
+                  and state.characteristic_id = kinds.characteristic_id
+            left join characteristic_value value
+                   on value.characteristic_id = kinds.characteristic_id
+                  and value.key = state.value_key
+            left join own on own.shelf_name = kinds.shelf_name and own.value_id = value.id
+            group by kinds.canonical_id, kinds.characteristic_id
+            having 5 * count(*) filter (
+                where state.status = 'value' and not value.ordinary and own.value_id is null
+            ) >= 4 * count(*)
+        ) odd
+    ),
     verdict as (
         -- One `verdicts` row per canonical; a canonical with no applicable characteristic gets
         -- none, which leaves both columns null.
         select scope.id as canonical_id,
                verdicts.ordinary,
+               particulars.canonical_id is not null as particular,
                case when verdicts.ordinary is not null and not verdicts.several_unusual
                     then verdicts.unusual end as unusual
         from scope
         left join verdicts on verdicts.canonical_id = scope.id
+        left join particulars on particulars.canonical_id = scope.id
     )
     update canonical_product canon
     set ordinary = verdict.ordinary,
-        unusual = verdict.unusual
+        unusual = verdict.unusual,
+        particular = verdict.particular
     from verdict
     where canon.id = verdict.canonical_id
     returning canon.ordinary
@@ -261,8 +334,9 @@ _CLEAR = text(
     """
     update canonical_product canon
     set ordinary = null,
-        unusual = null
-    where (canon.ordinary is not null or canon.unusual is not null)
+        unusual = null,
+        particular = false
+    where (canon.ordinary is not null or canon.unusual is not null or canon.particular)
       and (canon.category_id is null
            or canon.merged_into is not null
            or not exists (
