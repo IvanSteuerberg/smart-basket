@@ -4,6 +4,7 @@ import { unifiedLineCount, type UnifiedLine } from "../listStore";
 import type { SavedList } from "../storage";
 import {
   anyBrandOf,
+  askedFor,
   anyChoiceLine,
   BRAND_ANY,
   BRAND_EXACT_ONLY,
@@ -21,6 +22,7 @@ import {
   PLAN_CALCULATE,
   pinBrandLabel,
   quantityLabel,
+  saysMore,
 } from "../texts";
 import { CHAINS, ChainLogoPlate } from "./ChainLogo";
 import { ProductImage } from "./ProductImage";
@@ -62,7 +64,11 @@ export function lineSubline(line: UnifiedLine): string {
     }
     return anyBrandOf(line.categoryName);
   }
-  return line.brand.trim() === "" ? BRAND_ANY : `Marca: ${line.brand.trim()}`;
+  const brand = line.brand.trim() === "" ? BRAND_ANY : `Marca: ${line.brand.trim()}`;
+  // «Leche de vaca» for «leche desnatada» looks as if the rest had been lost: the line says it.
+  return !line.generic && saysMore(line.text, `${line.categoryName} ${line.brand}`)
+    ? `${askedFor(line.text)} · ${brand}`
+    : brand;
 }
 
 /** The single brand control of a concrete line (M2); lines of shades only say they are exact. */

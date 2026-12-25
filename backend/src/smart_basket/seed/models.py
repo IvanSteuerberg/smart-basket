@@ -10,8 +10,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -51,6 +53,9 @@ class CategoryNode(BaseModel):
     vague: bool = False
     #: Category keys a vague node offers as the shopper's choice; only a vague node may set it.
     options: list[str] | None = None
+    #: Category keys a vague node's bare word means («queso» is sliced cheese): bought without
+    #: asking. Only a vague node may set it.
+    usual: list[str] | None = None
     #: Leaf whose products are never interchangeable (shades): only a concrete product is bought.
     exact_only: bool = False
     children: list[CategoryNode] = Field(default_factory=list)
@@ -72,6 +77,7 @@ class CategoryRow(BaseModel):
     forms: list[str]
     is_vague: bool
     options: list[str]
+    usual: list[str]
     exact_only: bool
 
 
@@ -110,6 +116,7 @@ class TaxonomyFile(BaseModel):
                     forms=forms,
                     is_vague=node.vague,
                     options=list(node.options or []),
+                    usual=list(node.usual or []),
                     exact_only=node.exact_only,
                 )
             )
@@ -137,14 +144,20 @@ class TaxonomyFile(BaseModel):
             if node.exact_only and not node.is_leaf:
                 raise ValueError(f"category {node.key!r} is exact_only but is not a leaf")
 
+        vague = {node.key for node, _, _ in self.walk() if node.vague}
         for node, _, _ in self.walk():
-            if node.options is None:
-                continue
-            if not node.vague:
+            if node.options is not None and not node.vague:
                 raise ValueError(f"category {node.key!r} has options but is not vague")
-            for option in node.options:
+            for option in node.options or ():
                 if option not in keys:
                     raise ValueError(f"category {node.key!r} offers unknown category {option!r}")
+            if node.usual is not None and not node.vague:
+                raise ValueError(f"category {node.key!r} has a usual purchase but is not vague")
+            for usual in node.usual or ():
+                if usual not in keys or usual in vague:
+                    raise ValueError(
+                        f"category {node.key!r} usually means {usual!r}, which is not a leaf"
+                    )
 
         owners: dict[str, str] = {}
         for row in self.rows():
@@ -408,3 +421,32 @@ def validate_seed(
                     f"chain category {category.code!r} of chain {mapping.chain!r} maps to "
                     f"unknown taxonomy category {category.category!r}"
                 )
+
+
+class AgentExam(BaseModel):
+    """One score of an agent (or of what it is compared with) in one exam."""
+
+    agent: Literal["recommender", "reader", "watcher", "catalog"]
+    exam: str = Field(min_length=1)
+    variant: str = Field(min_length=1)
+    #: Whether the cases were sealed before the agent was run on them.
+    blind: bool
+    taken_on: date
+    cases: int = Field(gt=0)
+    solved: int = Field(ge=0)
+    p50_ms: int | None = None
+    p95_ms: int | None = None
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _check_solved(self) -> AgentExam:
+        if self.solved > self.cases:
+            raise ValueError(f"{self.exam}, {self.variant}: more solved than cases")
+        return self
+
+
+class AgentExamsFile(BaseModel):
+    """`agent_exams_es.json`: how the agents did, for the BI panel (decision 0041)."""
+
+    version: int
+    exams: list[AgentExam]

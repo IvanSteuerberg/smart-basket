@@ -1,5 +1,6 @@
 """Pack-covering rule of decision 0010 and the line rules of decision 0013."""
 
+from dataclasses import replace
 from decimal import Decimal as D
 
 from smart_basket.optimizer import (
@@ -232,3 +233,27 @@ def test_private_label_refused():
 def test_no_eligible_product():
     assert cover(Line("c", 11, D(1), Unit.KG), [product(1, 10, "1", "1")]) is None
     assert cover(Line("c", 10, D(1), Unit.L), [product(1, 10, "1", "1")]) is None
+
+
+def test_a_near_product_is_compared_as_dearer_and_paid_the_same():
+    line = Line("a", 1, D(1), Unit.KG)
+    exact = cover(line, [product(1, 1, "2.00", "1")])
+    near = cover(line, [product(1, 1, "2.00", "1", near=True)])
+    assert near.cost == exact.cost == D("2.00")
+    assert near.comparable_cost == exact.comparable_cost + CFG.near_penalty
+
+
+def test_a_line_that_counts_packs_never_adds_up_small_ones():
+    # «levadura»: five boxes of 16 g do not stand for the usual 80 g.
+    line = Line("l", 10, D(1), Unit.UD, default_quantity=D("0.08"), one_pack_each=True)
+    small = product(1, 10, "2.25", "0.016")
+    assert packs(cover(line, [small])) == [(1, 1)]
+    assert packs(cover(replace(line, quantity=D(3)), [small])) == [(1, 3)]
+    # A pack of the usual size still wins over the small one.
+    assert packs(cover(line, [small, product(2, 10, "1.50", "0.08")])) == [(2, 1)]
+
+
+def test_at_the_same_price_the_fewest_packs_are_bought():
+    carton = product(1, 10, "0.83", "1")
+    six = product(2, 10, "4.98", "6")
+    assert packs(cover(Line("m", 10, D(18), Unit.KG), [carton, six])) == [(2, 3)]

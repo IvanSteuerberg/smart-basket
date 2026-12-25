@@ -12,6 +12,15 @@
 
 @import "tailwindcss";
 
+/* Variable font, Latin letters only (SIL Open Font License, see assets/fonts/OFL.txt). */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+}
+
 @theme {
   /* Backward-compatible aliases of the pre-I17 palette, now mapped to the semantic tokens. */
   --color-brand: var(--accent-primary);
@@ -195,5 +204,19 @@
 @layer components {
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* The place of a photo that has not arrived after a moment. */
+.late-photo {
+  animation: late-photo 0.3s 0.4s both;
+}
+
+@keyframes late-photo {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.45;
   }
 }

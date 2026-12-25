@@ -72,12 +72,20 @@ def best_route(
     return best
 
 
-def optimize(request: BasketRequest, *, max_alternatives: int = 0) -> BasketResult:
+#: The best purchase of a line in a store, with or without that chain's card. A caller that
+#: optimizes the same lines and stores several times shares one, as only the card changes them.
+Purchases = dict[tuple[str, int, bool], LineOption | None]
+
+
+def optimize(
+    request: BasketRequest, *, max_alternatives: int = 0, purchases: Purchases | None = None
+) -> BasketResult:
     """Best basket for the request. Deterministic: same input, byte-identical `to_json()`.
 
     With `max_alternatives = k > 0` the result also carries up to `k` other valid store subsets,
     ranked by the same key as the winner and each with its objective delta against it (ADR 0022,
-    `near_tie`). The winning plan never changes.
+    `near_tie`). The winning plan never changes. `purchases` keeps the work between calls whose
+    lines, products, promotions, coupons, date and configuration are the same.
     """
     if max_alternatives < 0:
         raise ValueError("max_alternatives must be >= 0")
@@ -96,10 +104,14 @@ def optimize(request: BasketRequest, *, max_alternatives: int = 0) -> BasketResu
 
     # Best option of every line in every store, computed once.
     options: dict[str, dict[int, LineOption]] = {}
+    known: Purchases = {} if purchases is None else purchases
     for line in request.lines:
         per_store = {}
         for store in stores:
-            option = cover_line(line, store, ctx, request.config)
+            place = (line.line_id, store.store_id, store.chain_id in request.loyalty_chain_ids)
+            if place not in known:
+                known[place] = cover_line(line, store, ctx, request.config)
+            option = known[place]
             if option is not None:
                 per_store[store.store_id] = option
         options[line.line_id] = per_store

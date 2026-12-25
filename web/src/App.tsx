@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import {
   answerAgentRun,
   ApiError,
@@ -40,6 +40,7 @@ import {
   toDraftItems,
   unifiedLineCount,
   type UnifiedLine,
+  withProduct,
 } from "./listStore";
 import {
   appendEvent,
@@ -86,20 +87,19 @@ import {
   type SavedList,
   type StoredOrigin,
 } from "./storage";
-import { AgentActions } from "./components/AgentActions";
-import { BasketStep } from "./components/BasketStep";
 import { CanonicalPage } from "./components/CanonicalPage";
 import { CartDrawer, isLineResolved } from "./components/CartDrawer";
 import { CatalogPage } from "./components/CatalogPage";
 import { CHAINS } from "./components/ChainLogo";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HomePage } from "./components/HomePage";
-import { ListStep, type ListNotice } from "./components/ListStep";
+import { LazyMapView } from "./components/LazyMap";
+import type { ListNotice } from "./components/ListStep";
 import { type RouteOptions } from "./components/OriginStep";
-import { PreferencesDialog } from "./components/PreferencesDialog";
 import { ProductPage } from "./components/ProductPage";
-import { SavingsHistoryDialog } from "./components/SavingsHistoryDialog";
 import { SiteHeader } from "./components/SiteHeader";
+import { lazyScreen, whenIdle } from "./lazyScreen";
+import { installPrefetch, savesData } from "./prefetch";
 import {
   clearAcceptedBaskets,
   loadAcceptedBaskets,
@@ -107,6 +107,36 @@ import {
   saveAcceptedBasket,
   type AcceptedBasket,
 } from "./savingsHistory";
+import { alertSubjects, forgetUsual, loadUsual, rememberPlan, type UsualProduct } from "./usual";
+
+// The home and the catalog travel in the first download; the rest waits for an idle moment.
+const ListStep = lazyScreen(() =>
+  import("./components/ListStep").then((module) => ({ default: module.ListStep })),
+);
+const BasketStep = lazyScreen(() =>
+  import("./components/BasketStep").then((module) => ({ default: module.BasketStep })),
+);
+const AgentActions = lazyScreen(() =>
+  import("./components/AgentActions").then((module) => ({ default: module.AgentActions })),
+);
+const PreferencesDialog = lazyScreen(() =>
+  import("./components/PreferencesDialog").then((module) => ({
+    default: module.PreferencesDialog,
+  })),
+);
+const SavingsHistoryDialog = lazyScreen(() =>
+  import("./components/SavingsHistoryDialog").then((module) => ({
+    default: module.SavingsHistoryDialog,
+  })),
+);
+const LAZY_SCREENS = [
+  ListStep,
+  BasketStep,
+  AgentActions,
+  PreferencesDialog,
+  SavingsHistoryDialog,
+  LazyMapView,
+];
 
 type Overlay = "preferences" | "cart" | "history";
 
@@ -114,13 +144,24 @@ type Overlay = "preferences" | "cart" | "history";
 function routeKey(route: Route): string {
   switch (route.name) {
     case "catalog":
-      return catalogHash(route.section, route.view, route.filters);
+      return catalogHash(route.section, route.view, route.filters, {
+        family: route.family,
+        nav: route.nav,
+        values: route.values,
+      });
     case "canonical":
     case "product":
       return `${route.name}/${route.id}`;
     default:
       return route.name;
   }
+}
+
+/** The part of the identity that, when it changes, starts the screen at the top. */
+function topKey(route: Route): string {
+  return route.name === "catalog"
+    ? catalogHash(route.section, route.view, route.filters, { family: route.family })
+    : routeKey(route);
 }
 
 /** Navigates only when the hash differs, so a no-op never adds a history entry. */
@@ -344,6 +385,9 @@ export default function App() {
     loadAcceptedBaskets(),
   );
 
+  // What the plans of this browser buy, to tell when it gets cheaper (FR-43).
+  const [usual, setUsual] = useState<UsualProduct[]>(() => loadUsual());
+
   const [origin, setOrigin] = useState<StoredOrigin | null>(() => loadOrigin());
   const [options, setOptions] = useState<RouteOptions>(() => loadOptions());
   const [originOpen, setOriginOpen] = useState(false);
@@ -398,6 +442,24 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (savesData()) return;
+    return whenIdle(() => {
+      for (const screen of LAZY_SCREENS) void screen.preload();
+    });
+  }, []);
+
+  // The prefetch builds the same requests as the pages, «Cerca de mí» included.
+  const prefetchContextRef = useRef({ origin, mode: options.mode });
+  prefetchContextRef.current = { origin, mode: options.mode };
+  useEffect(() => installPrefetch(document, () => prefetchContextRef.current), []);
+
+  // Dialogs load on their first opening and then stay mounted, so closing works as before.
+  const [openedDialogs, setOpenedDialogs] = useState({ preferences: false, history: false });
+  if ((overlay === "preferences" || overlay === "history") && !openedDialogs[overlay]) {
+    setOpenedDialogs({ ...openedDialogs, [overlay]: true });
+  }
+
   // Back button closes the open overlay: popstate without our overlay state means we left it.
   useEffect(() => {
     function onPopState() {
@@ -414,6 +476,7 @@ export default function App() {
   const lastCatalogHashRef = useRef<string | null>(null);
   const committedKeyRef = useRef<string | null>(null);
   const previousRouteNameRef = useRef<string | null>(null);
+  const previousTopKeyRef = useRef<string | null>(null);
   const currentKey = routeKey(route);
 
   useEffect(() => {
@@ -425,24 +488,40 @@ export default function App() {
         scrollPositionsRef.current.set(key, window.scrollY);
       }
     }
+    // The browser would move the screen being left before the next one is drawn. It still keeps the
+    // position of a reload.
+    const keep = () => { window.history.scrollRestoration = "auto"; };
+    window.history.scrollRestoration = "manual";
+    window.addEventListener("pagehide", keep);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
-  useEffect(() => {
+  // Before the paint: the screen is seen once, already in its place.
+  useLayoutEffect(() => {
     const previousName = previousRouteNameRef.current;
     previousRouteNameRef.current = route.name;
     committedKeyRef.current = currentKey;
     if (route.name === "catalog") lastCatalogHashRef.current = currentKey;
+    const previousTopKey = previousTopKeyRef.current;
+    previousTopKeyRef.current = topKey(route);
+    // A new or replaced history entry has no mark, so a marked one is a Back or a Forward.
+    const returning = window.history.state?.visited === true;
+    window.history.replaceState({ ...window.history.state, visited: true }, "");
     if (previousName === null) return;
-    if (previousName === route.name) {
+    if (previousName === route.name && !returning) {
       // A new search or filter inside the catalog starts at the top of the new results.
-      if (route.name === "catalog") window.scrollTo(0, 0);
+      if (route.name === "catalog" && previousTopKey !== topKey(route)) window.scrollTo(0, 0);
       return;
     }
     const savedY = route.name === "catalog" ? scrollPositionsRef.current.get(currentKey) : undefined;
     if (savedY !== undefined) {
-      requestAnimationFrame(() => window.scrollTo(0, savedY));
+      window.scrollTo(0, savedY);
+      // A screen still loading was too short to reach the place.
+      if (Math.abs(window.scrollY - savedY) > 1) requestAnimationFrame(() => window.scrollTo(0, savedY));
     } else {
       window.scrollTo(0, 0);
     }
@@ -1003,10 +1082,13 @@ export default function App() {
   }
 
   async function handleChangeProduct(lineId: number, productId: number) {
+    // A concrete line counts packs: the ones the plan bought, not the grams the shopper wrote.
+    const packs = (displayedRecommendation?.stores ?? [])
+      .flatMap((store) => store.lines)
+      .filter((line) => line.line_id === lineId)
+      .reduce((total, line) => total + line.packs, 0);
     const nextLines = lines.map((line, index) =>
-      index === lineId
-        ? { ...line, productId, pinBrand: true, family: null, nav: null, values: [] }
-        : line,
+      index === lineId ? withProduct(line, productId, packs) : line,
     );
     await recalculateWithLines(nextLines);
   }
@@ -1150,6 +1232,10 @@ export default function App() {
 
   const displayedRecommendation = agentRun?.recommendation ?? recommendation;
 
+  useEffect(() => {
+    if (displayedRecommendation) setUsual(rememberPlan(displayedRecommendation));
+  }, [displayedRecommendation]);
+
   const currentBasketSaved =
     displayedRecommendation !== null &&
     acceptedBaskets.some(
@@ -1167,6 +1253,7 @@ export default function App() {
 
   function handleClearAcceptedBaskets() {
     setAcceptedBaskets(clearAcceptedBaskets());
+    setUsual(forgetUsual());
   }
 
   // On the catalog the URL owns the query; on Home and other routes the search bar resets cleanly.
@@ -1287,6 +1374,8 @@ export default function App() {
               sectionsLoading={sectionsLoading}
               chains={activeChains}
               chainsLoading={chainsLoading}
+              alertSubjects={alertSubjects(usual, lines)}
+              alertChains={chainFilter}
               onSearch={handleSearch}
               onWriteList={() => undefined}
             />
@@ -1340,31 +1429,41 @@ export default function App() {
             />
           )}
 
-          {(route.name === "list" || route.name === "basket") && flow}
+          {(route.name === "list" || route.name === "basket") && (
+            <Suspense fallback={null}>{flow}</Suspense>
+          )}
         </ErrorBoundary>
       </div>
 
-      <PreferencesDialog
-        open={overlay === "preferences"}
-        onClose={closeOverlay}
-        dietaryRules={dietaryRules}
-        onToggleDietaryRule={handleToggleDietaryRule}
-        cardChains={activeChains.filter((chain) => chain.loyalty_program)}
-        loyaltyCards={loyaltyCards}
-        onToggleLoyaltyCard={(code) => {
-          void handleToggleLoyaltyCard(code);
-        }}
-        onExportProfile={handleExportProfile}
-        onImportProfile={handleImportProfile}
-      />
+      <Suspense fallback={null}>
+        {openedDialogs.preferences && (
+          <PreferencesDialog
+            open={overlay === "preferences"}
+            onClose={closeOverlay}
+            dietaryRules={dietaryRules}
+            onToggleDietaryRule={handleToggleDietaryRule}
+            cardChains={activeChains.filter((chain) => chain.loyalty_program)}
+            loyaltyCards={loyaltyCards}
+            onToggleLoyaltyCard={(code) => {
+              void handleToggleLoyaltyCard(code);
+            }}
+            onExportProfile={handleExportProfile}
+            onImportProfile={handleImportProfile}
+          />
+        )}
+      </Suspense>
 
-      <SavingsHistoryDialog
-        open={overlay === "history"}
-        onClose={closeOverlay}
-        baskets={acceptedBaskets}
-        onRemove={handleRemoveAcceptedBasket}
-        onClear={handleClearAcceptedBaskets}
-      />
+      <Suspense fallback={null}>
+        {openedDialogs.history && (
+          <SavingsHistoryDialog
+            open={overlay === "history"}
+            onClose={closeOverlay}
+            baskets={acceptedBaskets}
+            onRemove={handleRemoveAcceptedBasket}
+            onClear={handleClearAcceptedBaskets}
+          />
+        )}
+      </Suspense>
 
       <CartDrawer
         open={cartOpen}

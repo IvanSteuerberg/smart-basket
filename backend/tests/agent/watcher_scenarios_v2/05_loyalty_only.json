@@ -1,0 +1,120 @@
+{
+  "group": "loyalty_only",
+  "description": "Ofertas solo para socios (tarjeta o app de la cadena): el precio de socio no es el precio de estante y un folleto de socios no respalda un cambio del precio para todos. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y su respaldo lo explica (otra cadena movida, folleto, oferta web registrada o, en una bajada, el precio anterior anunciado por la cadena); falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción, también la de socios; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "v2_s01",
+      "group": "loyalty_only",
+      "phenomenon": "loyalty_price_captured_as_shelf",
+      "why": "El precio de estante cae justo al precio que el folleto reserva a quien tiene la tarjeta Club Carrefour, y el mismo folleto da 2,99 € sin tarjeta: la ingesta tomó el precio de socio como precio para todos. Es un error de dato, no una bajada del mercado.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -40,13 % del producto 1214 en carrefour entre el 10/12/2026 y el 11/12/2026 (2,99 € → 1,79 €).",
+        "chain_code": "carrefour",
+        "severity": "low",
+        "product_id": 1214,
+        "canonical_id": 414,
+        "product_name": "Pizza congelada cuatro quesos 400 g",
+        "canonical_name": "Pizza congelada",
+        "observed_value": "1.7900",
+        "baseline_value": "2.9900",
+        "delta_pct": "-40.13",
+        "details": {
+          "previous_price": "2.99",
+          "current_price": "1.79",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 7,
+          "peer_median_price": "2.85",
+          "flyer_evidence": "Precio con tarjeta Club Carrefour: 1,79 € (sin tarjeta, 2,99 €)",
+          "previous_seen_days": 1,
+          "backing": [
+            "flyer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_error_dato",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "data_error"
+      }
+    },
+    {
+      "id": "v2_s02",
+      "group": "loyalty_only",
+      "phenomenon": "rise_from_loyalty_price",
+      "why": "El precio anterior era el de la app Lidl Plus y el nuevo es el que paga cualquiera, 1,39 € según el mismo folleto: el precio de estante no ha subido. Es ruido, como el fin de una promoción, y el folleto de socios no respalda ninguna subida.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +46,32 % del producto 1215 en lidl entre el 10/12/2026 y el 11/12/2026 (0,95 € → 1,39 €).",
+        "chain_code": "lidl",
+        "severity": "medium",
+        "product_id": 1215,
+        "canonical_id": 415,
+        "product_name": "Bebida de avena 1 l",
+        "canonical_name": "Bebida de avena",
+        "observed_value": "1.3900",
+        "baseline_value": "0.9500",
+        "delta_pct": "46.32",
+        "details": {
+          "previous_price": "0.95",
+          "current_price": "1.39",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 9,
+          "peer_median_price": "1.35",
+          "flyer_evidence": "Lidl Plus: 0,95 € con la app; sin la app, 1,39 €",
+          "previous_seen_days": 1,
+          "backing": [
+            "flyer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    },
+    {
+      "id": "v2_s03",
+      "group": "loyalty_only",
+      "phenomenon": "drop_with_loyalty_only_flyer",
+      "why": "El único respaldo es un folleto solo para titulares de la Tarjeta E.Leclerc, que acumula un 30 % para otra compra: no explica un precio de 2,95 € para todos y ninguna otra cadena se movió. No basta para una alerta ni prueba un error: lo revisa el autor.",
+      "observation": {
+        "kind": "price_drop",
+        "summary": "Bajada de -40,88 % del producto 1216 en eleclerc entre el 10/12/2026 y el 11/12/2026 (4,99 € → 2,95 €).",
+        "chain_code": "eleclerc",
+        "severity": "low",
+        "product_id": 1216,
+        "canonical_id": 416,
+        "product_name": "Jamón serrano reserva lonchas 250 g",
+        "canonical_name": "Jamón serrano",
+        "observed_value": "2.9500",
+        "baseline_value": "4.9900",
+        "delta_pct": "-40.88",
+        "details": {
+          "previous_price": "4.99",
+          "current_price": "2.95",
+          "peer_chains_checked": 6,
+          "peer_chains_moved": 0,
+          "peer_count": 10,
+          "peer_median_price": "4.60",
+          "flyer_evidence": "Tarjeta E.Leclerc: acumula el 30 % en charcutería envasada",
+          "previous_seen_days": 1,
+          "backing": [
+            "flyer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "escalar_revision",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "needs_review"
+      }
+    }
+  ]
+}

@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from smart_basket.agent.characteristic_audit import Signature, signatures
 from smart_basket.flyers.matcher import fold
 from smart_basket.flyers.twins import name_score, name_words
-from smart_basket.ingestion.sizes import product_measures
+from smart_basket.ingestion.sizes import product_measures, states_no_size
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import complete
 from smart_basket.matching.characteristic_rules import extract_by_rules
@@ -58,6 +58,8 @@ from smart_basket.matching.characteristics import (
     family_category_id,
     schema_from_db,
 )
+from smart_basket.matching.links import name_words as stems
+from smart_basket.navigation.service import SILENT_VALUES
 from smart_basket.preprocessor.text import fold as fold_text
 
 log = logging.getLogger(__name__)
@@ -199,7 +201,8 @@ con su lista cerrada de valores. Lee del nombre del producto el valor de cada ca
 Reglas:
 1. Responde cada característica con el valor que el nombre diga y copia en la evidencia las \
 palabras exactas del nombre que lo dicen.
-2. Si el nombre no menciona la característica, responde el valor de «sin mención».
+2. Si el nombre no menciona la característica, responde el valor que va detrás de «sin \
+mención =», no las palabras «sin mención».
 3. Si el nombre menciona la característica pero no puedes leer su valor, responde "desconocido".
 4. Si la característica no se aplica al producto, responde "no_aplica".
 5. Si el valor no está en la lista cerrada, responde "nuevo:" seguido del texto leído.
@@ -842,9 +845,14 @@ def check(
     return "the model was in doubt"
 
 
+#: Canonicals that share every value of an item, offered first to the «same article» judgement.
+DUPLICATES_OFFERED = 6
+
 #: Answers of `VALUES_SYSTEM` that are not a value key.
 NOT_APPLICABLE_ANSWER = "no_aplica"
 UNKNOWN_ANSWER = "desconocido"
+#: The label of the silent value in the prompt, which models also answer literally.
+UNMENTIONED_ANSWER = "sin mencion"
 NEW_VALUE_PREFIX = "nuevo:"
 
 
@@ -887,7 +895,7 @@ def _reading(characteristic: Characteristic, name: str, answer: str, evidence: s
     answer = answer.strip().lower()
     if answer == NOT_APPLICABLE_ANSWER:
         return Reading(key, "not_applicable")
-    if answer == UNKNOWN_ANSWER or not answer:
+    if answer == UNKNOWN_ANSWER or not answer or _folded(answer) == UNMENTIONED_ANSWER:
         if characteristic.silent is None or _mentions_any_form(name, characteristic):
             return Reading(key, "unknown")
         return Reading(key, "value", characteristic.silent)
@@ -1040,7 +1048,26 @@ def load_index(session: Session) -> CatalogIndex:
     categories = session.execute(text("select id, parent_id, name, key, level from category")).all()
     by_id = {row.id: row for row in categories}
     parents = {row.parent_id for row in categories if row.parent_id is not None}
-    leaves = [row.id for row in categories if row.id not in parents]
+    # A leaf an active consolidation sent to an article type is not offered (decision 0036): a
+    # new product goes to the type, with its values, where the leaf's canonicals now are.
+    translated = set(
+        session.execute(
+            text(
+                "select l.old_category_id from category_consolidation_leaf l "
+                "join category_consolidation k on k.id = l.consolidation_id "
+                "and k.undone_at is null"
+            )
+        ).scalars()
+    )
+    # Nor are the ones a flyer's own sections left («FOLLETO ALIMENTACIÓN 23/11»): they name a
+    # leaflet and not an article, and a new product sent there is lost to every line.
+    leaves = [
+        row.id
+        for row in categories
+        if row.id not in parents
+        and row.id not in translated
+        and not row.key.startswith(("folleto_", "revista_"))
+    ]
 
     def path(category_id: int) -> str:
         names: list[str] = []
@@ -1071,15 +1098,19 @@ def load_index(session: Session) -> CatalogIndex:
     rows = session.execute(
         text(
             "select p.canonical_id, c.code, p.name, p.base_quantity, p.base_unit, p.pack_count, "
-            "min(pc.price) as price from chain_product p join chain c on c.id = p.chain_id "
+            "min(pc.price) as price, p.is_active from chain_product p "
+            "join chain c on c.id = p.chain_id "
             "left join price_current pc on pc.chain_product_id = p.id "
             "where p.canonical_id is not null "
             "group by p.id, c.code order by p.is_active desc, p.id"
         )
     )
+    held: set[int] = set()
     for row in rows:
         card = cards.get(row.canonical_id)
         if card is not None:
+            if row.is_active:
+                held.add(card.category_id)
             card.members.append(
                 Member(
                     row.code,
@@ -1090,6 +1121,14 @@ def load_index(session: Session) -> CatalogIndex:
                     row.price,
                 )
             )
+    # Nor is an empty leaf offered next to its namesake that holds the shelf: a new nougat filed
+    # under the empty «Turrón» was lost to the line that reads the other one.
+    namesakes = {frozenset(stems(by_id[leaf].name)) for leaf in leaves if leaf in held}
+    leaves = [
+        leaf
+        for leaf in leaves
+        if leaf in held or frozenset(stems(by_id[leaf].name)) not in namesakes
+    ]
     paths = {row.id: path(row.id) for row in categories}
     return CatalogIndex(
         cards.values(),
@@ -1106,7 +1145,7 @@ def load_products(
     """The products on sale that have no canonical, but not the flyers' (they get theirs from
     the flyer reader)."""
     sql = (
-        "select p.id, c.code, p.name, p.base_quantity, p.base_unit, p.pack_count, "
+        "select p.id, c.code, p.name, p.packaging, p.base_quantity, p.base_unit, p.pack_count, "
         "min(pc.price) as price, coalesce(cc.name, '') as section "
         "from chain_product p join chain c on c.id = p.chain_id "
         "left join chain_category cc on cc.id = p.chain_category_id "
@@ -1119,21 +1158,27 @@ def load_products(
         + "group by p.id, c.code, cc.name order by p.id"
         + (" limit :limit" if limit else "")
     )
-    return [
-        EntryItem(
-            chain=row.code,
-            name=row.name,
-            quantity=row.base_quantity,
-            unit=row.base_unit,
-            pack_count=int(row.pack_count or 1),
-            price=row.price,
-            section=row.section,
-            product_id=row.id,
+    items = []
+    for row in session.execute(
+        text(sql), {key: value for key, value in (("chain", chain), ("limit", limit)) if value}
+    ):
+        size = (row.base_quantity, row.base_unit, int(row.pack_count or 1))
+        # A package assumed for a product that states no size says nothing about how its
+        # canonical is sold.
+        assumed = states_no_size(size, row.code, row.name, row.packaging)
+        items.append(
+            EntryItem(
+                chain=row.code,
+                name=row.name,
+                quantity=None if assumed else row.base_quantity,
+                unit=None if assumed else row.base_unit,
+                pack_count=size[2],
+                price=row.price,
+                section=row.section,
+                product_id=row.id,
+            )
         )
-        for row in session.execute(
-            text(sql), {key: value for key, value in (("chain", chain), ("limit", limit)) if value}
-        )
-    ]
+    return items
 
 
 def _has_identity(signature: Signature) -> bool:
@@ -1141,8 +1186,15 @@ def _has_identity(signature: Signature) -> bool:
     return any(value is not None for value in signature.values.values())
 
 
-def _value_names(lookup: Lookup, *, non_ordinary_only: bool) -> list[str]:
-    """The names of the item's separating values, skipping `not_applicable` (no value)."""
+def _value_names(
+    lookup: Lookup, *, non_ordinary_only: bool = False, silent: bool = False
+) -> list[str]:
+    """The item's separating values as a shopper reads them, without what its name already says.
+
+    A yes is named by its characteristic («sin gluten»). A value that says nothing (a no, a
+    «sin especificar») is left out unless `silent` asks for everything that tells it apart.
+    """
+    said = f" {_folded(lookup.name)} "
     names: list[str] = []
     for key in sorted(lookup.values):
         value_key = lookup.values[key]
@@ -1152,7 +1204,17 @@ def _value_names(lookup: Lookup, *, non_ordinary_only: bool) -> list[str]:
         )
         if value is None or (non_ordinary_only and value.ordinary):
             continue
-        names.append(value.name)
+        if value.key in SILENT_VALUES and not silent:
+            continue
+        if value.key == "si":
+            name = characteristic.name
+        elif value.key == "no":
+            name = f"no {characteristic.name}"
+        else:
+            name = value.name
+        name = " ".join(name.replace("_", " ").lower().split())
+        if f" {_folded(name)} " not in said and name not in names:
+            names.append(name)
     return names
 
 
@@ -1160,16 +1222,17 @@ def _candidate_names(lookup: Lookup) -> list[str]:
     """The names to try for a new canonical, most specific last, without repeats.
 
     The model's name first; then the name with the non-ordinary values, which is what usually
-    tells two articles apart; then with every value, so a leaf with only ordinary values still
-    gets a distinct name when the first two clash.
+    tells two articles apart; then with every value that says something, and last with all of
+    them, so an article that differs from another only in what it lacks still gets its own name.
     """
     names = [lookup.name]
     for suffix in (
         _value_names(lookup, non_ordinary_only=True),
-        _value_names(lookup, non_ordinary_only=False),
+        _value_names(lookup),
+        _value_names(lookup, silent=True),
     ):
         if suffix:
-            names.append(f"{lookup.name} ({' / '.join(suffix)})")
+            names.append(f"{lookup.name} ({', '.join(suffix)})")
     return list(dict.fromkeys(names))
 
 
@@ -1183,6 +1246,33 @@ def _compatible(signature: Signature, values: Mapping[str, str | None]) -> bool:
     if not known:
         return False
     return all(values[key] == signature.values[key] for key in known)
+
+
+def _same_values(signed: Sequence[Signature], lookup: Lookup) -> list[Signature]:
+    """The canonicals of the leaf whose complete values are those of the item."""
+    return [
+        signature
+        for signature in signed
+        if signature.complete
+        and _has_identity(signature)
+        and dict(signature.values) == dict(lookup.values)
+    ]
+
+
+def _says_more(signature: Signature, lookup: Lookup) -> bool:
+    """Whether a canonical only differs from the item in what the item's name does not say.
+
+    A value read from silence is the most likely one, not a statement: «Miel de azahar» says
+    nothing of its origin, and the canonical holds one because another chain printed it.
+    """
+    silent = {
+        characteristic.key: characteristic.silent
+        for characteristic in lookup.family.for_leaf(lookup.leaf_key)
+    }
+    return all(
+        value is None or value == silent.get(key) or signature.values.get(key) == value
+        for key, value in lookup.values.items()
+    )
 
 
 def _values_note(readings: Mapping[str, Reading]) -> str:
@@ -1252,6 +1342,8 @@ class EntryAgent:
         self.summary = EntrySummary(run_id or uuid.uuid4())
         self._schema = schema
         self._created: list[int] = []
+        #: The comparisons asked ahead for the chunk being placed (`judge_ahead`).
+        self._judged: dict[tuple[EntryItem, tuple[int, ...]], Placement] = {}
         #: Leaf -> the signatures of its canonicals, read once; joins and creations update them.
         self._signatures: dict[int, list[Signature]] = {}
         #: Leaf -> canonical -> active products, for the duplicate choice.
@@ -1424,7 +1516,7 @@ class EntryAgent:
         return canonical_id
 
     def _place_lookup(self, session: Session, placement: Placement) -> int | None:
-        """Place an item by the values of its leaf; a join or a creation, never a judgement."""
+        """Place an item by the values of its leaf; the models judge what those do not settle."""
         lookup = placement.lookup
         if lookup is None:  # pragma: no cover - guarded by `place`
             return None
@@ -1435,53 +1527,15 @@ class EntryAgent:
         if lookup.unknown:
             note = f"waiting: unknown {', '.join(lookup.unknown)}; {_values_note(lookup.readings)}"
             return self._leave(session, placement, note)
-        if not any(value is not None for value in lookup.values.values()):
-            # The values carry no identity (all `not_applicable`): judge it the old way. A model
-            # failure here is recorded and the run goes on with the next item.
-            try:
-                fallback = decide(
-                    self.client,
-                    item,
-                    self.index,
-                    model=self.model,
-                    escalation_model=self.escalation_model,
-                    effort=self.effort,
-                )
-            except LLMQuotaError:
-                raise
-            except LLMError as exc:
-                self.summary.errors.append(f"{item.name}: {exc}")
-                return None
-            return self._apply(session, fallback)
+        doubtful = self._doubtful(item, lookup, signed)
+        if doubtful is not None:
+            return self._judge(session, item, doubtful, active)
+        matches = _same_values(signed, lookup)
 
-        matches = [
-            signature
-            for signature in signed
-            if signature.complete
-            and _has_identity(signature)
-            and dict(signature.values) == dict(lookup.values)
-        ]
         created = False
-        if len(matches) > 1:
-            duplicates = sorted(signature.canonical_id for signature in matches)
-            canonical_id = max(duplicates, key=lambda cid: (active.get(cid, 0), -cid))
-            placement = replace(
-                placement,
-                note=f"{placement.note}; duplicates: {', '.join(str(cid) for cid in duplicates)}",
-            )
-        elif matches:
+        if matches:
             canonical_id = matches[0].canonical_id
         else:
-            # A no-match is only safe when no unfinished canonical could be the item.
-            possible = [
-                signature
-                for signature in signed
-                if not signature.complete and _compatible(signature, lookup.values)
-            ]
-            if possible:
-                ids = sorted(signature.canonical_id for signature in possible)
-                note = f"waiting: possible match {', '.join(str(cid) for cid in ids)} not complete"
-                return self._leave(session, placement, note)
             name, reused, clash = self._name_for(session, lookup)
             if name is None:
                 note = f"waiting: name clash {', '.join(str(cid) for cid in clash)}"
@@ -1515,6 +1569,150 @@ class EntryAgent:
             self.summary.joined += 1
         self._line(placement, canonical_id, created=created)
         return canonical_id
+
+    def _doubtful(
+        self, item: EntryItem, lookup: Lookup, signed: Sequence[Signature]
+    ) -> list[Signature] | None:
+        """The canonicals the models must compare the item with, or None if its values settle it."""
+        matches = _same_values(signed, lookup)
+        if not any(value is not None for value in lookup.values.values()):
+            # The values carry no identity (all `not_applicable`).
+            return matches
+        if len(matches) > 1:
+            # Several canonicals share every value, so something no characteristic holds tells
+            # those apart («Néctar de piña y uva», «… de mango y manzana»).
+            return matches
+        if matches:
+            # Same values, but its name says something the item's does not: «Salmón salvaje de
+            # Alaska ahumado» is not the «Salmón ahumado noruego».
+            return None if self._named_in(item, matches[0].canonical_id) else matches
+        # A no-match is only a new article when no canonical could be the item: neither one
+        # whose values are unfinished, nor one the item's name spells out whose values say
+        # more than it does («Queso maasdam», read as cow's milk from another product), nor one
+        # called the same whose other values say nothing new («Mango», read once as a flavour).
+        could_be = [
+            signature
+            for signature in signed
+            if (not signature.complete and _compatible(signature, lookup.values))
+            or (_says_more(signature, lookup) and self._named_in(item, signature.canonical_id))
+            or self._called(signature, lookup)
+        ]
+        return could_be or None
+
+    def _called(self, signature: Signature, lookup: Lookup) -> bool:
+        """Whether a canonical has the item's very name and no value really sets them apart.
+
+        A difference counts when one side says something its name does not: «barbacoa» does on
+        a «Pizza de jamón», «naranja» does not on a «Refresco de naranja».
+        """
+        card = self.index.cards.get(signature.canonical_id)
+        if card is None:
+            return False
+        own = stems(re.sub(r"\s*\(.*\)$", "", card.name))
+        if own != stems(lookup.name):
+            return False
+
+        def silent(key: str, value_key: str | None) -> bool:
+            if value_key is None or value_key in SILENT_VALUES:
+                return True
+            characteristic = lookup.family.characteristic(key)
+            value = None if characteristic is None else characteristic.value(value_key)
+            return value is None or value.ordinary or stems(value.name) <= own
+
+        return all(
+            silent(key, value) and silent(key, signature.values[key])
+            for key, value in lookup.values.items()
+            if key in signature.values and signature.values[key] != value
+        )
+
+    def judge_ahead(self, session: Session, placements: Sequence[Placement | None]) -> None:
+        """Ask side by side what `place` would otherwise ask one item at a time.
+
+        Placing is sequential, since each item sees the canonicals the ones before it created.
+        An answer is only used when those left its candidates as they were here.
+        """
+        self._judged.clear()
+        pending: set[tuple[EntryItem, tuple[int, ...]]] = set()
+        for placement in placements:
+            if placement is None or placement.lookup is None or placement.lookup.unknown:
+                continue
+            signed, active = self._leaf_signatures(session, placement.lookup.leaf_id)
+            doubtful = self._doubtful(placement.item, placement.lookup, signed)
+            if doubtful is not None:
+                offered = self._offered(placement.item, doubtful, active)
+                pending.add((placement.item, offered))
+        with ThreadPoolExecutor(max_workers=max(1, self.workers)) as pool:
+            futures = {
+                (item, offered): pool.submit(self._compare, item, offered)
+                for item, offered in pending
+            }
+            for key, future in futures.items():
+                try:
+                    self._judged[key] = future.result()
+                except LLMQuotaError:
+                    raise
+                except LLMError:
+                    # `place` asks again and records the failure if there is one.
+                    continue
+
+    def _offered(
+        self, item: EntryItem, signed: Sequence[Signature], active: Mapping[int, int]
+    ) -> tuple[int, ...]:
+        """The candidates in the order they are shown: the ones the item's name spells out go
+        first, then the ones that hold most."""
+        return tuple(
+            sorted(
+                (signature.canonical_id for signature in signed),
+                key=lambda cid: (
+                    not self._named_in(item, cid),
+                    -self.index.held(item, cid),
+                    -active.get(cid, 0),
+                    cid,
+                ),
+            )[:DUPLICATES_OFFERED]
+        )
+
+    def _compare(self, item: EntryItem, offered: Sequence[int]) -> Placement:
+        return decide(
+            self.client,
+            item,
+            self.index,
+            model=self.model,
+            escalation_model=self.escalation_model,
+            effort=self.effort,
+            also=[cid for cid in offered if cid in self.index.cards],
+        )
+
+    def _named_in(self, item: EntryItem, canonical_id: int) -> bool:
+        """Whether the item's name says every word of the canonical's."""
+        card = self.index.cards.get(canonical_id)
+        # What stands in brackets only sets apart canonicals of the same name.
+        words = stems(re.sub(r"\([^()]*\)", " ", card.name)) if card is not None else frozenset()
+        return bool(words) and words <= stems(item.name)
+
+    def _judge(
+        self,
+        session: Session,
+        item: EntryItem,
+        signed: Sequence[Signature],
+        active: Mapping[int, int],
+    ) -> int | None:
+        """Let the models compare the item with the canonicals the values alone cannot settle.
+
+        A model failure is recorded and the run goes on with the next item.
+        """
+        offered = self._offered(item, signed, active)
+        try:
+            judged = self._judged.get((item, offered)) or self._compare(item, offered)
+        except LLMQuotaError:
+            raise
+        except LLMError as exc:
+            self.summary.errors.append(f"{item.name}: {exc}")
+            return None
+        if offered:
+            shared = ", ".join(str(cid) for cid in sorted(offered))
+            judged = replace(judged, note=f"{judged.note}; judged against: {shared}")
+        return self._apply(session, judged)
 
     def _leave(self, session: Session, placement: Placement, note: str) -> None:
         """Record an item that waits, and stop: nothing is joined or created for it."""
@@ -1840,6 +2038,7 @@ def run_entry(
     for start in range(0, len(items), max(1, chunk)):
         placements = agent.decide_all(items[start : start + max(1, chunk)])
         with sessions() as session:
+            agent.judge_ahead(session, placements)
             for placement in placements:
                 if placement is not None:
                     agent.place(session, placement)

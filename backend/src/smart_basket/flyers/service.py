@@ -213,6 +213,59 @@ def _chain_scope(session: Session, code: str) -> ChainScope | None:
     )
 
 
+def mend_choices(session: Session, flyer_id: int) -> int:
+    """Kept decisions whose canonical changed since: they follow a merge, and those of a deleted
+    canonical are dropped, so the entry agent places the offer again. Returns the offers changed.
+
+    A decision outlives the catalog it was taken in, and one that names a missing canonical would
+    take the whole flyer down when its product is written.
+    """
+    rows = session.execute(
+        text(
+            "select id, choices from flyer_offer where flyer_id = :id and exists ("
+            "select 1 from jsonb_array_elements(choices) c left join canonical_product k "
+            "on k.id = (c->>'canonical_id')::bigint where c ? 'canonical_id' "
+            "and (k.id is null or k.merged_into is not null))"
+        ),
+        {"id": flyer_id},
+    ).all()
+    for row in rows:
+        choices = []
+        for choice in row.choices:
+            if "canonical_id" in choice:
+                kept = _surviving(session, int(choice["canonical_id"]))
+                if kept is None:
+                    continue
+                choice = {**choice, "canonical_id": kept}
+            choices.append(choice)
+        session.execute(
+            text(
+                "update flyer_offer set choices = cast(:choices as jsonb), status = case "
+                "when :kept then status else 'unmatched' end, note = case when :kept then note "
+                "else replace(note, 'entry v', 'canonical gone, was entered by v') end "
+                "where id = :id"
+            ),
+            {"choices": json.dumps(choices), "kept": bool(choices), "id": row.id},
+        )
+    return len(rows)
+
+
+def _surviving(session: Session, canonical_id: int) -> int | None:
+    """The canonical a merged one ended in, itself when it was not merged, None when deleted."""
+    seen: set[int] = set()
+    while canonical_id not in seen:
+        seen.add(canonical_id)
+        row = session.execute(
+            text("select merged_into from canonical_product where id = :id"), {"id": canonical_id}
+        ).one_or_none()
+        if row is None:
+            return None
+        if row.merged_into is None:
+            return canonical_id
+        canonical_id = int(row.merged_into)
+    return None
+
+
 def _upsert_flyer(session: Session, scope: ChainScope, ref: FlyerRef) -> StoredFlyer:
     row = session.execute(
         text(
@@ -498,6 +551,8 @@ class FlyerRefresher:
             return
         self.summary.applying += 1
         self._read_pages(pool, scope, ref, flyer, pictures)
+        with self._sessions() as session:
+            mend_choices(session, flyer.id)
         self._match_offers(pool, scope, flyer, products)
         self._enter_offers(scope, flyer)
         self._promote(scope, flyer, products)

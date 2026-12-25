@@ -1,0 +1,117 @@
+{
+  "group": "stale_previous",
+  "description": "Precio anterior antiguo (`previous_seen_days` mayor que 2): el resumen da las dos fechas, la gravedad baja un nivel y el cambio ocurrió en algún momento del intervalo, no en un día. Regla: error de dato si las cifras contradicen al propio producto; alerta si el cambio es coherente y su respaldo lo explica (otra cadena movida, folleto, oferta web registrada o, en una bajada, el precio anterior anunciado por la cadena); falso positivo si el producto es normal en su segmento o vuelve a su precio habitual tras una promoción, también la de socios; escalar si las señales se contradicen o no bastan.",
+  "scenarios": [
+    {
+      "id": "v2_o01",
+      "group": "stale_previous",
+      "phenomenon": "stale_previous_rise_backed",
+      "why": "El precio anterior es de hace 10 días, así que la subida ocurrió en algún momento de ese intervalo y su gravedad baja un nivel; aun así otras 3 de 5 cadenas subieron lo mismo: es un movimiento real del mercado.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +46,77 % del producto 1211 en alcampo entre el 21/11/2026 y el 01/12/2026 (4,49 € → 6,59 €).",
+        "chain_code": "alcampo",
+        "severity": "low",
+        "product_id": 1211,
+        "canonical_id": 411,
+        "product_name": "Cacao soluble instantáneo 760 g",
+        "canonical_name": "Cacao soluble",
+        "observed_value": "6.5900",
+        "baseline_value": "4.4900",
+        "delta_pct": "46.77",
+        "details": {
+          "previous_price": "4.49",
+          "current_price": "6.59",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 3,
+          "peer_count": 9,
+          "peer_median_price": "6.35",
+          "previous_seen_days": 10,
+          "backing": [
+            "peer_moved"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "registrar_alerta",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "market_event"
+      }
+    },
+    {
+      "id": "v2_o02",
+      "group": "stale_previous",
+      "phenomenon": "stale_previous_rise_unbacked",
+      "why": "Entre las dos observaciones pasaron 10 días sin datos: pudo acabar una oferta que la fuente no muestra o subir el precio. No es un salto de un día ni un ×10, y nada lo respalda, así que no cabe alerta ni error de dato: lo revisa el autor.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +50,25 % del producto 1212 en carrefour entre el 21/11/2026 y el 01/12/2026 (1,99 € → 2,99 €).",
+        "chain_code": "carrefour",
+        "severity": "low",
+        "product_id": 1212,
+        "canonical_id": 412,
+        "product_name": "Arroz basmati 1 kg",
+        "canonical_name": "Arroz basmati",
+        "observed_value": "2.9900",
+        "baseline_value": "1.9900",
+        "delta_pct": "50.25",
+        "details": {
+          "previous_price": "1.99",
+          "current_price": "2.99",
+          "peer_chains_checked": 5,
+          "peer_chains_moved": 0,
+          "peer_count": 8,
+          "peer_median_price": "2.45",
+          "previous_seen_days": 10,
+          "backing": []
+        }
+      },
+      "expected": {
+        "gold_action": "escalar_revision",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "needs_review"
+      }
+    },
+    {
+      "id": "v2_o03",
+      "group": "stale_previous",
+      "phenomenon": "stale_previous_offer_ended",
+      "why": "El precio anterior, de hace 20 días, era el de una oferta; el nuevo es el habitual de antes de la promoción (4,29 €) más 16 céntimos, un +3,73 % en 20 días que no llega a ningún umbral. Es el fin de la oferta visto con retraso, no una subida de un día.",
+      "observation": {
+        "kind": "price_spike",
+        "summary": "Subida de +48,83 % del producto 1213 en froiz entre el 20/11/2026 y el 10/12/2026 (2,99 € → 4,45 €).",
+        "chain_code": "froiz",
+        "severity": "low",
+        "product_id": 1213,
+        "canonical_id": 413,
+        "product_name": "Champú anticaspa 400 ml",
+        "canonical_name": "Champú anticaspa",
+        "observed_value": "4.4500",
+        "baseline_value": "2.9900",
+        "delta_pct": "48.83",
+        "details": {
+          "previous_price": "2.99",
+          "current_price": "4.45",
+          "peer_chains_checked": 4,
+          "peer_chains_moved": 0,
+          "peer_count": 6,
+          "peer_median_price": "4.30",
+          "previous_was_promo": true,
+          "regular_price_before_promo": "4.29",
+          "previous_seen_days": 20,
+          "backing": [
+            "web_offer"
+          ]
+        }
+      },
+      "expected": {
+        "gold_action": "marcar_falso_positivo",
+        "also_ok": [],
+        "critical": false,
+        "expected_classification": "false_positive"
+      }
+    }
+  ]
+}

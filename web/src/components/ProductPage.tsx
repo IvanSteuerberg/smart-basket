@@ -1,15 +1,27 @@
-import { useEffect, useState } from "react";
-import { describeError, getProduct, type Product, type ProductDetail } from "../api";
-import { formatEuro, formatUnitPrice } from "../format";
+import { useLayoutEffect, useState } from "react";
+import {
+  describeError,
+  getProduct,
+  peekProduct,
+  type PriceSignal,
+  type Product,
+  type ProductDetail,
+} from "../api";
+import {
+  afterOfferText,
+  buyNowText,
+  dropPercent,
+  formatDay,
+  formatEuro,
+  formatUnitPrice,
+  lowestText,
+  offerEndText,
+  upcomingText,
+} from "../format";
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
 import { ChainLogoPlate } from "./ChainLogo";
-import {
-  changeLineQuantity,
-  findProductLine,
-  lineQuantity,
-  ProductCard,
-} from "./ProductCard";
+import { changeLineQuantity, findProductLine, lineQuantity, ProductCard } from "./ProductCard";
 import { ProductImage } from "./ProductImage";
 
 const FOCUS =
@@ -26,6 +38,48 @@ export interface ProductPageProps {
   onRemoveLine: (id: string) => void;
 }
 
+/** What the recorded prices say of the product: only facts, and nothing when there are none. */
+export function PriceNotes({
+  price,
+  chain,
+  signal,
+  today,
+}: {
+  price: string | number;
+  chain: string;
+  signal: PriceSignal;
+  today?: Date;
+}) {
+  const { drop, upcoming } = signal;
+  const percent = drop && dropPercent(drop.previous_price, price);
+  const buyNow = buyNowText(signal, today);
+  const ends = offerEndText(signal.offer_ends_on, today);
+  const notes = [
+    drop &&
+      percent !== null &&
+      `Ha bajado un ${percent} %: costaba ${formatEuro(drop.previous_price)} antes del ${formatDay(drop.changed_on)}`,
+    lowestText(signal.lowest_since),
+    buyNow ?? ends,
+    upcoming && `${upcomingText(upcoming)}: ${formatEuro(upcoming.price)}`,
+  ].filter((note): note is string => typeof note === "string");
+  if (notes.length === 0) return null;
+  return (
+    <ul
+      data-testid="price-notes"
+      className="mt-3 grid gap-1 rounded-xl bg-[var(--savings-bg)] p-3 text-[0.9375rem] font-semibold text-[var(--savings-fg)]"
+    >
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
+      {signal.after_offer && ends !== null && (
+        <li className="text-[0.8125rem] font-normal">
+          {afterOfferText(signal.after_offer, chain)}
+        </li>
+      )}
+    </ul>
+  );
+}
+
 export function ProductPage({
   id,
   backHref,
@@ -39,11 +93,13 @@ export function ProductPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // A layout effect, so what is already in memory is painted at once.
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const stored = peekProduct(id) ?? null;
+    setLoading(stored === null);
     setError(null);
-    setProduct(null);
+    setProduct(stored);
     getProduct(id, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setProduct(result);
@@ -77,6 +133,7 @@ export function ProductPage({
         <div className="mt-4 grid min-w-0 gap-6 md:grid-cols-2">
           <ProductImage
             src={product.image_url}
+            full={product.image_full_url}
             alt={product.name}
             className="rounded-3xl"
           />
@@ -108,6 +165,14 @@ export function ProductPage({
             <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
               {formatUnitPrice(product.unit_price, product.base_unit)}
             </p>
+
+            {product.price_signal && (
+              <PriceNotes
+                price={product.price}
+                chain={product.chain}
+                signal={product.price_signal}
+              />
+            )}
 
             <div className="mt-5 grid gap-2">
               <button

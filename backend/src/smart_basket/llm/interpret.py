@@ -90,7 +90,7 @@ def interpret_unresolved(result: PreprocessResult, provider: LLMProvider | None)
     merged: list[dict[str, Any]] = []
     inserted = False
     for item in result.items:
-        if item.resolved:
+        if not item.needs_llm:
             merged.append(item.to_item())
         elif not inserted:
             # The LLM may split or merge vague lines, so its items replace them as a block,

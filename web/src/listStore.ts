@@ -3,7 +3,7 @@
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
 import type { InterpretOption, Unit } from "./api";
-import { MAX_QUANTITY, MIN_QUANTITY, sameValues, type CartLine } from "./cart";
+import { MAX_QUANTITY, MIN_QUANTITY, sameName, sameValues, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
 
 export interface UnifiedLine {
@@ -34,8 +34,12 @@ export interface UnifiedLine {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** What the bare word buys without choosing («queso» → «Queso en lonchas»), if it is fixed. */
+  usualNames?: string[];
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
+  /** Canonical of the catalog card the line was added from: any product of it; null otherwise. */
+  canonicalId: number | null;
   /** Open navigation section of that family; null shows all of them. */
   nav: string | null;
   /** Facet values in force, each "característica:valor". */
@@ -83,7 +87,25 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
     );
   }
   // Text lines without a category are never merged: the user has not resolved them yet.
-  return a.categoryKey !== null && a.categoryKey === b.categoryKey;
+  // A category holds many articles (white and wholemeal bread): the card's canonical decides,
+  // or the name on a line that has none.
+  if (a.canonicalId !== null && b.canonicalId !== null) return a.canonicalId === b.canonicalId;
+  return a.categoryKey !== null && a.categoryKey === b.categoryKey && sameName(a.text, b.text);
+}
+
+/** The line on one concrete product. It then counts packs: `packs` of them, unless it already did. */
+export function withProduct(line: UnifiedLine, productId: number, packs: number): UnifiedLine {
+  return {
+    ...line,
+    productId,
+    pinBrand: true,
+    quantity: line.productId !== null ? line.quantity : normalizeQuantity(String(packs), "ud"),
+    unit: "ud",
+    canonicalId: null,
+    family: null,
+    nav: null,
+    values: [],
+  };
 }
 
 export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLine[] {
@@ -146,6 +168,7 @@ function fromCartLine(line: CartLine): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: line.canonical_id ?? null,
     family: line.family ?? null,
     nav: line.nav ?? null,
     values: line.values ?? [],
@@ -172,6 +195,8 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     generic: item.generic,
     genericKey: item.genericKey,
     usual: item.usual,
+    usualNames: item.usualNames,
+    canonicalId: item.canonicalId ?? null,
     family: item.family ?? null,
     nav: item.nav ?? null,
     values: item.values ?? [],
@@ -209,6 +234,8 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       generic: line.generic,
       genericKey: line.genericKey,
       usual: line.usual,
+      usualNames: line.usualNames,
+      canonicalId: line.canonicalId,
       family: line.family,
       nav: line.nav,
       values: line.values,
@@ -216,11 +243,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
   });
 }
 
-/** Units in the list, the number the header shows; a line by weight or volume counts as one. */
+/** Products in the list, the number the header shows: two dozen eggs are one of them. */
 export function unifiedLineCount(lines: UnifiedLine[]): number {
-  return lines.reduce((total, line) => {
-    if (line.unit !== "ud") return total + 1;
-    const parsed = parseQuantity(line.quantity);
-    return total + (Number.isFinite(parsed) && parsed >= MIN_QUANTITY ? Math.round(parsed) : 1);
-  }, 0);
+  return lines.length;
 }

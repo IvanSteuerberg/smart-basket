@@ -16,6 +16,7 @@ import {
   AddViewButton,
   brandHash,
   clearedFamilyHash,
+  countedSections,
   familyListingQuery,
   familySectionHash,
   FamilyPage,
@@ -44,8 +45,28 @@ vi.mock("../api", async (importOriginal) => {
 
 const sections: NavSection[] = [
   { key: "curados", name: "Curados", count: 12, image_url: null },
-  { key: "frescos", name: "Frescos", count: 8, image_url: "https://cdn.test/frescos.jpg" },
+  { key: "frescos", name: "Frescos", count: 8, image_url: "/api/photos/ab/frescos.webp" },
 ];
+
+describe("countedSections", () => {
+  it("shows what each section lists under the filters and drops the empty ones", () => {
+    expect(countedSections(sections, { curados: 3 }, null).map((s) => [s.key, s.count])).toEqual([
+      ["curados", 3],
+    ]);
+  });
+
+  it("keeps the open section, so the shopper sees it is empty", () => {
+    const shown = countedSections(sections, { curados: 3 }, "frescos");
+    expect(shown.map((s) => [s.key, s.count])).toEqual([
+      ["curados", 3],
+      ["frescos", 0],
+    ]);
+  });
+
+  it("stands on the plain counts until the listing answers", () => {
+    expect(countedSections(sections, null, null)).toEqual(sections);
+  });
+});
 
 const facets: Facet[] = [
   {
@@ -164,7 +185,7 @@ describe("FamilyView", () => {
     expect(html.indexOf(">Todo<")).toBeLessThan(html.indexOf(">Curados<"));
     expect(html).toContain('href="#/catalogo/lacteos/quesos"');
     expect(html).toContain('href="#/catalogo/lacteos/quesos/frescos"');
-    expect(html).toContain("https://cdn.test/frescos.jpg");
+    expect(html).toContain("/api/photos/ab/frescos.webp");
     expect(html).toContain('aria-current="true"');
   });
 
@@ -280,7 +301,7 @@ describe("adding the whole view to the list", () => {
     nav: "curados",
     navName: "Curados",
     values: viewValueChips(facets, ["tipo:curado", "sin_lactosa:si"]),
-    imageUrl: "https://cdn.test/frescos.jpg",
+    imageUrl: "/api/photos/ab/frescos.webp",
   };
 
   it("hands the active view, with its section and both values, to onAddView", () => {
@@ -298,7 +319,7 @@ describe("adding the whole view to the list", () => {
       nav: "curados",
       values: ["tipo:curado", "sin_lactosa:si"],
       name: "Quesos · Curados · Curado · Sin lactosa",
-      image_url: "https://cdn.test/frescos.jpg",
+      image_url: "/api/photos/ab/frescos.webp",
     });
   });
 

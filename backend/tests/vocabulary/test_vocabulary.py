@@ -103,8 +103,9 @@ def test_a_category_removed_from_the_file_leaves_the_lexicon(session, tmp_path):
         for node in nodes:
             if node["key"] == "platano":
                 continue
-            if "options" in node:
-                node["options"] = [option for option in node["options"] if option != "platano"]
+            for named in ("options", "usual"):
+                if named in node:
+                    node[named] = [key for key in node[named] if key != "platano"]
             node["children"] = without_platano(node.get("children", []))
             kept.append(node)
         return kept
@@ -237,6 +238,49 @@ def test_a_leaf_that_only_offers_linked_canonicals_keeps_its_term(session):
         )
         assert "peras_de_agua" in {t.key for t in build_lexicon(session).generic_terms()}
         assert leaf not in hidden_category_ids(session)
+    finally:
+        session.rollback()
+
+
+def test_an_article_takes_its_name_from_the_shelf_that_had_it(session):
+    """«Peras urracas», a word of «Pera», go to their own type once it sells."""
+
+    def owners(form: str) -> set[str]:
+        return {t.key for t in build_lexicon(session).generic_terms() if form in t.forms}
+
+    try:
+        session.execute(
+            text("update category set forms = forms || '{peras urracas}'::text[] where key='pera'")
+        )
+        leaf = _agent_leaf(session, "pera_urraca", "Pera urraca", "pera urraca de lena")
+        assert owners("peras urracas") == {"pera"}
+        canonical = session.execute(
+            text(
+                "insert into canonical_product (category_id, name, variant_key, base_unit) "
+                "values (:leaf, 'Pera urraca', '', 'kg') returning id"
+            ),
+            {"leaf": leaf},
+        ).scalar_one()
+        session.execute(
+            text(
+                "insert into chain_product (chain_id, chain_sku, name, canonical_id, match_method) "
+                "select (select min(id) from chain), 'c-' || n, 'Pera urraca', :canonical, 'rule' "
+                "from generate_series(1, 5) n"
+            ),
+            {"canonical": canonical},
+        )
+        assert owners("peras urracas") == set()
+        assert owners("pera urraca") == {"pera_urraca"}
+    finally:
+        session.rollback()
+
+
+def test_a_form_cut_in_the_middle_is_no_word_of_its_shelf(session):
+    try:
+        session.execute(
+            text("update category set forms = forms || '{peras con}'::text[] where key='pera'")
+        )
+        assert not any("peras con" in t.forms for t in build_lexicon(session).generic_terms())
     finally:
         session.rollback()
 

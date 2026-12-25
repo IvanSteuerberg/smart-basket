@@ -73,6 +73,8 @@ class LineState:
     habit: LineHabit | None = None
     candidate_options: tuple[dict[str, Any], ...] = ()
     substitute_options: tuple[dict[str, Any], ...] = ()
+    #: How much the plan buys and what it costs: `amount` and `cost`.
+    buys: Mapping[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +91,7 @@ class LineState:
             "habit": self.habit.to_dict() if self.habit is not None else None,
             "candidate_options": jsonable(self.candidate_options),
             "substitute_options": jsonable(self.substitute_options),
+            "buys": dict(self.buys) if self.buys is not None else None,
         }
 
     @classmethod
@@ -108,6 +111,7 @@ class LineState:
             habit=LineHabit.from_dict(habit) if habit is not None else None,
             candidate_options=_options(data.get("candidate_options")),
             substitute_options=_options(data.get("substitute_options")),
+            buys=data.get("buys"),
         )
 
 
@@ -232,6 +236,11 @@ class AgentState:
     max_stores: int = 2
     #: When not empty, the only chains the plan may use; mutated by `filtrar_cadena`.
     allowed_chains: tuple[str, ...] = ()
+    #: What this turn did, in sentences for the shopper.
+    done: tuple[str, ...] = ()
+    #: The conversation so far: `turn`, `message`, `done`, `question` and, when the turn changed
+    #: the plan, the plan `before` it, so it can be undone. It never holds the origin (NFR-06).
+    history: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -251,6 +260,8 @@ class AgentState:
             "buyer_summary": self.buyer_summary,
             "alternatives_shown": jsonable(self.alternatives_shown),
             "steps_taken": self.steps_taken,
+            "done": list(self.done),
+            "history": jsonable(self.history),
             "status": self.status.value,
         }
 
@@ -274,6 +285,8 @@ class AgentState:
             buyer_summary=data.get("buyer_summary"),
             alternatives_shown=_options(data.get("alternatives_shown")),
             steps_taken=int(data.get("steps_taken", 0)),
+            done=tuple(str(item) for item in data.get("done") or ()),
+            history=_options(data.get("history")),
             status=RunStatus(data.get("status", RunStatus.RUNNING.value)),
         )
 

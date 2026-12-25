@@ -20,6 +20,7 @@ import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import httpx
@@ -41,6 +42,12 @@ from smart_basket.llm.gemini import apply_generation_limits, gemini_usage_fields
 from smart_basket.llm.usage import LlmUsage, record_usage
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
+
+#: Room for the orders of a long message; most readings take under two hundred tokens.
+#: Reading a whole message is worth more care than choosing one action: `medium` got 194 of 200
+#: exam conversations right and `low` 189, with the same latency.
+REQUEST_EFFORT = "medium"
+REQUEST_MAX_TOKENS = 2048
 
 SYSTEM_PROMPT_ES = (
     "Eres la política de un agente recomendador de supermercados en España. Recibes el estado "
@@ -607,6 +614,21 @@ class DeepSeekChatPolicy:
             raise LLMError("deepseek chat returned an action_key that was not offered")
         return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
 
+    def read_request(self, system: str, user: str, schema: Mapping[str, Any]) -> tuple[str, str]:
+        """A shopper's message as typed orders (ADR 0041); the code checks the JSON."""
+        answer = deepseek_chat(
+            self._client,
+            self._api_key,
+            self.model,
+            [
+                {"role": "system", "content": f"{system}\n\n{json_instruction(dict(schema))}"},
+                {"role": "user", "content": user},
+            ],
+            max_tokens=REQUEST_MAX_TOKENS,
+            component="recommender",
+        )
+        return answer, self.model
+
 
 class AnthropicChatPolicy:
     """Claude through the Messages API; the server holds the answer to the offered enum."""
@@ -625,6 +647,7 @@ class AnthropicChatPolicy:
         self.model = model
         self.effort = effort
         self._client = client or claude_client(api_key, timeout)
+        self._schema_refused = False
 
     def choose(
         self,
@@ -647,6 +670,31 @@ class AnthropicChatPolicy:
         if key not in schema["properties"]["action_key"]["enum"]:
             raise LLMError("anthropic chat returned an action_key that was not offered")
         return PolicyDecision(action_key=key, raw_response=text, model_name=self.model)
+
+    def read_request(self, system: str, user: str, schema: Mapping[str, Any]) -> tuple[str, str]:
+        """A shopper's message as typed orders (ADR 0041), held to the schema by the server.
+
+        The server refuses a schema whose grammar it finds too large, and that limit is not
+        published. Then the schema travels in the prompt: the code checks every order anyway.
+        """
+        messages = [{"role": "user", "content": user}]
+        ask = partial(
+            claude_complete,
+            self._client,
+            self.model,
+            max_tokens=REQUEST_MAX_TOKENS,
+            effort=REQUEST_EFFORT,
+            component="recommender",
+        )
+        if not self._schema_refused:
+            try:
+                return ask(system, messages, schema=schema), self.model
+            except LLMError as exc:
+                if "compiled grammar" not in str(exc):
+                    raise
+                self._schema_refused = True
+        answer = ask(f"{system}\n\n{json_instruction(dict(schema))}", messages)
+        return answer[answer.find("{") : answer.rfind("}") + 1], self.model
 
 
 class OllamaChatPolicy:

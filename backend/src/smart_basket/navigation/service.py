@@ -13,11 +13,12 @@ translate query parameters into these calls.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,15 +26,19 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands
+from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.sections import (
+    ARTICLE,
     FamilyNav,
     NavCatalog,
     NavSection,
     default_sections_path,
     fold_name,
+    has_values,
     load_sections,
     matches,
 )
+from smart_basket.photos import COPIED_SQL
 
 if TYPE_CHECKING:
     # Imported for the annotations only: `api.navigation` imports this module for its routes.
@@ -42,6 +47,9 @@ if TYPE_CHECKING:
 #: How long the listable canonicals of a family and the mosaic of a section are reused. The
 #: catalog changes overnight, so a cold load every minute only makes the shopper wait.
 FAMILY_ROWS_TTL_SECONDS = 600.0
+
+#: The name on screen of the filter over the article types.
+ARTICLE_LABEL = "Tipo de producto"
 
 #: Values that only say a characteristic is unspecified: a facet never offers them.
 SILENT_VALUES = frozenset(
@@ -54,6 +62,15 @@ SILENT_VALUES = frozenset(
         "sin_preparacion",
         "sin_denominacion",
         "dop_sin_especificar",
+        "aceite_sin_especificar",
+        "productos_corporales_sin_especificar",
+        "no_especificado",
+        "no_especificada",
+        "sin_calidad_regulada",
+        "sin_sabor",
+        "habitual",
+        "general",
+        "uso_general",
         "normal",
         "no",
         "sin_inclusiones",
@@ -131,12 +148,16 @@ class CanonicalRow:
 
     id: int
     leaf: str
+    leaf_name: str
     name: str
     folded_name: str
     facets: Mapping[str, Sequence[str]]
     image_url: str | None
     product_count: int
     brands: frozenset[str]
+    #: Whether the row falls in each section asked for so far: the rules are the dearest part of
+    #: a family page, and the answer cannot change while the row is kept.
+    in_section: dict[NavSection, bool] = field(default_factory=dict, compare=False, repr=False)
 
 
 _family_rows_sql_cache: str | None = None
@@ -155,11 +176,10 @@ def _family_rows_sql() -> str:
         # One row per listable canonical of a family. It reads the same active, available and
         # priced products the listing reads (`_PRICED_PRODUCT_FROM_TEMPLATE`) and keeps only those
         # with a size, as its `listed_products` does, so the counts match its cards; it keeps the
-        # names of those products to deduce the brands in Python. A canonical counts when its own
-        # leaf is below the family or when it is linked to a leaf of the family (decision 0030),
-        # as the listing shows it under the family. Materializing `family_canonicals` first lets
-        # the planner start from the family's canonicals via the index on `chain_product` instead
-        # of scanning the whole catalog.
+        # names of those products to deduce the brands in Python. A canonical counts in the family
+        # of its article type and nowhere else (decision 0036). Materializing `family_canonicals`
+        # first lets the planner start from the family's canonicals via the index on
+        # `chain_product` instead of scanning the whole catalog.
         priced_from = _PRICED_PRODUCT_FROM_TEMPLATE.format(
             products="chain_product",
             chain="join family_canonicals fc on fc.canonical_id = cp.canonical_id",
@@ -168,18 +188,10 @@ def _family_rows_sql() -> str:
             _CHAIN_ZONE
             + f""",
 family_canonicals as materialized (
-    select canon.id as canonical_id, ec.key as leaf, canon.name, canon.facets
+    select canon.id as canonical_id, ec.key as leaf, ec.name as leaf_name,
+           canon.name, canon.facets
     from category_closure closure
     join canonical_product canon on canon.category_id = closure.descendant_id
-    join category ec on ec.id = canon.category_id
-    where closure.ancestor_id = :family_id
-      and canon.merged_into is null
-    union
-    select canon.id, ec.key, canon.name, canon.facets
-    from category_closure closure
-    join canonical_category_link link
-        on link.category_id = closure.descendant_id and link.accepted
-    join canonical_product canon on canon.id = link.canonical_id
     join category ec on ec.id = canon.category_id
     where closure.ancestor_id = :family_id
       and canon.merged_into is null
@@ -187,20 +199,29 @@ family_canonicals as materialized (
 select
     fc.canonical_id as id,
     fc.leaf,
+    fc.leaf_name,
     fc.name,
     fc.facets,
     count(*) as product_count,
     array_agg(cp.name) as product_names,
-    (array_agg(cp.image_url order by pc.price, cp.id)
+    (array_agg(cp.image_url order by cp.image_url !~ '{COPIED_SQL}', pc.price, cp.id)
         filter (where cp.image_url is not null))[1] as image_url
 {priced_from}
 where cp.is_active
   and cp.base_quantity is not null
-group by fc.canonical_id, fc.leaf, fc.name, fc.facets
+group by fc.canonical_id, fc.leaf, fc.leaf_name, fc.name, fc.facets
 order by fc.name, fc.canonical_id
 """
         )
     return _family_rows_sql_cache
+
+
+def _article_name(name: str) -> str:
+    """The name of a type without the aisle that tells it apart from its namesakes.
+
+    Inside «Congelados», «Pollo (congelados)» is just «Pollo».
+    """
+    return re.sub(r"\s*\([^()]*\)$", "", name) or name
 
 
 def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[CanonicalRow]:
@@ -214,6 +235,7 @@ def load_family_rows(session: Session, family_id: int, brands: Brands) -> list[C
             CanonicalRow(
                 id=row["id"],
                 leaf=row["leaf"],
+                leaf_name=_article_name(row["leaf_name"]),
                 name=row["name"],
                 folded_name=fold_name(row["name"]),
                 facets=facets,
@@ -255,9 +277,13 @@ class KeyedCache[Value]:
 
     def cached(self, key: int, load: Callable[[], Value]) -> Value:
         """The value of a key, read by `load` on first use or when the entry is older."""
+        entry = self._entries.get(key)
+        # Read without the lock first: a refresh holds it while it makes the next entry.
+        if entry is not None and not expired(entry[0], self.ttl_seconds, self._clock()):
+            return entry[1]
         with self._lock_for(key):
             entry = self._entries.get(key)
-            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
+            if entry is None or expired(entry[0], self.ttl_seconds, self._clock()):
                 entry = (self._clock(), load())
                 self._entries[key] = entry
         return entry[1]
@@ -302,8 +328,8 @@ def _section_families_sql() -> str:
     One row per family of the section with how many canonicals it lists and the photo of the
     one with the most products, read in a single statement: the mosaic needs no row of each
     family. A canonical counts with the same products and the same leaves as
-    `_family_rows_sql` (active, available, priced and sized, own leaf or accepted link of
-    decision 0030), so a card agrees with the family's own page and with the listing.
+    `_family_rows_sql` (active, available, priced and sized, in the family of its
+    article type), so a card agrees with the family's own page and with the listing.
     """
     global _section_families_sql_cache
     if _section_families_sql_cache is None:
@@ -329,14 +355,6 @@ family_canonicals as materialized (
     from section_families fam
     join category_closure closure on closure.ancestor_id = fam.id
     join canonical_product canon on canon.category_id = closure.descendant_id
-    where canon.merged_into is null
-    union
-    select fam.id, link.canonical_id
-    from section_families fam
-    join category_closure closure on closure.ancestor_id = fam.id
-    join canonical_category_link link
-        on link.category_id = closure.descendant_id and link.accepted
-    join canonical_product canon on canon.id = link.canonical_id
     where canon.merged_into is null
 ),
 canonical_cards as materialized (
@@ -374,7 +392,7 @@ best_image as materialized (
         on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
     join price_current pc
         on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
-    order by bc.family_id, pc.price, cp.id
+    order by bc.family_id, cp.image_url !~ '{COPIED_SQL}', pc.price, cp.id
 )
 select
     fam.id,
@@ -458,8 +476,18 @@ def characteristic_labels(session: Session, family_id: int) -> dict[str, dict[st
     """Characteristic key → value key → written label, from `characteristic_value`."""
     labels: dict[str, dict[str, str]] = {}
     for row in session.execute(_LABELS_SQL, {"family_id": family_id}).mappings():
-        labels.setdefault(row["characteristic"], {})[row["value"]] = row["label"]
+        labels.setdefault(row["characteristic"], {})[row["value"]] = shown_label(row["label"])
     return labels
+
+
+def shown_label(name: str) -> str:
+    """A value's name as a shopper reads it: values the models proposed are named with their key
+    («fresa_y_sandia») or in lower case. A word with its own capitals («iO») stays."""
+    label = " ".join(name.replace("_", " ").split())
+    if label.lower() == "si":
+        return "Sí"
+    first = label.split(" ")[0] if label else ""
+    return label[:1].upper() + label[1:] if first == first.lower() else label
 
 
 def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
@@ -472,21 +500,21 @@ def section_of(family_nav: FamilyNav | None, key: str) -> NavSection:
 
 
 def _in_section(row: CanonicalRow, section: NavSection) -> bool:
-    return matches(
-        section.rule,
-        leaf=row.leaf,
-        name=row.name,
-        facets=row.facets,
-        folded_name=row.folded_name,
-    )
+    found = row.in_section.get(section)
+    if found is None:
+        found = row.in_section[section] = matches(
+            section.rule,
+            leaf=row.leaf,
+            name=row.name,
+            facets=row.facets,
+            folded_name=row.folded_name,
+        )
+    return found
 
 
 def _keeps(row: CanonicalRow, values: Mapping[str, set[str]]) -> bool:
     """Whether the row has one of the requested values of every requested characteristic."""
-    return all(
-        not wanted.isdisjoint(row.facets.get(characteristic) or ())
-        for characteristic, wanted in values.items()
-    )
+    return not values or has_values(values, leaf=row.leaf, facets=row.facets)
 
 
 def _wanted(values: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:
@@ -515,6 +543,39 @@ def select(
     ]
 
 
+def _article_facet(
+    members: Sequence[CanonicalRow], wanted: Mapping[str, set[str]]
+) -> FacetOut | None:
+    """The article types on screen as one more filter; one type alone is nothing to choose.
+
+    They are not written down in the sections file: they come from the catalog, so a new type
+    is a filter from the day it holds something.
+    """
+    from smart_basket.api.navigation import FacetOut, FacetValueOut
+
+    names = {row.leaf: row.leaf_name for row in members}
+    requested = wanted.get(ARTICLE, set())
+    if len(names) < 2 and not requested:
+        return None
+    others = {key: found for key, found in wanted.items() if key != ARTICLE}
+    counts = Counter(row.leaf for row in members if _keeps(row, others))
+    for leaf in requested:
+        counts.setdefault(leaf, 0)
+    if not counts:
+        return None
+    return FacetOut(
+        key=ARTICLE,
+        label=ARTICLE_LABEL,
+        kind="pick",
+        values=[
+            FacetValueOut(key=leaf, label=names.get(leaf, leaf), count=count)
+            for leaf, count in sorted(
+                counts.items(), key=lambda item: (-item[1], names.get(item[0], item[0]))
+            )
+        ],
+    )
+
+
 def facet_counts(
     rows: Sequence[CanonicalRow],
     family_nav: FamilyNav | None,
@@ -538,6 +599,8 @@ def facet_counts(
     members = [row for row in rows if section is None or _in_section(row, section)]
     wanted = _wanted(values)
     facets: list[FacetOut] = []
+    if (articles := _article_facet(members, wanted)) is not None:
+        facets.append(articles)
     for spec in family_nav.facets:
         others = {key: found for key, found in wanted.items() if key != spec.characteristic}
         kept = [row for row in members if _keeps(row, others)]
@@ -557,7 +620,7 @@ def facet_counts(
                         values=[
                             FacetValueOut(
                                 key=spec.value,
-                                label=known.get(spec.value, spec.value),
+                                label=known.get(spec.value) or shown_label(spec.value),
                                 count=count,
                             )
                         ],
@@ -581,7 +644,9 @@ def facet_counts(
                 label=spec.label,
                 kind=spec.kind,
                 values=[
-                    FacetValueOut(key=value, label=known.get(value, value), count=count)
+                    FacetValueOut(
+                        key=value, label=known.get(value) or shown_label(value), count=count
+                    )
                     for value, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
                 ],
             )

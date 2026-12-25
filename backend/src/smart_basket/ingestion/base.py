@@ -153,11 +153,12 @@ def collect(
     """Consume an adapter once, keeping the first sighting of every category and product.
 
     A failure that escapes the adapter (for example the category tree request) ends the run as
-    `failed`; errors the adapter reports per request make it `partial`. Products the parser had
-    to drop are recorded but tolerated at 1 % of those seen (at least one), so a single broken
-    item does not spoil a whole catalog. A run is complete only when it was not limited and ended
-    without hard errors and with at least one product, so a broken or empty crawl can never mark
-    products unavailable.
+    `failed`, and so does a crawl whose requests failed without a single product (refused by the
+    site); other errors the adapter reports per request make it `partial`. Products the parser
+    had to drop are recorded but tolerated at 1 % of those seen (at least one), so a single
+    broken item does not spoil a whole catalog. A run is complete only when it was not limited
+    and ended without hard errors and with at least one product, so a broken or empty crawl can
+    never mark products unavailable.
     """
 
     categories: dict[str, CategoryObservation] = {}
@@ -190,7 +191,7 @@ def collect(
         errors.append(CrawlError(url=str(url), error=str(exc)))
 
     status: FinalStatus
-    if failed:
+    if failed or (hard_error and not products):
         status = "failed"
     elif hard_error or skipped > _allowed_skips(len(products)):
         status = "partial"

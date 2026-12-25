@@ -31,6 +31,7 @@ from smart_basket.agent.detector import parse_shopper_request_hints
 from smart_basket.agent.executors import build_simulated_executors
 from smart_basket.agent.observations import Observation, ObservationKind
 from smart_basket.agent.policies import policy_from_settings
+from smart_basket.agent.requests import follow_request
 from smart_basket.agent.state import AgentState, LineState, RunStatus
 from smart_basket.config import Settings
 from smart_basket.llm.usage import install_db_usage_sink
@@ -170,11 +171,19 @@ def run_evaluation(
     k: int = 3,
     output_jsonl: Path | None = None,
     low_confidence_threshold: float | None = 0.6,
+    read_requests: bool = True,
 ) -> dict[str, Any]:
-    """Run every scenario `k` times with `policy` and aggregate the ADR 0022 metrics."""
+    """Run every scenario `k` times with `policy` and aggregate the ADR 0022 metrics.
+
+    Messages are read whole, as in production (ADR 0041), when the policy can read them;
+    `read_requests=False` measures the menu of ADR 0022 the first results were taken with.
+    """
     if k < 1:
         raise ValueError("k must be at least 1")
-    harness = AgentHarness(HarnessConfig(low_confidence_threshold=low_confidence_threshold))
+    harness = AgentHarness(
+        HarnessConfig(low_confidence_threshold=low_confidence_threshold),
+        request_handler=follow_request if read_requests else None,
+    )
     rows: list[dict[str, Any]] = []
     model_names: list[str] = []
     handle = None
@@ -302,6 +311,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--fewshot", action="store_true", help="activa los ejemplos resueltos de Ollama"
     )
     parser.add_argument("--k", type=int, default=3, help="repeticiones por escenario")
+    parser.add_argument(
+        "--menu", action="store_true", help="una accion por mensaje, como antes de la ADR 0041"
+    )
     parser.add_argument("--output", type=Path, default=None, help="JSONL por ejecucion")
     parser.add_argument("--summary", type=Path, default=None, help="JSON del resumen")
     parser.add_argument(
@@ -321,7 +333,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.fewshot:
         settings = settings.model_copy(update={"agent_fewshot": True})
     policy = policy_from_settings(settings, policy_override=args.policy, model_override=args.model)
-    summary = run_evaluation(scenarios, scenario_sha256, policy, k=args.k, output_jsonl=args.output)
+    summary = run_evaluation(
+        scenarios,
+        scenario_sha256,
+        policy,
+        k=args.k,
+        output_jsonl=args.output,
+        read_requests=not args.menu,
+    )
     if args.summary is not None:
         args.summary.parent.mkdir(parents=True, exist_ok=True)
         args.summary.write_text(

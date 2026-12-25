@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answerAgentRun,
   ApiError,
+  clearCatalogCache,
   describeError,
   getCanonicals,
   getChains,
@@ -25,6 +26,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
+  clearCatalogCache();
   vi.stubGlobal("fetch", fetchMock);
 });
 

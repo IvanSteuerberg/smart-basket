@@ -10,13 +10,18 @@ from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     CategoryInfo,
     Item,
+    _called,
     _category_words,
+    _held_no_plain,
     _is_plain,
+    _keeps_plain,
+    _measured,
     _named_choice,
     _named_values,
     _ordinary_shelf,
     _view_canonical_ids,
     _with_line_words,
+    _with_variant_names,
     _without_other_equivalences,
     _without_own_values,
 )
@@ -25,7 +30,13 @@ from smart_basket.recommender.catalog import (
 def rows(*specs: tuple[int, int, str, str | None]) -> list[dict]:
     """(product id, canonical id, product name, canonical name) as the catalog query gives them."""
     return [
-        {"product_id": pid, "canonical_id": cid, "name": name, "canonical_name": card}
+        {
+            "chain_id": 1,
+            "product_id": pid,
+            "canonical_id": cid,
+            "name": name,
+            "canonical_name": card,
+        }
         for pid, cid, name, card in specs
     ]
 
@@ -142,6 +153,63 @@ def test_plain_canonicals_are_the_ordinary_shelf_unless_one_variant_outnumbers_t
     assert not _ordinary_shelf(greek, set())
 
 
+def test_plain_canonicals_must_be_sold_by_most_chains_to_be_the_shelf():
+    # Lip balms: every one is its own variant, and the two plain ones are in two of five chains.
+    balms = [
+        {**row, "chain_id": chain_id}
+        for chain_id, row in enumerate(
+            rows(
+                (1, 10, "Bálsamo labial A", None),
+                (2, 10, "Bálsamo labial B", None),
+                (3, 20, "Bálsamo labial cereza", None),
+                (4, 30, "Bálsamo labial fresa", None),
+                (5, 40, "Bálsamo labial perlado", None),
+            )
+        )
+    ]
+    assert not _ordinary_shelf(balms, {10})
+    assert _ordinary_shelf(balms, {10, 20})
+
+
+def test_a_line_that_is_the_name_of_a_canonical_takes_it():
+    nougat = rows(
+        (1, 10, "Turrón imperial A", "Turrón imperial de cacahuete"),
+        (2, 20, "Turrón B", "Turrón de cacahuete"),
+        (3, 30, "Turrón C", "Turrón imperial de cacahuete y miel"),
+    )
+    assert _called("turrones imperiales con cacahuetes", nougat) == {10}
+    assert _called("turrón", nougat) == set()
+
+
+def test_a_consolidated_leaf_decides_the_shelf_with_the_canonicals_it_held():
+    # «Queso rallado» went to the cheese type: grated mozzarella (30) from another leaf
+    # outnumbers its plain grated cheese (10) there, but not on the leaf, which held 10 and 20.
+    grated = rows(
+        (1, 10, "Queso rallado A", None),
+        (2, 10, "Queso rallado B", None),
+        (3, 20, "Queso rallado light", None),
+        (4, 30, "Mozzarella rallada A", None),
+        (5, 30, "Mozzarella rallada B", None),
+        (6, 30, "Mozzarella rallada C", None),
+    )
+    assert not _keeps_plain(grated, {10}, frozenset())
+    assert _keeps_plain(grated, {10}, frozenset({10, 20}))
+    # Cocoa: the leaf took its whole shelf (flavours outnumber its plain cocoa), so the line
+    # does too, though the type gathers enough plain cocoa from other leaves to outvote them.
+    cocoa = rows(
+        (1, 10, "Cacao soluble", None),
+        (2, 20, "Cacao fresa A", None),
+        (3, 20, "Cacao fresa B", None),
+        (4, 40, "Cacao soluble X", None),
+        (5, 40, "Cacao soluble Y", None),
+        (6, 40, "Cacao soluble Z", None),
+    )
+    assert _keeps_plain(cocoa, {10, 40}, frozenset())
+    assert not _keeps_plain(cocoa, {10, 40}, frozenset({10, 20}))
+    # A line whose leaf's canonicals are all out (another brand) decides on what it sees.
+    assert _keeps_plain(cocoa, {10, 40}, frozenset({99}))
+
+
 def test_a_bare_line_leaves_out_a_minority_equivalence_even_under_a_plain_card():
     tuna = rows(
         (1, 10, "Atún claro en aceite de girasol Hacendado", "Atún en aceite de girasol"),
@@ -164,6 +232,22 @@ def test_an_equivalence_most_of_the_shelf_carries_is_what_the_product_is():
     # Nothing but the equivalence on sale: the line keeps it rather than lose its products.
     alone = rows((1, 10, "Cerveza tostada 0,0", "Cerveza tostada sin alcohol"))
     assert len(_without_other_equivalences(alone, {10: frozenset({"sin_alcohol"})})) == 1
+
+
+def test_a_consolidated_leaf_counts_an_equivalence_on_the_shelf_it_held():
+    # Protein yogurt is mostly sugar-free; the type's other protein yogurts must not make that a
+    # minority and take the leaf's own main products out of its line.
+    yogurt = rows(
+        (1, 10, "Yogur proteico A", "Yogur proteico sin azúcar"),
+        (2, 10, "Yogur proteico B", "Yogur proteico sin azúcar"),
+        (3, 20, "Yogur griego proteico", "Yogur griego proteico"),
+        (4, 30, "Yogur proteico de coco", "Yogur proteico de coco"),
+        (5, 40, "Yogur proteico de limón", "Yogur proteico de limón"),
+    )
+    groups = {cid: frozenset() for cid in (20, 30, 40)} | {10: frozenset({"sin_azucar"})}
+    assert [r["product_id"] for r in _without_other_equivalences(yogurt, groups)] == [3, 4, 5]
+    held = frozenset({10, 20})
+    assert len(_without_other_equivalences(yogurt, groups, held)) == 5
 
 
 class _Brands:
@@ -301,3 +385,36 @@ def test_an_unknown_section_of_the_family_is_an_error():
 def test_an_unknown_family_of_the_view_is_an_error():
     with pytest.raises(UnknownNavSection, match="unknown navigation family"):
         _view_canonical_ids(CHEESES, view(nav="de_vaca"), NavCatalog(families={}))
+
+
+def test_a_consolidated_leaf_that_held_no_plain_canonical_keeps_its_whole_shelf() -> None:
+    # «Pechuga de pollo»: every breast carried the leaf's own value, so none was plain on its
+    # verdict and the line took them all; a canonical of another leaf does not count.
+    groups = {1: frozenset(), 2: frozenset(), 3: frozenset()}
+    assert _held_no_plain(groups, {1: False, 2: False, 3: True}, frozenset({1, 2}))
+    assert not _held_no_plain(groups, {1: True, 2: False, 3: True}, frozenset({1, 2}))
+    # A line that is not a consolidated leaf's, or whose leaf held nothing here, is not touched.
+    assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset())
+    assert not _held_no_plain(groups, {1: False, 2: False, 3: False}, frozenset({9}))
+
+
+def test_a_package_without_a_measure_does_not_decide_a_shelf_sold_by_the_kilo() -> None:
+    rows = [
+        {"product_id": 1, "chain_id": 1, "canonical_id": 10, "base_unit": "ud"},
+        {"product_id": 2, "chain_id": 1, "canonical_id": 20, "base_unit": "kg"},
+    ]
+    assert _keeps_plain(rows, {10}, frozenset())
+    assert not _keeps_plain(_measured(rows, "kg"), {10}, frozenset())
+    # A shelf counted by the piece, or where nothing states a weight, keeps every product.
+    assert _measured(rows, "ud") == rows
+    assert _measured(rows[:1], "kg") == rows[:1]
+
+
+def test_fresh_departments_answer_a_line_that_says_fresh() -> None:
+    rows = [
+        {"product_id": 1, "name": "Atún entero fresco, Kg.", "fresh": True},
+        {"product_id": 2, "name": "Lomo de atún", "fresh": True},
+        {"product_id": 3, "name": "Atún congelado", "fresh": False},
+    ]
+    kept = _with_variant_names(rows, ["fresco"])
+    assert [row["product_id"] for row in kept] == [1, 2]

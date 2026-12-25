@@ -8,13 +8,14 @@ import {
   cheaperText,
   formatBoughtLine,
   formatStoreHeading,
+  lacksText,
   offerText,
   shouldShowBrand,
   type BasketStepProps,
 } from "./BasketStep";
 
 // Leaflet needs a browser; the step only embeds the map.
-vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
+vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 
 const ORIGIN: StoredOrigin = { lat: 42.5987, lon: -5.5671, label: "Av. de Ordoño II 10, León" };
 
@@ -266,6 +267,11 @@ describe("BasketStep", () => {
     expect(offerText(line({ offer_kind: "second_unit", offer: "2ª UD AL 50% DTO." }))).toBe(
       "2ª UD AL 50% DTO.",
     );
+  });
+
+  it("says when the product lacks a nuance of the line", () => {
+    expect(lacksText(line())).toBeNull();
+    expect(lacksText(line({ lacks: "finos" }))).toBe("No dice «finos»: es lo más parecido aquí");
   });
 
   it("hides the single-store summary without positive savings or a reference cost", () => {

@@ -238,6 +238,7 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/health", mockHealth);
   await mockJson(page, "**/api/categories", { sections: [] } satisfies CategoriesResponse);
   await mockJson(page, "**/api/chains", { chains: [] } satisfies ChainsResponse);
+  await mockJson(page, "**/api/price-alerts", { items: [] });
   await mockJson(page, "**/api/sections", mockSections);
   await mockJson(page, "**/api/families?*", { families: [] });
   // The app always asks the agent to review a fresh plan; it may answer nothing new.
@@ -388,7 +389,7 @@ test("home, section, sort, product page and list reach the plan", async ({ page 
   const firstLine = drawer.locator("li").first();
   await firstLine.getByRole("button", { name: "Sumar cantidad" }).click();
   await expect(firstLine.getByText("2", { exact: true })).toBeVisible();
-  await expect(listButton).toContainText("3");
+  await expect(listButton).toContainText("2");
   // Changing a quantity does not move the focus out of the line.
   await expect(firstLine.getByRole("button", { name: "Sumar cantidad" })).toBeFocused();
 
@@ -418,7 +419,7 @@ test("home, section, sort, product page and list reach the plan", async ({ page 
   // The fire-and-forget agent review has answered, so the reload cancels nothing.
   await expect.poll(agentRunsDone).toBe(1);
   await page.reload();
-  await expect(page.getByRole("button", { name: /^Tu lista \d+$/ })).toContainText("3");
+  await expect(page.getByRole("button", { name: /^Tu lista \d+$/ })).toContainText("2");
 });
 
 test("the home suggestion searches across sections", async ({ page }) => {

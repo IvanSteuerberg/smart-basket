@@ -6,7 +6,7 @@ tags: [decision, geo, privacy, data]
 status: draft
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-14T02:00:00+01:00
+  at: 2026-12-24T20:08:00+01:00
 sources:
   - /decisions/0007-data-model.md
   - /decisions/0009-valhalla-routing-engine.md
@@ -24,7 +24,7 @@ The `store` table ([0007](/decisions/0007-data-model.md)) was empty, and chains 
    - **Zone:** the chain's León zone when it has one (Mercadona: warehouse 3683), otherwise the chain-wide zone.
    - **Deactivation:** only stores inside the queried box that are no longer seen. An empty answer, or one with fewer than half of the active stores in the box, deactivates nothing.
    - **Runs:** each run is recorded in `ingest_run` (`kind = 'stores'`).
-   - **Schedule:** the worker runs it monthly; `smart-basket-stores import [--dry-run]` runs it by hand.
+   - **Schedule:** the worker runs it monthly, and at the start of the daily cycle while there are no stores, so a new installation does not wait for the first of the month; `smart-basket-stores import [--dry-run]` runs it by hand.
 2. **Geocoding through the backend.** `GET /api/geocode?q=` calls Nominatim from the server, so the user's IP never reaches OpenStreetMap:
    - **Limits:** results bounded to León, at most 5.
    - **Rate:** 1 request per second, with an in-memory cache keyed by the accent-folded text.

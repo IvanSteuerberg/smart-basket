@@ -111,6 +111,8 @@ export const CART_ACCEPT_EXACT = "Este producto";
 export const CART_ACCEPT_ANY_PREFIX = "Cualquier";
 /** Chip of a generic line that accepts anything below its vague category. */
 export const ANY_CHOICE = "Cualquiera";
+/** The first chip of a term with a usual meaning: «Lo corriente: queso en lonchas». */
+export const USUAL_MEANING = "Lo corriente";
 /** Marks the choice that comes from the shopper's usual preference. */
 export const USUAL_CHOICE_PREFIX = "Tu habitual: ";
 /** «Cualquier yogur»: the line of a generic term with no option picked. */
@@ -212,6 +214,34 @@ export function quantityLabel(quantity: string, unit: Unit, concrete: boolean): 
 export function anyBrandOf(categoryName: string): string {
   const name = categoryName.trim().toLocaleLowerCase("es");
   return name === "" ? BRAND_ANY : `${BRAND_ANY} de ${name}`;
+}
+
+/** Ties «12,94 €» and «29 min» with a hard space, so a line never breaks between them. */
+export function keepAmounts(text: string): string {
+  return text.replace(/(\d) (?=€|min\b|km\b)/g, "$1\u00a0");
+}
+
+/** «Pediste «leche desnatada»», when the name of the line does not say it all. */
+export function askedFor(text: string): string {
+  return `Pediste «${text.trim()}»`;
+}
+
+/** Words of a text as they are compared: no accents, numbers, short words or plural. */
+function plainWords(text: string): string[] {
+  return (
+    text
+      .toLocaleLowerCase("es")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .match(/[a-z]{3,}/g) ?? []
+  ).map((word) => word.replace(/(?<=[a-z]{3})(es|s)$/, ""));
+}
+
+/** Whether what was written says something the name of its category does not. */
+export function saysMore(text: string, name: string): boolean {
+  if (name.trim() === "") return false;
+  const known = plainWords(name);
+  return plainWords(text).some((word) => !known.some((other) => other.startsWith(word)));
 }
 
 /** Text of the single brand control of a concrete line. */

@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.seed.models import (
+    AgentExamsFile,
     BrandsFile,
     ChainCategoriesFile,
     ChainsFile,
@@ -31,6 +32,7 @@ TAXONOMY_FILE = "taxonomy_es.json"
 CHAINS_FILE = "chains_es.json"
 BRANDS_FILE = "brands_es.json"
 #: Optional: extra forms of categories, kept apart from the reviewed taxonomy.
+AGENT_EXAMS_FILE = "agent_exams_es.json"
 FORM_ALIASES_FILE = "form_aliases_es.json"
 #: Optional: characteristics of the level-2 families (decision 0031).
 CHARACTERISTICS_FILE = "characteristics_es.json"
@@ -106,6 +108,20 @@ def _count(counts: TableCounts, inserted: bool) -> None:
         counts.inserted += 1
     else:
         counts.updated += 1
+
+
+def _load_agent_exams(session: Session, file: AgentExamsFile) -> None:
+    """Replace the scores of the agents with those of the file, which is their only source."""
+    session.execute(text("delete from agent_exam"))
+    if file.exams:
+        session.execute(
+            text(
+                "insert into agent_exam (agent, exam, variant, blind, taken_on, cases, solved, "
+                "p50_ms, p95_ms, note) values (:agent, :exam, :variant, :blind, :taken_on, "
+                ":cases, :solved, :p50_ms, :p95_ms, :note)"
+            ),
+            [exam.model_dump() for exam in file.exams],
+        )
 
 
 def load_seed(session: Session, data_dir: Path) -> SeedReport:
@@ -225,14 +241,16 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
             text(
                 "insert into category "
                 "(key, name, parent_id, level, base_unit, default_quantity, forms, is_vague, "
-                "options, exact_only) "
+                "options, usual, exact_only) "
                 "values (:key, :name, (select id from category where key = :parent_key), "
-                ":level, :base_unit, :default_quantity, :forms, :is_vague, :options, :exact_only) "
+                ":level, :base_unit, :default_quantity, :forms, :is_vague, :options, "
+                ":usual, :exact_only) "
                 "on conflict (key) do update set "
                 "name = excluded.name, parent_id = excluded.parent_id, level = excluded.level, "
                 "base_unit = excluded.base_unit, "
                 "default_quantity = excluded.default_quantity, forms = excluded.forms, "
                 "is_vague = excluded.is_vague, options = excluded.options, "
+                "usual = excluded.usual, "
                 "exact_only = excluded.exact_only "
                 "returning id, (xmax = 0) as inserted"
             ),
@@ -246,6 +264,7 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
                 "forms": category.forms,
                 "is_vague": category.is_vague,
                 "options": category.options,
+                "usual": category.usual,
                 "exact_only": category.exact_only,
             },
         ).one()
@@ -332,6 +351,9 @@ def load_seed(session: Session, data_dir: Path) -> SeedReport:
             ).one()
             _count(report.chain_category, row.inserted)
 
+    exams_path = data_dir / AGENT_EXAMS_FILE
+    if exams_path.is_file():
+        _load_agent_exams(session, AgentExamsFile.model_validate_json(_read(exams_path)))
     return report
 
 

@@ -3,7 +3,7 @@
 Decisions 0002 (layer 3), 0007 (point 6), 0010 and 0013; requirements FR-09, FR-13, NFR-03.
 """
 
-from smart_basket.optimizer.basket import ENGINE_VERSION, best_route, optimize
+from smart_basket.optimizer.basket import ENGINE_VERSION, Purchases, best_route, optimize
 from smart_basket.optimizer.models import (
     LAMBDA_PRESETS,
     AlternativePlan,
@@ -56,6 +56,7 @@ __all__ = [
     "Product",
     "Promotion",
     "PromotionKind",
+    "Purchases",
     "SeparateStop",
     "Store",
     "StorePurchase",

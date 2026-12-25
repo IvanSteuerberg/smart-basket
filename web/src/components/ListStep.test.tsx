@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { UnifiedLine } from "../listStore";
 import { DEFAULT_ROUTE_OPTIONS } from "../storage";
-import { ListStep, optionPatch, wholeQuantity, type ListStepProps } from "./ListStep";
+import { anyChoiceLabel, ListStep, optionPatch, wholeQuantity, type ListStepProps } from "./ListStep";
 
 // Leaflet needs a browser; the list screen only embeds the origin bar.
-vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
+vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 // ProductImage is restyled in another delivery; keep its markup out of the design checks here.
 vi.mock("./ProductImage", () => ({ ProductImage: () => <span data-image="" /> }));
 
@@ -30,6 +30,7 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: null,
     family: null,
     nav: null,
     values: [],
@@ -61,6 +62,20 @@ function genericLine(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     ...overrides,
   });
 }
+
+describe("anyChoiceLabel", () => {
+  it("says what the bare word buys", () => {
+    expect(anyChoiceLabel(["Queso en lonchas"])).toBe("Lo corriente: queso en lonchas");
+    expect(anyChoiceLabel(["Yogur natural", "Yogur de sabores"])).toBe(
+      "Lo corriente: yogur natural o yogur de sabores",
+    );
+  });
+
+  it("stays short when it means many things, or any", () => {
+    expect(anyChoiceLabel(["Plátano", "Manzana", "Naranja"])).toBe("Lo corriente");
+    expect(anyChoiceLabel()).toBe("Cualquiera");
+  });
+});
 
 const VAGUE = line({
   id: "vague",
@@ -282,6 +297,7 @@ describe("helpers", () => {
         exact_only: false,
       } as never),
     ).toEqual({
+      canonicalId: null,
       categoryKey: "pollo-entero",
       categoryName: "Pollo entero",
       imageUrl: null,

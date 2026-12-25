@@ -12,8 +12,19 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.app import create_app
 from smart_basket.api.canonicals import default_catalog_order_cache
+from smart_basket.api.catalog import (
+    default_categories_body,
+    default_category_options,
+    default_category_rows,
+    default_option_prices,
+)
+from smart_basket.api.chains import default_chains
 from smart_basket.api.lexicon_cache import default_cache
-from smart_basket.api.products import default_product_order_cache, default_sections_cache
+from smart_basket.api.products import (
+    default_leaf_meaning,
+    default_product_order_cache,
+    default_sections_cache,
+)
 from smart_basket.brands import default_cache as default_brand_cache
 from smart_basket.db.engine import get_session
 from smart_basket.db.migrate import alembic_config
@@ -39,6 +50,8 @@ class FakeClock:
 
 @pytest.fixture(scope="package")
 def engine() -> Iterator[Engine]:
+    if not URL:
+        pytest.skip("TEST_DATABASE_URL not set")
     command.upgrade(alembic_config(URL), "head")
     eng = create_engine(URL)
     # Seed the packaged catalog once for the API suite; each test rolls back its transaction.
@@ -59,6 +72,15 @@ def session(engine: Engine) -> Iterator[Session]:
         transaction.rollback()
 
 
+def forget_category_caches() -> None:
+    """What a test that changes the catalog between two requests calls: they last ten minutes."""
+    default_leaf_meaning.reset()
+    default_category_rows.reset()
+    default_categories_body.reset()
+    default_option_prices.reset()
+    default_category_options.reset()
+
+
 @pytest.fixture
 def client(session: Session) -> Iterator[TestClient]:
     app = create_app()
@@ -68,6 +90,8 @@ def client(session: Session) -> Iterator[TestClient]:
     default_sections_cache.reset()
     default_catalog_order_cache.reset()
     default_product_order_cache.reset()
+    forget_category_caches()
+    default_chains.reset()
     default_family_rows.reset()
     default_section_families.reset()
     with TestClient(app) as client:

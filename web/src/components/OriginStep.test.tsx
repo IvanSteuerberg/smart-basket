@@ -4,7 +4,7 @@ import { DEFAULT_ROUTE_OPTIONS } from "../storage";
 import { OriginStep, originSummary, type OriginStepProps } from "./OriginStep";
 
 // Leaflet needs a browser; the step only embeds the map.
-vi.mock("./MapView", () => ({ MapView: () => <div data-map="" /> }));
+vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 
 const ORIGIN = { lat: 42.6, lon: -5.57, label: "Av. de Ordoño II" };
 

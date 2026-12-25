@@ -276,6 +276,61 @@ def test_a_given_folded_name_is_used_instead_of_folding_again():
     )
 
 
+def _with_rest(**rest) -> dict:
+    return {
+        "version": 1,
+        "families": [
+            {
+                "family": "quesos",
+                "sections": [
+                    {"key": "curados", "name": "Curados", "rule": {"name": "curado"}},
+                    {"key": "otros", "name": "Otros", "rule": {"leaves": ["requeson"]}},
+                ],
+                "rest": rest,
+            }
+        ],
+    }
+
+
+def test_the_rest_of_a_leaf_falls_in_the_section_that_takes_it():
+    family = parse_sections(_with_rest(otros=["queso"])).families["quesos"]
+    plain = NavCanonical(id=1, leaf="queso", name="Queso ahumado", facets={})
+    cured = NavCanonical(id=2, leaf="queso", name="Queso curado", facets={})
+    foreign = NavCanonical(id=3, leaf="membrillo", name="Membrillo", facets={})
+    canonicals = (plain, cured, foreign)
+    taken = {
+        section.key: [
+            matches(section.rule, leaf=c.leaf, name=c.name, facets=c.facets) for c in canonicals
+        ]
+        for section in family.sections
+    }
+    # What another section takes is not left over, and neither is what is not of the leaf.
+    assert taken == {"curados": [False, True, False], "otros": [True, False, False]}
+
+
+def test_a_trait_of_the_family_does_not_take_an_article_from_its_place():
+    data = _with_rest(otros=["queso"])
+    trait = {"key": "ahumados", "name": "Ahumados", "rule": {"name": "ahumado"}, "across": True}
+    data["families"][0]["sections"].append(trait)
+    family = parse_sections(data).families["quesos"]
+    smoked = {"leaf": "queso", "name": "Queso ahumado", "facets": {}}
+    taken = [section.key for section in family.sections if matches(section.rule, **smoked)]
+    assert taken == ["otros", "ahumados"]
+
+
+@pytest.mark.parametrize(
+    ("rest", "message"),
+    [
+        ({"no_hay": ["queso"]}, "no such section"),
+        ({"otros": ["queso"], "curados": ["queso"]}, "already the rest"),
+        ({"otros": []}, "otros"),
+    ],
+)
+def test_a_rest_that_does_not_fit_its_family_is_refused(rest, message):
+    with pytest.raises(SectionsError, match=message):
+        parse_sections(_with_rest(**rest))
+
+
 def test_view_values_are_grouped_and_stripped():
     assert parse_view_values([" leche : vaca ", "leche:oveja", "grasa:entera"]) == {
         "leche": {"vaca", "oveja"},

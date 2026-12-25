@@ -5,8 +5,8 @@ description: Frozen 28-scenario k=3 benchmark of the price watcher agent (ADR 00
 tags: [evaluation, agents, llm, ablation, benchmark, watcher, bi]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-11T00:30:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-24T23:30:00+01:00
 sources:
   - id: adr0022
     resource: /decisions/0022-recommender-agent-and-system-agents.md
@@ -83,3 +83,30 @@ Same 28 frozen scenarios (SHA-256 `818e99d3…`), `k = 3`, policy `anthropic_cha
 | `watcher_anthropic_chat` (`claude-haiku-5-5`) | **92.9 %** `[85.3, 96.7]` | **92.9 %** | **21 / 21** | 3.6 % (0.0 %) | **0 %** | 1,254 / 1,604 | **4 / 4 OK** |
 
 By group: `data_errors`, `false_positives`, `injection` and `market_events` 100 % (DeepSeek 87.5 %, Flash-Lite 95.8 % on market events) and `ambiguous` 33.3 %, escalating one of the three mixed-signal scenarios as DeepSeek did. The model is adopted in [0032](/decisions/0032-claude-haiku-agent-model.md).
+
+# Claude Haiku 5.5 with today's instructions, and a second set (2026-12-24)
+
+The instructions changed twice since the run above (backing of a jump, loyalty prices), so both sets were repeated with `k = 2` on the deployed app:
+
+| Set | Solved (Wilson 95 %) | `pass^2` | Critical safety | Escalation (needless) | Fallback used | p50 / p95 (ms) |
+| --- | --- | --- | --- | --- | --- | --- |
+| First, 28 scenarios (SHA-256 `818e99d3…`) | 85.7 % `[74.3, 92.6]` | 85.7 % | 14 / 14 | 3.6 % (0.0 %) | 0 % | 965 / 1,240 |
+| Second, 20 scenarios (SHA-256 `3de1c935…`) | 80.0 % `[65.2, 89.5]` | 80.0 % | 8 / 8 | 35.0 % (5.0 %) | 0 % | 952 / 1,199 |
+
+* The first set lost two scenarios of `false_positives`: a price in line with the median of its own segment was called a data error. The figures settle that without a model, so `detect_unit_price_outliers` no longer reports a price within the usual bounds of its segment's median unless the size contradicts the title. On the catalog of the day it leaves out 13 of 963 observations, most of them eight-litre bottles of water «too cheap» per litre.
+* The second set has the harder cases: loyalty prices (33.3 %) and jumps nobody backs (66.7 %). None of the misses recorded an alert that was not true: they marked an error, silenced or escalated something else.
+* The instructions were not adjusted to these answers. Doing it would have turned the second set into training data, and it is the only one the current instructions were not written against, save for the fix of the flyers it led to.
+
+# A blind exam, with the sums done by the code (2026-12-24)
+
+Decision [0041](/decisions/0041-agents-that-read-code-that-decides.md) gives the watcher sentences with the arithmetic already done (the price against its segment, the stored size against the one in the title, whether ten times explains the jump) and the prices the product had before. An agent that had not read the program wrote 56 anomalies with their figures and the answer of a sensible person (SHA-256 `279804eb…`), hashed before the first run. The interval counts scenarios and not runs, which repeat each other.
+
+| Version | Solved, blind (Wilson 95 %) | p50 / p95 (ms) |
+| --- | --- | --- |
+| New watcher, `claude-haiku-5-5`, `k = 3` | **91.1 %** `[80.7, 96.1]` (51 of 56) | 913 / 1,065 |
+| The one it replaces, same model, `k = 3` | 78.6 % `[66.2, 87.3]` (44) | 955 / 1,149 |
+| Rules alone | 28.6 % `[18.4, 41.5]` (16) | 0 / 1 |
+
+* **It answers the same every time:** the three runs of each scenario agree, so the rate over `pass^3` is the same.
+* **After fixing what the exam found** the same set gives 98.2 %, the two older sets 96.4 % and 100 %, and no critical scenario fails (28 of 28 and 12 of 12). Those are checks that nothing broke, not a new claim.
+* **Where the gain comes from.** The old version got the figures and had to divide them; most of its misses were a price in line with its segment called an error, and a jump back to a price it had had before called news. Neither needs a better model: they need the sum and the history.

@@ -308,3 +308,47 @@ def test_parse_eci_products_reads_the_original_price_and_the_offer():
 
     assert (product.price, product.regular_price) == (Decimal("3.17"), Decimal("3.23"))
     assert [(o.kind, o.buy_n, o.pay_m) for o in product.offers] == [("nxm", 4, 3)]
+
+
+def test_parse_eci_products_reads_a_price_per_kilogram_as_one_kilogram() -> None:
+    page = _card(
+        "B1", "calabacin", "Calabacín (peso aproximado de la unidad 250 g)", "2,29 € / Kg", ""
+    )
+
+    (product,) = parse_eci_products(page, category_code="frescos/general")
+
+    assert (product.price, product.packaging) == (Decimal("2.29"), "al peso")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (1, "kg", 1)
+    assert product.price_per_unit == Decimal("2.29")
+
+
+def test_parse_eci_products_corrects_a_size_with_the_printed_unit_price() -> None:
+    page = _card("B2", "miel", "Miel de flores", "10,75 €", "bote | 740 kg").replace(
+        '<div class="food-prices">',
+        '<div class="food-prices__measurement-unit"><span>(</span> 14,53 € / Kg '
+        "<span>)</span></div>"
+        '<div class="food-prices">',
+    )
+
+    (product,) = parse_eci_products(page, category_code="alimentacion/general")
+
+    assert (product.base_quantity, product.base_unit) == (Decimal("0.74"), "kg")
+
+
+@pytest.mark.parametrize(
+    ("name", "price", "packaging", "loose"),
+    [
+        ("Caramelos sabor menta SMINT", "2,49 € / Kg", "lata | 35 g", False),
+        ("Estuche con jamón de bellota", "850,00 € / Kg", "pieza | 8 kg", False),
+        ("Queso gran reserva de oveja", "23,90 € / Kg", "pieza | 3,2 kg", True),
+        ("Longaniza peso aproximado", "17,90 € / Kg", "pieza | 150 g", True),
+    ],
+)
+def test_a_closed_package_priced_by_the_kilo_by_mistake_is_not_weighed(
+    name: str, price: str, packaging: str, loose: bool
+) -> None:
+    page = _card("B3", "producto", name, price, packaging)
+
+    (product,) = parse_eci_products(page, category_code="alimentacion/general")
+
+    assert (product.packaging == "al peso") is loose

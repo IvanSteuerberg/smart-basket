@@ -241,6 +241,7 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/health", mockHealth);
   await mockJson(page, "**/api/categories", { sections: [] } satisfies CategoriesResponse);
   await mockJson(page, "**/api/chains", mockChains);
+  await mockJson(page, "**/api/price-alerts", { items: [] });
   await mockJson(page, "**/api/sections", mockSections);
   await mockJson(page, "**/api/families?*", { families: [] });
   await mockJson(page, "**/api/geocode*", { results: [] });
@@ -865,5 +866,32 @@ for (const viewport of MOBILE_SCREENS) {
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
       await expectNoHorizontalOverflow(page);
     }
+
+    // The plan is what the shopper buys: the home tells when some of it gets cheaper.
+    await mockJson(page, "**/api/price-alerts", {
+      items: [
+        {
+          kind: "drop",
+          product_id: 901,
+          canonical_id: 90,
+          name: "Leche semidesnatada de vaca de pastoreo con un nombre largo, brik de 1 litro",
+          chain: "El Corte Inglés",
+          image_url: null,
+          price: "0.95",
+          signal: {
+            drop: { previous_price: "1.20", changed_on: "2026-12-23" },
+            lowest_since: "2026-11-20",
+            offer_ends_on: null,
+            upcoming: null,
+          },
+        },
+      ],
+    });
+    await page.goto("/");
+    await page.reload();
+    const alerts = page.getByTestId("price-alerts");
+    await expect(alerts).toContainText("Ha bajado lo que sueles comprar");
+    await expect(alerts).toContainText("−21 %");
+    await expectNoHorizontalOverflow(page);
   });
 }

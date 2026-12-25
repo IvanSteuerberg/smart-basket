@@ -8,7 +8,7 @@ base unit are exact cross-multiplications.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
@@ -118,7 +118,22 @@ def eligible_products(line: Line, store: Store) -> tuple[BaseUnit | None, list[P
 def cover_line(
     line: Line, store: Store, ctx: PricingContext, config: OptimizerConfig
 ) -> LineOption | None:
-    """Best purchase of `line` in `store`, or None if the store has no eligible product."""
+    """Best purchase of `line` in `store`, or None if the store has no eligible product.
+
+    A purchase with a near product is compared as if it cost `near_penalty` more.
+    """
+    option = _best_purchase(line, store, ctx, config)
+    if option is None:
+        return None
+    near = {product.product_id for product in store.products if product.near}
+    if near.isdisjoint(pack.product_id for pack in option.packs):
+        return option
+    return replace(option, comparable_cost=option.comparable_cost + config.near_penalty)
+
+
+def _best_purchase(
+    line: Line, store: Store, ctx: PricingContext, config: OptimizerConfig
+) -> LineOption | None:
     base, products = eligible_products(line, store)
     if base is None:
         return None
@@ -126,16 +141,20 @@ def cover_line(
     line_base, factor = UNIT_TO_BASE[line.unit]
 
     cap = None
-    if line_base is base:
+    if line_base is base is BaseUnit.UD and line.pack_units is not None:
+        requested = line.quantity * line.pack_units
+        packs = int(line.quantity.to_integral_value(rounding=ROUND_CEILING))
+        cap = _PackCap(packs=packs, piece=_milli(line.pack_units) // 2)
+    elif line_base is base:
         requested = line.quantity * factor
     elif line.default_quantity is not None:  # units of a product sold by weight or volume
         requested = line.quantity * line.default_quantity
-        if line.default_is_pack:
+        if line.default_is_pack or line.one_pack_each:
             # The usual quantity is a guessed pack: a unit asked is one pack, never two. Two
             # packs that together stay within it are loose pieces, which still add up.
             cap = _PackCap(
                 packs=int(line.quantity.to_integral_value(rounding=ROUND_CEILING)),
-                piece=_milli(line.default_quantity) // 2,
+                piece=0 if line.one_pack_each else _milli(line.default_quantity) // 2,
             )
 
     else:
@@ -392,11 +411,11 @@ def _cover(
     def product_key(c: tuple[int, int, tuple[tuple[int, int], ...]]) -> tuple[tuple[int, int], ...]:
         return tuple((priced[i].product.product_id, units) for i, units in c[2])
 
-    reaching = [c for c in near if c[0] >= target]
-    if reaching:
-        total, cost, chosen = min(reaching, key=lambda c: (c[0] - target, c[1], product_key(c)))
-    else:
-        total, cost, chosen = min(near, key=lambda c: (target - c[0], c[1], product_key(c)))
+    # At the same price, three packs of six are easier to carry than one and twelve cartons.
+    total, cost, chosen = min(
+        [c for c in near if c[0] >= target] or near,
+        key=lambda c: (abs(c[0] - target), c[1], sum(n for _, n in c[2]), product_key(c)),
+    )
 
     comparable = Decimal(cost * target) / Decimal(total) / 100
     comparable = comparable.quantize(COMPARABLE_STEP, rounding=ROUND_HALF_UP)

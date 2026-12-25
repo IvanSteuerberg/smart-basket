@@ -585,7 +585,8 @@ def test_backfill_never_reads_a_response_outside_the_data_directory(db, tmp_path
 
 def test_price_per_unit_change_closes_the_old_interval(db, tmp_path):
     run(db, (*CATEGORIES, product("100", "1.00", price_per_unit="1.00")), T1, tmp_path)
-    second = run(db, (*CATEGORIES, product("100", "1.00", price_per_unit="1.10")), T2, tmp_path)
+    smaller = product("100", "1.00", price_per_unit="1.10", base_quantity="0.909")
+    second = run(db, (*CATEGORIES, smaller), T2, tmp_path)
 
     assert second.prices_changed == 1
     current = rows(db, "select price, price_per_unit, valid_from from price_current")[0]
@@ -595,6 +596,16 @@ def test_price_per_unit_change_closes_the_old_interval(db, tmp_path):
     history = rows(db, "select price, price_per_unit, valid_from, valid_to from price_history")[0]
     assert history.price_per_unit == D("1.00")
     assert (history.price, history.valid_from, history.valid_to) == (D("1.00"), T1, T2)
+
+
+def test_a_unit_price_that_contradicts_the_size_gives_way_to_it(db, tmp_path):
+    # Gadis prints 0,94 € per 100 ml for a 400 ml shampoo; a rounding to cents stays.
+    shampoo = product("100", "3.75", price_per_unit="0.94", base_quantity="0.4")
+    rounded = product("200", "1.80", price_per_unit="0.05", base_quantity="40", base_unit="ud")
+    run(db, (*CATEGORIES, shampoo, rounded), T1, tmp_path)
+
+    stored = rows(db, "select price_per_unit from price_current order by price")
+    assert [row.price_per_unit for row in stored] == [D("0.05"), D("9.375")]
 
 
 def test_product_reappearing_after_unavailable_becomes_available(db, tmp_path):

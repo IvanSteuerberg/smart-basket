@@ -127,7 +127,7 @@ def test_sections_summary_comes_from_sql_and_is_cached(client, session: Session,
     first = client.get("/api/sections")
     assert first.status_code == 200
     by_key = {section["key"]: section for section in first.json()["sections"]}
-    assert by_key["fruta_verdura"]["products"] == 4
+    assert by_key["fruta_verdura"]["products"] == 2
     assert by_key["fruta_verdura"]["image_url"] == IMAGE_ONE
     assert by_key["lacteos_huevos"]["image_url"] == IMAGE_YOGUR
     assert by_key["panaderia"]["image_url"] == IMAGE_PAN_ONE
@@ -151,7 +151,7 @@ def test_sections_summary_comes_from_sql_and_is_cached(client, session: Session,
     refreshed = {
         section["key"]: section for section in client.get("/api/sections").json()["sections"]
     }
-    assert refreshed["fruta_verdura"]["products"] == 5
+    assert refreshed["fruta_verdura"]["products"] == 3
 
 
 def test_sections_cache_expires_after_its_ttl():

@@ -100,3 +100,25 @@ def candidate_stores(
         )
         for row in rows
     ]
+
+
+def other_chain_zones(session: Session, chain_ids: set[int]) -> set[int]:
+    """The price zone with most stores of each chain that is not among `chain_ids`."""
+    return set(
+        session.execute(
+            text(
+                """
+                select zone_id from (
+                    select distinct on (s.chain_id) s.chain_id, s.zone_id
+                    from store s
+                    where s.is_active and s.zone_id is not null
+                      and not s.chain_id = any(cast(:chain_ids as bigint[]))
+                      and exists (select 1 from price_current pc where pc.zone_id = s.zone_id)
+                    group by s.chain_id, s.zone_id
+                    order by s.chain_id, count(*) desc, s.zone_id
+                ) main
+                """
+            ),
+            {"chain_ids": sorted(chain_ids)},
+        ).scalars()
+    )

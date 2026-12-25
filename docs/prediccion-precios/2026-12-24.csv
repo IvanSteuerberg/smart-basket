@@ -1,0 +1,1474 @@
+chain,sku,name,price,made_on,ends_on,expected_share
+aldi,106900,Hervidor de agua / Tostadora AMBIANO,19.99,2026-12-24,2026-12-27,0.746
+aldi,175600,Pajitas reutilizables JOIE,1.99,2026-12-24,2026-12-27,0.746
+aldi,181600,Queso curado PLENO SABOR,2.95,2026-12-24,2026-12-27,0.746
+aldi,27900,Corazones de cogollo,1.39,2026-12-24,2026-12-27,0.746
+aldi,289003,Desodorante en espray Invisible ice fresh REXONA,2.46,2026-12-24,2026-12-27,0.746
+aldi,289005,Desodorante en espray Cobalt dry REXONA,2.46,2026-12-24,2026-12-27,0.746
+aldi,289006,Desodorante en espray Invisible B&W REXONA,2.46,2026-12-24,2026-12-27,0.746
+aldi,289007,Desodorante en espray Shower fresh REXONA,2.46,2026-12-24,2026-12-27,0.746
+aldi,36900,Solomillo de cerdo,4.17,2026-12-24,2026-12-27,0.746
+aldi,430500,Alfombra de baño NOVITESSE,9.99,2026-12-24,2026-12-27,0.746
+aldi,459000,Cepillo eléctrico recargable ORAL-B,24.99,2026-12-24,2026-12-27,0.746
+aldi,477800,Cerveza lager doble malta VOLL-DAMM,0.89,2026-12-24,2026-12-27,0.746
+aldi,478000,Pata de pulpo cocida,7.49,2026-12-24,2026-12-27,0.746
+aldi,490900,Cerveza de trigo PAULANER,1.55,2026-12-24,2026-12-27,0.746
+aldi,50800,Cerveza lager especial SAN MIGUEL,0.55,2026-12-24,2026-12-27,0.746
+aldi,510400,Solomillo de cerdo marinado relleno de boletus y jamón ibérico SPECIAL,8.99,2026-12-24,2026-12-27,0.746
+aldi,51800,Cerveza lager especial SAN MIGUEL,5.64,2026-12-24,2026-12-27,0.746
+aldi,518300,Entrecot de vacuno,7.79,2026-12-24,2026-12-27,0.746
+aldi,546500,Tomate cherry,1.55,2026-12-24,2026-12-27,0.746
+aldi,554400,Lomo de cerdo ibérico adobado,5.76,2026-12-24,2026-12-27,0.746
+aldi,57000,Vino blanco verdejo DOP Rueda NELKE,3.99,2026-12-24,2026-12-27,0.746
+aldi,600007700,Canónigos,0.95,2026-12-24,2026-12-27,0.746
+aldi,600127400,Alcoholímetro digital / Termómetro para vino AMBIANO,4.99,2026-12-24,2026-12-27,0.746
+aldi,600152100,Coco drink&eat GENUINE COCONUT,2.07,2026-12-24,2026-12-27,0.746
+aldi,600257300,Cereza,3.59,2026-12-24,2026-12-27,0.746
+aldi,600262300,Hogaza de pueblo,1.69,2026-12-24,2026-12-27,0.746
+aldi,600281500,Panceta fileteada,2.45,2026-12-24,2026-12-27,0.746
+aldi,600310900,Patatas fritas extracrujientes SUN SNACKS,0.89,2026-12-24,2026-12-27,0.746
+aldi,600575300,Naranja,3.55,2026-12-24,2026-12-27,0.746
+aldi,600597600,Caldo de cocido LA COCINA,0.84,2026-12-24,2026-12-27,0.746
+aldi,600739700,Queso Tête de Moine SPECIAL,11.99,2026-12-24,2026-12-27,0.746
+aldi,600745600,Cerveza especial ESTRELLA GALICIA,3.32,2026-12-24,2026-12-27,0.746
+aldi,600856600,Dátil medjoul jumbo,3.99,2026-12-24,2026-12-27,0.746
+aldi,600863801,Pannacotta natural SPECIAL,1.65,2026-12-24,2026-12-27,0.746
+aldi,600863803,Panna cotta de cacao y avellanas SPECIAL,1.65,2026-12-24,2026-12-27,0.746
+aldi,600863805,Pannacotta de pistacho SPECIAL,1.65,2026-12-24,2026-12-27,0.746
+aldi,600865502,Almendras con piel tostadas TRADER JOE'S,1.99,2026-12-24,2026-12-27,0.746
+aldi,600865503,Mix de frutos secos tostados TRADER JOE'S,1.99,2026-12-24,2026-12-27,0.746
+aldi,600865504,Anacardos tostados TRADER JOE'S,1.99,2026-12-24,2026-12-27,0.746
+aldi,600865505,Edamame tostado TRADER JOE'S,1.99,2026-12-24,2026-12-27,0.746
+aldi,600888500,Chocolate a la taza VALOR,2.65,2026-12-24,2026-12-27,0.746
+aldi,601018400,Dispositivo de cuidado facial avanzado AMBIANO,12.99,2026-12-24,2026-12-27,0.746
+aldi,601168300,Lavavajillas a mano POWER FORCE,1.59,2026-12-24,2026-12-27,0.746
+aldi,601296800,Accesorios de cocina JOIE,2.99,2026-12-24,2026-12-27,0.746
+aldi,601487300,Pilas alcalinas ENERGIZER,5.99,2026-12-24,2026-12-27,0.746
+aldi,601487600,Vasos / Copas para cóctel SPIEGELAU,12.99,2026-12-24,2026-12-27,0.746
+aldi,601548000,Accesorios para freidora de aire CROFTON,2.99,2026-12-24,2026-12-27,0.746
+aldi,601587400,Champú y acondicionador con dosificador XXL PANTENE,9.99,2026-12-24,2026-12-27,0.746
+aldi,601591600,Lichis,2.99,2026-12-24,2026-12-27,0.746
+aldi,601651200,Toallas de mano / Toalla de ducha NOVITESSE,5.99,2026-12-24,2026-12-27,0.746
+aldi,601652100,Cazo / Olla CROFTON,9.99,2026-12-24,2026-12-27,0.746
+aldi,601652900,Mantel HOME CREATION,9.99,2026-12-24,2026-12-27,0.746
+aldi,601653500,Accesorios de cocina/vino JOIE,2.99,2026-12-24,2026-12-27,0.746
+aldi,601662300,Kétchup HEINZ,3.49,2026-12-24,2026-12-27,0.746
+aldi,601788401,Coulant de patata con crema de queso SPECIAL,3.79,2026-12-24,2026-12-27,0.746
+aldi,601788402,Coulant de patata con crema de trufa SPECIAL,3.79,2026-12-24,2026-12-27,0.746
+aldi,601813500,Fuente para barbacoa / horno BBQ,11.99,2026-12-24,2026-12-27,0.746
+aldi,601879800,Xuxo de crema,0.39,2026-12-24,2026-12-27,0.746
+aldi,601884000,Proyector LED HD MAGINON,49.99,2026-12-24,2026-12-27,0.746
+aldi,601946200,"Redondo de pavo con queso de cabra, manzana y pasas SPECIAL",5.75,2026-12-24,2026-12-27,0.746
+aldi,601964000,Botes de almacenamiento CROFTON,2.99,2026-12-24,2026-12-27,0.746
+aldi,602031401,Cápsulas de café Onyx L'OR,14.99,2026-12-24,2026-12-27,0.746
+aldi,602031402,Cápsulas de café Colombia L'OR,14.99,2026-12-24,2026-12-27,0.746
+aldi,602031403,Cápsulas de café Ristretto L'OR,14.99,2026-12-24,2026-12-27,0.746
+aldi,602031405,Cápsulas de café Ristretto Decaf L'OR,14.99,2026-12-24,2026-12-27,0.746
+aldi,602033700,Utensilios de cocina CROFTON,3.99,2026-12-24,2026-12-27,0.746
+aldi,602034800,Puntos de luz RGB CASALUX,5.99,2026-12-24,2026-12-27,0.746
+aldi,602034900,Caja de maquillaje con espejo LED AMBIANO,19.99,2026-12-24,2026-12-27,0.746
+aldi,602036000,Cubiteras / Cubitos de hielo reutilizables JOIE,2.99,2026-12-24,2026-12-27,0.746
+aldi,602038900,Mini soplete de cocina UNILITE,3.99,2026-12-24,2026-12-27,0.746
+aldi,602039100,Freidora de aire pequeña AMBIANO,19.99,2026-12-24,2026-12-27,0.746
+aldi,602039300,Difusor de aromas AMBIANO,14.99,2026-12-24,2026-12-27,0.746
+aldi,602039800,Alfombra de baño NOVITESSE,7.99,2026-12-24,2026-12-27,0.746
+aldi,602040800,Batidora amasadora de mano AMBIANO,9.99,2026-12-24,2026-12-27,0.746
+aldi,602041100,Sartén / Cacerola CROFTON,11.99,2026-12-24,2026-12-27,0.746
+aldi,602041200,Cepillo moldeador de aire AMBIANO,14.99,2026-12-24,2026-12-27,0.746
+aldi,602087400,Tensiómetro / Inhalador / Irrigador nasal AMBIANO,19.99,2026-12-24,2026-12-27,0.746
+aldi,602151200,Lata de retos 30 días IMAGILAND,4.99,2026-12-24,2026-12-27,0.746
+aldi,602151300,Libro regalo lata IMAGILAND,9.99,2026-12-24,2026-12-27,0.746
+aldi,602160500,Escamas de torrezno SPECIAL,2.49,2026-12-24,2026-12-27,0.746
+aldi,602170300,Vitello tonnato SPECIAL,3.29,2026-12-24,2026-12-27,0.746
+aldi,602243100,Cacao en polvo NESQUIK,5.95,2026-12-24,2026-12-27,0.746
+aldi,647000,Mango,1.99,2026-12-24,2026-12-27,0.746
+aldi,692506,Banda de limón SPECIAL,5.99,2026-12-24,2026-12-27,0.746
+aldi,692507,Banda pistacho SPECIAL,5.99,2026-12-24,2026-12-27,0.746
+aldi,692508,Banda Speculoos SPECIAL,5.99,2026-12-24,2026-12-27,0.746
+aldi,741900,Magret de pato SPECIAL,6.49,2026-12-24,2026-12-27,0.746
+aldi,749700,Arreglo para caldo,4.99,2026-12-24,2026-12-27,0.746
+aldi,752600,Salmón ahumado GOLDEN SEAFOOD,5.99,2026-12-24,2026-12-27,0.746
+aldi,756200,Albóndigas de pollo y pavo,3.35,2026-12-24,2026-12-27,0.746
+aldi,802300,Jamón cocido extra LA TABLA,1.99,2026-12-24,2026-12-27,0.746
+aldi,803100,Deshumidificador compacto AMBIANO,34.99,2026-12-24,2026-12-27,0.746
+aldi,820200,Langostino cocido GOLDEN SEAFOOD,5.49,2026-12-24,2026-12-27,0.746
+aldi,822200,Filetes de salmón GOLDEN SEAFOOD,4.39,2026-12-24,2026-12-27,0.746
+aldi,883201,Trufas de cacao MOSER ROTH,1.99,2026-12-24,2026-12-27,0.746
+aldi,980000,Boniato,2.39,2026-12-24,2026-12-27,0.746
+aldi,981800,Arreglo para caldo,1.99,2026-12-24,2026-12-27,0.746
+aldi,982600,Coco,1.19,2026-12-24,2026-12-27,0.746
+aldi,983400,Piña,0.95,2026-12-24,2026-12-27,0.746
+aldi,988100,Alcachofa,2.95,2026-12-24,2026-12-27,0.746
+aldi,992600,Melón piel de sapo,1.49,2026-12-24,2026-12-27,0.746
+aldi,997600,Coliflor,1.35,2026-12-24,2026-12-27,0.746
+aldi,601299100,Vino tinto roble DOP Ribera del Duero FUENTESPINA,4.95,2026-12-24,2026-12-30,0.746
+aldi,602030900,Aceite de oliva suave CARBONELL,3.99,2026-12-24,2026-12-31,0.746
+aldi,611906,Crema de pavo IBERITOS,2.25,2026-12-24,2027-01-01,0.746
+aldi,103700,Vino blanco verdejo DOP Rueda BLUME,3.69,2026-12-24,2027-01-03,0.746
+aldi,160200,Dátiles con bacon SPECIAL,2.79,2026-12-24,2027-01-03,0.746
+aldi,349100,Pierna de cordero lechal SPECIAL,16.99,2026-12-24,2027-01-03,0.746
+aldi,435802,Salsa de mostaza y miel SPECIAL,1.49,2026-12-24,2027-01-03,0.746
+aldi,435803,Salsa de cebolla caramelizada SPECIAL,1.49,2026-12-24,2027-01-03,0.746
+aldi,435804,Salsa de paprika ahumada SPECIAL,1.49,2026-12-24,2027-01-03,0.746
+aldi,600149700,Vino tinto reserva DOP Valdepeñas VIÑA ALBALI,2.99,2026-12-24,2027-01-03,0.746
+aldi,601411802,Lingot San Marcos SPECIAL,4.99,2026-12-24,2027-01-03,0.746
+aldi,601411803,Lingot cacao y avellanas SPECIAL,4.99,2026-12-24,2027-01-03,0.746
+aldi,601746400,Comida húmeda para perros ULTIMA,2.49,2026-12-24,2027-01-03,0.746
+aldi,601803501,Lasaña de carne angus y cerveza negra SPECIAL,4.99,2026-12-24,2027-01-03,0.746
+aldi,601803502,Lasaña de lechazo SPECIAL,4.99,2026-12-24,2027-01-03,0.746
+aldi,601939000,Confit de pato SPECIAL,5.69,2026-12-24,2027-01-03,0.746
+aldi,602089200,Licor crema sabor pistacho ADAGIO,6.49,2026-12-24,2027-01-03,0.746
+aldi,602159900,Bacon cheesecake SPECIAL,3.49,2026-12-24,2027-01-03,0.746
+aldi,602162500,Redondo de cerdo relleno SPECIAL,7.99,2026-12-24,2027-01-03,0.746
+aldi,602202601,Brioche con steak tartar SPECIAL,5.89,2026-12-24,2027-01-03,0.746
+aldi,602202602,Brioche con tartar de atún SPECIAL,5.89,2026-12-24,2027-01-03,0.746
+aldi,82500,Cava brut reserva NALTROS,3.99,2026-12-24,2027-01-03,0.746
+aldi,611901,Crema de jamón York IBERITOS,2.25,2026-12-24,2027-01-05,0.746
+aldi,611904,Crema de jamón curado IBERITOS,2.25,2026-12-24,2027-01-05,0.746
+aldi,117000,Bogavante americano SPECIAL,7.99,2026-12-24,2027-01-08,0.746
+aldi,413000,Libro para rascar / dibujar con agua,3.99,2026-12-24,2027-01-08,0.746
+aldi,522500,Cuadricóptero MAGINON,39.99,2026-12-24,2027-01-08,0.746
+aldi,549700,Coches Hot Wheels,5.99,2026-12-24,2027-01-08,0.746
+aldi,600123300,Puzle museo CLEMENTONI,6.99,2026-12-24,2027-01-08,0.746
+aldi,600136000,Figura de vinilo FUNKO POP,7.99,2026-12-24,2027-01-08,0.746
+aldi,600168400,Multipuzle CLEMENTONI,14.99,2026-12-24,2027-01-08,0.746
+aldi,600326500,Cuentos con linterna proyectora IMAGILAND,12.99,2026-12-24,2027-01-08,0.746
+aldi,600402800,Juego de plastilina PLAY-DOH,5.99,2026-12-24,2027-01-08,0.746
+aldi,600523205,Twister de secreto de cerdo al Pedro Ximénez SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,600523206,Twister de setas y mousse de pato SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,600523207,"Twister de langostino, setas y trufa SPECIAL",3.49,2026-12-24,2027-01-08,0.746
+aldi,600714200,Estuche con 3 libros,9.99,2026-12-24,2027-01-08,0.746
+aldi,600902200,Juego de cartas RAVENSBURGER,8.99,2026-12-24,2027-01-08,0.746
+aldi,600980800,Juego de experimentos CLEMENTONI,5.99,2026-12-24,2027-01-08,0.746
+aldi,601095201,Costillar con naranja y cilantro SPECIAL,9.68,2026-12-24,2027-01-08,0.746
+aldi,601095202,Costillar al Pedro Ximénez SPECIAL,9.68,2026-12-24,2027-01-08,0.746
+aldi,601114201,Cortezas de naranja con chocolate negro SPECIAL,2.99,2026-12-24,2027-01-08,0.746
+aldi,601114202,Cerezas amarena con chocolate negro SPECIAL,2.99,2026-12-24,2027-01-08,0.746
+aldi,601114204,Bolitas de coco con chocolate negro SPECIAL,2.99,2026-12-24,2027-01-08,0.746
+aldi,601114205,Mango deshidratado con chocolate blanco SPECIAL,2.99,2026-12-24,2027-01-08,0.746
+aldi,601248000,Puzle panorama CLEMENTONI,7.99,2026-12-24,2027-01-08,0.746
+aldi,601276500,Sudadera polar junior DISNEY,12.99,2026-12-24,2027-01-08,0.746
+aldi,601287800,Libro estuche artístico IMAGILAND,9.99,2026-12-24,2027-01-08,0.746
+aldi,601401400,Libro con Elfo/-a Travieso/-a ELVES BEHAVIN BADLY,7.99,2026-12-24,2027-01-08,0.746
+aldi,601439600,Burrata al tartufo blanco SPECIAL,2.79,2026-12-24,2027-01-08,0.746
+aldi,601578600,Figura Bitty Pop Mystery FUNKO POP,9.99,2026-12-24,2027-01-08,0.746
+aldi,601600500,Gorro y braga de cuello DISNEY,4.99,2026-12-24,2027-01-08,0.746
+aldi,601608400,Set de construcción XL TOYLINO,29.99,2026-12-24,2027-01-08,0.746
+aldi,601608900,Cocinita 360º TOYLINO,37.99,2026-12-24,2027-01-08,0.746
+aldi,601610200,Muñeca Monster High MATTEL,9.99,2026-12-24,2027-01-08,0.746
+aldi,601631000,Peluche Patrulla canina SPIN MASTER,6.99,2026-12-24,2027-01-08,0.746
+aldi,601669700,Juego de mesa Exit KOSMOS,9.99,2026-12-24,2027-01-08,0.746
+aldi,601698500,Puzle de cubos CLEMENTONI,5.99,2026-12-24,2027-01-08,0.746
+aldi,601712000,Libros con kit de arte IMAGILAND,5.99,2026-12-24,2027-01-08,0.746
+aldi,601729900,Kit creativo Idea CLEMENTONI,6.99,2026-12-24,2027-01-08,0.746
+aldi,601984500,Peluche para el hombro SIMBA TOYS,12.99,2026-12-24,2027-01-08,0.746
+aldi,601984600,Set de juego Rubble y Crew SPIN MASTER,9.99,2026-12-24,2027-01-08,0.746
+aldi,601989900,Plug & Play SMART GAMES,7.99,2026-12-24,2027-01-08,0.746
+aldi,602009200,Puzle y juego de memoria RAVENSBURGER,12.99,2026-12-24,2027-01-08,0.746
+aldi,602012800,Juegos Stax,9.99,2026-12-24,2027-01-08,0.746
+aldi,602032800,Puzle CLEMENTONI,24.99,2026-12-24,2027-01-08,0.746
+aldi,602041800,Juego de cartas Goddit TOP TRUMPS,8.99,2026-12-24,2027-01-08,0.746
+aldi,602061200,Minifigura sorpresa K-POP Demon Hunters MATTEL,12.99,2026-12-24,2027-01-08,0.746
+aldi,602072600,Queso cremoso al horno con especias SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,602076700,Fondue de queso SPECIAL,1.89,2026-12-24,2027-01-08,0.746
+aldi,602096300,Brownie SPECIAL,1.79,2026-12-24,2027-01-08,0.746
+aldi,602141300,Mini tentaciones SPECIAL,3.79,2026-12-24,2027-01-08,0.746
+aldi,602158701,Pulled duck miel y mostaza SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,602158702,Pulled duck chili SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,602158703,Pulled coreano SPECIAL,3.49,2026-12-24,2027-01-08,0.746
+aldi,602158901,Bloc de pato con cucuruchos y caramelo explosivo SPECIAL,4.99,2026-12-24,2027-01-08,0.746
+aldi,602161101,Muslo de pato con guarnición especiado SPECIAL,5.99,2026-12-24,2027-01-08,0.746
+aldi,602161102,Muslo de pato con guarnición trufa SPECIAL,5.99,2026-12-24,2027-01-08,0.746
+aldi,602161104,Muslo de pato con guarnición coreano SPECIAL,5.99,2026-12-24,2027-01-08,0.746
+aldi,602169200,Papada ibérica SPECIAL,2.49,2026-12-24,2027-01-08,0.746
+aldi,625800,Juego de ciencia CLEMENTONI,12.99,2026-12-24,2027-01-08,0.746
+aldi,742200,Cava semi seco Carta Nevada FREIXENET,6.49,2026-12-24,2027-01-08,0.746
+aldi,894000,Electrodomésticos de cocina de madera TOYLINO,9.99,2026-12-24,2027-01-08,0.746
+aldi,235300,Vino tinto crianza DOCa Rioja EL COTO,5.95,2026-12-24,2027-01-10,0.746
+aldi,600186800,Vino tinto crianza DOCa Rioja CUNE,6.95,2026-12-24,2027-01-10,0.746
+aldi,728900,Vino tinto crianza DOCa Rioja MARQUÉS DE CÁCERES,6.99,2026-12-24,2027-01-10,0.746
+aldi,309100,Bloc de foie-gras de pato SPECIAL,3.99,2026-12-24,2027-01-17,0.746
+aldi,600104000,Queso Langres SPECIAL,3.79,2026-12-24,2027-01-17,0.746
+aldi,600740601,Bloc de foie-gras con naranja y Cointreau SPECIAL,5.99,2026-12-24,2027-01-17,0.746
+aldi,600740602,Bloc de foie-gras trufado SPECIAL,5.99,2026-12-24,2027-01-17,0.746
+aldi,600740604,Bloc de foie-gras con Pedro Ximénez SPECIAL,5.99,2026-12-24,2027-01-17,0.746
+aldi,601052801,Flan de dulce de leche y plátano SPECIAL,1.89,2026-12-24,2027-01-17,0.746
+aldi,601052802,Flan de turrón SPECIAL,1.89,2026-12-24,2027-01-17,0.746
+aldi,601358100,Cecina 100% black angus SPECIAL,4.29,2026-12-24,2027-01-17,0.746
+aldi,601703301,Crema de queso  de cabra con cebolla caramelizada SPECIAL,1.49,2026-12-24,2027-01-17,0.746
+aldi,601703303,Crema de queso de cabra con higos SPECIAL,1.49,2026-12-24,2027-01-17,0.746
+aldi,602158903,Bloc de pato con caviar de trufa SPECIAL,4.99,2026-12-24,2027-01-17,0.746
+aldi,752300,Bloc de foie gras de pato SPECIAL,8.99,2026-12-24,2027-01-17,0.746
+froiz,2671,Coliflor u,1.69,2026-12-24,2026-12-24,0.741
+froiz,61987,Tortillas trigo integrales Dulcesol 10 u 360 g,1.46,2026-12-24,2026-12-24,0.741
+froiz,62358,Tortillas de avena Dulcesol 6 u 360 g,1.75,2026-12-24,2026-12-24,0.741
+froiz,56251,Gominola Froiz Rellepica fresa 125 g,0.69,2026-12-24,2026-12-26,0.741
+froiz,10073,Paleta de cerdo fresca kg,2.95,2026-12-24,2026-12-27,0.741
+froiz,11017,"Cordero Nacional sin cabeza entero, medios o cuartos 10 a 13 kg",19.25,2026-12-24,2026-12-27,0.741
+froiz,11025,Cordero lechal nacional sin cabeza entero o medio hasta 7 kg,25.89,2026-12-24,2026-12-27,0.741
+froiz,174,Aguacate Dole kg,3.99,2026-12-24,2026-12-27,0.741
+froiz,18446,Langostino vannamei 30-40 descongela. kg,9.99,2026-12-24,2026-12-27,0.741
+froiz,21129,Tomate Rosa kg,4.29,2026-12-24,2026-12-27,0.741
+froiz,24939,Fuet Ibérico Froiz Selection extra 150 g,1.99,2026-12-24,2026-12-27,0.741
+froiz,27290,Lomo embuchado Salamanca Iglesias kg,19.95,2026-12-24,2026-12-27,0.741
+froiz,33405,Langostino vannamei cocido 60-80 kg,8.99,2026-12-24,2026-12-27,0.741
+froiz,57768,Roscón Dulcesol sin relleno 500 g,7.59,2026-12-24,2026-12-27,0.741
+froiz,70776,Roscón relleno Galleta Tahona 500 g La Tahona de Utiel,8.75,2026-12-24,2026-12-27,0.741
+froiz,70865,Roscón Dulcesol relleno sabor Nata 500 g,6.95,2026-12-24,2026-12-27,0.741
+froiz,54912,Bálsamo labial Carmex tarro clásico 7.5 g,2.89,2026-12-24,2026-12-28,0.741
+froiz,42616,Suavizante Vernel concentrado delicado 55 lavados,2.39,2026-12-24,2026-12-30,0.741
+froiz,43141,"Lejía Estrella limón 1,43 L",1.99,2026-12-24,2026-12-30,0.741
+froiz,43396,Vajillas máquina Somat Excellence 4 en 1 18+2 cápsulas,5.49,2026-12-24,2026-12-30,0.741
+froiz,44084,"Lejía Estrella azul 1,43 L",1.99,2026-12-24,2026-12-30,0.741
+froiz,48857,Suavizante Vernel concentrado Maldivas 55 lavados,2.39,2026-12-24,2026-12-30,0.741
+froiz,50560,Suavizante Vernel concentrado azul 55 lavados,2.39,2026-12-24,2026-12-30,0.741
+froiz,54977,"Lejía Estrella pino 1,43 L",1.99,2026-12-24,2026-12-30,0.741
+froiz,55108,Lejía Estrella azul 2.87 l,3.95,2026-12-24,2026-12-30,0.741
+froiz,56000,Detergente Dixan gel azul 72 lavados,8.99,2026-12-24,2026-12-30,0.741
+froiz,58094,Suavizante Vernel concentrado aromaterapia 55 lavados,2.39,2026-12-24,2026-12-30,0.741
+froiz,64604,Detergente Wipp power caps 33 u,8.99,2026-12-24,2026-12-30,0.741
+froiz,13865,Comida gatos Brekkies buey 3.5 kg,9.99,2026-12-24,2026-12-31,0.741
+froiz,13866,Comida gatos Brekkies pescado 3.5 kg,9.99,2026-12-24,2026-12-31,0.741
+froiz,14857,Ginebra Larios Rosé 70 cl,12.75,2026-12-24,2026-12-31,0.741
+froiz,1914,Ginebra Larios 1 L,10.95,2026-12-24,2026-12-31,0.741
+froiz,1969,Atún claro Pescamar aceite vegetal 340 g,4.99,2026-12-24,2026-12-31,0.741
+froiz,1984,Bonito Norte Pescamar en aceite de oliva 72 g,1.99,2026-12-24,2026-12-31,0.741
+froiz,1995,Atún claro Pescamar en aceite de girasol fácil apertura 143 g,2.39,2026-12-24,2026-12-31,0.741
+froiz,22889,Ron Brugal añejo 70 cl,13.75,2026-12-24,2026-12-31,0.741
+froiz,24203,Caldo casero Gallina Blanca pollo 100 % natural 1 l,1.90,2026-12-24,2026-12-31,0.741
+froiz,24394,Vermouth Yzaguirre rojo clásico 1 L,7.95,2026-12-24,2026-12-31,0.741
+froiz,38834,Vino Lambrusco Enseña Identificación Geográfica Típica rosado 75 cl,2.15,2026-12-24,2026-12-31,0.741
+froiz,51110,Vajillas Finish Quantum 15+15 dosis Gratis Finish/Calgonit,5.75,2026-12-24,2026-12-31,0.741
+froiz,5509,Atún claro Pescamar en aceite de girasol fácil apertura 52 g,0.85,2026-12-24,2026-12-31,0.741
+froiz,67144,Mini tartaleta Mels 45 mm 12 u 84 g,1.89,2026-12-24,2026-12-31,0.741
+froiz,67145,Vol au vent Mels 75 mm 6 u 150 g,2.25,2026-12-24,2026-12-31,0.741
+froiz,68986,"Cerveza El Águila sin filtrar 0,0 lata 33 cl",0.55,2026-12-24,2026-12-31,0.741
+froiz,7223,Whisky Dyc 8 años 70 cl,12.25,2026-12-24,2026-12-31,0.741
+froiz,965,Caldo Alteza pollo casero 1 l,0.70,2026-12-24,2026-12-31,0.741
+froiz,2527,Servilletas Froiz 39x39 cm doble hoja blancas 60 u,1.29,2026-12-24,2027-01-01,0.741
+froiz,2546,Papel higiénico Froiz doble capa 4 rollos,1.19,2026-12-24,2027-01-01,0.741
+froiz,2565,Papel higiénico Froiz doble capa 24 u,4.19,2026-12-24,2027-01-01,0.741
+froiz,8800,Papel cocina Froiz doble capa 4 rollos,2.39,2026-12-24,2027-01-01,0.741
+froiz,59505,Aceite de semillas La Española especial freidora de aire 200 ml,1.85,2026-12-24,2027-01-02,0.741
+froiz,61572,Aceite de oliva Coosur virgen extra Hojiblanca 1 L,5.35,2026-12-24,2027-01-02,0.741
+froiz,62672,Aceite de oliva Coosur virgen extra Picual 1 L,5.35,2026-12-24,2027-01-02,0.741
+froiz,68150,Aceite Coosur oliva virgen extra Squizz 500 ml,3.69,2026-12-24,2027-01-02,0.741
+froiz,1007,Pasta Barilla spaghetti nº 5 corto 500 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,10096,Jamón serrano reserva Coren reducido en sal 14 meses de curación peso aproximado 7 kg pieza,69.00,2026-12-24,2027-01-06,0.741
+froiz,10100,Lacón Coren curado desalado entero kg,7.45,2026-12-24,2027-01-06,0.741
+froiz,1012,Pasta Barilla fusilli 500 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,10289,Mayonesa Ybarra 400 ml,1.85,2026-12-24,2027-01-06,0.741
+froiz,10290,Vino Rías Baixas Paco&Lola Albariño 75 cl Paco & Lola,11.50,2026-12-24,2027-01-06,0.741
+froiz,10291,Vino Ribera del Duero Legaris roble 75 cl,6.49,2026-12-24,2027-01-06,0.741
+froiz,10297,Rulo de queso de cabra El Pastor kg,15.95,2026-12-24,2027-01-06,0.741
+froiz,10323,Chuletas de aguja de cerdo kg,4.75,2026-12-24,2027-01-06,0.741
+froiz,10460,Salsa fina Kraft tradicional 500 ml,1.69,2026-12-24,2027-01-06,0.741
+froiz,10541,Surtido El Mondeño bandeja especial 800 g,7.79,2026-12-24,2027-01-06,0.741
+froiz,10568,Cabeza de cerdo Especial Frial kg,9.95,2026-12-24,2027-01-06,0.741
+froiz,10677,Vino Rioja Monólogo crianza 75 cl,5.99,2026-12-24,2027-01-06,0.741
+froiz,10766,Vino Ribera del Duero Tamarón roble 75 cl,3.85,2026-12-24,2027-01-06,0.741
+froiz,10803,Monster Ultra Energy White 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,10822,Ron Bacardí limón 70 cl Bacardi,11.99,2026-12-24,2027-01-06,0.741
+froiz,10853,Cerveza Paulaner botella 50 cl,1.45,2026-12-24,2027-01-06,0.741
+froiz,10882,Cabeza de cerdo ibérico Frial con pistachos kg,14.95,2026-12-24,2027-01-06,0.741
+froiz,10883,Chicharrón frito Frial kg,9.95,2026-12-24,2027-01-06,0.741
+froiz,10914,Conos Lay's 3D original 85 g,1.50,2026-12-24,2027-01-06,0.741
+froiz,11074,Mermelada Hero melocotón de temporada 350 g,2.19,2026-12-24,2027-01-06,0.741
+froiz,11091,Esferificaciones de algas negras Skaviar negro 50 g Skandia,1.95,2026-12-24,2027-01-06,0.741
+froiz,11199,Buey de mar cocido pieza Wild Bay,6.59,2026-12-24,2027-01-06,0.741
+froiz,11234,Galletas Dinosaurus cereales 411 g Artiach,2.99,2026-12-24,2027-01-06,0.741
+froiz,11279,Sushi Sushita Kyoto Box 12 piezas 220 g,6.45,2026-12-24,2027-01-06,0.741
+froiz,11280,Sushi Sushita Maki Box 15 piezas 200 g,5.89,2026-12-24,2027-01-06,0.741
+froiz,11536,Manteca de cerdo ibérico Legado tarrina 400 g,3.25,2026-12-24,2027-01-06,0.741
+froiz,11599,Activia con melocotón 0% 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,1174,Salsa Calvé Tártara 210 ml,1.59,2026-12-24,2027-01-06,0.741
+froiz,11831,Vino Rueda Verdejo Cuatro Rayas 75 cl,4.79,2026-12-24,2027-01-06,0.741
+froiz,11864,Vino Toro Bajoz Tempranillo tinto 75 cl,2.69,2026-12-24,2027-01-06,0.741
+froiz,1207,Piña Norvi en su jugo 495 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,12092,Lacón Braseado La Encina del Bierzo kg,11.90,2026-12-24,2027-01-06,0.741
+froiz,12097,Mousse de pato puro La Cuina con champán y setas kg,22.91,2026-12-24,2027-01-06,0.741
+froiz,12136,Comida gatos Gourmet Revelations pollo 4x57 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,12219,Limpiador WC Net lejía gel 750 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,12234,Buey cocido pieza 600-800 g,10.45,2026-12-24,2027-01-06,0.741
+froiz,12245,Chocolate Lindt Lindor extra negro 60% cacao 100 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,12329,Chocolate Nestlé postres leche 170 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,1234,Mayonesa Calvé Bocabajo 430 ml,1.79,2026-12-24,2027-01-06,0.741
+froiz,1239,Mayonesa Hellmann's 450 ml,2.29,2026-12-24,2027-01-06,0.741
+froiz,124,Bombones Nestlé caja roja 800 g,17.45,2026-12-24,2027-01-06,0.741
+froiz,12474,Centro Jamón serrano Coren El de Castañas kg,29.90,2026-12-24,2027-01-06,0.741
+froiz,125,Bombones Nestlé caja roja 398 g,10.45,2026-12-24,2027-01-06,0.741
+froiz,12521,Zumo exprimido Froiz naranja sin pulpa 1 L,1.75,2026-12-24,2027-01-06,0.741
+froiz,12592,Comida perro mini Fit & Delicius Última salmón y pavo 4x100 g Ultima,1.99,2026-12-24,2027-01-06,0.741
+froiz,126,Bombones Nestlé caja roja 198 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,1272,Aceite de girasol Ucasol 1 L,1.99,2026-12-24,2027-01-06,0.741
+froiz,12728,"Tortitas de maíz Gullón Vitalday 4x27,2 g",1.29,2026-12-24,2027-01-06,0.741
+froiz,12820,Mejillones Calvo en escabeche 8/12 piezas 69 g,3.69,2026-12-24,2027-01-06,0.741
+froiz,1291,"Aceite de oliva Carbonell original 0,4º 1 L",3.85,2026-12-24,2027-01-06,0.741
+froiz,12912,Tomate frito Helios ecológico 300 g,1.55,2026-12-24,2027-01-06,0.741
+froiz,13008,Queso gallego semicurado Palo Santo kg,14.95,2026-12-24,2027-01-06,0.741
+froiz,13015,Comida gatos Gourmet Revelations salmón 4x57 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,13345,Entrecot de lomo de Ternera Gallega kg,21.95,2026-12-24,2027-01-06,0.741
+froiz,13544,Dim Sum Gyoza de carne de cerdo Ta-Tung al vapor 5 piezas 144 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,136,Chocolate Valor a la taza 300 g,3.79,2026-12-24,2027-01-06,0.741
+froiz,13654,Pimientos Ibsa asados dulces tarro 295 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,13686,Comida perros Ultima Adult pollo 3 kg,10.99,2026-12-24,2027-01-06,0.741
+froiz,13899,Fanta Zero naranja 2 L,1.75,2026-12-24,2027-01-06,0.741
+froiz,13908,Suavizante Vernel concentrado flor de loto 75 lavados,2.99,2026-12-24,2027-01-06,0.741
+froiz,13916,"Bebida Don Simón sin azúcares añadidos mango y manzana 1,5 L",1.29,2026-12-24,2027-01-06,0.741
+froiz,13929,Vino Ribera del Duero Melior Matarromera Tempranillo 75 cl,7.95,2026-12-24,2027-01-06,0.741
+froiz,14136,Vieira eviscerada descongelada 2 u Rosa del Mar,4.99,2026-12-24,2027-01-06,0.741
+froiz,14176,Nata Montada Granarolo Spray 250g,1.40,2026-12-24,2027-01-06,0.741
+froiz,14351,"Surtido Selección ""1880"" 450 g",12.95,2026-12-24,2027-01-06,0.741
+froiz,14423,Salsa Heinz Curry Mango bocabajo 220ml,1.99,2026-12-24,2027-01-06,0.741
+froiz,14574,Gambón nº 1 Pescanova 10/20 estuche 2 kg,19.79,2026-12-24,2027-01-06,0.741
+froiz,14718,Jamón asado Frial corte cuchillo kg,10.95,2026-12-24,2027-01-06,0.741
+froiz,14778,Vajillas máquinas Somat todo en 1 26 lavados,4.99,2026-12-24,2027-01-06,0.741
+froiz,14856,Vino Ribeira Sacra Regina Viarum Mencía 75 cl,7.95,2026-12-24,2027-01-06,0.741
+froiz,15156,Piña Alteza en su jugo 482 g,1.87,2026-12-24,2027-01-06,0.741
+froiz,1523,"Cerveza Estrella Galicia 0,0% lata 33cl",0.69,2026-12-24,2027-01-06,0.741
+froiz,15292,Vinagre balsámico de Módena Ponti 250 ml,2.49,2026-12-24,2027-01-06,0.741
+froiz,15368,Salsa Fina Calvé 430 ml,1.79,2026-12-24,2027-01-06,0.741
+froiz,15465,Guisantes al natural Bonduelle 3x140 g,2.90,2026-12-24,2027-01-06,0.741
+froiz,1547,Cerveza Heineken lata 33 cl,0.65,2026-12-24,2027-01-06,0.741
+froiz,1555,Cerveza Voll-Damm lata 33 cl,0.85,2026-12-24,2027-01-06,0.741
+froiz,15595,Comida gatos Gourmet Revelations atún 4x57 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,15707,Ginebra Seagram's 70 cl,15.39,2026-12-24,2027-01-06,0.741
+froiz,15712,Vino Rioja Marqués de Cáceres Reserva 75 cl,9.99,2026-12-24,2027-01-06,0.741
+froiz,1579,"Zumo Don Simón melocotón, manzana y uva 1 L",1.15,2026-12-24,2027-01-06,0.741
+froiz,15795,Comida gatos Gourmet Revelations buey 4x57 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,1580,Zumo Don Simón manzana 1 L,1.15,2026-12-24,2027-01-06,0.741
+froiz,1581,Zumo Don Simón naranja y mandarina 1 L,1.15,2026-12-24,2027-01-06,0.741
+froiz,1582,"Zumo Don Simón piña, manzana y uva 1 L",1.15,2026-12-24,2027-01-06,0.741
+froiz,15915,Mantequilla Larsa pastilla 250 g,3.11,2026-12-24,2027-01-06,0.741
+froiz,16005,Queso Convento de la Aldea semicurado kg,9.95,2026-12-24,2027-01-06,0.741
+froiz,16159,Comida perros Purina Dog Menú aves 10 kg,15.95,2026-12-24,2027-01-06,0.741
+froiz,16172,Bombones Ferrero Rocher T-24 300 g,8.49,2026-12-24,2027-01-06,0.741
+froiz,16515,Cerveza Grimbergen Double Ambrée botella 33 cl,1.25,2026-12-24,2027-01-06,0.741
+froiz,16592,Empanada atún Toñito 570 g aproximadamente Panadería Toñito,6.49,2026-12-24,2027-01-06,0.741
+froiz,16594,Empanada carne Toñito 570 g aproximadamente Panadería Toñito,6.49,2026-12-24,2027-01-06,0.741
+froiz,16859,Lonchas veganas Violife sabor original 200 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,16978,Langostino vannamei 50-70 descongela. kg,8.49,2026-12-24,2027-01-06,0.741
+froiz,17009,Cigala grande 10-15 descongelada kg,29.99,2026-12-24,2027-01-06,0.741
+froiz,1716,Vino Ribeiro Viña Costeira blanco 75 cl,6.95,2026-12-24,2027-01-06,0.741
+froiz,1717,Vino Valdepeñas Los Molinos tinto 75 cl,2.19,2026-12-24,2027-01-06,0.741
+froiz,1719,Vino Valdepeñas Los Molinos blanco 75 cl,2.19,2026-12-24,2027-01-06,0.741
+froiz,1723,Vino Valdepeñas Viña Albali reserva 75 cl,2.99,2026-12-24,2027-01-06,0.741
+froiz,17242,Rallado vegano Violife sabor mozzarella 200 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,17275,Atún rojo lomo descongelado pieza 200 g,11.99,2026-12-24,2027-01-06,0.741
+froiz,17471,Axe neceser Dark Temptation desodorante 150 ml + gel de ducha 250 ml + after shave 100 ml,11.75,2026-12-24,2027-01-06,0.741
+froiz,17552,Queso Philadelphia untar salmón 150 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,17717,Manteca de vaca cocida (mantequilla clarificada) Queinaga 200g,2.69,2026-12-24,2027-01-06,0.741
+froiz,1789,Vino Ribeira Sacra Rectoral Amandi Mencía 75 cl Rectoral de Amandi,5.50,2026-12-24,2027-01-06,0.741
+froiz,18092,Vajillas máquina Somat gel Todo en 1 lima y limón 40 lavados,4.99,2026-12-24,2027-01-06,0.741
+froiz,18101,Leche de coco Blue Dragon 400 ml,1.99,2026-12-24,2027-01-06,0.741
+froiz,18186,Café cápsulas Starbucks Nespresso Roast Espresso 10 u 55 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,18188,Café cápsulas Starbucks Nespresso Pike Place 10 u 53 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,1829,Crema de whisky Baileys 70 cl,9.79,2026-12-24,2027-01-06,0.741
+froiz,18341,Rodaballo kg,16.99,2026-12-24,2027-01-06,0.741
+froiz,18350,Dorada grande kg,11.95,2026-12-24,2027-01-06,0.741
+froiz,1837,Licor Frangélico avellana 70 cl,12.99,2026-12-24,2027-01-06,0.741
+froiz,184,Café Bonka Natural grano 500 g,6.99,2026-12-24,2027-01-06,0.741
+froiz,18445,Gambón G2 descongelado kg,11.89,2026-12-24,2027-01-06,0.741
+froiz,18474,Navaja kg,8.49,2026-12-24,2027-01-06,0.741
+froiz,1854,Cava Codorniu reserva ecológico semi-seco 75 cl Anna de Codorniu,5.89,2026-12-24,2027-01-06,0.741
+froiz,1861,Sidra asturiana Mayador 75 cl,1.55,2026-12-24,2027-01-06,0.741
+froiz,18756,Nuez California kg,4.95,2026-12-24,2027-01-06,0.741
+froiz,18779,Burn lata 50 cl,1.00,2026-12-24,2027-01-06,0.741
+froiz,1880,Brandy Magno Reserva 70 cl,11.99,2026-12-24,2027-01-06,0.741
+froiz,1889,Ginebra Gordon's 70 cl,8.79,2026-12-24,2027-01-06,0.741
+froiz,1893,Vodka Absolut azul 70 cl,13.89,2026-12-24,2027-01-06,0.741
+froiz,1916,Vermouth Martini bianco 1 L,9.45,2026-12-24,2027-01-06,0.741
+froiz,1917,Vermouth Martini rosso 1 L,9.45,2026-12-24,2027-01-06,0.741
+froiz,1918,Vermouth Cinzano bianco 1 L,6.95,2026-12-24,2027-01-06,0.741
+froiz,1919,Cava Anna Codorniu Brut 75 cl Anna de Codorniu,7.49,2026-12-24,2027-01-06,0.741
+froiz,19195,Yogur estilo griego Xanceda ecológico con cítricos 400 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,1920,Vermouth Cinzano rosso 1 L,6.95,2026-12-24,2027-01-06,0.741
+froiz,1922,Sidra Mayador tapón rosca 1 l,1.99,2026-12-24,2027-01-06,0.741
+froiz,1927,Cava Freixenet Mini Nevada 3x200 ml,7.45,2026-12-24,2027-01-06,0.741
+froiz,19281,Mini Napolitana chocolate decorada bandeja 290 g,5.25,2026-12-24,2027-01-06,0.741
+froiz,1934,Ron Cacique añejo 70 cl,12.49,2026-12-24,2027-01-06,0.741
+froiz,1938,Ron Negrita 70 cl,8.95,2026-12-24,2027-01-06,0.741
+froiz,19396,Torreznos de cerdo Froiz 100 g,1.25,2026-12-24,2027-01-06,0.741
+froiz,1940,Whisky J&B 5 años 70 cl,10.59,2026-12-24,2027-01-06,0.741
+froiz,19423,Cerveza 1906 Red Vintage botella pack 6x33 cl,6.50,2026-12-24,2027-01-06,0.741
+froiz,1946,Whisky Ballantine's 70 cl,12.89,2026-12-24,2027-01-06,0.741
+froiz,1947,Whisky escocés Dewar's White Label 70 cl,11.99,2026-12-24,2027-01-06,0.741
+froiz,19472,Mejillones Isabel en salsa de vieira 13/18 piezas 69 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,1950,Whisky Johnnie Walker Red Label 70 cl,13.29,2026-12-24,2027-01-06,0.741
+froiz,19527,Leche La Lechera condensada sirvefácil original 450 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,1955,Brandy Cardenal Mendoza Gran Reserva 70 cl,24.85,2026-12-24,2027-01-06,0.741
+froiz,1957,Brandy 1866 Gran Reserva 70 cl,49.99,2026-12-24,2027-01-06,0.741
+froiz,1963,Brandy Gran Duque Alba Gran Reserva 70cl,24.59,2026-12-24,2027-01-06,0.741
+froiz,1964,Whisky J&B reserva 15 años 70 cl,29.99,2026-12-24,2027-01-06,0.741
+froiz,1965,Whisky Chivas Regal 12 años 70 cl,25.50,2026-12-24,2027-01-06,0.741
+froiz,1968,Brandy Torres Gran Reserva 10 años 70 cl,10.49,2026-12-24,2027-01-06,0.741
+froiz,19712,Vieira del Pacífico media concha 250 g,6.45,2026-12-24,2027-01-06,0.741
+froiz,19816,Pizza Tarradellas jamón y queso pack 2x220 g Casa Tarradellas,2.99,2026-12-24,2027-01-06,0.741
+froiz,19878,"Comida gatos Ultima esterilizado bolas de pelo 1,5 kg",7.99,2026-12-24,2027-01-06,0.741
+froiz,199,Café Saimaza molido natural 250 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,20036,Bombones Lindor Cornet blanco 200 g Lindt,7.69,2026-12-24,2027-01-06,0.741
+froiz,2008,Bonito del Norte Palacio de Oriente en aceite de oliva 155 g,3.89,2026-12-24,2027-01-06,0.741
+froiz,20089,Té Sir Winston Tea Royal Earl Grey 20 bolsitas,2.19,2026-12-24,2027-01-06,0.741
+froiz,20187,Surtido turrones Delaviuda selección gourmet 200 g,5.25,2026-12-24,2027-01-06,0.741
+froiz,2026,Ginebra Hendrick's 70 cl Hendricks,29.95,2026-12-24,2027-01-06,0.741
+froiz,20308,"Cacao Cola Cao bolsa 1,1 kg",8.69,2026-12-24,2027-01-06,0.741
+froiz,20441,Leche Nidina 2 infantil 800 g Nestlé,15.95,2026-12-24,2027-01-06,0.741
+froiz,20442,Bombones Lindt Moments 223 g,11.99,2026-12-24,2027-01-06,0.741
+froiz,20604,Calendario Adviento Lindt Casita 146 g,8.49,2026-12-24,2027-01-06,0.741
+froiz,20627,Cava Freixenet Cordón Negro Semiseco Gran Selección 75 cl,6.49,2026-12-24,2027-01-06,0.741
+froiz,207184,Salsa Ybarra cocktail 225 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,207339,Vino Ribera del Duero Pradorey Valdelayegua  crianza 75 cl,11.95,2026-12-24,2027-01-06,0.741
+froiz,20761,Pato Agua azul apto single,1.45,2026-12-24,2027-01-06,0.741
+froiz,207626,Aceite de oliva Carbonell sabor 1º 1 L,3.85,2026-12-24,2027-01-06,0.741
+froiz,20859,Vino Rioja Azpilicueta crianza 75 cl,7.50,2026-12-24,2027-01-06,0.741
+froiz,20889,Bonito del Norte Ortiz en aceite de oliva frasco 150 g,6.95,2026-12-24,2027-01-06,0.741
+froiz,209,Café Marcilla molido natural 250 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,2092,Agujas Vigilante en aceite vegetal 88 g,1.89,2026-12-24,2027-01-06,0.741
+froiz,21010,Pera blanquilla kg,1.59,2026-12-24,2027-01-06,0.741
+froiz,2115,Champiñón bandeja 300 g,1.55,2026-12-24,2027-01-06,0.741
+froiz,21229,Ginebra Premium Nordés 70 cl,21.89,2026-12-24,2027-01-06,0.741
+froiz,21373,Estropajo Vileda Salvauñas 2+1 u,1.59,2026-12-24,2027-01-06,0.741
+froiz,21381,Pila Cegasa Super Alcalina LR03 8 u,4.95,2026-12-24,2027-01-06,0.741
+froiz,21444,Queso italiano mascarpone Granarolo 250g,2.55,2026-12-24,2027-01-06,0.741
+froiz,21633,Vino Rioja Viña Pomal crianza 75 cl,6.89,2026-12-24,2027-01-06,0.741
+froiz,21756,Miguelañez Saco Carbón dulce 100 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,21903,Pimiento Cárcar entero Denominación de Origen Lodosa 220 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,21942,Pila Cegasa Super Alcalina LR6 8 u,4.95,2026-12-24,2027-01-06,0.741
+froiz,219942,Mejillón con tomate Aguinamar 500 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,220217,Café L'or espresso Colombia cápsulas 20 u,5.79,2026-12-24,2027-01-06,0.741
+froiz,220218,Café L'Or ristretto descafeinado cápsulas 20 u,5.79,2026-12-24,2027-01-06,0.741
+froiz,22234,Galletas Gullón Active integral fibra 560 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,2226,Pato WC líquido verde pino 750 ml,2.70,2026-12-24,2027-01-06,0.741
+froiz,22527,Pulpo cocido kg,39.95,2026-12-24,2027-01-06,0.741
+froiz,22532,Monster Energy Mango Loco 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,2270,Cava Anna Codorniu Rose Brut 75 cl Anna de Codorniu,7.49,2026-12-24,2027-01-06,0.741
+froiz,2277,Schweppes limón lata 33 cl,0.69,2026-12-24,2027-01-06,0.741
+froiz,22824,Patas de pulpo cocido b 300 g Meripul,11.99,2026-12-24,2027-01-06,0.741
+froiz,2283,Quitagrasa Zorka pistola 750 ml,2.25,2026-12-24,2027-01-06,0.741
+froiz,22945,Häagen-Dazs vainilla nuez macadamia 460 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,22946,Häagen-Dazs strawberry cheese cake 460 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,22996,Häagen-Dazs chocolate belga 460 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,22999,Häagen-Dazs dulce de leche 460 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,23019,Melón Bollo kg,2.49,2026-12-24,2027-01-06,0.741
+froiz,23056,Galleta Nocilla Cookies negra 120 g,1.95,2026-12-24,2027-01-06,0.741
+froiz,2306,Surtido de Pastas Biscuits Galicia 550 g,3.95,2026-12-24,2027-01-06,0.741
+froiz,2321,Mayonesa Prima Original 400 ml,1.79,2026-12-24,2027-01-06,0.741
+froiz,23218,Vieira congelada unidad,1.99,2026-12-24,2027-01-06,0.741
+froiz,23287,Vino Rías Baixas Señorío de Sobral Albariño 75 cl Señorío Sobral,8.95,2026-12-24,2027-01-06,0.741
+froiz,23392,Queso García Baquero de cabra madurado La Cava Celes kg,20.95,2026-12-24,2027-01-06,0.741
+froiz,23419,Bayeta Spontex microfibra económica XXL 4+1 u,3.25,2026-12-24,2027-01-06,0.741
+froiz,23522,Tejas de Tolosa Casa Eceiza naranja y chocolate 160 g,4.49,2026-12-24,2027-01-06,0.741
+froiz,2358,Snack gatos Catisfactions pollo 60 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,23940,Aceite de oliva Carbonell virgen extra 1 L,4.75,2026-12-24,2027-01-06,0.741
+froiz,24014,Anguriñas Pescanova 100+100 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,24052,Pasta Barilla spaghettoni nº 7 500 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,24085,"Bandeja de Dulces de Navidad ""1880"" 270 g",7.95,2026-12-24,2027-01-06,0.741
+froiz,24214,Mostaza Maille Dijón 215 g,3.15,2026-12-24,2027-01-06,0.741
+froiz,24329,Comida gatos Ultima esterilizado adulto pollo 1.5 kg,7.99,2026-12-24,2027-01-06,0.741
+froiz,24398,Cigarrillos de Tolosa Casa Eceiza bote 160 g,4.49,2026-12-24,2027-01-06,0.741
+froiz,24558,Café Marcilla molido mezcla descafeinado 200 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,24560,Café Marcilla molido natural descafeinado 200 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,2463,Fregona Vileda Super,2.39,2026-12-24,2027-01-06,0.741
+froiz,247,Café Marcilla molido mezcla 250 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,24754,Aceite de oliva Carbonell virgen extra formato aceitera 460 ml,2.99,2026-12-24,2027-01-06,0.741
+froiz,2485,Estropajo Spontex Frotaspon pack 2 u,1.75,2026-12-24,2027-01-06,0.741
+froiz,24990,Jamón de cebo ibérico 50% raza ibérica Froiz al corte kg,49.95,2026-12-24,2027-01-06,0.741
+froiz,25249,Lomo de cebo ibérico 50% raza ibérica Iglesias kg,49.00,2026-12-24,2027-01-06,0.741
+froiz,25390,Detergente Perlan gel 750 ml 25 lavados,2.99,2026-12-24,2027-01-06,0.741
+froiz,25450,Tostas de pan Daveiga Mariñeiras Canapé 500 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,25542,Bombones Nestlé Bestial Mix 192 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,25638,Vino Rioja Coto de Imaz reserva 75 cl,7.89,2026-12-24,2027-01-06,0.741
+froiz,25645,Pan payés rebanadas 490 g Ruipan,1.35,2026-12-24,2027-01-06,0.741
+froiz,25905,Barra Espiga tradición 250 g Panamar,0.65,2026-12-24,2027-01-06,0.741
+froiz,2591,Pato matic pastillas azul 50 g,3.05,2026-12-24,2027-01-06,0.741
+froiz,26090,Ginebra Bulldog 70 cl,19.99,2026-12-24,2027-01-06,0.741
+froiz,26124,Monster Energy Green 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,26202,Bombón Nestlé lote Caja Roja 2x103 g + 103 g gratis,6.99,2026-12-24,2027-01-06,0.741
+froiz,26216,Figura Kit Kat Santa chocolate 45 g Nestlé,1.69,2026-12-24,2027-01-06,0.741
+froiz,26336,Comida gato Félix Tasty & Shreds carnes 4x80 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,26429,Mejillón selección kg,3.45,2026-12-24,2027-01-06,0.741
+froiz,26528,Vino Rioja Ederra crianza 75 cl,5.49,2026-12-24,2027-01-06,0.741
+froiz,26596,Surtido Gullón Zero sin azúcares añadidos 319 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,26636,Cebolla Chata kg,1.49,2026-12-24,2027-01-06,0.741
+froiz,2684,Ambientador Glade absorbeolores relax duplo 2x150 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,27273,Escoba Vileda 3Action,4.79,2026-12-24,2027-01-06,0.741
+froiz,2731,Tomate seco Ibsa en aceite de oliva 155 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,27341,Tinte Palette intensive creme color rubio ceniza nº8.1,2.99,2026-12-24,2027-01-06,0.741
+froiz,27419,Tallarines al wok Ta-Tung 250 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,27513,Ventresca de bonito del Norte Ortiz fácil apertura 1/4 80 g,8.49,2026-12-24,2027-01-06,0.741
+froiz,27552,Comida gato Félix Tasty & Shreds pescado 4x80 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,28072,Lonchas veganas Violife sabor pavo con aceite de coco y vitamina B12 100 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,28170,Quitagrasa Zorka recambio 1 L,2.25,2026-12-24,2027-01-06,0.741
+froiz,2840,Anchoas del Cantábrico MSC Palacio de Oriente en aceite de oliva virgen extra ecológico y reducido en sal 30 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,28469,Surtido La Estepeña selección 400 g,6.95,2026-12-24,2027-01-06,0.741
+froiz,28692,Aceite de oliva Maestros de Hojiblanca virgen extra 3 L,12.99,2026-12-24,2027-01-06,0.741
+froiz,28718,Detergente Dixan gel 55 lavados,5.99,2026-12-24,2027-01-06,0.741
+froiz,28798,Té Sir Winston Tea Supreme English Breakfast 20 bolsitas,2.19,2026-12-24,2027-01-06,0.741
+froiz,28810,Galletas Cuétara Tosta Rica chocolate 140 g,1.85,2026-12-24,2027-01-06,0.741
+froiz,28909,Empanada pollo con champiñones 570 g aproximadamente Panadería Toñito,6.49,2026-12-24,2027-01-06,0.741
+froiz,28958,Queso Castello Cheddar blanco extra curado taco 200 g,3.79,2026-12-24,2027-01-06,0.741
+froiz,29108,Pan de molde Bimbo Natural 100% sin corteza 450 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,29199,Colas peladas de gambón Nós 225 g,5.29,2026-12-24,2027-01-06,0.741
+froiz,29213,Grageas de chocolate con relleno de cacahuete M&M's bolsa 200 g,3.55,2026-12-24,2027-01-06,0.741
+froiz,29385,Kas limón lata 9x33 cl,4.95,2026-12-24,2027-01-06,0.741
+froiz,29386,Kas naranja lata 9x33 cl,4.95,2026-12-24,2027-01-06,0.741
+froiz,29579,Sidra Norniella tradición centenaria 75 cl,2.29,2026-12-24,2027-01-06,0.741
+froiz,29602,Queso Soreda cabra con arándano rojo mini 80 g,2.75,2026-12-24,2027-01-06,0.741
+froiz,29603,Zumo Don Simón naranja exprimida con pulpa 1 L,1.99,2026-12-24,2027-01-06,0.741
+froiz,29693,Margarina Flora vegetal con aceite de oliva y sin aceite de palma 225 g,1.89,2026-12-24,2027-01-06,0.741
+froiz,29759,Florette Brotes classics 100 g,1.59,2026-12-24,2027-01-06,0.741
+froiz,29893,Infusión Susarón Adelgasana 20 bolsitas,2.55,2026-12-24,2027-01-06,0.741
+froiz,29898,Infusión Susarón Laxsana 20 bolsitas,2.55,2026-12-24,2027-01-06,0.741
+froiz,29995,Galletas Deleitum Surtido 500 g,5.49,2026-12-24,2027-01-06,0.741
+froiz,29996,Mantequilla Asturiana rulo 500 g,5.63,2026-12-24,2027-01-06,0.741
+froiz,30015,Jamón de cebo ibérico 50% raza ibérica Aljomar pieza,149.00,2026-12-24,2027-01-06,0.741
+froiz,30276,Cava extremeño Lar de Plata semiseco 75 cl,3.75,2026-12-24,2027-01-06,0.741
+froiz,30376,Vermouth gallego St. Petroni rojo 1 L,13.50,2026-12-24,2027-01-06,0.741
+froiz,30424,Tomate Orlando frito con aceite de oliva virgen extra brik 3x212 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,30604,Sidra Maeloc ecológica achampanada extra 75 cl,2.25,2026-12-24,2027-01-06,0.741
+froiz,30823,Detergente Dixan trio caps azul 24 lavados,4.89,2026-12-24,2027-01-06,0.741
+froiz,30894,Detergente Micolor trio caps Adiós al Separar 25 lavados,5.95,2026-12-24,2027-01-06,0.741
+froiz,31039,Empanada bacalao con pasas 570 g aproximadamente Panadería Toñito,6.49,2026-12-24,2027-01-06,0.741
+froiz,3105,Paté Casa Tarradellas jamón 125 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,3107,Paté Casa Tarradellas pimienta 125 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,31132,Cereales Nestlé granola avena 300 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,3123,Paté Casa Tarradellas finas hierbas 125g,1.00,2026-12-24,2027-01-06,0.741
+froiz,31273,"Bebida sin alcohol Tanqueray 0,0 70 cl",12.19,2026-12-24,2027-01-06,0.741
+froiz,3135,Surimi de pescado Froiz al ajillo picante 50 g,1.45,2026-12-24,2027-01-06,0.741
+froiz,31451,Vino Valdepeñas Señorío de los Llanos tempranillo 75 cl Señorío de Llanos,1.49,2026-12-24,2027-01-06,0.741
+froiz,31508,Vino Valdepeñas Señorío de los Llanos blanco airén verdejo 75 cl Señorío de Llanos,1.49,2026-12-24,2027-01-06,0.741
+froiz,31588,Pan molde Oroweat 12 cereales y semillas 550 g Bimbo,2.79,2026-12-24,2027-01-06,0.741
+froiz,31835,Croquetas La Cocinera Artesanas de cocido casero con jamón serrano 500g,4.15,2026-12-24,2027-01-06,0.741
+froiz,31914,"Bebida Don Simón sin azúcares añadidos piña 1,5 L",1.79,2026-12-24,2027-01-06,0.741
+froiz,32148,Croquetas La Cocinera Artesanas jamón ibérico 400 g,4.15,2026-12-24,2027-01-06,0.741
+froiz,32775,Infusión Pompadour valeriana 20 bolsitas,2.29,2026-12-24,2027-01-06,0.741
+froiz,32830,Anís del Mono dulce 70 cl,7.49,2026-12-24,2027-01-06,0.741
+froiz,33184,Ambientador Glade mascotas spray 300 ml,2.89,2026-12-24,2027-01-06,0.741
+froiz,33196,Tónica Schweppes Premium 20 cl,1.25,2026-12-24,2027-01-06,0.741
+froiz,33271,Mermelada de tomate Cocina Selecta La Vieja Fábrica 280 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,33289,Chocolate Valor 82% negro con almendras 250 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,33325,Bombones Valor Selección Oro 0% azúcares añadidos bote 200 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,33482,Detergente Dixan gel frescor 40 lavados,4.89,2026-12-24,2027-01-06,0.741
+froiz,33595,Crema Nutella 750 g,6.49,2026-12-24,2027-01-06,0.741
+froiz,33618,Galleta Nocilla cookies & cream 120 g,1.95,2026-12-24,2027-01-06,0.741
+froiz,33790,Leche La Lechera condensada sirvefácil desnatada 450 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,33848,Queso Farelo Arzúa Ulloa D.O.P. 800 g aprox.,9.49,2026-12-24,2027-01-06,0.741
+froiz,33858,Salsa Barilla Arrabbiata 400 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,33898,Pañuelos de bolsillo Scottex 12 u,1.59,2026-12-24,2027-01-06,0.741
+froiz,33926,Turrón Delaviuda Alicante 200 g,3.95,2026-12-24,2027-01-06,0.741
+froiz,34033,Infusión Pompadour delgaxan fibra 20 bolsitas,2.29,2026-12-24,2027-01-06,0.741
+froiz,34142,Nécora cocida refrigerada kg,14.99,2026-12-24,2027-01-06,0.741
+froiz,3429,Mostaza Maille a la antigua 210 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,34300,Cecina de vaca IGP León Ezequiel ahumada con leña de roble kg,35.95,2026-12-24,2027-01-06,0.741
+froiz,34375,Jamón serrano Navidul 4 estaciones reserva peso aprox. 7 kg,67.00,2026-12-24,2027-01-06,0.741
+froiz,34393,Guisantes finos Findus 800 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,34415,Judías Findus verdes planas 800 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,34521,Ostrón 1 kg + vino regalo,11.49,2026-12-24,2027-01-06,0.741
+froiz,34595,Infusión Pompadour Cola de Caballo 20 bolsitas,2.29,2026-12-24,2027-01-06,0.741
+froiz,34652,Café Bonka Descafeinado grano 500 g,6.99,2026-12-24,2027-01-06,0.741
+froiz,34762,Tortillas Old El Paso sin gluten 6 u 216 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,34791,Turrón Delaviuda Jijona 200 g,3.95,2026-12-24,2027-01-06,0.741
+froiz,34797,Paté de cerdo con arándanos La Cuina kg,15.29,2026-12-24,2027-01-06,0.741
+froiz,34798,Paté de cerdo con castañas y avellanas La Cuina kg,16.70,2026-12-24,2027-01-06,0.741
+froiz,34824,Galletas Gullón Zero Digestive sin azúcar 300 + 100 g gratis,1.39,2026-12-24,2027-01-06,0.741
+froiz,35263,Galletas Gullón Chip chocolate sin gluten y sin azúcares añadidos 125 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,35271,Pan Hot Dog Rustic Dulcesol 6 u 330 g,1.35,2026-12-24,2027-01-06,0.741
+froiz,35674,Lindt Osito Leche 100 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,35678,Tinte Palette intensive creme color negro nº1,2.99,2026-12-24,2027-01-06,0.741
+froiz,35783,Chocolate Lindt Lindor leche 100 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,35840,Café cápsulas Starbucks Nespresso Roast descafeinado 10 u 55 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,35924,Tinte Palette intensive creme color negro azulado nº1.1,2.99,2026-12-24,2027-01-06,0.741
+froiz,35938,Tinte Palette intensive creme color castaño oscuro nº3,2.99,2026-12-24,2027-01-06,0.741
+froiz,3603,Vino Ribera del Duero Tamarón reserva 75 cl,7.95,2026-12-24,2027-01-06,0.741
+froiz,36058,Salmorejo fresco García Millán sin pan 1 L,3.45,2026-12-24,2027-01-06,0.741
+froiz,36110,Tinte Palette intensive creme color castaño claro nº5,2.99,2026-12-24,2027-01-06,0.741
+froiz,36143,Paleta de bellota ibérica 50% raza ibérica Froiz al corte kg,59.00,2026-12-24,2027-01-06,0.741
+froiz,36375,Lomo Bacalao desespinado Ala Blanca 400 g,8.45,2026-12-24,2027-01-06,0.741
+froiz,36422,Morcón Ibérico Iglesias Salamanca kg,21.95,2026-12-24,2027-01-06,0.741
+froiz,36437,Tinte Palette intensive creme color castaño chocolate nº3.65,2.99,2026-12-24,2027-01-06,0.741
+froiz,36440,"Comida gatos Ultima esterilizado adulto salmón y cebada 1,5 kg",7.99,2026-12-24,2027-01-06,0.741
+froiz,36454,Queso Gouda Holandés Landana chili picante kg,15.95,2026-12-24,2027-01-06,0.741
+froiz,36462,Tinte Palette intensive creme color rubio oscuro nº6,2.99,2026-12-24,2027-01-06,0.741
+froiz,36520,Cereales Nestlé Fitness chocolate con leche 375 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,36568,Tinte Palette intensive creme color rubio dorado nº7.5,2.99,2026-12-24,2027-01-06,0.741
+froiz,36578,Queso de vaca azul Prestes kg,15.99,2026-12-24,2027-01-06,0.741
+froiz,36580,Queso de vaca Brie Prestes kg,13.95,2026-12-24,2027-01-06,0.741
+froiz,36586,Cigarrillos de Tolosa Casa Eceiza de chocolate 200 g,4.49,2026-12-24,2027-01-06,0.741
+froiz,36593,Tejas de Tolosa Casa Eceiza 150 g,4.49,2026-12-24,2027-01-06,0.741
+froiz,36642,Tinte Palette intensive creme color rubio claro nº8,2.99,2026-12-24,2027-01-06,0.741
+froiz,36817,Marrón glacé Deleitum frasco 200 g,9.89,2026-12-24,2027-01-06,0.741
+froiz,37089,Comida perro Friskies buey-pollo en gelatina 4x85 g,1.75,2026-12-24,2027-01-06,0.741
+froiz,37229,Comida perros Ultima Adulto buey 3 kg,10.99,2026-12-24,2027-01-06,0.741
+froiz,37305,Calendario Adviento Kinder estrella 149 g,7.49,2026-12-24,2027-01-06,0.741
+froiz,37354,Detergente Dixan gel azul 40 lavados,4.89,2026-12-24,2027-01-06,0.741
+froiz,37534,Piña Del Monte en su jugo 510 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,37612,Cacao Paladín a la taza Original 340 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,37663,Mayonesa Hellmann's bocabajo 430 ml,2.59,2026-12-24,2027-01-06,0.741
+froiz,38279,Mostaza Heinz 220 ml,1.95,2026-12-24,2027-01-06,0.741
+froiz,38567,Empanada atún Campelos do Coto 550 g,3.59,2026-12-24,2027-01-06,0.741
+froiz,38606,Patatas fritas Santa Ana 140 g,1.50,2026-12-24,2027-01-06,0.741
+froiz,38675,Café Marcilla descafeinado cápsulas 20 u,4.89,2026-12-24,2027-01-06,0.741
+froiz,38722,Café Marcilla intenso cápsulas 20 u,4.89,2026-12-24,2027-01-06,0.741
+froiz,38736,Café Marcilla largo cápsulas 20 u,4.89,2026-12-24,2027-01-06,0.741
+froiz,38896,Galletas Gullón finas avena con chocolate negro 150 g,1.79,2026-12-24,2027-01-06,0.741
+froiz,3900,Limón kg,1.69,2026-12-24,2027-01-06,0.741
+froiz,39011,Sardina Conservas de Cambados Aceite de Oliva 10/14 80 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,39053,Empanada carne Campelos do Coto 550 g,3.59,2026-12-24,2027-01-06,0.741
+froiz,39110,Vino Valdepeñas Señorío de los Llanos crianza 75 cl Señorío de Llanos,2.00,2026-12-24,2027-01-06,0.741
+froiz,39572,Vino Ribeiro Alter blanco 75 cl,7.95,2026-12-24,2027-01-06,0.741
+froiz,39757,Café Bonka Colombia grano 500 g,9.49,2026-12-24,2027-01-06,0.741
+froiz,39774,Lay's Horno al punto de sal 150 g,1.90,2026-12-24,2027-01-06,0.741
+froiz,39862,Gamba cocida Huelva 300 g,6.99,2026-12-24,2027-01-06,0.741
+froiz,40207,Pasta Barilla Rigatoni 500 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,40307,Champú Johnson's no más tirones 500 ml,3.00,2026-12-24,2027-01-06,0.741
+froiz,40315,Spray acondicionador Johnson's no más tirones 200 ml,3.00,2026-12-24,2027-01-06,0.741
+froiz,40358,Queso de Vaca Prestes con pimentón de la Vera kg,12.95,2026-12-24,2027-01-06,0.741
+froiz,40360,"Queso viejo de vaca Prestes ""Capricho da Chaira"" kg",15.95,2026-12-24,2027-01-06,0.741
+froiz,40363,Tabla de quesos gallegos Prestes 300 g,5.99,2026-12-24,2027-01-06,0.741
+froiz,40365,Queso El Pastor mezcla añejo tostado tapas 150 g,2.29,2026-12-24,2027-01-06,0.741
+froiz,40379,Masa de hojaldre Casa Tarradellas rectangular 260 g,1.36,2026-12-24,2027-01-06,0.741
+froiz,40380,Masa de pizza Casa Tarradellas refrigerada 260 g,1.36,2026-12-24,2027-01-06,0.741
+froiz,40382,Bombones Valor puro pistacho 200 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,40399,Hojaldres Alonso con cacao 500 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,40573,Papilla Nestlé líquida cereales pijama 2x250 ml,2.29,2026-12-24,2027-01-06,0.741
+froiz,41042,Panceta Ibérica El Chico porción 300 g,3.95,2026-12-24,2027-01-06,0.741
+froiz,4107,Ambientador Glade aerosol relax zen 300 ml,2.89,2026-12-24,2027-01-06,0.741
+froiz,41123,Bonito Albo escabeche 82 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,41554,Ponche Cuesta 70 cl,11.79,2026-12-24,2027-01-06,0.741
+froiz,41777,Cerveza 1906 botella pack 12x33 cl,11.95,2026-12-24,2027-01-06,0.741
+froiz,41817,Mermelada Hero fresas de temporada 350 g,2.19,2026-12-24,2027-01-06,0.741
+froiz,4185,Papel aluminio Albal 20 m,3.59,2026-12-24,2027-01-06,0.741
+froiz,41866,Mermelada Hero higos de temporada 350 g,2.19,2026-12-24,2027-01-06,0.741
+froiz,41932,Snack perros Pedigree Rodeo 70 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,41950,"Comida gatos Ultima esterilizado adulto tracto urinario 1,5 kg",7.99,2026-12-24,2027-01-06,0.741
+froiz,41972,Comida perro Friskies buey-pollo en salsa 4x85 g,1.75,2026-12-24,2027-01-06,0.741
+froiz,42023,Tortilla de patatas Palacios casera con cebolla 650 g,4.45,2026-12-24,2027-01-06,0.741
+froiz,42219,Mermelada La Vieja Fábrica frambuesas 280 g,2.39,2026-12-24,2027-01-06,0.741
+froiz,42622,Alubias cocidas Luengo 400 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,42638,Mermelada La Vieja Fábrica fresa 280 g,2.39,2026-12-24,2027-01-06,0.741
+froiz,42660,"Cerveza Estrella Galicia alc. 0,0% tostada botella 6x25 cl",3.25,2026-12-24,2027-01-06,0.741
+froiz,42800,Guante Bayeco látex talla M 30 u,2.50,2026-12-24,2027-01-06,0.741
+froiz,42807,Bombones Nestlé After Eight 200 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,4282,Pan molde Bimbo sándwich familiar 700 g,1.89,2026-12-24,2027-01-06,0.741
+froiz,4294,Mini Tostas Ortiz rectangulares 100 g,1.69,2026-12-24,2027-01-06,0.741
+froiz,42992,Guante Bayeco látex talla S 30 u,2.50,2026-12-24,2027-01-06,0.741
+froiz,43032,Garbanzos cocidos Luengo 400 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,43105,Bombones Lindor Cornet leche 337 g Lindt,12.95,2026-12-24,2027-01-06,0.741
+froiz,43140,"Lejía Neutrex futura 1,9 L",2.69,2026-12-24,2027-01-06,0.741
+froiz,43168,Churros Lazo Artiq 500 g,1.29,2026-12-24,2027-01-06,0.741
+froiz,43446,Vino blanco espumoso Fizzy Verdejo 75 cl,1.99,2026-12-24,2027-01-06,0.741
+froiz,43749,Cereales Solubles Eko natural 150 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,43769,Pan molde Bimbo Natural integral sin corteza 450 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,43788,Vino Valdeorras Quinta da Peza Godello 75 cl,7.95,2026-12-24,2027-01-06,0.741
+froiz,43793,Vino Valdeorras Quinta da Peza Mencía 75 cl,5.95,2026-12-24,2027-01-06,0.741
+froiz,4391,Pimiento asado endulzado Cocina Selecta La Vieja Fábrica 280 g,2.29,2026-12-24,2027-01-06,0.741
+froiz,44001,Cigala 8 / 12 Aligator 750 g,20.99,2026-12-24,2027-01-06,0.741
+froiz,44033,Vino Rioja Ramón Bilbao crianza 75 cl,9.50,2026-12-24,2027-01-06,0.741
+froiz,44078,"Lejía Neutrex frescor verde 1,9 L",2.45,2026-12-24,2027-01-06,0.741
+froiz,44127,Cereales Nestlé Fitness chocolate negro 375 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,44187,Berberechos Conservas de Cambados de las rías gallegas al natural 45-55 63 g,6.79,2026-12-24,2027-01-06,0.741
+froiz,4421,Anguriñas Pescanova 200 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,44358,Chorizo La Encina del Bierzo de León herradura dulce extra 400 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,44363,Chorizo La Encina del Bierzo de León herradura picante extra 400 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,44453,Chocolate Nestlé postres blanco 170 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,44537,Vino Albariño Mar de Frades 75 cl,16.50,2026-12-24,2027-01-06,0.741
+froiz,44557,Vino Ribera del Duero Matarromera crianza 75 cl Matamorrera,22.95,2026-12-24,2027-01-06,0.741
+froiz,44728,Café L'Or expresso ristretto cápsulas 20 u,5.79,2026-12-24,2027-01-06,0.741
+froiz,44771,Snack gato Catisfactions Creamy pollo 4x10 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,44825,Pan Mini burguer Brioche Dulcesol 8 u 160 g,1.24,2026-12-24,2027-01-06,0.741
+froiz,44899,Bacalao Froitomar Cocochas saladas 500 g,16.99,2026-12-24,2027-01-06,0.741
+froiz,44932,Bacalao Froitomar Taco 500 g,8.45,2026-12-24,2027-01-06,0.741
+froiz,44990,Reducción de vinagre de Módena Ponti 250 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,45111,Jabón Johnson's dulces sueños dosificador 750 ml,3.49,2026-12-24,2027-01-06,0.741
+froiz,4518,Nata Asturiana montar líquida brik 500 ml,2.57,2026-12-24,2027-01-06,0.741
+froiz,4526,Margarina Tulipán sin aceite de palma 225g,1.79,2026-12-24,2027-01-06,0.741
+froiz,45495,Estuche Agua Victorio & Lucchino nº 3 150 ml Puig,14.95,2026-12-24,2027-01-06,0.741
+froiz,45513,Dátiles El Nogal bandeja 250 g,1.45,2026-12-24,2027-01-06,0.741
+froiz,45663,Mermelada La Vieja Fábrica frutas del bosque 280 g,2.39,2026-12-24,2027-01-06,0.741
+froiz,45689,Mermelada La Vieja Fábrica melocotón 280 g,2.39,2026-12-24,2027-01-06,0.741
+froiz,45690,Mermelada La Vieja Fábrica naranja amarga 280 g,2.39,2026-12-24,2027-01-06,0.741
+froiz,45754,Uvas Mocitos Campanadas 2x120 g,1.85,2026-12-24,2027-01-06,0.741
+froiz,46006,Langostino vannamei cocido 40 - 50 kg,9.95,2026-12-24,2027-01-06,0.741
+froiz,4630,Activia con mango 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,4640,Coles de Bruselas Ybarra 400 g,1.69,2026-12-24,2027-01-06,0.741
+froiz,46508,Vino D.O. Rías Baixas Cepas Galegas Albariño 75 cl,4.50,2026-12-24,2027-01-06,0.741
+froiz,46605,Caldo Aneto Navidad 100 % natural 1 l,4.99,2026-12-24,2027-01-06,0.741
+froiz,46925,Pechuga de pavo Frial asada al horno en lonchas finas 100 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,46954,Queso García Baquero reserva 12 meses kg,20.95,2026-12-24,2027-01-06,0.741
+froiz,47051,Tarta almendra Ancano 570 g,5.29,2026-12-24,2027-01-06,0.741
+froiz,4730,Mezcla de hortalizas Bonduelle 340 g,2.19,2026-12-24,2027-01-06,0.741
+froiz,47524,Nuez Borges Pizarro bolsa 500 g,4.89,2026-12-24,2027-01-06,0.741
+froiz,47580,Burger Meat de pollo elaboración propia kg,7.99,2026-12-24,2027-01-06,0.741
+froiz,47672,Kéfir natural Kalekói 500 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,48135,Aperitivo de maíz Aspil Aspitos 6 u 36 g,1.25,2026-12-24,2027-01-06,0.741
+froiz,48171,Vino Valdepeñas Pata Negra reserva 75 cl,2.19,2026-12-24,2027-01-06,0.741
+froiz,48493,Mini Tostas Ortiz con Arándanos 90 g,1.69,2026-12-24,2027-01-06,0.741
+froiz,48656,Churros lazo Maheso sin gluten 200 g,2.45,2026-12-24,2027-01-06,0.741
+froiz,48802,Tinte Palette intensive creme color violín nº4.99,2.99,2026-12-24,2027-01-06,0.741
+froiz,48926,Cachaça 51 Pirassununga 70 cl,12.95,2026-12-24,2027-01-06,0.741
+froiz,4895,Pimientos Ibsa asados picantes tarro 295 g,3.39,2026-12-24,2027-01-06,0.741
+froiz,49293,Atún claro Calvo en aceite de girasol vuelca fácil 5+1x52 g,4.45,2026-12-24,2027-01-06,0.741
+froiz,49679,Maletín jamón serrano reserva Navidul lonchas 640 g,19.00,2026-12-24,2027-01-06,0.741
+froiz,49930,Vodka Smirnoff 70cl,9.59,2026-12-24,2027-01-06,0.741
+froiz,49992,Chorizo Castellano Tello kg,13.49,2026-12-24,2027-01-06,0.741
+froiz,50008,Vino Ribeiro Casal de Armán 75 cl Casal de Arman,13.75,2026-12-24,2027-01-06,0.741
+froiz,50091,Patata Golden Long McCain 1 kg,2.99,2026-12-24,2027-01-06,0.741
+froiz,501,Pechuga de pavo filetes kg,8.95,2026-12-24,2027-01-06,0.741
+froiz,50172,"Bebida Don Simón sin azúcares añadidos naranja 1,5 L",1.79,2026-12-24,2027-01-06,0.741
+froiz,50240,Sidra M. Busto natural 70 cl Mayador,1.79,2026-12-24,2027-01-06,0.741
+froiz,5052,Seven Up lata 33 cl,0.50,2026-12-24,2027-01-06,0.741
+froiz,50577,Lacón Casa Castelao raza Duroc al punto de sal 415 g aprox.,4.95,2026-12-24,2027-01-06,0.741
+froiz,50578,Panceta curada Casa Castelao raza Duroc al punto de sal 360 g aprox.,5.99,2026-12-24,2027-01-06,0.741
+froiz,5061,Activia con piña 0% 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,50738,Cava Jaume Serra brut nature 75 cl,2.95,2026-12-24,2027-01-06,0.741
+froiz,50817,Papel higiénico Scottex original 24 rollos,4.99,2026-12-24,2027-01-06,0.741
+froiz,5122,Activia con fresas 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,5123,Activia con frutas del bosque 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,51366,Snack perros Pedigree Dentastix mini 110g,1.49,2026-12-24,2027-01-06,0.741
+froiz,5162,Mejillones Isabel en escabeche 13/18 piezas 69 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,51709,Vino Rueda Mayor de Castilla verdejo 75 cl,2.49,2026-12-24,2027-01-06,0.741
+froiz,51773,Bombones Lindor Cornet surtido 337 g,12.95,2026-12-24,2027-01-06,0.741
+froiz,51793,Comida perros Ultima Yorkshire pollo 1.5 kg,6.99,2026-12-24,2027-01-06,0.741
+froiz,52088,Bombones Lindt caja regalo surtido 287 g,16.99,2026-12-24,2027-01-06,0.741
+froiz,52157,Fuze Tea limón sin azúcar lata 33 cl,0.79,2026-12-24,2027-01-06,0.741
+froiz,5228,Frigo Magnum after dinner classic 8 u 232 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,52305,Bombones Lindt Nuxor leche avellanas 150 g,8.99,2026-12-24,2027-01-06,0.741
+froiz,5242,Sidra El Gaitero extra 75 cl,3.55,2026-12-24,2027-01-06,0.741
+froiz,52679,Aceite de oliva Carbonell para plancha y horno spray 200 ml,2.15,2026-12-24,2027-01-06,0.741
+froiz,52743,Chorizo extra curado Casa Castelao receta de la abuela 380 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,52791,Calendario Adviento Kit Kat 208 g Nestlé,7.99,2026-12-24,2027-01-06,0.741
+froiz,52821,Fuze Tea té verde maracuyá lata 33 cl,0.79,2026-12-24,2027-01-06,0.741
+froiz,52924,Pato Discos Activos Lima,3.15,2026-12-24,2027-01-06,0.741
+froiz,52928,Pato Discos Activos Marino,3.15,2026-12-24,2027-01-06,0.741
+froiz,52951,Navajas Mariscadora natural 8/10 63 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,52961,Cereales Kellogg's Choco Krave 410 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,53114,Vermouth Yzaguirre rojo reserva 1 L,11.75,2026-12-24,2027-01-06,0.741
+froiz,5324,Vino Rioja Antaño tempranillo 75 cl,2.19,2026-12-24,2027-01-06,0.741
+froiz,53264,Tentáculos potón del Pacífico Vigilante al ajillo 72 g,1.75,2026-12-24,2027-01-06,0.741
+froiz,53494,Salsa Barilla Pesto alla Genovese 190 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,53696,Cinta de lomo de cerdo rellena elaboración propia kg,7.85,2026-12-24,2027-01-06,0.741
+froiz,53796,Estuche Victorio&Lucchino masculino nº 2 150 ml,14.95,2026-12-24,2027-01-06,0.741
+froiz,5399,Donuts bombón 4 u 220 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,54107,Piña maduración lenta Ambar kg,1.69,2026-12-24,2027-01-06,0.741
+froiz,54214,Monster Ultra Energy Paradise 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,54302,Cava Freixenet Cordón Negro reserva brut 75 cl,6.49,2026-12-24,2027-01-06,0.741
+froiz,54441,Ron Atlántico Burla Negra 70 cl,20.99,2026-12-24,2027-01-06,0.741
+froiz,54477,Bolitas chocolate con leche malteada Maltesers 175 g,3.55,2026-12-24,2027-01-06,0.741
+froiz,54536,Jamón de cebo de campo ibérico 50% raza ibérica Aljomar pieza,169.00,2026-12-24,2027-01-06,0.741
+froiz,54913,Salmón Noruego Ahumado Martiko 50 g,2.45,2026-12-24,2027-01-06,0.741
+froiz,54976,"Lejía Neutrex 1,9 L",2.45,2026-12-24,2027-01-06,0.741
+froiz,55092,Florette Barqueta Queso de cabra 175 g,3.19,2026-12-24,2027-01-06,0.741
+froiz,552,Galletas Fontaneda La buena María 707 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,55351,Ambientador gel baños Glade peonia y cereza,3.19,2026-12-24,2027-01-06,0.741
+froiz,5542,Activia con kiwi 0% 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,55491,Mermeladas La Vieja Fábrica cocina selecta 3x30 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,55673,Ambientador gel baño Glade sensual sandalwood & jasmine u,3.19,2026-12-24,2027-01-06,0.741
+froiz,55896,Multiusos Las Tres Brujas pH neutro pistola 750 ml Las 3 Brujas,2.29,2026-12-24,2027-01-06,0.741
+froiz,5627,Gamba Roja-Alistado Pescanova 500 g,19.95,2026-12-24,2027-01-06,0.741
+froiz,56290,Bica gallega Campelos do Coto 400 g,5.49,2026-12-24,2027-01-06,0.741
+froiz,56394,Activia mango papaya con soja 4x120 g Danone,2.39,2026-12-24,2027-01-06,0.741
+froiz,5647,Crema de whisky Carolans 70 cl,8.95,2026-12-24,2027-01-06,0.741
+froiz,56541,Margarina Tulipán sin aceite de palma 400 g,2.49,2026-12-24,2027-01-06,0.741
+froiz,56675,Vino Valdepeñas Pata Negra crianza 75 cl,1.89,2026-12-24,2027-01-06,0.741
+froiz,56682,Monster Energy Green Zero azúcar 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,5672,Pato WC líquido azul 750 ml,2.70,2026-12-24,2027-01-06,0.741
+froiz,56729,Salsas La Vieja Fábrica combina con todo 3 porciones: chutney de tomate y pimiento 28 g + chutney de mango y cebolla 28 g + salsa dulce de pimiento y jalapeño 30 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,56745,Panettone Musfis pepitas cacao 900 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,56746,Panettone Musfis de frutas 900 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,5710,Zumo Don Simón naranja exprimida sin pulpa 1 L,1.99,2026-12-24,2027-01-06,0.741
+froiz,57231,Figura Nestlé Reyes Magos 40 g,1.39,2026-12-24,2027-01-06,0.741
+froiz,5736,Pasta Barilla penne rigate 500 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,57399,Potenciador Neutrex oxy color 1.6 l,4.99,2026-12-24,2027-01-06,0.741
+froiz,57400,Potenciador Neutrex blanco puro 1.6 l,4.99,2026-12-24,2027-01-06,0.741
+froiz,57544,Champán Albert Meyer cuvée privée 75 cl,26.99,2026-12-24,2027-01-06,0.741
+froiz,5765,Zanahoria bolsa 500 g,0.65,2026-12-24,2027-01-06,0.741
+froiz,57696,Bizcochos Sancho Panza 3x100 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,57703,Calamar Patagónico Maremundi entero 500 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,57704,Bogavante Crudo pieza 350-400 g Truefoods,11.95,2026-12-24,2027-01-06,0.741
+froiz,57753,Mini Napolitana Crema decorada bandeja 295 g Panamar,5.25,2026-12-24,2027-01-06,0.741
+froiz,5776,Queso Doña Encarnación oveja añejo kg,19.95,2026-12-24,2027-01-06,0.741
+froiz,57809,Cuñas de empanada espinacas con queso 2 u 260 g Campelos do Coto,2.25,2026-12-24,2027-01-06,0.741
+froiz,57855,Suavizante Vernel concentrado azul 75 lavados,2.99,2026-12-24,2027-01-06,0.741
+froiz,57932,Infusión Pompadour quema-grasa 20 u,2.29,2026-12-24,2027-01-06,0.741
+froiz,57938,Chocolate Valor a la taza brik 1 L,2.99,2026-12-24,2027-01-06,0.741
+froiz,5794,Bombones Ferrero Rocher T-30 375 g,8.99,2026-12-24,2027-01-06,0.741
+froiz,58131,Cava Jaume Serra semi-seco 75 cl,2.95,2026-12-24,2027-01-06,0.741
+froiz,58138,Cava Jaume Serra Ice Rosé 75 cl,4.29,2026-12-24,2027-01-06,0.741
+froiz,58139,Cava Jaume Serra Ice 75 cl,4.29,2026-12-24,2027-01-06,0.741
+froiz,58140,Espumoso moscato gold Don Luciano 75 cl,2.29,2026-12-24,2027-01-06,0.741
+froiz,58388,Salmón al natural Calvo 3x50 g,3.69,2026-12-24,2027-01-06,0.741
+froiz,5850,Café Saimaza molido mezcla 250 g,2.95,2026-12-24,2027-01-06,0.741
+froiz,58608,Salsa Barilla Basílico 400 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,5865,Hojaldres Alonso 700 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,58651,Melón Bollo cortado kg,2.49,2026-12-24,2027-01-06,0.741
+froiz,58702,Colonia Álvarez Gómez bergamota lata 150 ml,9.79,2026-12-24,2027-01-06,0.741
+froiz,58759,Papel cocina Foxy Tornado azul bobina 3 capas 1 kg,3.99,2026-12-24,2027-01-06,0.741
+froiz,5882,Aceitunas Jolca gordal con hueso 100 g,1.09,2026-12-24,2027-01-06,0.741
+froiz,5896,Croquetas La Cocinera de jamón serrano sabrosísimas 500 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,59109,Guante Bayeco nitrilo talla S 20 u,1.75,2026-12-24,2027-01-06,0.741
+froiz,59112,Guante Bayeco nitrilo talla M 20 u,1.75,2026-12-24,2027-01-06,0.741
+froiz,59130,Galletas Cuétara Napolitanas 426 g,2.15,2026-12-24,2027-01-06,0.741
+froiz,59150,Almendra marcona Auro frita y salada tarro 215 g,4.39,2026-12-24,2027-01-06,0.741
+froiz,59152,Salsa Heinz Barbacoa Classic 400 ml,2.99,2026-12-24,2027-01-06,0.741
+froiz,59330,Pan burguer Rustic Dulcesol 4 u 300 g,1.36,2026-12-24,2027-01-06,0.741
+froiz,59406,Coca-Cola Zero Zero lata pack 12x33 cl,10.80,2026-12-24,2027-01-06,0.741
+froiz,59444,Galletas Dinosaurus Choco Leche 255 g Artiach,2.99,2026-12-24,2027-01-06,0.741
+froiz,59543,Pistachos Borges Pizarro tostados y salados 130 g,3.89,2026-12-24,2027-01-06,0.741
+froiz,59544,Almendras marconas Borges Pizarro fritas y saladas 130 g,3.79,2026-12-24,2027-01-06,0.741
+froiz,5958,Ambientador Glade absorbeolores lavanda larga duración 2x150g,4.79,2026-12-24,2027-01-06,0.741
+froiz,59686,Cortezas de cerdo Froiz fritas 75 g,0.95,2026-12-24,2027-01-06,0.741
+froiz,59757,Vino Valdepeñas Viña Albali crianza 75 cl,2.75,2026-12-24,2027-01-06,0.741
+froiz,59759,Vino Mucho Más tinto 75 cl,4.99,2026-12-24,2027-01-06,0.741
+froiz,59860,Filete de dorada Crianza de Nuestros Mares 180 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,60147,Calendario Adviento Jungly 187 g Nestlé,7.99,2026-12-24,2027-01-06,0.741
+froiz,60253,Bombones Lindor Cornet Salted Caramel 200 g Lindt,7.69,2026-12-24,2027-01-06,0.741
+froiz,60255,Pandoro Maina clásico 750 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,60264,Turrón Vicens blando crujiente suprema 300 g,8.95,2026-12-24,2027-01-06,0.741
+froiz,60266,Turrón Vicens yema quemada suprema 300 g,7.95,2026-12-24,2027-01-06,0.741
+froiz,60428,Estuche Regalo 4 Turrones Vicens nº1 4x80 g,9.95,2026-12-24,2027-01-06,0.741
+froiz,60445,Café Marcilla molido natural 500 g,5.99,2026-12-24,2027-01-06,0.741
+froiz,6045,Cacao Valorcao puro 500 g,3.29,2026-12-24,2027-01-06,0.741
+froiz,60456,Eau de parfum femme Utur Al-Yaqut Hub 100 ml,8.95,2026-12-24,2027-01-06,0.741
+froiz,60535,Turrón Huesitos original 200 g Valor,2.29,2026-12-24,2027-01-06,0.741
+froiz,6062,Surtido El Mondeño especial 700 g,3.49,2026-12-24,2027-01-06,0.741
+froiz,60641,Almeja Blanca del Pacífico Vostoq 1 kg,3.79,2026-12-24,2027-01-06,0.741
+froiz,60693,Colonia Álvarez Gómez verbena y mandarina lata 150 ml Saphir,9.79,2026-12-24,2027-01-06,0.741
+froiz,60768,Neceser Dove mujer 5 piezas: desodorante roll-on 50 ml + desodorante spray 150 ml + gel mini 55 ml + gel 225 ml + loción 250 ml,9.99,2026-12-24,2027-01-06,0.741
+froiz,60773,"Polvorón ""1880"" pistacho y almendra 280 g",6.95,2026-12-24,2027-01-06,0.741
+froiz,60815,Langostino Pescanova Vannamei Crudo 30-40 2 kg,15.99,2026-12-24,2027-01-06,0.741
+froiz,6091,"Torta imperial ""1880"" suprema 200 g",10.49,2026-12-24,2027-01-06,0.741
+froiz,6098,Polvorón de almendra El Mondeño estuche 300 g,1.89,2026-12-24,2027-01-06,0.741
+froiz,61177,Bombones Nestlé Caja Roja Creations Avellana 186 g,5.99,2026-12-24,2027-01-06,0.741
+froiz,6132,Turrón El Almendro Jijona suprema 250 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,61324,Queso Soreda cabra con papaya mini 80 g,2.75,2026-12-24,2027-01-06,0.741
+froiz,6134,Turrón El Almendro Alicante suprema 250 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,61530,Varitas de merluza clásicas Findus 250 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,61616,Queso de vaca O Casal madurado sin lactosa 500g,6.79,2026-12-24,2027-01-06,0.741
+froiz,61818,Galletas Casa Eceiza surtido 200 g,5.49,2026-12-24,2027-01-06,0.741
+froiz,61843,Detergente Dixan 50 cacitos,9.95,2026-12-24,2027-01-06,0.741
+froiz,6191,Marquesas Delaviuda 250 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,62111,Helado Yogur Xanceda ecológico con Café 3x55 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,62118,Salsa Ybarra Champions Burguer 250 ml,2.25,2026-12-24,2027-01-06,0.741
+froiz,6223,Whisky Jack Daniel's old time 70 cl,19.49,2026-12-24,2027-01-06,0.741
+froiz,62283,Tomate frito Orlando aceite de oliva 340 g,1.29,2026-12-24,2027-01-06,0.741
+froiz,62654,Gyozas de Pollo Vici 400 g,3.25,2026-12-24,2027-01-06,0.741
+froiz,62655,Gyozas de Verduras Vici 400 g,3.25,2026-12-24,2027-01-06,0.741
+froiz,63062,Detergente Micolor negro 28 lavados,5.95,2026-12-24,2027-01-06,0.741
+froiz,63140,Turrón Lacasa praliné chocolate Lacasitos 215 g,3.25,2026-12-24,2027-01-06,0.741
+froiz,63162,Bombones Suchard 127g,3.99,2026-12-24,2027-01-06,0.741
+froiz,63164,Calendario Adviento Milka 200 g,7.99,2026-12-24,2027-01-06,0.741
+froiz,63165,Calendario Adviento Milka Oreo 284 g,9.49,2026-12-24,2027-01-06,0.741
+froiz,6318,Brandy Carlos I Gran Reserva 70 cl,25.89,2026-12-24,2027-01-06,0.741
+froiz,63183,Chicken tenders Tex-mex La Cocinera 220 g,3.59,2026-12-24,2027-01-06,0.741
+froiz,6322,Whisky Johnnie Walker Black Label 12 años 70 cl,25.49,2026-12-24,2027-01-06,0.741
+froiz,63227,Vieira gallega eviscerada unidad,3.59,2026-12-24,2027-01-06,0.741
+froiz,63228,Kit Kat Figuritas Navidad 147 g Nestlé,3.59,2026-12-24,2027-01-06,0.741
+froiz,63230,Nestlé Lote extrafino Peluche Navidad 160 g,8.99,2026-12-24,2027-01-06,0.741
+froiz,63232,Nestlé extrafino Lote huevos Peluchín 80 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,63234,Calendario Adviento Nestlé extra fino 85 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,63449,Salsa Heinz Spicy Chicken sauce 220 ml,1.99,2026-12-24,2027-01-06,0.741
+froiz,6410,Nanas Níquel tamaño grande 21 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,64106,"Fuze Tea limón 1,5 L",1.59,2026-12-24,2027-01-06,0.741
+froiz,64107,Fuze Tea limón lata 33 cl,0.79,2026-12-24,2027-01-06,0.741
+froiz,64164,Panettone Maina Il Panettone 750 g,6.95,2026-12-24,2027-01-06,0.741
+froiz,6419,Vino Rioja Ramón Bilbao reserva 75 cl,12.95,2026-12-24,2027-01-06,0.741
+froiz,6433,"Turrón ""1880"" Jijona 250 g",10.50,2026-12-24,2027-01-06,0.741
+froiz,6434,"Turrón ""1880"" Alicante 250 g",10.50,2026-12-24,2027-01-06,0.741
+froiz,64495,Chocolate Valor 70% negro con almendras 250 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,64697,Pañuelos faciales Foxy Cream 4 capas 75 u,1.49,2026-12-24,2027-01-06,0.741
+froiz,64797,Limpiametales Stark algodón mágico 75 g,2.55,2026-12-24,2027-01-06,0.741
+froiz,64867,Snack líquido gato Félix Deli Moments pollo 4x10 g,1.49,2026-12-24,2027-01-06,0.741
+froiz,64868,Snack líquido gato Félix Deli Moments salmón 4x10 g,1.49,2026-12-24,2027-01-06,0.741
+froiz,64909,Fideos de Arroz Go-Tan 250 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,64994,Pan burguer brioche St. Pierre 4 u 250 g,2.75,2026-12-24,2027-01-06,0.741
+froiz,65173,Frigo Magnum bon-bon Almond Salted Caramel 168 g,4.45,2026-12-24,2027-01-06,0.741
+froiz,65233,"Fuze Tea limón sin azúcar 1,5 L",1.59,2026-12-24,2027-01-06,0.741
+froiz,6532,Seven Up 2 L,1.29,2026-12-24,2027-01-06,0.741
+froiz,65390,Retoca raíces Syoss castaño 120 ml,3.99,2026-12-24,2027-01-06,0.741
+froiz,65391,Retoca raíces Syoss castaño oscuro120 ml,3.99,2026-12-24,2027-01-06,0.741
+froiz,65392,Retoca raíces Syoss rubio oscuro 120 ml,3.99,2026-12-24,2027-01-06,0.741
+froiz,65458,Pan de Broa maíz 35% 450 g Campelos do Coto,1.25,2026-12-24,2027-01-06,0.741
+froiz,65513,Mayonesa Heinz bocabajo 400 ml,2.39,2026-12-24,2027-01-06,0.741
+froiz,65515,Comida perro mini Fit & Delicious Ultima pollo y buey 4x100 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,65689,Tortilla de patata casera Palacios sin cebolla y con aceite de oliva virgen extra 650 g,4.45,2026-12-24,2027-01-06,0.741
+froiz,6573,Galleta Danish Butter Cookies mantequilla 454 g Danesita,3.19,2026-12-24,2027-01-06,0.741
+froiz,65801,Preparado vegetal de lenteja Tulipán para cocinar brik 250 ml,0.89,2026-12-24,2027-01-06,0.741
+froiz,65802,Aceituna Fragata aliño del abuelo 250 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,65817,Té Don Simón limón lata 33 cl,0.40,2026-12-24,2027-01-06,0.741
+froiz,65822,Rocas suizas Pancracio chocolate con leche 140 g,7.99,2026-12-24,2027-01-06,0.741
+froiz,65823,Rocas suizas Pancracio chocolate negro 140 g,7.99,2026-12-24,2027-01-06,0.741
+froiz,65852,Margarina Flora vegetal sin aceite de palma y rica en omega 3 400 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,6592,Tarta Fantástica Menorquina 550 g,5.79,2026-12-24,2027-01-06,0.741
+froiz,6606,Mantecadas Los Maragatos 300 g,3.69,2026-12-24,2027-01-06,0.741
+froiz,66143,Gnocchi Caprese Salto Findus 550 g,3.45,2026-12-24,2027-01-06,0.741
+froiz,66255,Pastas Biscuits Galicia Camión lata 200 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,66256,Pastas Biscuits Galicia Sorpresa de Navidad sabor Turrón 185 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,66264,Café Starbucks Nespresso Blonde 53 g 10 u,2.95,2026-12-24,2027-01-06,0.741
+froiz,6628,Galleta Princesa Artiach 120 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,66315,Bombones Lindor Cornet Pistacho 200 g Lindt,7.69,2026-12-24,2027-01-06,0.741
+froiz,66321,Surtido bombones Lindor bolsa 325 g Lindt,14.99,2026-12-24,2027-01-06,0.741
+froiz,66325,Bombones Nestlé Caja Roja blíster 24 g,1.19,2026-12-24,2027-01-06,0.741
+froiz,66328,Nestlé extrafino Elfo Navidad 79 g,5.99,2026-12-24,2027-01-06,0.741
+froiz,66363,Calendario Adviento Ferrero Collection 259 g,12.49,2026-12-24,2027-01-06,0.741
+froiz,66364,Calendario Adviento Kinder Mix 123 g,4.79,2026-12-24,2027-01-06,0.741
+froiz,66668,Perfumador Vernel blue jasmine 540 ml 30 dosis,2.99,2026-12-24,2027-01-06,0.741
+froiz,66680,Turrón Vicens Pistacho 300 g,8.95,2026-12-24,2027-01-06,0.741
+froiz,66685,Turrón El Almendro Pantera Rosa 146 g,4.95,2026-12-24,2027-01-06,0.741
+froiz,66693,Perfumador Vernel cherry 540 ml 30 dosis,2.99,2026-12-24,2027-01-06,0.741
+froiz,66720,Queso de cabra Roncari blue kg TGT,24.95,2026-12-24,2027-01-06,0.741
+froiz,6673,Atún claro Palacio de Oriente en aceite de girasol 72 g,1.59,2026-12-24,2027-01-06,0.741
+froiz,66779,Maletín jamón de cebo ibérico 50% raza ibérica Navidul 10x70 g,39.00,2026-12-24,2027-01-06,0.741
+froiz,66780,Maletín paleta de cebo ibérica 50% raza ibérica Navidul 10x70g,39.00,2026-12-24,2027-01-06,0.741
+froiz,6702,Bonito Albo en aceite de oliva 82 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,67047,Jamón de cebo ibérico Finura 50% peso aproximado 8 kg pza,149.00,2026-12-24,2027-01-06,0.741
+froiz,67048,Orejones albaricoque Frumesa tarrina 200 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,67138,Azúcar Glacé Acor Dosificador 500 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,67282,"Servilletas Renova Gold Maxi Deco 2 capas 39,5 x 39,5 cm 75 u",2.29,2026-12-24,2027-01-06,0.741
+froiz,67284,Turrón Lacasitos chocolate blanco Fini Jelly Kisses 215 g Lacasa,3.25,2026-12-24,2027-01-06,0.741
+froiz,67326,Roscón relleno nata 100% La Tahona 750 g La Tahona de Utiel,7.99,2026-12-24,2027-01-06,0.741
+froiz,67337,Estuche Álvarez Gómez Titanio homme 3 piezas (colonia 150 ml + colonia 30 ml + gel 200 ml),7.50,2026-12-24,2027-01-06,0.741
+froiz,67346,Café L'Or espresso Sontuoso cápsulas 20 unidades,5.79,2026-12-24,2027-01-06,0.741
+froiz,67396,Salsa Barilla Bolognese 300 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,67397,Salsa Barilla Pesto Rosso 200 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,6749,Vino Rioja Marqués de Riscal reserva 75 cl,17.95,2026-12-24,2027-01-06,0.741
+froiz,6751,Vino Rioja El Coto tinto crianza 75 cl,5.89,2026-12-24,2027-01-06,0.741
+froiz,6753,Vino Valdepeñas Los Molinos rosado 75 cl,2.19,2026-12-24,2027-01-06,0.741
+froiz,67533,Vino  Paco&Lola Nº0 sin alcohol 75 cl Paco & Lola,8.95,2026-12-24,2027-01-06,0.741
+froiz,6754,Vino Rioja Viña Cumbrero crianza 75 cl,4.99,2026-12-24,2027-01-06,0.741
+froiz,6755,Vino Aguja Joven Capel blanco 75 cl,2.29,2026-12-24,2027-01-06,0.741
+froiz,6776,Leche Leyma semidesnatada brik 1 L,1.00,2026-12-24,2027-01-06,0.741
+froiz,6777,Leche Leyma desnatada brik 1 L,1.00,2026-12-24,2027-01-06,0.741
+froiz,67841,Pato Discos Activos Lima recambio 2 u,4.84,2026-12-24,2027-01-06,0.741
+froiz,67874,Chocolate Valor 70% negro Macadamia caramelizada 150 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,67876,Café Starbucks Nespresso Caramel 51g 10 u,2.95,2026-12-24,2027-01-06,0.741
+froiz,67926,Carne de Mejillón cocido 200 / 300 Maremundi 250 g,2.29,2026-12-24,2027-01-06,0.741
+froiz,67997,Agua de perfume Álvarez Gómez Oro 150 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,68021,"Fuze Tea Green Tea Maracuyá 1,5 L",1.59,2026-12-24,2027-01-06,0.741
+froiz,68030,Monster Ultra Fantasy Ruby Red 500 ml,1.49,2026-12-24,2027-01-06,0.741
+froiz,68133,Häagen-Dazs Fruit Collection 4 u 326 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,6815,Leche Leyma entera brik 1 L,1.00,2026-12-24,2027-01-06,0.741
+froiz,68309,Comida gato sopa Félix carne pack 6x48 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,68311,Comida gato sopa Félix pescado pack 6x48 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,68487,Garbanzos Luengo Especial Callos supergrande 1 kg,3.29,2026-12-24,2027-01-06,0.741
+froiz,68549,Espárragos Ferba blancos IGP 8/12 frutos frasco 325 g,5.99,2026-12-24,2027-01-06,0.741
+froiz,68550,Yemas Espárragos IGP Navarra frasco 135 g Ferba,3.99,2026-12-24,2027-01-06,0.741
+froiz,6863,Bombones Lindt Dulces Deseos 337 g,13.79,2026-12-24,2027-01-06,0.741
+froiz,68696,Vino Valdepeñas Viña Albali Verdejo 75 cl,2.85,2026-12-24,2027-01-06,0.741
+froiz,6872,Vino Rioja Antaño crianza 75 cl,2.89,2026-12-24,2027-01-06,0.741
+froiz,6880,Bolsa basura Handy Bag antigoteo 30 L 12 bolsas,2.29,2026-12-24,2027-01-06,0.741
+froiz,68814,Queso El Pastor de oveja viejo IGP castellano kg,20.99,2026-12-24,2027-01-06,0.741
+froiz,6885,Queso Blanco cremoso Xanceda ecológico 175 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,68946,Vino Rueda Pata Negra verdejo 75 cl,4.99,2026-12-24,2027-01-06,0.741
+froiz,68994,"Comida gatos Ultima esterilizado bienestar digestivo trucha 1,5 kg",7.99,2026-12-24,2027-01-06,0.741
+froiz,69046,Mayonesa Hellmann's a la francesa 340 ml,2.19,2026-12-24,2027-01-06,0.741
+froiz,69091,Whisky Jack Daniel's Apple 70 cl,19.49,2026-12-24,2027-01-06,0.741
+froiz,69095,Pan Hot Dog Brioche Dulcesol 4 u 250 g,1.08,2026-12-24,2027-01-06,0.741
+froiz,69098,Galleta Nestlé PequeCrackers Tomate 100 g,2.00,2026-12-24,2027-01-06,0.741
+froiz,69117,Patatas bravas Palacios con mayonesa y salsa brava 470 g,2.69,2026-12-24,2027-01-06,0.741
+froiz,69190,Arándanos congelados Iammi 300 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,69191,Mango congelado trozos Iammi 300 g,1.75,2026-12-24,2027-01-06,0.741
+froiz,69240,Chorizo ibérico extra Aljomar cebo kg,19.90,2026-12-24,2027-01-06,0.741
+froiz,69245,Salchichón ibérico extra Aljomar cebo kg,19.90,2026-12-24,2027-01-06,0.741
+froiz,69367,Preparado vegetal de lenteja Tulipán para montar 250 ml,0.89,2026-12-24,2027-01-06,0.741
+froiz,69370,Mantequilla Lorenzana con sal dosis 10 unidades x 12.5 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,6949,Comida gatos Félix Fantastic gelatinas carne 4x85 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,69785,Cereales Nestlé Fitness Granola choco 300 g,2.79,2026-12-24,2027-01-06,0.741
+froiz,69824,Café Bonka molido natural 500 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,69939,Bombones Nestlé Caja Roja Selección 322 g,12.99,2026-12-24,2027-01-06,0.741
+froiz,69940,Calendario Adviento Nestlé La Roja 85 g,4.99,2026-12-24,2027-01-06,0.741
+froiz,69941,Chalet Kit Kat Navidad 419 g,10.49,2026-12-24,2027-01-06,0.741
+froiz,69942,Lata Kit Kat coche F1 132 g,6.79,2026-12-24,2027-01-06,0.741
+froiz,69951,Turrón Lindt negro-almendra y sal 200 g,7.99,2026-12-24,2027-01-06,0.741
+froiz,69956,Turrón Lindt praliné- milhojas 200 g,7.99,2026-12-24,2027-01-06,0.741
+froiz,70116,Croissant St. Pierre chocolate 6 u 288 g,2.85,2026-12-24,2027-01-06,0.741
+froiz,70149,Häagen-Dazs Caramel Waffle 420 ml,5.95,2026-12-24,2027-01-06,0.741
+froiz,70161,Pañuelo hojaldre Hot Dog 2 u 184 g Panamar,1.50,2026-12-24,2027-01-06,0.741
+froiz,70257,Turrón El Almendro sabor palomitas Risi 140 g,3.95,2026-12-24,2027-01-06,0.741
+froiz,70258,Turrón El Almendro sabor Tigretón 147 g,5.95,2026-12-24,2027-01-06,0.741
+froiz,70379,Gamba Blanca Pescanova Ultracongelada G3 500 g,8.49,2026-12-24,2027-01-06,0.741
+froiz,70389,"Surtido Gaspar El Nogal nuez, almendra, chocolate y arandanos 200g",4.19,2026-12-24,2027-01-06,0.741
+froiz,70397,Turrón Lacasa Lacasitos Frozen 215 g,3.25,2026-12-24,2027-01-06,0.741
+froiz,70406,Queso Gouda Holandés Landana pesto rojo kg,15.95,2026-12-24,2027-01-06,0.741
+froiz,70407,Queso Gouda Holandés nueces Landana kg,15.95,2026-12-24,2027-01-06,0.741
+froiz,70412,Bombones Trapa Bombonísimos 400 g,7.49,2026-12-24,2027-01-06,0.741
+froiz,7052,Queso Philadelphia untar finas hierbas 150 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,70545,Masa empanadillas dulce Buitoni bolsa 12 obleas 180 g,1.00,2026-12-24,2027-01-06,0.741
+froiz,70547,Salmón Noruego Ahumado Skandia Receta Escandinava 80 g,4.29,2026-12-24,2027-01-06,0.741
+froiz,70550,Salmón Ahumado Supremas Estilo Oriental Martiko 80 g,4.89,2026-12-24,2027-01-06,0.741
+froiz,70778,Sushi Sushita Aperitivo 36 piezas 560 g,16.89,2026-12-24,2027-01-06,0.741
+froiz,71073,Colonia Álvarez Gómez azahar lata 150 ml,9.79,2026-12-24,2027-01-06,0.741
+froiz,712,Nevaditos Reglero 500 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,7134,Vino Ribera del Duero Protos tinto roble 75 cl,8.95,2026-12-24,2027-01-06,0.741
+froiz,7163,Comida gatos Félix Fantastic Festín del Mar en Gelatina pack surtido sobres 4x85g,1.99,2026-12-24,2027-01-06,0.741
+froiz,7189,Servilletas Scottex blancas 1 capa 64u,0.99,2026-12-24,2027-01-06,0.741
+froiz,721,Bizcocho Coral bolsa 400 g,1.99,2026-12-24,2027-01-06,0.741
+froiz,7217,Cava Codorniu extra brut 75 cl Anna de Codorniu,5.89,2026-12-24,2027-01-06,0.741
+froiz,7228,Whisky Cardhu 12 años 70 cl,27.99,2026-12-24,2027-01-06,0.741
+froiz,7261,Vino Penedés Sangre de Toro tinto 75 cl,3.89,2026-12-24,2027-01-06,0.741
+froiz,7270,Vino O Rosal Terras Gauda 75 cl,14.95,2026-12-24,2027-01-06,0.741
+froiz,73338,Camarón cocido kg,42.95,2026-12-24,2027-01-06,0.741
+froiz,7439,Carte D'or sorbete de limón 500 g,2.99,2026-12-24,2027-01-06,0.741
+froiz,7470,Pan molde Bimbo sin corteza 500 g,1.89,2026-12-24,2027-01-06,0.741
+froiz,7502,Higos cuello dama Dama de La Vera extra 61/75 bolsa 400 g La Dama de la Vera,3.19,2026-12-24,2027-01-06,0.741
+froiz,7539,Cacao Nesquik soluble bolsa 900 g,5.79,2026-12-24,2027-01-06,0.741
+froiz,7591,"Pan de molde Oroweat con pipas de calabaza, girasol y amapola 550 g Bimbo",2.79,2026-12-24,2027-01-06,0.741
+froiz,7603,Crema de vinagre balsámico Ybarra Pedro Ximénez 560 g,3.85,2026-12-24,2027-01-06,0.741
+froiz,766,Doritos Matutano Tex-Mex 140 g,1.50,2026-12-24,2027-01-06,0.741
+froiz,7670,Cerveza Estrella Galicia botella pack 12x25 cl,6.95,2026-12-24,2027-01-06,0.741
+froiz,772,Crackers Prima integral 500 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,774,Crackers Prima tradicional 500 g,3.99,2026-12-24,2027-01-06,0.741
+froiz,8043,Vino Ribera del Duero Protos 3 Año crianza 75 cl,18.75,2026-12-24,2027-01-06,0.741
+froiz,8045,Vino Rioja Marqués de Cáceres crianza 75 cl,6.99,2026-12-24,2027-01-06,0.741
+froiz,8048,Ginebra Tanqueray 70 cl,12.69,2026-12-24,2027-01-06,0.741
+froiz,81255,Gamba descongelada kg,12.99,2026-12-24,2027-01-06,0.741
+froiz,8326,Limpiamáquinas Somat 3D 3 u,2.95,2026-12-24,2027-01-06,0.741
+froiz,8657,Vino Aguja Joven Capel rosado 75 cl,2.29,2026-12-24,2027-01-06,0.741
+froiz,8686,Lata Kit Kat Santa Claus 110 g Nestlé,4.99,2026-12-24,2027-01-06,0.741
+froiz,8820,Chocolate Ram a la taza brik 1 l,2.39,2026-12-24,2027-01-06,0.741
+froiz,8861,Surtido ahumados Skandia 100 g,5.89,2026-12-24,2027-01-06,0.741
+froiz,8890,Florette ensalada Gourmet brotes 100 g,1.59,2026-12-24,2027-01-06,0.741
+froiz,890,Vinagre de manzana Santiveri 75 cl,2.95,2026-12-24,2027-01-06,0.741
+froiz,9106,Coca-Cola Zero lata pack 12x33 cl,10.80,2026-12-24,2027-01-06,0.741
+froiz,9107,Ginebra Bombay Sapphire 70 cl,15.99,2026-12-24,2027-01-06,0.741
+froiz,91680,Infusión Pompadour digestive 20 bolsitas,2.29,2026-12-24,2027-01-06,0.741
+froiz,91752,Infusión Pompadour duerme bien 20 bolsitas,2.29,2026-12-24,2027-01-06,0.741
+froiz,92,Chocolate Nestlé postres negro 200 g,2.59,2026-12-24,2027-01-06,0.741
+froiz,9336,Queso Barral D.O.P. Arzúa-Ulloa pieza 940 g,9.95,2026-12-24,2027-01-06,0.741
+froiz,94062,Snack perros Frolic higiene oral 175 g,1.49,2026-12-24,2027-01-06,0.741
+froiz,9449,Vermouth gallego St. Petroni blanco 1 L,13.50,2026-12-24,2027-01-06,0.741
+froiz,94721,Ron Arehucas Carta Oro 70 cl,11.50,2026-12-24,2027-01-06,0.741
+froiz,9515,"Lote jamón Navidul 4 estaciones (jamón reserva Navidul, chorizo y salchichón Gran Selección , lata de aceite La Chinata 250  ml)",85.00,2026-12-24,2027-01-06,0.741
+froiz,9533,Jamón cocido Campofrío extra 82% carne kg,10.90,2026-12-24,2027-01-06,0.741
+froiz,9638,Queso Flor de Esgueva oveja viejo kg Flor Esgueva,19.85,2026-12-24,2027-01-06,0.741
+froiz,9692,Jamón Navidul 4 estaciones al corte kg,22.95,2026-12-24,2027-01-06,0.741
+froiz,9697,Tarta Nestlé Gran Dama nata 405 g,4.25,2026-12-24,2027-01-06,0.741
+froiz,97486,Miguelañez Mini Racimo uvas 25 g,1.04,2026-12-24,2027-01-06,0.741
+froiz,9753,Coca-Cola original lata pack 12x33 cl,10.80,2026-12-24,2027-01-06,0.741
+froiz,97555,Lomo de bacalao desalado kg,24.99,2026-12-24,2027-01-06,0.741
+froiz,97694,Jamón de cebo ibérico Legado 50% raza ibérica peso aproximado 8 kg pieza ElPozo,195.00,2026-12-24,2027-01-06,0.741
+froiz,9782,Surtido bombones Lindor kg,47.99,2026-12-24,2027-01-06,0.741
+froiz,35225,Chocolate Froiz a la taza 300 g,2.69,2026-12-24,2027-01-07,0.741
+froiz,55563,Bombones Trapa Sublimes 200 g,2.99,2026-12-24,2027-01-07,0.741
+froiz,57384,Jamón serrano Gran Reserva Coren El de Castañas peso aproximado 8 kg pieza,119.00,2026-12-24,2027-01-07,0.741
+froiz,9980,Masa empanadilla Buitoni 160g,1.05,2026-12-24,2027-01-07,0.741
+froiz,1772,Vino Rioja Diamante blanco 75 cl,4.40,2026-12-24,2027-01-08,0.741
+froiz,58624,Bombones Froiz surtido leche y negro 470 g,4.95,2026-12-24,2027-01-09,0.741
+froiz,1755,Vino Rioja Cune tinto crianza 75 cl,6.95,2026-12-24,2027-01-10,0.741
+froiz,35011,Colas de langostino Froiz rebozadas 400 g,4.20,2026-12-24,2027-01-10,0.741
+froiz,39035,San Jacobos Alteza 4 u 320 g Artiq,1.23,2026-12-24,2027-01-10,0.741
+froiz,4263,Azúcar Azucarera papel 1 kg,0.85,2026-12-24,2027-01-10,0.741
+froiz,44312,Hielo cubitos bolsa 2 kg,0.95,2026-12-24,2027-01-10,0.741
+froiz,45665,Avellana Froiz tostada sin sal 200 g,3.85,2026-12-24,2027-01-10,0.741
+froiz,52512,Nuggets de pollo Artiq 400 g,2.08,2026-12-24,2027-01-10,0.741
+froiz,58181,Almendra Froiz comuna sin piel frita con sal 200 g,2.85,2026-12-24,2027-01-10,0.741
+froiz,68779,Salteado Artiq verduras con pollo 400 g,1.73,2026-12-24,2027-01-10,0.741
+froiz,13668,Vino Rioja Beronia tinto crianza 75cl,7.75,2026-12-24,2027-01-15,0.741
+froiz,1898,Vino Jerez Fino Tio Pepe 75 cl,6.99,2026-12-24,2027-01-15,0.741
+froiz,19597,Turrón Alteza Alicante Suprema 250 g,2.59,2026-12-24,2027-01-31,0.741
+froiz,19619,Turrón Alteza Jijona Suprema 250 g,2.59,2026-12-24,2027-01-31,0.741
+froiz,4574,Bombilla Cegasa Led Estándar 10W E27 Luz Cálida,3.95,2026-12-24,2027-01-31,0.741
+froiz,5155,Calendario Adviento Alteza chocolate 75 g,1.75,2026-12-24,2027-01-31,0.741
+froiz,68167,Aceite Girasol Koipe Sol aceitera 460 ml Koipesol,0.65,2026-12-24,2027-01-31,0.741
+gadis,7701679,Mejillón etiqueta negra kilo,3.99,2026-12-24,2026-12-24,0.906
+gadis,3901789,Turrón SUCHARD chocolate blanco Lotus Biscoff 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901850,Turrón SUCHARD chocolate Príncipe 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901851,Turrón SUCHARD chocolate blanco con Oreo 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901853,Turrón SUCHARD choco negro con almendras 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901854,Turrón SUCHARD chocolate negro 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901855,Turrón SUCHARD chocolate almendras 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,3901857,Turrón SUCHARD chocolate clásico 230 g,2.99,2026-12-24,2026-12-25,0.906
+gadis,6007967,Pan de la abuela CAMPELOS 360 g,0.65,2026-12-24,2026-12-25,0.906
+gadis,9001084,"Paleta curada serrana CUMBRESUR pieza 3,8 kg",25.90,2026-12-24,2026-12-25,0.906
+gadis,9239538,Kiwi Hayward (52-95 g)  cesta 1 kg,2.19,2026-12-24,2026-12-25,0.906
+gadis,3902684,Panettone MAINA il gran tradizione,9.95,2026-12-24,2026-12-27,0.906
+gadis,3906253,Panettone MAINA il gran cioccolato 850 g,9.95,2026-12-24,2026-12-27,0.906
+gadis,1013055,Guindilla piparra SARASA con aceite de oliva virgen extra 190 g pne.,3.95,2026-12-24,2026-12-29,0.906
+gadis,1013070,Revuelto encurtidos LUPY tarro 200 g pne.,1.55,2026-12-24,2026-12-29,0.906
+gadis,1304523,Chicharrillo en escabeche ORBE RR 124 g pn.,1.25,2026-12-24,2026-12-29,0.906
+gadis,1304524,Chicharrillo en aceite de girasol ORBE 124 g pn.,1.25,2026-12-24,2026-12-29,0.906
+gadis,1310387,Estuche AIR VAL Stitch (colonia+sombras+brillo+bandana),11.65,2026-12-24,2026-12-29,0.906
+gadis,1407078,Pan de dátil con nueces DE JUAN 200 g,1.95,2026-12-24,2026-12-29,0.906
+gadis,1407079,Dátiles medjoul BONNYSA con hueso 215 g,3.35,2026-12-24,2026-12-29,0.906
+gadis,1410887,Colonia POSEIDON sport spray 150 ml,11.99,2026-12-24,2026-12-29,0.906
+gadis,1411841,Zumo manzana DON SIMON brik 1 l,1.15,2026-12-24,2026-12-29,0.906
+gadis,1415914,Mermelada LA VIEJA FÁBRICA Cocina Selecta tomate 280 g,2.29,2026-12-24,2026-12-29,0.906
+gadis,1415977,Mermelada LA VIEJA FABRICA Cocina Selecta arándanos 285 g,2.29,2026-12-24,2026-12-29,0.906
+gadis,1419489,Uvas pasas moscatel sin semilla EL NOGAL bolsa 250 g,1.99,2026-12-24,2026-12-29,0.906
+gadis,1420203,Colonia agua de VICTORIO&LUCCHINO nº3 150 ml,10.99,2026-12-24,2026-12-29,0.906
+gadis,1420342,Colonia agua de VICTORIO & LUCCHINO Nº5 spray 150 ml,10.99,2026-12-24,2026-12-29,0.906
+gadis,1420360,Colonia agua VICTORIO&LUCCHINO Nº2 spray 150 ml,10.99,2026-12-24,2026-12-29,0.906
+gadis,1420362,Colonia agua VICTORIO&LUCCHINO Nº1 spray 150 ml,10.99,2026-12-24,2026-12-29,0.906
+gadis,1651155,Miel de encina REINA KILAMA 1 kg,10.49,2026-12-24,2026-12-29,0.906
+gadis,1701438,Jabón manos DICORA Avocado & Mango dosificador 500 ml,1.79,2026-12-24,2026-12-29,0.906
+gadis,1701442,Jabón de manos DICORA Milk&Melon dosificador 500 ml,1.79,2026-12-24,2026-12-29,0.906
+gadis,1701443,Jabón de manos DICORA yogurt&avena dosificador 500 ml,1.79,2026-12-24,2026-12-29,0.906
+gadis,1850183,Crema hidratante L'OREAL Age Perfect noche 50 ml,7.25,2026-12-24,2026-12-29,0.906
+gadis,1850184,Crema hidratante L'OREAL Age Perfect día 50 ml,7.25,2026-12-24,2026-12-29,0.906
+gadis,1900145,Pan BIMBO Bagels clásico 4 unidades 300 g,2.29,2026-12-24,2026-12-29,0.906
+gadis,1900146,Pan BIMBO Bagels semillas  4 unidades 300 g,2.29,2026-12-24,2026-12-29,0.906
+gadis,211527,Sidra asturiana MAYADOR botella 75 cl,1.59,2026-12-24,2026-12-29,0.906
+gadis,2209862,Frizzante YLLERA Zero blanco botella 75 cl,6.95,2026-12-24,2026-12-29,0.906
+gadis,2209867,Detergente caps ARIEL Pods Platinum + Poder Quitamanchas 19 unidades,9.99,2026-12-24,2026-12-29,0.906
+gadis,2209871,Vino espumoso O BOCOI semiseco botella 75 cl,2.15,2026-12-24,2026-12-29,0.906
+gadis,2209884,Detergente cápsulas ARIEL Platinum Lenor + Frescor Abril 19 unidades,9.99,2026-12-24,2026-12-29,0.906
+gadis,2209969,Frizzante YLLERA 5.5º rosado botella 75 cl,6.50,2026-12-24,2026-12-29,0.906
+gadis,226006,Champagne MUMM Cordon Rouge botella 75 cl,39.85,2026-12-24,2026-12-29,0.906
+gadis,2278542,"Papel de regalo IFA SABE Navidad rollo 2x0,7m",0.85,2026-12-24,2026-12-29,0.906
+gadis,2278691,"Papel de regalo IFA SABE adulto rollo 2x0,7 m",0.85,2026-12-24,2026-12-29,0.906
+gadis,2278914,"Papel de regalo IFA SABE infantil rollo 2x0,7m",0.85,2026-12-24,2026-12-29,0.906
+gadis,2601185,Film transparente IFA SABE 3 en 1 30 m,0.99,2026-12-24,2026-12-29,0.906
+gadis,2610284,Papel aluminio IFA SABE 50 metros,2.99,2026-12-24,2026-12-29,0.906
+gadis,2610288,Papel horno IFA SABE 20 hojas,0.99,2026-12-24,2026-12-29,0.906
+gadis,2850473,Ciruelas sin hueso IFA ELIGES bolsa 200 g,1.49,2026-12-24,2026-12-29,0.906
+gadis,3003749,Galletas rellenas de chocolate IFA ELIGES 3 X 250 g,2.15,2026-12-24,2026-12-29,0.906
+gadis,3110054,Compresas EVAX cottonlike alas normal 32 unidades,3.69,2026-12-24,2026-12-29,0.906
+gadis,3110945,Compresas EVAX Cottonlike Super Plus alas 20 unidades,3.69,2026-12-24,2026-12-29,0.906
+gadis,3160130,Papel higiénico húmedo IFA UNNIA biodegradable 100 unidades,1.25,2026-12-24,2026-12-29,0.906
+gadis,3160995,Papel higiénico SCOTTEX acolchado 8 rollos,2.19,2026-12-24,2026-12-29,0.906
+gadis,3170139,Papel cocina LEVIAN 3 capas 1 rollo,2.99,2026-12-24,2026-12-29,0.906
+gadis,3170184,Papel cocina FOXY mega 3  2=6 unidades,2.15,2026-12-24,2026-12-29,0.906
+gadis,3180470,Servilletas blancas 30x30 cm. IFA SABE 200 unidades,0.99,2026-12-24,2026-12-29,0.906
+gadis,3185695,Toallitas húmedas baby IFA UNNIA 100 unidades,0.95,2026-12-24,2026-12-29,0.906
+gadis,3185696,Papel higiénico húmedo infantil IFA UNNIA 100 unidades,1.25,2026-12-24,2026-12-29,0.906
+gadis,3340638,Detergente líquido ARIEL Platinum + Poder Quitamanchas 40 lavados,9.99,2026-12-24,2026-12-29,0.906
+gadis,3510657,Lavavajillas a mano concentrado FAIRY Maxi Poder 660 ml,2.99,2026-12-24,2026-12-29,0.906
+gadis,3620361,"Limpiador DON LIMPIO madera 1,5 l",1.99,2026-12-24,2026-12-29,0.906
+gadis,3650863,Limpiador cocina DISICLIN spray 720 ml,1.46,2026-12-24,2026-12-29,0.906
+gadis,3725578,Envoltini pizza Napoli FRIPAN 110 g (21680),0.95,2026-12-24,2026-12-29,0.906
+gadis,3740837,Limpiador baños DISICLIN spray 720 ml,1.46,2026-12-24,2026-12-29,0.906
+gadis,3740849,"Limpiador DON LIMPIO baño 1,5 l",1.99,2026-12-24,2026-12-29,0.906
+gadis,3900355,Turrón blando EL ALMENDRO 250 g,3.92,2026-12-24,2026-12-29,0.906
+gadis,3900396,Turrón blando EL ALMENDRO sin azúcar añadido 200 g,3.92,2026-12-24,2026-12-29,0.906
+gadis,3900972,Turrón duro EL ALMENDRO 250 g,3.92,2026-12-24,2026-12-29,0.906
+gadis,3900997,Turrón duro EL ALMENDRO sin azúcar añadido 200 g,3.92,2026-12-24,2026-12-29,0.906
+gadis,3901782,Turrón chocolate LACASITOS Frozen 215 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,3901783,Mini turrones de chocolate LACASITOS 160 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,3901801,Turrón choco con crema cacahuete CONGUITOS 200 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,3901804,Turrón chocolate blanco Dubai LACASITOS fini 215 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,3901844,Turrón chocolate con almendras DELAVIUDA 200 g,4.49,2026-12-24,2026-12-29,0.906
+gadis,3901910,Turrón cremoso de avellana DELAVIUDA 200 g,4.49,2026-12-24,2026-12-29,0.906
+gadis,3901970,Turrón ron con pasas DELAVIUDA 200 g,4.49,2026-12-24,2026-12-29,0.906
+gadis,3901971,Turrón tres chocolates DELAVIUDA 200 g,4.49,2026-12-24,2026-12-29,0.906
+gadis,3902662,Pandoro MELEGATTI originale 750 g,7.45,2026-12-24,2026-12-29,0.906
+gadis,3902663,Pandoro MELEGATTI cacao 750 g,10.75,2026-12-24,2026-12-29,0.906
+gadis,3902664,Pandoro MELEGATTI pistacchio 750 G,10.75,2026-12-24,2026-12-29,0.906
+gadis,3902670,Panettone HORNO ARAGON con pepitas de chocolate 700 g,5.95,2026-12-24,2026-12-29,0.906
+gadis,3902671,Panettone HORNO ARAGON con frutas 700 g,5.95,2026-12-24,2026-12-29,0.906
+gadis,3905271,Turrón yema tostada EL ALMENDRO 250 g,4.95,2026-12-24,2026-12-29,0.906
+gadis,3906245,Bandeja selección Navidad DELAVIUDA 380 g,11.99,2026-12-24,2026-12-29,0.906
+gadis,3906275,Pasteles yema DELAVIUDA 300 g,5.69,2026-12-24,2026-12-29,0.906
+gadis,3915368,Polvorones artesanos de limón 1880 310 g,6.15,2026-12-24,2026-12-29,0.906
+gadis,3915377,Polvorones artesanos almendra 1880 0% azúcar añadido 280 g,6.15,2026-12-24,2026-12-29,0.906
+gadis,3915394,Polvorones artesanos almendra 1880 310 g,6.15,2026-12-24,2026-12-29,0.906
+gadis,3915895,Surtido LA ESTEPEÑA bandeja plateada 750 g,9.99,2026-12-24,2026-12-29,0.906
+gadis,4010161,Limpiador multiusos DISICLIN secado rápido spray 750 ml,1.46,2026-12-24,2026-12-29,0.906
+gadis,4010181,Desinfectante multisuperficies DISICLIN pistola 750 ml,1.46,2026-12-24,2026-12-29,0.906
+gadis,4130020,Vino aguja PEÑASCAL rosado semiseco 75 cl,3.59,2026-12-24,2026-12-29,0.906
+gadis,4130089,Vino blanco D.O.Rueda CUATRO RAYAS verdejo botella 75 cl,4.99,2026-12-24,2026-12-29,0.906
+gadis,4130171,Cerveza MAHOU 5 estrellas pack 6x25 cl,2.95,2026-12-24,2026-12-29,0.906
+gadis,4130635,Vino tinto D.O.Toro ELIAS MORA Roble botella 75 cl,9.10,2026-12-24,2026-12-29,0.906
+gadis,4131907,Panettone cobertura chocolate blanco DON PANETTONE 550 g,4.15,2026-12-24,2026-12-29,0.906
+gadis,4131924,Panettone cobertura chocolate DON PANETTONE 550 g,4.15,2026-12-24,2026-12-29,0.906
+gadis,4330065,"Limpiador DON LIMPIO suelos 1,5 l",1.99,2026-12-24,2026-12-29,0.906
+gadis,4330066,"Limpiador DON LIMPIO limón 1,5 l",1.99,2026-12-24,2026-12-29,0.906
+gadis,4602372,Queso mezcla curado CERRATO Umami cuña 300 g,4.50,2026-12-24,2026-12-29,0.906
+gadis,4610076,Pizza fresca TARRADELLAS masa de fermentación lenta bianca 4 quesos 400 g,3.99,2026-12-24,2026-12-29,0.906
+gadis,4610077,Pizza fresca TARRADELLAS masa de fermentación lenta jamón 400 g,3.99,2026-12-24,2026-12-29,0.906
+gadis,5110618,Alubias blancas extra riñón LA ASTURIANA 1 kg,3.49,2026-12-24,2026-12-29,0.906
+gadis,5120618,Garbanzos extra LA ASTURIANA bolsa 1 kg,3.49,2026-12-24,2026-12-29,0.906
+gadis,5130618,Lentejas castellanas LA ASTURIANA extra paquete 1 kg,3.49,2026-12-24,2026-12-29,0.906
+gadis,5130628,Lentejas pardinas LA ASTURIANA extra bolsa 1 kg,3.49,2026-12-24,2026-12-29,0.906
+gadis,517104,Ginebra BOMBAY SAPPHIRE botella 70 cl,16.19,2026-12-24,2026-12-29,0.906
+gadis,517159,Ginebra SEAGRAM'S botella 70 cl,15.27,2026-12-24,2026-12-29,0.906
+gadis,5230142,Alimento perro adulto IFA AMIGO bocaditos salsa buey y verduras 720 g,0.95,2026-12-24,2026-12-29,0.906
+gadis,5230312,Alimento perro adulto FRISKIES ave-verdura 10 kg,13.49,2026-12-24,2026-12-29,0.906
+gadis,5230602,Alimento perro medium/maxi ULTIMA Articular pollo 3 kg,14.35,2026-12-24,2026-12-29,0.906
+gadis,5230623,Alimento perro KEYDOG carne y cereales integrales 18 kg,11.15,2026-12-24,2026-12-29,0.906
+gadis,5230644,Alimento perro FRISKIES adulto buey cereales verduras 10 kg,13.49,2026-12-24,2026-12-29,0.906
+gadis,5230672,Alimento perro ULTIMA medium/maxi pollo light 3 kg,14.35,2026-12-24,2026-12-29,0.906
+gadis,5230682,Alimento perro ULTIMA medium/maxi senior pollo 3 kg,14.35,2026-12-24,2026-12-29,0.906
+gadis,5230686,Alimento perro junior ULTIMA medium/maxi pollo 3 kg,14.35,2026-12-24,2026-12-29,0.906
+gadis,5240328,"Alimento gato ULTIMA esterilizados salmón 1,5 kg",8.99,2026-12-24,2026-12-29,0.906
+gadis,5240330,"Alimento gato esterilizado ULTIMA bolas de pelo pavo 1,5 kg",8.99,2026-12-24,2026-12-29,0.906
+gadis,5240923,"Alimento gato esterilizado ULTIMA tracto urinario 1,5 kg",8.99,2026-12-24,2026-12-29,0.906
+gadis,5240992,"Alimento gato esterilizado ULTIMA pollo 1,5 kg",8.99,2026-12-24,2026-12-29,0.906
+gadis,5325059,Nuez mondada cruda IFA ELIGES bolsa 400g,3.99,2026-12-24,2026-12-29,0.906
+gadis,5340975,Mix frutos secos EL NOGAL bolsa 500g,2.35,2026-12-24,2026-12-29,0.906
+gadis,5344194,Orejones de albaricoque IFA ELIGES bolsa 200 g,2.49,2026-12-24,2026-12-29,0.906
+gadis,5360263,Pipas tostadas con sal MANZANARES bolsa 230g,1.90,2026-12-24,2026-12-29,0.906
+gadis,5370312,Aperitivos patata PRINGLES trufa negra y mantequilla 165 g,1.87,2026-12-24,2026-12-29,0.906
+gadis,5370629,Patatas fritas SANTA ANA 2x135 g,2.49,2026-12-24,2026-12-29,0.906
+gadis,5370639,Aperitivos de patata PRINGLES sour cream & onion 165 g,1.87,2026-12-24,2026-12-29,0.906
+gadis,5370641,Aperitivos patata PRINGLES original 165 g,1.87,2026-12-24,2026-12-29,0.906
+gadis,5370642,Aperitivos patata PRINGLES jamón 165 g,1.87,2026-12-24,2026-12-29,0.906
+gadis,5370643,Aperitivos de patata PRINGLES paprika 165 g,1.87,2026-12-24,2026-12-29,0.906
+gadis,5398567,Aperitivos RISI Risketos 120 g,1.19,2026-12-24,2026-12-29,0.906
+gadis,5440715,Almendra cáscara tostada EL NOGAL bolsa 200g,3.15,2026-12-24,2026-12-29,0.906
+gadis,5501292,Cacao sin gluten Valorcao VALOR bolsa 500 g,3.35,2026-12-24,2026-12-29,0.906
+gadis,5510205,"Cacao soluble COLA CAO Original bolsa 1,1 kg",8.69,2026-12-24,2026-12-29,0.906
+gadis,5520365,Crema cacao NUTELLA 750 g,6.49,2026-12-24,2026-12-29,0.906
+gadis,5530792,Chocolate a la taza IFA ELIGES tableta 300 g,2.99,2026-12-24,2026-12-29,0.906
+gadis,5540630,Chocolate negro VALOR Postres 70% cacao sin gluten tableta 200 g,3.95,2026-12-24,2026-12-29,0.906
+gadis,5540843,Chocolate puro VALOR pistacho 150 g,3.95,2026-12-24,2026-12-29,0.906
+gadis,5650312,Café soluble MARCILLA Creme Express natural frasco 200 g,8.35,2026-12-24,2026-12-29,0.906
+gadis,5655312,Café soluble MARCILLA Creme Express descafeinado frasco 200 g,8.35,2026-12-24,2026-12-29,0.906
+gadis,5710074,Multinfusión POMPADOUR rooibos con vainilla 20 unidades,1.99,2026-12-24,2026-12-29,0.906
+gadis,5720881,Té negro POMPADOUR descafeinado 20 unidades,1.99,2026-12-24,2026-12-29,0.906
+gadis,5720882,Té verde POMPADOUR 20 unidades,1.99,2026-12-24,2026-12-29,0.906
+gadis,5720995,Té verde con jengibre y naranja POMPADOUR estuche 20 unidades,1.99,2026-12-24,2026-12-29,0.906
+gadis,5770135,Mix para chai latte HORNIMANS 240 g,4.99,2026-12-24,2026-12-29,0.906
+gadis,5770138,Mix para matcha latte HORNIMANS 240 g,4.99,2026-12-24,2026-12-29,0.906
+gadis,5770156,Pipas tostadas aguasal MANZANARES bolsa 230g,1.90,2026-12-24,2026-12-29,0.906
+gadis,5903064,Snack BICENTURY chocolate negro y cereales sin azúcar 6 unidades 102 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903482,Barritas chocolate avellana BICENTURY 5x18 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903483,Barritas chocolate blanco con frutos rojos BICENTURY 5x18 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903495,"Tortitas de arroz integral IFA Eliges chocolate negro 4 x 26,3 g",1.35,2026-12-24,2026-12-29,0.906
+gadis,5903497,Tortitas de maíz IFA Eliges chocolate negro 4 x 25 g,1.35,2026-12-24,2026-12-29,0.906
+gadis,5903554,Snack BICENTURY chocolate blanco sabor yogur 6 unidades 120 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903862,Snack de chocolate negro y cereales BICENTURY 6 unidades 120 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903863,Snack BICENTURY chocolate blanco y cereales 6 unidades 120 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5903865,Snack BICENTURY chocolate con leche y cereales 6 unidades 120 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,5920171,Cereales KELLOGG'S Special K Classic 700 g,3.70,2026-12-24,2026-12-29,0.906
+gadis,5920176,Cereales KELLOGG'S All-Bran Fibre Plus 500 g,3.70,2026-12-24,2026-12-29,0.906
+gadis,5920550,Cereales NESTLE Nesquik al chocolate caja 375 g,2.85,2026-12-24,2026-12-29,0.906
+gadis,5920591,Barritas de cereales NESTLE NESQUIK caja 6 x 25 g,2.85,2026-12-24,2026-12-29,0.906
+gadis,6000079,Barra pan francés PANAMAR 230 g,0.79,2026-12-24,2026-12-29,0.906
+gadis,6000080,Chapatina HORNO DE ANGEL 100 g,0.26,2026-12-24,2026-12-29,0.906
+gadis,6007321,Napolitana choco FRIPAN 100 g,0.59,2026-12-24,2026-12-29,0.906
+gadis,6007970,Pan de cuadros SOLDEPAN 450 g,1.35,2026-12-24,2026-12-29,0.906
+gadis,6010110,Galletas MARIÑEIRAS DAVEIGA especial canapés paquete 500 g,4.95,2026-12-24,2026-12-29,0.906
+gadis,6012996,Galletas surtidas GULLÓN Surtido 402 g,4.35,2026-12-24,2026-12-29,0.906
+gadis,6072860,Tartaleta vegetal 45 mm 16 unidades 128 g,1.99,2026-12-24,2026-12-29,0.906
+gadis,6073564,Higo turco EL NOGAL estuche 400 g,5.25,2026-12-24,2026-12-29,0.906
+gadis,6080504,Pan con pipas IFA ELIGES 2X83 g,1.19,2026-12-24,2026-12-29,0.906
+gadis,6080534,Picos utreranos OBANDO 140 g,0.75,2026-12-24,2026-12-29,0.906
+gadis,6080876,Mini tostas ORTIZ rectangulares caja 100 g,1.65,2026-12-24,2026-12-29,0.906
+gadis,6080878,Mini tostas redondas ORTIZ caja 100 g,1.65,2026-12-24,2026-12-29,0.906
+gadis,6082537,Pan de molde BIMBO natural sin corteza 450 g,2.49,2026-12-24,2026-12-29,0.906
+gadis,6082548,Pan molde BIMBO Artesencia blanco 500 g,2.55,2026-12-24,2026-12-29,0.906
+gadis,6120378,Flan de huevo IFA ELIGES 0% materia grasa 0% azúcares añadidos 4x100 g,1.79,2026-12-24,2026-12-29,0.906
+gadis,6370288,Salsa bechamel RENY PICOT brick 500 ML,1.75,2026-12-24,2026-12-29,0.906
+gadis,6409448,Sazonador para patatas JUST SPICES 60 g,3.65,2026-12-24,2026-12-29,0.906
+gadis,6409449,Sazonador aguacate topping JUST SPICES 60 g,3.65,2026-12-24,2026-12-29,0.906
+gadis,6501869,Chorizo ibérico cebo campo extra EL RUBIO kilo,20.90,2026-12-24,2026-12-29,0.906
+gadis,6506086,Botillo de ración IGP Bierzo LA ENCINA kilo,10.95,2026-12-24,2026-12-29,0.906
+gadis,6510318,Jamón serrano TORRE DE NUÑEZ Gran Reserva 50% duroc al corte kilo,22.90,2026-12-24,2026-12-29,0.906
+gadis,6510701,"Paleta ibérica cebo 50% AZUAGA (4,5-5 kg)pieza",79.95,2026-12-24,2026-12-29,0.906
+gadis,6510996,Jamón de cebo campo 50% raza ibérica EL RUBIO al corte kilo,59.95,2026-12-24,2026-12-29,0.906
+gadis,6521899,Cecina de Wagyu PALCARSA 70 g,5.95,2026-12-24,2026-12-29,0.906
+gadis,6524011,Pechuga pavo ELPOZO bienstar sin grasa reducido en sal sin gluten kilo,13.95,2026-12-24,2026-12-29,0.906
+gadis,6525218,Jamón cocido extra CAMPOFRIO kilo,9.95,2026-12-24,2026-12-29,0.906
+gadis,6532551,Jamón cebo 50% raza ibérica BOADAS pétalos 80 g,4.90,2026-12-24,2026-12-29,0.906
+gadis,6532576,Salchichón ibérico extra IFA ELIGES 90 g,1.59,2026-12-24,2026-12-29,0.906
+gadis,6532577,Chorizo ibérico extra IFA ELIGES 90 g,1.59,2026-12-24,2026-12-29,0.906
+gadis,6548362,Fuet enroscado CERRILLO kilo,15.50,2026-12-24,2026-12-29,0.906
+gadis,6575014,Paleta de cerdo con hueso entera o media kilo,2.95,2026-12-24,2026-12-29,0.906
+gadis,6575032,Cinta lomo de cerdo kilo,4.85,2026-12-24,2026-12-29,0.906
+gadis,6582093,Lechazo con cabeza y asadura kilo,22.90,2026-12-24,2026-12-29,0.906
+gadis,6582097,Cordero ternasco 13/16 kilo,16.95,2026-12-24,2026-12-29,0.906
+gadis,6595118,Cabeza de cerdo ibérico con pistachos FRIAL kilo,14.95,2026-12-24,2026-12-29,0.906
+gadis,6595348,Pechuga pavo ELPOZO Bienstar sin grasa sin gluten kilo,13.95,2026-12-24,2026-12-29,0.906
+gadis,6675364,Queso Grana Padano IFA ELIGES 200 g,2.95,2026-12-24,2026-12-29,0.906
+gadis,6702090,Melocotón en almíbar ALCURNIA pack 3 x 115 g pne.,2.39,2026-12-24,2026-12-29,0.906
+gadis,6704366,piña en su jugo NORVI trozos lata 270 g pne.,1.69,2026-12-24,2026-12-29,0.906
+gadis,6911684,Aceituna verde manzanilla sin hueso IFA ELIGES frasco 400 g pne.,2.59,2026-12-24,2026-12-29,0.906
+gadis,6920881,Banderillas SARASA picantes 350 g pne.,3.75,2026-12-24,2026-12-29,0.906
+gadis,6925365,Corazones de alcachofa IFA ELIGES extra 16/20 frasco 165 g pne.,1.75,2026-12-24,2026-12-29,0.906
+gadis,6925383,Aceite girasol KOIPE fritos 1 l,1.99,2026-12-24,2026-12-29,0.906
+gadis,6925384,Corazones de alcachofa IFA ELIGES 10/12 frasco 240 g pne.,1.75,2026-12-24,2026-12-29,0.906
+gadis,6925386,Corazones de alcachofa IFA ELIGES 10/12 lata 240 g pne.,1.75,2026-12-24,2026-12-29,0.906
+gadis,6930390,Champiñones laminados CIDACOS lata pack 3x85 g pne.,2.35,2026-12-24,2026-12-29,0.906
+gadis,6940084,Guisantes CIDACOS primera lata pack 3x120 g pne.,2.35,2026-12-24,2026-12-29,0.906
+gadis,6940091,Guisantes ANDA muy finos lata 250 g pne.,1.35,2026-12-24,2026-12-29,0.906
+gadis,6940147,Guisantes BONDUELLE extra finos frasco 465 g pne.,2.69,2026-12-24,2026-12-29,0.906
+gadis,6945686,Judías verdes ANDA planas frasco 375 g pne,1.69,2026-12-24,2026-12-29,0.906
+gadis,6947960,Pepinillos IFA ELIGES agridulces laminados 290 g pne,1.69,2026-12-24,2026-12-29,0.906
+gadis,6947963,Pepinillos IFA ELIGES sabor anchoa frasco 230 g pne,1.69,2026-12-24,2026-12-29,0.906
+gadis,6947964,Pepinillos IFA ELIGES agridulces frasco 230 g pne,1.69,2026-12-24,2026-12-29,0.906
+gadis,6947967,Pepinillos LUPY frasco 180 g pne,1.55,2026-12-24,2026-12-29,0.906
+gadis,6950603,Pimientos piquillo enteros BERAZA D.O.Lodosa frasco 220 g pne.,3.99,2026-12-24,2026-12-29,0.906
+gadis,6950627,Pimiento asados CIDACOS 400 g pne.,2.35,2026-12-24,2026-12-29,0.906
+gadis,7101321,Salmón ahumado MARTIKO Noruego Premium 80 g,4.99,2026-12-24,2026-12-29,0.906
+gadis,7106908,Anchoas en aceite de oliva CONSORCIO lata 40 g pn.,2.75,2026-12-24,2026-12-29,0.906
+gadis,7111938,Atún en escabeche CORTIZO 750 gr.pn.,7.49,2026-12-24,2026-12-29,0.906
+gadis,7120313,Bonito del norte en aceite de oliva BAHIA AZUL frasco 330 g pn.,5.65,2026-12-24,2026-12-29,0.906
+gadis,7140097,Mejillones CALVO en escabeche 8/12 rr-115 g pn,3.75,2026-12-24,2026-12-29,0.906
+gadis,7202197,Aceite oliva virgen extra ABRIL botella 1 l,4.10,2026-12-24,2026-12-29,0.906
+gadis,7202198,Aceite oliva virgen extra CARBONELL regium botella 75 cl,4.95,2026-12-24,2026-12-29,0.906
+gadis,7202199,Aceite oliva virgen extra CARBONELL picual botella 75 cl,4.95,2026-12-24,2026-12-29,0.906
+gadis,7202410,Aceite oliva virgen extra CARBONELL gran selección botella 75 cl,4.95,2026-12-24,2026-12-29,0.906
+gadis,7204411,"Aceite oliva 0,4º CARBONELL botella 1 l",3.75,2026-12-24,2026-12-29,0.906
+gadis,7210196,Aceite oliva 1º CARBONELL botella 1 l,3.75,2026-12-24,2026-12-29,0.906
+gadis,7220511,Aceite girasol KOIPESOL botella  1 l,1.99,2026-12-24,2026-12-29,0.906
+gadis,7301139,Leche sin lactosa entera C.L.ASTURIANA 1 l,1.29,2026-12-24,2026-12-29,0.906
+gadis,7301148,Leche entera C.L.ASTURIANA brik 1 l,1.24,2026-12-24,2026-12-29,0.906
+gadis,7301164,Leche sin lactosa desnatada C.L.ASTURIANA 1 l,1.17,2026-12-24,2026-12-29,0.906
+gadis,7301165,Leche sin lactosa semidesnatada C.L.ASTURIANA 1 l,1.23,2026-12-24,2026-12-29,0.906
+gadis,7301999,Leche entera IFA ELIGES calcio brik 1 l,1.12,2026-12-24,2026-12-29,0.906
+gadis,7305008,Leche semidesnatada IFA ELIGES calcio brik 1 l,1.00,2026-12-24,2026-12-29,0.906
+gadis,7305148,Leche semidesnatada C.L.ASTURIANA brik 1 l,1.09,2026-12-24,2026-12-29,0.906
+gadis,7310008,Leche desnatada IFA ELIGES calcio brik 1 l,0.97,2026-12-24,2026-12-29,0.906
+gadis,7310148,Leche desnatada C.L.ASTURIANA brik 1 l,1.06,2026-12-24,2026-12-29,0.906
+gadis,7332819,Queso parmigiano reggiano GIOVANNI FERRARI 60 g,1.99,2026-12-24,2026-12-29,0.906
+gadis,7345891,Coulant de chocolate IFA ELIGES 2X90 g,1.97,2026-12-24,2026-12-29,0.906
+gadis,7380290,Queso mezcla semicurado EL PASTOR Santtum kilo,12.75,2026-12-24,2026-12-29,0.906
+gadis,7380521,Queso curado GARCIA BAQUERO  cuña 310 g,4.90,2026-12-24,2026-12-29,0.906
+gadis,7380647,Queso Pata de Mulo curado VILLA ROMANA kilo,17.90,2026-12-24,2026-12-29,0.906
+gadis,7380790,Queso reserva GARCIA BAQUERO 12 meses kilo,19.95,2026-12-24,2026-12-29,0.906
+gadis,7382050,Queso cremoso RAMBOL nueces kilo,14.95,2026-12-24,2026-12-29,0.906
+gadis,7382285,Queso rulo de cabra CAPRA kilo,17.50,2026-12-24,2026-12-29,0.906
+gadis,7382866,Queso barra gouda kilo,6.75,2026-12-24,2026-12-29,0.906
+gadis,7382891,Queso roquefort SOCIETE aop porciones 4x25 g,3.69,2026-12-24,2026-12-29,0.906
+gadis,7390470,Mantequilla tradicional ASTURIANA pastilla 250 g,2.99,2026-12-24,2026-12-29,0.906
+gadis,7395378,Kéfir LARSA sabor limón 125 g,0.41,2026-12-24,2026-12-29,0.906
+gadis,7395383,Kéfir LARSA sabor fresa 125 g,0.41,2026-12-24,2026-12-29,0.906
+gadis,7395417,Kéfir LARSA natural 125 g,0.41,2026-12-24,2026-12-29,0.906
+gadis,7395912,Yogur natural azucarado LARSA pack 8x125 g,2.35,2026-12-24,2026-12-29,0.906
+gadis,7397004,Yogur LARSA sabor fresa pack 8x125 g,2.35,2026-12-24,2026-12-29,0.906
+gadis,7397976,Yogur XANCEDA ecológico vainilla 2x125 g,1.89,2026-12-24,2026-12-29,0.906
+gadis,7410061,Gallo joven COREN kilo,8.99,2026-12-24,2026-12-29,0.906
+gadis,7430990,Pularda fresca kilo,7.45,2026-12-24,2026-12-29,0.906
+gadis,7451049,Huevos camperos COREN M/L 12 unidades  (LIBRES DE JAULA),4.19,2026-12-24,2026-12-29,0.906
+gadis,7526183,Langostino vannamei crudo PESCANOVA 30/40 2 kg,15.49,2026-12-24,2026-12-29,0.906
+gadis,7526217,Arito a la romana congelados IFA ELIGES 400 g pn.,1.65,2026-12-24,2026-12-29,0.906
+gadis,7526588,Salmón noruego congelado EXKIMO 2 porciones 250 g pn.,5.75,2026-12-24,2026-12-29,0.906
+gadis,7530239,Nuggets de pollo congelados IFA ELIGES 400 g,1.75,2026-12-24,2026-12-29,0.906
+gadis,7560107,Menestra de verduras congelada FINDUS bolsa 1 kg,4.39,2026-12-24,2026-12-29,0.906
+gadis,7580064,Colas de rape sin piel congelada EXKIMO 640 g pn.,5.25,2026-12-24,2026-12-29,0.906
+gadis,7580244,Bogavante crudo congelado EXKIMO estuche pieza 350/400 g,11.75,2026-12-24,2026-12-29,0.906
+gadis,7592685,Carne de vieira congelada SALIMAR bolsa 400 g pn.,16.75,2026-12-24,2026-12-29,0.906
+gadis,7596932,Filetes de bacalao congelados PESCANOVA 400 g,8.52,2026-12-24,2026-12-29,0.906
+gadis,7610766,Helado CARTE D'OR pistacho tarrina 525 g,3.99,2026-12-24,2026-12-29,0.906
+gadis,7630999,Tarta helada FRIGO COMTESSA nata 500 g,4.29,2026-12-24,2026-12-29,0.906
+gadis,7650864,Helado MAGNUM BonBon White chocolate & cookies 12 unidades 168 g,3.99,2026-12-24,2026-12-29,0.906
+gadis,7660034,Helado CARTE D'OR vainilla tarrina 431 g,3.29,2026-12-24,2026-12-29,0.906
+gadis,7701326,Pata pulpo cocido extra REY DEL PULPO bandeja 220 g aproximado,10.90,2026-12-24,2026-12-29,0.906
+gadis,7701327,Pulpo cocido entero REY DEL PULPO bandeja 500 g aproximado,18.90,2026-12-24,2026-12-29,0.906
+gadis,7701338,Medio pulpo cocido REY DEL PULPO bandeja 300-400 g,13.90,2026-12-24,2026-12-29,0.906
+gadis,7701339,Patas pulpo cocido REY DEL PULPO bandeja 300 g aproximado,13.90,2026-12-24,2026-12-29,0.906
+gadis,7701460,"Rodaballo (2 a 2,5 kg) acuicultura kilo",16.90,2026-12-24,2026-12-29,0.906
+gadis,7701491,"Rodaballo (de 1,5 a 2 kg) acuicultura kilo",16.90,2026-12-24,2026-12-29,0.906
+gadis,7702278,Gambón extra kilo,9.95,2026-12-24,2026-12-29,0.906
+gadis,7702286,Gambón nº 1 kilo,9.95,2026-12-24,2026-12-29,0.906
+gadis,7837010,Escarola categoría 1ª (peso mínimo 400 g) unidad,1.62,2026-12-24,2026-12-29,0.906
+gadis,7860500,Col lombarda entera (peso mínimo 500 g) kilo,1.26,2026-12-24,2026-12-29,0.906
+gadis,7861082,Patata especial guarnición calibre 25/35mm malla 1 kg,1.49,2026-12-24,2026-12-29,0.906
+gadis,7887173,Col lombarda partida kilo,1.51,2026-12-24,2026-12-29,0.906
+gadis,7894923,Brotes rúcula FLORETTE bolsa 100 g,1.74,2026-12-24,2026-12-29,0.906
+gadis,7894967,Dúo canónigos+rúcula FLORETTE bolsa 100 g,1.59,2026-12-24,2026-12-29,0.906
+gadis,804523,Turrón crujiente chocolate con LACASITOS 200 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,810031,Torta imperial EL ALMENDRO estuche 200 g,5.29,2026-12-24,2026-12-29,0.906
+gadis,8102588,"Gaseosa IFA ELIGES botella 1,5 l",0.45,2026-12-24,2026-12-29,0.906
+gadis,8110088,Refresco COCA-COLA normal lata pack 6x20 cl,4.15,2026-12-24,2026-12-29,0.906
+gadis,8110220,Refresco COCA-COLA normal pack 4x2 l,7.84,2026-12-24,2026-12-29,0.906
+gadis,8110222,Refresco COCA-COLA normal pack 2x2 l,3.98,2026-12-24,2026-12-29,0.906
+gadis,8110239,Refresco COCA-COLA Light pack 2x2 l,3.98,2026-12-24,2026-12-29,0.906
+gadis,8110248,Refresco COCA-COLA Zero pack 2x2 l,3.98,2026-12-24,2026-12-29,0.906
+gadis,8110813,Refresco PEPSI normal lata 33 cl,0.54,2026-12-24,2026-12-29,0.906
+gadis,8110833,Refresco PEPSI zero lata 33 cl,0.54,2026-12-24,2026-12-29,0.906
+gadis,8110985,Refresco COCA-COLA Zero lata 6x20 cl,4.15,2026-12-24,2026-12-29,0.906
+gadis,8110990,Refresco COCA-COLA Zero Zero pack 2x2 l,3.98,2026-12-24,2026-12-29,0.906
+gadis,8110992,Refresco PEPSI Zero azúcar Zero cafeína lata 33 cl,0.54,2026-12-24,2026-12-29,0.906
+gadis,8120380,Refresco KAS naranja botella 2 l,1.50,2026-12-24,2026-12-29,0.906
+gadis,8120479,"Bebida refrescante AQUARIUS melocotón rojo pet 1,5 l",1.79,2026-12-24,2026-12-29,0.906
+gadis,8130519,Refresco KAS limón botella 2 l,1.50,2026-12-24,2026-12-29,0.906
+gadis,8138223,"Refresco de té FUZE TEA té verde maracuyá botella 1,5 l",1.59,2026-12-24,2026-12-29,0.906
+gadis,8138227,"FUZE TEA al limón sin azúcar botella 1,5 l",1.59,2026-12-24,2026-12-29,0.906
+gadis,8138231,"Refresco té FUZE TEA al limón botella 1,5 l",1.59,2026-12-24,2026-12-29,0.906
+gadis,8140339,Tónica SCHWEPPES botella cristal 20 cl,0.89,2026-12-24,2026-12-29,0.906
+gadis,815070,Surtido especialidades y chocolates DªJIMENA 500 g,8.45,2026-12-24,2026-12-29,0.906
+gadis,8161029,Batido de chocolate PULEVA Zero 6x200 ml,2.29,2026-12-24,2026-12-29,0.906
+gadis,8161074,Chocolate taza VALOR original brik 1 l,3.29,2026-12-24,2026-12-29,0.906
+gadis,8161083,Batido chocolate PULEVA slim 6x200 ml,2.29,2026-12-24,2026-12-29,0.906
+gadis,8163098,Batido chocolate PULEVA sin lactosa 6x200 ml,2.29,2026-12-24,2026-12-29,0.906
+gadis,8175611,Bebida energética MONSTER Ultra White Zero azúcar lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8175614,Bebida energética MONSTER absolutely Zero lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8175660,"Bebida refrescante AQUARIUS naranja zero botella pet 1,5 l",1.79,2026-12-24,2026-12-29,0.906
+gadis,8175661,"Bebida refrescante AQUARIUS limón zero botella pet 1,5 l",1.79,2026-12-24,2026-12-29,0.906
+gadis,8175671,"Bebida refrescante AQUARIUS limón Pet  1,5 l",2.00,2026-12-24,2026-12-29,0.906
+gadis,8175672,"Bebida refrescante AQUARIUS naranja pet 1,5 l",2.00,2026-12-24,2026-12-29,0.906
+gadis,8175679,Bebida energética MONSTER lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177038,Bebida energética MONSTER Ultra Vice Guava 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177040,Bebida energética MONSTER Rehab Wild Berry lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177044,Bebida energética MONSTER Viking Berry lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177048,Bebida energética MONSTER Ultra Ruby Red Zero lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177058,Bebida energética MONSTER Ultra strawberry Zero 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177066,Bebida energética MONSTER Zero 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177073,Bebida energética MONSTER Ultra Fiesta Mango Zero azúcar lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177074,Bebida energética MONSTER Ultra Paradise Zero azúcar lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8177082,Bebida energética RED BULL pack 6x250 ml,6.30,2026-12-24,2026-12-29,0.906
+gadis,8177091,Bebida energética MONSTER juiced Mango Loco lata 50 cl,1.49,2026-12-24,2026-12-29,0.906
+gadis,8181063,"Cerveza MAHOU Tostada 0,0% lata pack 12x33 cl",8.06,2026-12-24,2026-12-29,0.906
+gadis,8181200,Cerveza CRUZCAMPO Shandy botellín pack 6x25 cl,2.99,2026-12-24,2026-12-29,0.906
+gadis,8181557,Cerveza ALHAMBRA especial lata 33 cl,0.65,2026-12-24,2026-12-29,0.906
+gadis,8181562,Cerveza SAN MIGUEL botellín pack 12x25 cl,4.79,2026-12-24,2026-12-29,0.906
+gadis,8181578,Cerveza SKOL botella  1 l,1.00,2026-12-24,2026-12-29,0.906
+gadis,8181684,Cerveza ESTRELLA GALICIA botellín pack 12x25 cl,6.25,2026-12-24,2026-12-29,0.906
+gadis,8181705,Cerveza ALHAMBRA Reserva 1925 botellín pack 6x22 cl,5.15,2026-12-24,2026-12-29,0.906
+gadis,8181724,Cerveza 1906 Reserva Especial botelín 12x33 cl,13.13,2026-12-24,2026-12-29,0.906
+gadis,8181730,Cerveza 1906 Black Coupage botellín 6x33 cl,6.78,2026-12-24,2026-12-29,0.906
+gadis,8181783,Cerveza LA ESTRELLA DE GALICIA botellín pack 6x33 cl,5.10,2026-12-24,2026-12-29,0.906
+gadis,8181876,"Cerveza MAHOU Tostada 0,0% botellín pack 6x25 cl",2.85,2026-12-24,2026-12-29,0.906
+gadis,820322,Figuritas mazapán DELAVIUDA estuche 200 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,8290636,Brandy CARDENAL MENDOZA botella en estuche 70 cl,24.15,2026-12-24,2026-12-29,0.906
+gadis,8320040,Cava CODORNIU Original brut eco botella 75 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8320066,Cava ANNA CODORNIU Brut Nature botella 75 cl,7.89,2026-12-24,2026-12-29,0.906
+gadis,8320198,Cava ANNA CODORNIU brut botella 75 cl,7.89,2026-12-24,2026-12-29,0.906
+gadis,8320249,Vino espumoso JUVE CAMPS essential púpura botella 75 cl,13.70,2026-12-24,2026-12-29,0.906
+gadis,8335191,Sidra dulce MAELOC ecológica botella 75 cl,2.14,2026-12-24,2026-12-29,0.906
+gadis,8335192,Frizzante YLLERA 5.5º verdejo botella 75 cl,6.50,2026-12-24,2026-12-29,0.906
+gadis,8352048,Laca ELNETT fijación normal spray 300 ml,4.39,2026-12-24,2026-12-29,0.906
+gadis,8352062,Laca ELNETT fuerte spray 300  ml,4.39,2026-12-24,2026-12-29,0.906
+gadis,8402029,Licor de hierbas RUAVIEJA 70 cl,8.45,2026-12-24,2026-12-29,0.906
+gadis,8420184,"Bebida sin alcohol SEAGRAM'S 0,0% botella 70 cl",15.27,2026-12-24,2026-12-29,0.906
+gadis,8420294,Ginebra NORDÉS botella 70 cl,21.45,2026-12-24,2026-12-29,0.906
+gadis,8433001,Ron BRUGAL añejo botella 70 cl,12.95,2026-12-24,2026-12-29,0.906
+gadis,8433106,Ron MATUSALEM 7 años botella 70 cl,15.95,2026-12-24,2026-12-29,0.906
+gadis,8455748,Crema de chocolate y pistacho Dubai GOTAS DE SANTIAGO botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455749,Crema leche y cacao 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455805,Crema de piruleta 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455806,Crema de avellana 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455821,Crema de whisky 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455822,Crema de café jamaicano 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455827,Crema de choco/cerezas 100 AÑOS botella 70 cl,5.95,2026-12-24,2026-12-29,0.906
+gadis,8455880,Crema licor RUAVIEJA 70 cl,10.89,2026-12-24,2026-12-29,0.906
+gadis,8459057,Vino tinto D.O.Ca.Rioja GLORIOSO Crianza botella 75 cl,6.95,2026-12-24,2026-12-29,0.906
+gadis,8511318,Vermut rojo MARTINI botella 1 l,9.47,2026-12-24,2026-12-29,0.906
+gadis,8512318,Vermut blanco MARTINI botella 1 l,9.47,2026-12-24,2026-12-29,0.906
+gadis,854320,Marquesas DELAVIUDA estuche 12 unidades 250 g,3.25,2026-12-24,2026-12-29,0.906
+gadis,855128,Hojaldres de Astorga LA MALLORQUINA estuche 700 g,3.89,2026-12-24,2026-12-29,0.906
+gadis,8710318,Vino blanco de mesa ELEGIDO airén-verdejo botella 1 l,1.99,2026-12-24,2026-12-29,0.906
+gadis,8710328,Vino rosado de mesa ELEGIDO tempranillo botella 1 l,1.99,2026-12-24,2026-12-29,0.906
+gadis,8710338,Vino tinto de mesa ELEGIDO botella  1 l,1.99,2026-12-24,2026-12-29,0.906
+gadis,8715158,Vino blanco D.O.Rías Baixas O DO AVO MARCELO botella 75 cl,4.25,2026-12-24,2026-12-29,0.906
+gadis,8715686,Vino blanco D.O.Rías Baixas TERRAS GAUDA O Rosal botella 75 cl,14.95,2026-12-24,2026-12-29,0.906
+gadis,8730542,Vino tinto D.O.Bierzo HACIENDA SAEL mencía botella 75 cl,5.49,2026-12-24,2026-12-29,0.906
+gadis,8730564,Vino blanco D.O.Bierzo HACIENDA ELSA Godello botella 75 cl,5.69,2026-12-24,2026-12-29,0.906
+gadis,8730782,Vino tinto D.O.Bierzo PETIT PITTACUM mencía botella 75 cl,6.25,2026-12-24,2026-12-29,0.906
+gadis,8732488,Vino blanco D.O.Valdeorras AS CHAS godello botella 75 cl,6.45,2026-12-24,2026-12-29,0.906
+gadis,8745681,Vino blanco D.O.Valdepeñas VIÑA ALBALI verdejo sauvignon blanc botella 75 cl,2.89,2026-12-24,2026-12-29,0.906
+gadis,8810126,Vino tinto D.O.Ca.Rioja RAMON BILBAO Crianza botella 75 cl,9.69,2026-12-24,2026-12-29,0.906
+gadis,8814390,Vino tinto D.O.Ca.Rioja COTO DE IMAZ Reserva botella 75 cl,7.75,2026-12-24,2026-12-29,0.906
+gadis,8816450,Vino tinto D.O.Ca.Rioja ANTAÑO Cosecha botella 75 cl,2.25,2026-12-24,2026-12-29,0.906
+gadis,8890573,Refresco PEPSI lima zero lata 33 cl,0.54,2026-12-24,2026-12-29,0.906
+gadis,8908066,Whisky escocés BLACK & WHITE botella 70 cl,6.99,2026-12-24,2026-12-29,0.906
+gadis,8920056,Whisky escocés BALLANTINES 5 años botella 70 cl,12.75,2026-12-24,2026-12-29,0.906
+gadis,8930126,Whisky escocés CHIVAS Regal botella 70 cl,25.45,2026-12-24,2026-12-29,0.906
+gadis,8940164,Whisky escocés JOHN BARR Reserve botella 70 cl,10.99,2026-12-24,2026-12-29,0.906
+gadis,9014388,Paté de cebolla SCHOTS kilo,15.30,2026-12-24,2026-12-29,0.906
+gadis,9060184,Oreja de cerdo cocida adobada ROYAL CHEF 400 g,3.49,2026-12-24,2026-12-29,0.906
+gadis,9243010,Mango categoría 1ª calibre (300-650 g) kilo,2.55,2026-12-24,2026-12-29,0.906
+gadis,9245719,"Manzana roja categoría 1ª calibre 60/65 bolsa 1,5 kg",1.69,2026-12-24,2026-12-29,0.906
+gadis,9257410,Naranja mesa extra calibre 2 (84-96mm) kilo,2.10,2026-12-24,2026-12-29,0.906
+gadis,9257490,Mandarina Clemenvilla categoría 1ª calibre 1/2 (58/74mm) kilo,2.30,2026-12-24,2026-12-29,0.906
+gadis,9277081,Piña DEL MONTE premium avión partida categoría 1ª kilo,6.15,2026-12-24,2026-12-29,0.906
+gadis,9277082,"Piña DEL MONTE avión premium entera categoría 1ª calibre 5/6/7 (peso mínimo 1,5 kg) kilo",5.90,2026-12-24,2026-12-29,0.906
+gadis,9289148,Melon BRUÑO al corte categoría 1ª kilo,3.04,2026-12-24,2026-12-29,0.906
+gadis,9289190,"Melón BRUÑO entero categoría 1ª calibre 5/6/7 (2,2-4,2 kg) kilo",2.79,2026-12-24,2026-12-29,0.906
+gadis,9299048,Aguacate (peso pieza 300-371 g) unidad,1.55,2026-12-24,2026-12-29,0.906
+gadis,9299070,Litchees categoría 1ª calibre 20mm+ kilo,5.99,2026-12-24,2026-12-29,0.906
+gadis,9314188,Zumo de melocotón-manzana-uva DON SIMON brik 1 l,1.15,2026-12-24,2026-12-29,0.906
+gadis,9317188,Zumo piña-uva-manzana DON SIMON  brik 1 l,1.15,2026-12-24,2026-12-29,0.906
+gadis,9325865,Bebida de leche y frutas PASCUAL BIFRUTAS tropical 1 l,1.89,2026-12-24,2026-12-29,0.906
+gadis,9909005,Pan de higo con almendras DE JUAN 200 g,1.95,2026-12-24,2026-12-29,0.906
+gadis,9909076,Higo del país EL NOGAL bolsa 650 g,3.75,2026-12-24,2026-12-29,0.906

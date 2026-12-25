@@ -1,10 +1,11 @@
 """One group of tests per normalization rule of the preprocessor (decision 0014)."""
 
+import re
 from decimal import Decimal as D
 
 import pytest
 
-from smart_basket.preprocessor import GenericTerm, InMemoryLexicon, Preprocessor
+from smart_basket.preprocessor import BrandTerm, GenericTerm, InMemoryLexicon, Preprocessor
 from smart_basket.preprocessor.text import fold, same_word, tokenize
 
 # Text basics ------------------------------------------------------------------
@@ -116,6 +117,39 @@ def test_typos_are_corrected_by_fuzzy_matching(one, text, expected):
     assert item.resolved
 
 
+def test_a_typo_prefers_the_word_with_the_same_letters() -> None:
+    terms = [GenericTerm(word, word, (word,)) for word in ("cereza", "cerveza", "zanahoria")]
+    reader = Preprocessor(InMemoryLexicon(terms, []))
+    found = [reader.preprocess(line).items[0].generic_key for line in ("cerevza", "zanaorias")]
+    assert found == ["cerveza", "zanahoria"]
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("porotos", "alubia"),
+        ("2 kilos de papas", "patata"),
+        ("papas fritas", "patatas fritas"),
+        ("duraznos", "melocotón"),
+        ("porotos verdes", "judía verde"),
+        ("mantequilla de maní", "crema de cacahuete"),
+    ],
+)
+def test_words_of_other_places_are_not_typos(said: str, expected: str) -> None:
+    names = (
+        "alubia",
+        "patata",
+        "patatas fritas",
+        "melocotón",
+        "judía verde",
+        "crema de cacahuete",
+        "vino pórtico",
+        "chocolate papa",
+    )
+    reader = Preprocessor(InMemoryLexicon([GenericTerm(n, n, (n,)) for n in names], []))
+    assert reader.preprocess(said).items[0].generic_key == expected
+
+
 def test_short_words_and_far_words_are_not_corrected(one):
     assert not one("pam").resolved  # three letters: too short to correct
     assert not one("tofu").resolved  # nothing close enough in the lexicon
@@ -155,6 +189,8 @@ def test_general_synonyms(one, text, generic):
         ("33 cl de cerveza", "330", "ml"),
         ("medio kilo de carne picada", "0.5", "kg"),
         ("un cuarto de kilo de queso", "0.25", "kg"),
+        ("1/4 de jamón serrano", "0.25", "kg"),
+        ("3/4 de carne picada", "0.75", "kg"),
         ("tres cuartos de kilo de queso", "0.75", "kg"),
         ("kilo y medio de patatas", "1.5", "kg"),
         ("1,5 kg de naranjas", "1.5", "kg"),
@@ -259,6 +295,31 @@ def test_brand_with_a_generic_product(one):
 def test_eponymous_brands(one):
     assert one("colacao").generic_key == "cacao_soluble"
     assert one("nocilla").generic_key == "crema_cacao"
+
+
+def test_a_brand_names_the_product_of_a_general_word() -> None:
+    lexicon = InMemoryLexicon(
+        [
+            GenericTerm("quesos", "Quesos", ("queso",), vague=True),
+            GenericTerm("queso_untable", "Queso untable", ("queso untable",)),
+            GenericTerm("leches", "Leche", ("leche",), vague=True),
+            GenericTerm("cacao", "Cacao soluble", ("cacao",)),
+        ],
+        [
+            BrandTerm("Philadelphia", ("philadelphia",), implies="queso_untable"),
+            BrandTerm("Nesquik", ("nesquik",), implies="cacao"),
+        ],
+    )
+    lines = Preprocessor(lexicon).preprocess("queso philadelphia\nleche nesquik").items
+    assert [line.generic_key for line in lines] == ["queso_untable", "leches"]
+
+
+def test_a_word_the_recommender_reads_is_not_a_typo_of_a_brand() -> None:
+    lexicon = InMemoryLexicon(
+        [GenericTerm("patata", "Patata", ("patatas",))], [BrandTerm("Cuevas", ("cuevas",))]
+    )
+    line = Preprocessor(lexicon).preprocess("patatas nuevas").items[0]
+    assert (line.brand, line.generic_key) == (None, "patata")
 
 
 def test_words_split_around_an_article_are_not_a_one_word_brand(one):
@@ -468,3 +529,45 @@ def test_works_with_any_lexicon():
 )
 def test_accents_on_plurals(one, text, shown):
     assert one(text).item == shown
+
+
+# Numbers that are not a count ---------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["cerveza 1906", "chocolate negro 85"])
+def test_a_large_number_after_the_name_is_not_a_count(one, text):
+    assert (one(text).quantity, one(text).unit) == (D(1), "ud")
+
+
+def test_a_small_number_after_the_name_still_counts(one):
+    assert (one("huevos 12").quantity, one("huevos 12").unit) == (D(12), "ud")
+
+
+def test_a_decimal_after_the_times_sign_is_the_litres_of_each(one):
+    item = one("agua 6 x 1,5")
+    assert (item.quantity, item.unit) == (D("9.0"), "l")
+
+
+@pytest.mark.parametrize(
+    ("text", "kilos"),
+    [("cuarto de queso", "0.25"), ("cuarto y mitad de queso", "0.375")],
+)
+def test_a_quarter_at_the_counter_is_of_a_kilo(one, text, kilos):
+    item = one(text)
+    assert (item.quantity, item.unit) == (D(kilos), "kg")
+    assert item.item == "queso"
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("leche entera y desnatada", ["leche entera", "leche desnatada"]),
+        ("2 l de leche entera y desnatada", ["leche entera", "leche desnatada"]),
+        ("yogur de fresa y plátano", ["yogur de fresa y plátano"]),
+        ("tomates y plátanos", ["tomates", "plátanos"]),
+    ],
+)
+def test_and_joins_two_products_or_says_two_things_of_one(pp, line, read):
+    items = pp.preprocess(line).items
+    assert [re.sub(r"^2 l de ", "", item.raw) for item in items] == read
+    assert len({item.quantity for item in items}) == 1

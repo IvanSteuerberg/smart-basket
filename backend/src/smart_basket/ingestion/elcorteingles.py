@@ -27,7 +27,7 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
-from smart_basket.ingestion.sizes import read_size
+from smart_basket.ingestion.sizes import LOOSE_PACKAGING, checked_by_unit_price, read_size
 
 BASE_URL = "https://www.elcorteingles.es"
 STORE_PREFIX = "/supermercado"
@@ -73,6 +73,14 @@ _EURO = r"(?:€|&euro;)"
 _PRICE_RE = re.compile(
     r'<div[^>]*class="[^"]*food-prices__(?:offer|price(?!\s*--original)(?:--sale)?)\b[^"]*"[^>]*>'
     rf"\s*([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}"
+)
+# `"2,29 € / Kg"` as the price itself, with no brackets: the product is weighed at the counter.
+_LOOSE_PRICE_RE = re.compile(_PRICE_RE.pattern + r"\s*/\s*Kg\b", re.IGNORECASE)
+# `"( 59,88 € / Kg )"`: what the shop says the kilogram or the litre of the package costs.
+_UNIT_PRICE_RE = re.compile(
+    r'<div[^>]*class="[^"]*food-prices__measurement-unit"[^>]*>\s*(?:<span[^>]*>[^<]*</span>)?'
+    rf"\s*([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}\s*/\s*(Kg|Litro|L)\b",
+    re.IGNORECASE,
 )
 _PRICE_FALLBACK_RE = re.compile(
     rf'<div[^>]*class="[^"]*food-prices\b[^"]*"[^>]*>.*?([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}',
@@ -256,7 +264,18 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         return None
 
     packaging = _card_packaging(chunk)
+    if _LOOSE_PRICE_RE.search(chunk) and not _closed_package(name, packaging, price):
+        packaging = LOOSE_PACKAGING
     base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
+    stated = _UNIT_PRICE_RE.search(chunk)
+    if stated is not None and packaging != LOOSE_PACKAGING:
+        base_quantity, base_unit, pack_count = checked_by_unit_price(
+            (base_quantity, base_unit, pack_count),
+            price,
+            _decimal(stated.group(1), PRICE_STEP),
+            "kg" if stated.group(2).lower() == "kg" else "l",
+            f"{name} {packaging or ''}",
+        )
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity = base_unit = None
     ppu: Decimal | None = None
@@ -364,6 +383,18 @@ def _extract_sku(chunk: str, url: str) -> str | None:
 def _card_price(chunk: str) -> Decimal | None:
     match = _PRICE_RE.search(chunk) or _PRICE_FALLBACK_RE.search(chunk)
     return None if match is None else _decimal(match.group(1), PRICE_STEP)
+
+
+def _closed_package(name: str, packaging: str | None, price: Decimal) -> bool:
+    """Whether a card priced «/ Kg» is a closed package after all, by the size it states.
+
+    A 35 g tin of mints is not weighed at the counter and no ham costs 850 € a kilo: that is the
+    price of its case. What is really weighed says «peso aproximado» or is a whole piece.
+    """
+    weight, unit, packs = read_size("elcorteingles", "", packaging)
+    if weight is None or unit != "kg" or "aproximado" in name.lower():
+        return False
+    return weight * packs < Decimal("0.2") or price >= 300
 
 
 def _card_packaging(chunk: str) -> str | None:

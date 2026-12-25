@@ -47,12 +47,13 @@ export function FamilyTiles({
   return (
     <nav aria-label={FAMILIES_TITLE} className="min-w-0">
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {families.map((family) => (
+        {families.map((family, index) => (
           <li key={family.key} className="min-w-0">
             <a href={catalogHash(section, view, {}, { family: family.key })} className={TILE}>
               <ProductImage
                 src={family.image_url}
                 alt={family.name}
+                priority={index < 4}
                 className="bg-[var(--surface-elevated)]"
               />
               <span className="flex flex-col gap-0.5 p-3">

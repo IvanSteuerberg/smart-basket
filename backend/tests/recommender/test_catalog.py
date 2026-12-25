@@ -12,8 +12,11 @@ from smart_basket.optimizer import Unit
 from smart_basket.recommender.catalog import (
     Item,
     UnknownProduct,
+    _category,
+    _remnants,
     build_catalog,
     load_categories,
+    with_live_canonicals,
 )
 
 from .conftest import _chain_product
@@ -32,6 +35,7 @@ def entry(
     accept: str = "equivalent",
     variants: tuple[str, ...] | None = None,
     brand: str | None = None,
+    canonical: int | None = None,
 ):
     with Session(bind=world.connection) as session:
         categories = load_categories(session, {category_key} if category_key else set())
@@ -39,6 +43,7 @@ def entry(
             text=text,
             category_key=category_key,
             product_id=product_id(world, product) if product else None,
+            canonical_id=canonical,
             accept=accept,
             variants=variants,
             quantity=Decimal(quantity),
@@ -98,6 +103,97 @@ def test_a_generic_line_takes_the_plain_canonicals(world):
         "Leche entera Pascual",
         "Leche semidesnatada Hacendado",
     }
+
+
+def canonical_of(world, name: str) -> int:
+    return world.connection.execute(
+        text("select canonical_id from chain_product where name = :name limit 1"), {"name": name}
+    ).scalar_one()
+
+
+def test_a_card_line_takes_its_canonical_and_only_it(world):
+    # «leche» alone leaves the lactose-free out; its card means precisely that one, whatever
+    # the text of the line and the rest of its category say.
+    lactose_free = canonical_of(world, "Leche sin lactosa Dia")
+    chosen = entry(world, "Leche", "leche", "1", "l", canonical=lactose_free)
+    assert "Leche sin lactosa Dia" in names(chosen)
+    assert not names(chosen) & {"Leche entera Pascual", "Leche semidesnatada Hacendado"}
+
+
+def test_a_saved_card_follows_the_merges_of_its_canonical(world):
+    kept = canonical_of(world, "Leche entera Pascual")
+    category = world.ids["leche"]
+    merged, gone = (
+        world.connection.execute(
+            text(
+                "insert into canonical_product (name, category_id, base_unit, merged_into) "
+                "values (:name, :category, 'l', :into) returning id"
+            ),
+            {"name": name, "category": category, "into": into},
+        ).scalar_one()
+        for name, into in (("Leche entera de antes", kept), ("Leche sin productos", None))
+    )
+    items = [
+        Item(text="Leche", category_key="leche", canonical_id=canonical)
+        for canonical in (merged, gone, kept, None)
+    ]
+    with Session(bind=world.connection) as session:
+        live = with_live_canonicals(session, items)
+    assert [item.canonical_id for item in live] == [kept, None, kept, None]
+
+
+def test_a_kept_leaf_that_held_a_remnant_means_the_type_it_names(world):
+    # «Café» held a handful of odd products and names the type of every coffee. A fair part of a
+    # small shelf is what the leaf means; one product next to twenty more is its drawer.
+    category = world.ids["leche"]
+    connection = world.connection
+    odd = canonical_of(world, "Leche sin lactosa Dia")
+    row = {"id": category, "kept_own": [odd]}
+
+    def share(more: int) -> set[int]:
+        for number in range(more):
+            connection.execute(
+                text(
+                    "insert into chain_product (chain_id, chain_sku, name, chain_category_id, "
+                    "canonical_id, match_method) select chain_id, :sku, name, chain_category_id, "
+                    "canonical_id, match_method from chain_product where canonical_id = :id limit 1"
+                ),
+                {
+                    "sku": f"remnant-{more}-{number}",
+                    "id": canonical_of(world, "Leche entera Pascual"),
+                },
+            )
+        with Session(bind=connection) as session:
+            return _remnants(session, [row, {"id": category, "kept_own": []}])
+
+    assert share(0) == set()
+    assert share(20) == {category}
+
+
+def test_a_vague_leaf_that_held_nothing_means_the_type_it_went_to():
+    row = {
+        "id": 94,
+        "parent_id": 93,
+        "name": "Leche sin especificar",
+        "default_quantity": None,
+        "base_unit": "l",
+        "is_vague": True,
+        "exact_only": False,
+        "translated": True,
+        "option_ids": [94, 95],
+    }
+
+    question = _category(row)
+    assert not question.translated  # no product is left out for not having been in the leaf
+    assert question.option_ids == ()  # and the soya drinks its options offer are not milk
+
+    # A vague leaf with products of its own, or not consolidated, keeps reading as before.
+    held = _category(row | {"members": [7]})
+    assert held.translated
+    assert held.option_ids == (94, 95)
+    apart = _category(row | {"translated": False})
+    assert not apart.translated
+    assert apart.option_ids == (94, 95)
 
 
 def test_a_brand_sold_only_in_a_variant_still_finds_its_products(world):
@@ -268,3 +364,38 @@ def test_a_bare_line_without_a_verdict_keeps_the_variant_key_rule(world):
         "Huevos frescos Hacendado",
         "Huevos camperos",
     }
+
+
+def test_a_variant_word_of_the_category_name_asks_for_nothing(world):
+    # «Dulce de membrillo» is the name of the category, not the sweet kind of it.
+    world.connection.execute(
+        text("update category set name = 'Dulce de huevo' where key = 'huevos'")
+    )
+    plain = names(entry(world, "huevos", "huevos", "1", "ud"))
+    assert plain
+    assert names(entry(world, "dulce de huevo", "huevos", "1", "ud")) == plain
+
+
+def test_a_product_without_a_size_does_not_stand_for_the_shelf(world):
+    # The only plain canonical of the leaf has no size, so nothing of it can be bought: the line
+    # takes the ones that can instead of staying empty.
+    sold = names(entry(world, "huevos", "huevos", "1", "ud"))
+    world.connection.execute(
+        text(
+            "update canonical_product c set ordinary = false "
+            "from category k where k.id = c.category_id and k.key = 'huevos'"
+        )
+    )
+    category = world.connection.execute(
+        text("select min(chain_category_id) from chain_product where name = any(:names)"),
+        {"names": sorted(sold)},
+    ).scalar_one()
+    add_egg(world, category, "huevo-sin-talla", "Huevos sin talla", "2.00", "")
+    mark_ordinary(world, "huevo-sin-talla", True)
+    world.connection.execute(
+        text(
+            "update chain_product set base_quantity = null, base_unit = null "
+            "where chain_sku = 'huevo-sin-talla'"
+        )
+    )
+    assert names(entry(world, "huevos", "huevos", "1", "ud")) >= sold

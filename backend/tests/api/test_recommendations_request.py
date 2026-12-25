@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
@@ -84,7 +85,7 @@ def test_a_view_naming_an_unknown_section_is_a_422(monkeypatch):
     def fail(*args, **kwargs):
         raise UnknownNavSection("unknown navigation section 'no-existe' of family 'quesos'")
 
-    monkeypatch.setattr(recommendations, "recommend", fail)
+    monkeypatch.setattr(recommendations, "recommend_with_basket", fail)
 
     with pytest.raises(HTTPException) as raised:
         create_recommendation(_request(), object(), object(), date(2026, 12, 12))
@@ -97,7 +98,33 @@ def test_another_value_error_is_not_turned_into_a_422(monkeypatch):
     def fail(*args, **kwargs):
         raise ValueError("something else broke")
 
-    monkeypatch.setattr(recommendations, "recommend", fail)
+    monkeypatch.setattr(recommendations, "recommend_with_basket", fail)
 
     with pytest.raises(ValueError, match="something else broke"):
         create_recommendation(_request(), object(), object(), date(2026, 12, 12))
+
+
+@pytest.mark.parametrize(
+    ("quantity", "unit", "accepted"),
+    [
+        ("100", "kg", True),
+        ("100000", "ml", True),
+        ("1000", "ud", True),
+        # Covering it with packs would keep the server busy for minutes.
+        ("500", "kg", False),
+        ("500000", "g", False),
+        ("1e30", "ud", False),
+    ],
+)
+def test_a_line_asks_for_what_a_household_can_buy(quantity, unit, accepted):
+    body = {"text": "arroz", "category_key": "arroz", "quantity": quantity, "unit": unit}
+    if accepted:
+        assert ItemRequest(**body).quantity == Decimal(quantity)
+    else:
+        with pytest.raises(ValidationError, match="La cantidad es demasiado grande"):
+            ItemRequest(**body)
+
+
+def test_a_line_is_no_longer_than_a_whole_list():
+    with pytest.raises(ValidationError):
+        ItemRequest(text="9" * 5000 + " atunes", category_key="atun", quantity=1, unit="ud")

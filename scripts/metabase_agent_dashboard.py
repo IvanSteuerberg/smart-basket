@@ -24,31 +24,208 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-DASHBOARD_TITLE = "Agente Recomendador (ADR 0022)"
+DASHBOARD_TITLE = "Los agentes: ¿aciertan, cuánto tardan y cuánto cuestan?"
+#: Names this dashboard had before, so that updating it does not leave an old copy behind.
+OLD_TITLES = ("Agente Recomendador (ADR 0022)",)
 DASHBOARD_DESCRIPTION = (
-    "Telemetría de los tres agentes del sistema sobre el esquema bi: el recomendador "
-    "(bi.v_agent_run y bi.v_agent_step: acciones, confianza, latencia, modo degradado/fallback "
-    "y ablación), el catalogador (bi.v_catalog_leaf_proposal y bi.v_catalog_agent_summary) y el "
-    "vigilante de precios (bi.v_price_anomaly y bi.v_watcher_summary: anomalías, ejecuciones, "
-    "latencia y tasa de escalado)."
+    "Los cuatro agentes del sistema: el que lee la lista mirando las estanterías, el que atiende "
+    "los cambios que pide quien compra, el que coloca los productos nuevos en el catálogo y el "
+    "que vigila los precios. Arriba, su acierto en exámenes escritos por quien no conocía el "
+    "programa, comparado con no usar modelo; debajo, la actividad, la latencia y el gasto reales, y al final el detalle técnico."
 )
 
 CARDS: list[dict[str, Any]] = [
     {
+        "name": "Agentes — Acierto en exámenes ciegos",
+        "description": (
+            "Porcentaje de casos resueltos del todo en exámenes que se sellaron antes de probar "
+            "el agente. «Sin modelo» y «Solo reglas» son el mismo programa sin inteligencia "
+            "artificial: la diferencia es lo que aporta el agente (bi.v_agent_exam)."
+        ),
+        "display": "row",
+        "size_x": 14,
+        "size_y": 8,
+        "row": 0,
+        "col": 0,
+        "settings": {
+            "graph.dimensions": ["prueba"],
+            "graph.metrics": ["acierto"],
+            "graph.show_values": True,
+            "graph.x_axis.title_text": "Casos resueltos",
+            "graph.y_axis.title_text": "",
+            "column_settings": {
+                '["name","acierto"]': {"number_style": "percent", "decimals": 0}
+            },
+        },
+        "sql": """
+SELECT
+    CASE agent WHEN 'recommender' THEN 'Recomendador' WHEN 'reader' THEN 'Lector de listas'
+        WHEN 'watcher' THEN 'Vigilante' ELSE 'Catalogador' END || ' · ' || exam || ' · ' || variant AS prueba,
+    solved_share AS acierto
+FROM bi.v_agent_exam
+WHERE blind
+ORDER BY agent, exam, solved_share DESC;
+""".strip(),
+    },
+    {
+        "name": "Agentes — Detalle de los exámenes",
+        "description": (
+            "Casos, aciertos e intervalo de confianza del 95 % (Wilson) de cada prueba, también "
+            "las que no eran ciegas porque el agente ya se había ajustado con ellas."
+        ),
+        "display": "table",
+        "size_x": 10,
+        "size_y": 8,
+        "row": 0,
+        "col": 14,
+        "settings": {
+            "column_settings": {
+                f'["name","{column}"]': {"number_style": "percent", "decimals": 1}
+                for column in ("acierto", "desde", "hasta")
+            }
+        },
+        "sql": """
+SELECT
+    agent AS agente, exam AS examen, variant AS version, blind AS ciego,
+    solved AS aciertos, cases AS casos, solved_share AS acierto,
+    low_95 AS desde, high_95 AS hasta, p50_ms, p95_ms, taken_on AS fecha, note AS nota
+FROM bi.v_agent_exam
+ORDER BY agent, taken_on DESC, exam, solved_share DESC;
+""".strip(),
+    },
+    {
+        "name": "Recomendador — Qué piden quienes compran",
+        "description": (
+            "Órdenes que el agente ha aplicado, por tipo, desde que lee el mensaje entero "
+            "(bi.v_agent_order). Un mensaje puede traer varias."
+        ),
+        "display": "row",
+        "size_x": 12,
+        "size_y": 7,
+        "row": 8,
+        "col": 0,
+        "settings": {
+            "graph.dimensions": ["accion"],
+            "graph.metrics": ["ordenes"],
+            "graph.show_values": True,
+            "graph.y_axis.title_text": "",
+        },
+        "sql": """
+SELECT
+    INITCAP(LEFT(REPLACE(action, '_', ' '), 1)) || SUBSTR(REPLACE(action, '_', ' '), 2)
+        AS accion,
+    COUNT(*) AS ordenes
+FROM bi.v_agent_order
+WHERE action NOT IN ('none', 'confirmar')
+GROUP BY action
+ORDER BY ordenes DESC;
+""".strip(),
+    },
+    {
+        "name": "Agentes — Gasto diario por tarea",
+        "description": "Coste estimado en dólares de los modelos, por día y tarea (30 días).",
+        "display": "bar",
+        "size_x": 12,
+        "size_y": 7,
+        "row": 8,
+        "col": 12,
+        "settings": {
+            "graph.dimensions": ["dia", "tarea"],
+            "graph.metrics": ["coste_usd"],
+            "stackable.stack_type": "stacked",
+            "graph.x_axis.title_text": "",
+            "graph.y_axis.title_text": "Dólares",
+        },
+        "sql": """
+SELECT
+    day AS dia,
+    CASE
+        WHEN component = 'recommender' THEN 'Recomendador'
+        WHEN component = 'interpret' THEN 'Lectura de la lista'
+        WHEN component LIKE 'reader%' THEN 'Lector de estanterías'
+        WHEN component = 'watcher' THEN 'Vigilante de precios'
+        WHEN component LIKE 'catalog%' THEN 'Catalogador'
+        WHEN component LIKE 'flyer%' THEN 'Folletos'
+        ELSE 'Otros'
+    END AS tarea,
+    SUM(estimated_cost_usd) AS coste_usd
+FROM bi.v_llm_usage_daily
+WHERE day >= CURRENT_DATE - INTERVAL '30 days'
+GROUP BY 1, 2
+ORDER BY 1, 2;
+""".strip(),
+    },
+    {
+        "name": "Vigilante — Qué decide con lo que detectan las reglas",
+        "description": (
+            "Avisos por decisión. Un falso positivo se cierra solo; un error de dato se aparta "
+            "del catálogo; lo que queda en revisión lo mira una persona (bi.v_price_anomaly)."
+        ),
+        "display": "row",
+        "size_x": 12,
+        "size_y": 7,
+        "row": 15,
+        "col": 0,
+        "settings": {
+            "graph.dimensions": ["decision"],
+            "graph.metrics": ["avisos"],
+            "graph.show_values": True,
+            "graph.y_axis.title_text": "",
+        },
+        "sql": """
+SELECT
+    CASE classification
+        WHEN 'market_event' THEN 'Cambio de precio real'
+        WHEN 'data_error' THEN 'Error de dato'
+        WHEN 'false_positive' THEN 'Falso positivo'
+        ELSE 'A revisión' END AS decision,
+    COUNT(*) AS avisos
+FROM bi.v_price_anomaly
+GROUP BY classification
+ORDER BY avisos DESC;
+""".strip(),
+    },
+    {
+        "name": "Agentes — Coste de cada uso",
+        "description": (
+            "Lo que cuesta de media una llamada al modelo en cada tarea, en céntimos de dólar "
+            "(30 días)."
+        ),
+        "display": "table",
+        "size_x": 12,
+        "size_y": 7,
+        "row": 15,
+        "col": 12,
+        "sql": """
+SELECT
+    component AS tarea,
+    model AS modelo,
+    SUM(calls) AS llamadas,
+    ROUND(100.0 * SUM(errors) / NULLIF(SUM(calls), 0), 2) AS pct_errores,
+    ROUND(SUM(input_tokens + output_tokens)::numeric / NULLIF(SUM(calls), 0)) AS tokens_por_llamada,
+    ROUND(100 * SUM(estimated_cost_usd) / NULLIF(SUM(calls), 0), 4) AS centimos_por_llamada,
+    ROUND(SUM(estimated_cost_usd), 2) AS total_usd
+FROM bi.v_llm_usage_daily
+WHERE day >= CURRENT_DATE - INTERVAL '30 days'
+GROUP BY component, model
+ORDER BY total_usd DESC NULLS LAST;
+""".strip(),
+    },
+    {
         "name": "Acciones por tipo",
         "description": "Distribución de acciones elegidas por el agente (bi.v_agent_step).",
         "display": "bar",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 0,
+        "row": 22,
         "col": 0,
         "sql": """
 SELECT
-    chosen_action AS accion,
+    SPLIT_PART(chosen_action, ':', 1) AS accion,
     COUNT(*) AS pasos,
     ROUND(100.0 * COUNT(*) / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS porcentaje
 FROM bi.v_agent_step
-GROUP BY chosen_action
+GROUP BY 1
 ORDER BY pasos DESC;
 """.strip(),
     },
@@ -56,10 +233,10 @@ ORDER BY pasos DESC;
         "name": "Confianza media y distribución por acción",
         "description": "Confianza media, p50, p95 y sobreescrituras por acción elegida.",
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 0,
-        "col": 9,
+        "row": 22,
+        "col": 12,
         "sql": """
 SELECT
     chosen_action AS accion,
@@ -78,9 +255,9 @@ ORDER BY pasos DESC;
         "name": "Latencia p50/p95 por paso y por ejecución",
         "description": "Percentiles p50 y p95 de latencia por paso (latency_ms) y total (total_latency_ms).",
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 5,
-        "row": 6,
+        "row": 28,
         "col": 0,
         "sql": """
 SELECT
@@ -102,10 +279,10 @@ FROM bi.v_agent_run;
         "name": "Ejecuciones en modo degradado y fallback",
         "description": "Uso de política por defecto (used_default), ablación y errores por política.",
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 5,
-        "row": 6,
-        "col": 9,
+        "row": 28,
+        "col": 12,
         "sql": """
 SELECT
     r.policy_name AS politica,
@@ -128,9 +305,9 @@ ORDER BY ejecuciones DESC;
         "name": "Comparación modelo vs ablación",
         "description": "Tasa de completado, pasos medios y latencia por política y modelo.",
         "display": "table",
-        "size_x": 18,
+        "size_x": 24,
         "size_y": 6,
-        "row": 11,
+        "row": 33,
         "col": 0,
         "sql": """
 SELECT
@@ -160,9 +337,9 @@ ORDER BY is_ablation ASC, total_ejecuciones DESC;
             "productos agrupados, medias de productos y señales."
         ),
         "display": "table",
-        "size_x": 18,
+        "size_x": 24,
         "size_y": 6,
-        "row": 17,
+        "row": 39,
         "col": 0,
         "sql": """
 SELECT
@@ -186,9 +363,9 @@ ORDER BY propuestas DESC;
             "(classification), con el número de abiertas (bi.v_price_anomaly)."
         ),
         "display": "bar",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 23,
+        "row": 45,
         "col": 0,
         "sql": """
 SELECT
@@ -208,10 +385,10 @@ ORDER BY anomalias DESC;
             "latencia, anomalías por clasificación y tasa de escalado (bi.v_watcher_summary)."
         ),
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 23,
-        "col": 9,
+        "row": 45,
+        "col": 12,
         "sql": """
 SELECT
     run_id AS ejecucion,
@@ -239,9 +416,9 @@ ORDER BY created_at DESC;
             "productos movidos (bi.v_catalog_split)."
         ),
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 29,
+        "row": 51,
         "col": 0,
         "sql": """
 SELECT
@@ -262,10 +439,10 @@ ORDER BY activas DESC;
             "últimos 30 días, más recientes primero (bi.v_llm_usage_daily)."
         ),
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 29,
-        "col": 9,
+        "row": 51,
+        "col": 12,
         "sql": """
 SELECT
     day AS dia,
@@ -288,9 +465,9 @@ ORDER BY day DESC, component;
             "productos movidos (bi.v_catalog_merge)."
         ),
         "display": "table",
-        "size_x": 9,
+        "size_x": 12,
         "size_y": 6,
-        "row": 35,
+        "row": 57,
         "col": 0,
         "sql": """
 SELECT
@@ -356,7 +533,7 @@ class MetabaseClient:
                 "native": {"query": spec["sql"]},
                 "database": db_id,
             },
-            "visualization_settings": {},
+            "visualization_settings": spec.get("settings", {}),
         }
         if spec["name"] in existing_by_name:
             card_id = existing_by_name[spec["name"]]
@@ -369,7 +546,10 @@ class MetabaseClient:
         dashboards = self.request("GET", "/api/dashboard")
         existing_id: int | None = None
         for dash in dashboards:
-            if not dash.get("archived") and dash.get("name") == DASHBOARD_TITLE:
+            if not dash.get("archived") and dash.get("name") in (
+                DASHBOARD_TITLE,
+                *OLD_TITLES,
+            ):
                 existing_id = int(dash["id"])
                 break
 
@@ -429,7 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the dashboard and 8 SQL card definitions without calling Metabase.",
+        help="Print the dashboard and SQL card definitions without calling Metabase.",
     )
     args = parser.parse_args(argv)
 

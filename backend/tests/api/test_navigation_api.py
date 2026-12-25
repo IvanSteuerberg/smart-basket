@@ -306,10 +306,10 @@ def nav_catalog(session: Session) -> NavCatalog:
 
 @pytest.fixture
 def nav_linked_families(session: Session, nav_catalog: NavCatalog) -> dict[str, int]:
-    """Two more families of the section, one of them reached through a link of decision 0030.
+    """Two more families of the section, with a link of decision 0030 between them.
 
-    `e2_bebidas` lists a water of its own leaf and a cola whose canonical lives in
-    `e2_otros` but is linked to its leaf, so both families count that canonical.
+    The canonical of the cola lives in `e2_otros` and is linked to the leaf of `e2_bebidas`:
+    a family lists what its article types hold and nothing else (decision 0036).
     """
     chain_id, zone_id = _mercadona(session)
     section_id = _scalar(session, "select id from category where key = :key", key=SECTION)
@@ -328,7 +328,6 @@ def nav_linked_families(session: Session, nav_catalog: NavCatalog) -> dict[str, 
         "agua": _canonical(session, "e2_bebidas_hoja", "Agua mineral"),
         "cola": _canonical(session, "e2_otros_hoja", "Refresco de cola"),
     }
-    # The cola is also listed under the drinks family, as decision 0030 allows.
     session.execute(
         text(
             "insert into canonical_category_link (canonical_id, category_id, accepted, source)"
@@ -411,10 +410,10 @@ def test_every_card_of_the_mosaic_counts_what_its_family_page_counts(
     mosaic = client.get("/api/families", params={"section": SECTION})
 
     assert mosaic.status_code == 200, mosaic.text
-    # Most canonicals first, the empty family nowhere, and the link of 0030 counted for both.
+    # Most canonicals first and the empty family nowhere; a tie goes by name.
     assert [(card["key"], card["count"]) for card in mosaic.json()] == [
         (FAMILY, 3),
-        ("e2_bebidas", 2),
+        ("e2_bebidas", 1),
         ("e2_otros", 1),
     ]
     for card in mosaic.json():
@@ -424,14 +423,14 @@ def test_every_card_of_the_mosaic_counts_what_its_family_page_counts(
         assert card["image_url"] == page["image_url"]
 
 
-def test_a_family_lists_the_canonicals_linked_to_its_leaves(
+def test_a_family_lists_only_what_its_own_types_hold(
     client, nav_catalog, nav_linked_families, nav_sections
 ):
     listed = client.get("/api/canonicals", params={"family": "e2_bebidas", "size": 5})
     others = client.get("/api/canonicals", params={"family": "e2_otros", "size": 5})
 
     assert listed.status_code == others.status_code == 200
-    assert {item["name"] for item in listed.json()["items"]} == {"Agua mineral", "Refresco de cola"}
+    assert [item["name"] for item in listed.json()["items"]] == ["Agua mineral"]
     assert [item["name"] for item in others.json()["items"]] == ["Refresco de cola"]
 
 
@@ -513,6 +512,32 @@ def test_family_navigation_with_sections_and_unfiltered_facets(client, nav_catal
     ]
 
 
+def test_what_no_section_expects_falls_in_the_one_that_takes_the_rest(
+    client, session, nav_catalog, tmp_path, monkeypatch
+):
+    by_type = {
+        "version": 1,
+        "families": [
+            {
+                "family": FAMILY,
+                "sections": [
+                    {"key": "hoja_a", "name": "Hoja A", "rule": {"leaves": ["e2_hoja_a"]}},
+                    {"key": "raros", "name": "Raros", "rule": {"name": "no existe"}},
+                ],
+                "rest": {"raros": ["e2_hoja_b"]},
+            }
+        ],
+    }
+    path = tmp_path / "sections.json"
+    path.write_text(json.dumps(by_type), encoding="utf-8")
+    monkeypatch.setattr(service, "default_catalog", service.NavCatalogCache(path))
+
+    data = client.get(f"/api/families/{FAMILY}").json()
+    counts = {section["key"]: section["count"] for section in data["sections"]}
+    assert counts == {"hoja_a": 2, "raros": 1}
+    assert sum(counts.values()) == data["count"]
+
+
 def test_a_family_without_navigation_answers_with_empty_sections_and_facets(
     client, nav_catalog, nav_sections
 ):
@@ -583,6 +608,43 @@ def test_canonicals_combine_navigation_with_search_and_brand(client, nav_catalog
     branded = client.get("/api/canonicals", params={"family": FAMILY, "brand": "hacendado"})
     assert branded.status_code == 200, branded.text
     assert branded.json()["total"] == 2
+
+
+def test_the_sections_count_what_they_list_with_the_filters_in_force(
+    client, nav_catalog, nav_sections
+):
+    filters = [
+        {},
+        {"v": ["grasa:desnatado"]},
+        {"v": ["tipo:natural", "grasa:entera"]},
+        {"q": "desnatado"},
+        {"brand": "hacendado"},
+        {"brand": "pascual", "v": ["tipo:natural"]},
+        {"max_price": "1.00"},
+    ]
+    keys = [s["key"] for s in client.get(f"/api/families/{FAMILY}").json()["sections"]]
+    assert keys
+    for params in filters:
+        whole = client.get("/api/canonicals", params={"family": FAMILY, **params}).json()
+        assert whole["family_count"] == whole["total"], params
+        for key in keys:
+            opened = client.get(
+                "/api/canonicals", params={"family": FAMILY, "nav": key, **params}
+            ).json()
+            assert whole["section_counts"].get(key, 0) == opened["total"], (params, key)
+            # Opening a section does not change what its siblings would list.
+            assert opened["section_counts"] == whole["section_counts"], (params, key)
+
+
+def test_the_filters_count_only_what_a_product_filter_leaves(client, nav_catalog, nav_sections):
+    params = {"family": FAMILY, "q": "desnatado"}
+    data = client.get("/api/canonicals", params=params).json()
+    for facet in data["facets"]:
+        for value in facet["values"]:
+            chosen = client.get(
+                "/api/canonicals", params={**params, "v": [f"{facet['key']}:{value['key']}"]}
+            ).json()
+            assert chosen["total"] == value["count"], (facet["key"], value["key"])
 
 
 def test_a_value_without_canonicals_returns_an_empty_page(client, nav_catalog, nav_sections):

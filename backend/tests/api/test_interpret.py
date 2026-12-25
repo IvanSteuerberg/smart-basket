@@ -58,6 +58,7 @@ def test_rule_lines_are_interpreted_without_the_llm(client):
         "needs_llm",
         "exact_only",
         "generic",
+        "usual_names",
         "image_url",
         "options",
     }
@@ -75,10 +76,14 @@ def test_rule_lines_are_interpreted_without_the_llm(client):
 
 
 def test_a_general_word_marks_the_line_as_generic(client):
-    with_provider(client, FakeProvider())
+    provider = FakeProvider()
+    with_provider(client, provider)
     body = client.post("/api/interpret", json={"text": "yogur"}).json()
 
     (item,) = body["items"]
+    # The catalog knows what a general word buys: there is nothing to ask the model.
+    assert provider.calls == []
+    assert body["degraded"] is False
     assert item["category_key"] == "yogures"
     assert item["resolved"] is False
     assert item["generic"] is True
@@ -161,6 +166,38 @@ def test_a_brand_the_llm_answers_is_kept_only_when_the_lexicon_knows_it(client):
     assert cola["brand"] == "Coca-Cola"
 
 
+def test_the_nuance_and_the_brand_the_llm_sets_apart_stay_in_the_line(client):
+    apart = {"attributes": ["golden", "crujiente"], "brand": "Marlene"}
+    answer = {"item": "manzana", "quantity": 1, "unit": "ud", "ambiguous": False, **apart}
+    with_provider(client, FakeProvider({"items": [answer]}))
+    body = client.post("/api/interpret", json={"text": "cosas golden de Marlene"}).json()
+
+    (apple,) = body["items"]
+    assert apple["text"] == "manzana golden Marlene"
+
+
+def test_a_word_the_shelf_of_the_line_knows_is_not_asked_to_the_llm(client, session):
+    add_option_product(
+        session,
+        "leche",
+        sku="LECHE1",
+        base_quantity="1",
+        base_unit="l",
+        price="0.95",
+        name="Leche entera Covap",
+    )
+    session.commit()
+
+    provider = FakeProvider()
+    with_provider(client, provider)
+    body = client.post("/api/interpret", json={"text": "leche entera covap"}).json()
+
+    assert provider.calls == []
+    (item,) = body["items"]
+    assert (item["text"], item["category_key"]) == ("leche entera covap", "leche")
+    assert item["resolved"] is True
+
+
 def test_a_quantity_the_llm_invents_for_a_line_without_one_is_not_kept(client):
     provider = FakeProvider(
         {"items": [{"item": "pollo", "quantity": 1, "unit": "kg", "ambiguous": False}]}
@@ -233,9 +270,10 @@ def add_option_product(
     base_quantity: str,
     base_unit: str,
     price: str,
-    image_url: str,
+    image_url: str | None = None,
     chain: str = "mercadona",
     pack_count: int = 1,
+    name: str | None = None,
 ) -> None:
     """A priced synthetic product in a seeded leaf, matched to a canonical product."""
     category_id = session.execute(
@@ -257,7 +295,7 @@ def add_option_product(
         ),
         {
             "sku": sku,
-            "name": f"Producto {sku}",
+            "name": name or f"Producto {sku}",
             "quantity": Decimal(base_quantity),
             "unit": base_unit,
             "pack": pack_count,

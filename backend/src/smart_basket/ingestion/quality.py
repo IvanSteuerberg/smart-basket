@@ -14,6 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from smart_basket.ingestion.base import BaseUnit
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.sizes import parse_measures
 
 PER_UNIT_STEP = Decimal("0.0001")
 
@@ -22,6 +23,9 @@ MIN_KG_PRICE_PER_UNIT = Decimal("0.15")
 MIN_LITRE_PRICE_PER_UNIT = Decimal("0.10")
 #: A regular grocery sold above this per-unit price carries a size mis-scaled by 1000x (A1).
 MAX_PRICE_PER_UNIT = Decimal("500")
+#: A package this small (kg or l) may cost far more: saffron, serum or caviar by the gram.
+SMALL_PACKAGE = Decimal("0.1")
+MAX_SMALL_PRICE_PER_UNIT = Decimal("30000")
 CHEAP_PACK_PRICE = Decimal("0.50")
 
 # Whole-word patterns, matched against the accent-folded, lowercase product text. Only explicit
@@ -79,7 +83,8 @@ _ECO_FALSE_POSITIVE = re.compile(r"\bahorro eco\b")
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
 _PLACEHOLDER_IMAGE = re.compile(
-    r"no[-_]?image|placeholder|default[-_]?product|sin[-_]?imagen|not[-_]?found", re.IGNORECASE
+    r"no[-_]?image|placeholder|default[-_]?product|/default\.png|sin[-_]?imagen|not[-_]?found",
+    re.IGNORECASE,
 )
 
 
@@ -183,6 +188,7 @@ def sanitize_unit_pricing(
     base_unit: BaseUnit | None,
     pack_count: int,
     price_per_unit: Decimal | None = None,
+    packaging: str | None = None,
 ) -> UnitPricing:
     """Repair or null a corrupted size and per-unit price, re-deriving them from the name.
 
@@ -192,6 +198,10 @@ def sanitize_unit_pricing(
     `chain_product` check constraint requires.
     """
     pack = max(int(pack_count), 1)
+    stated = f"{name} {packaging or ''}"
+    if _states_a_small_package(stated, price, base_quantity, base_unit, pack):
+        derived = derived_price_per_unit(price, base_quantity, base_unit, pack)
+        return UnitPricing(base_quantity, base_unit, pack, derived, False)
     size_corrupted = is_unit_price_outlier(price, base_quantity, base_unit, pack)
     ppu_corrupted = _price_per_unit_outlier(price, price_per_unit, base_unit)
     if not size_corrupted and not ppu_corrupted:
@@ -220,6 +230,18 @@ def _price_per_unit_outlier(
     if price >= CHEAP_PACK_PRICE and price_per_unit < minimum:
         return True
     return price_per_unit > MAX_PRICE_PER_UNIT
+
+
+def _states_a_small_package(
+    text: str, price: Decimal, base_quantity: Decimal | None, base_unit: str | None, pack: int
+) -> bool:
+    """Whether a very high unit price is only a small package whose text states that size."""
+    if base_quantity is None or base_unit not in ("kg", "l"):
+        return False
+    total = base_quantity * pack
+    if not 0 < total <= SMALL_PACKAGE or price / total > MAX_SMALL_PRICE_PER_UNIT:
+        return False
+    return parse_measures(text).get(base_unit) == total.quantize(PER_UNIT_STEP)
 
 
 def _normalize(text: str) -> str:

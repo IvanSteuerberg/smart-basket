@@ -13,18 +13,25 @@ import time
 from array import array
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
+from smart_basket.api.price_signals import PriceSignal, read_signals
+from smart_basket.api.recommendations import get_today
+from smart_basket.api.zones import _CHAIN_ZONE
 from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
+from smart_basket.navigation.freshness import expired
+from smart_basket.navigation.service import KeyedCache
+from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import tokenize
 from smart_basket.recommender.explanation import decimal_text
@@ -45,7 +52,9 @@ SECTIONS_TTL_SECONDS = 600.0
 CATALOG_ORDER_TTL_SECONDS = 600.0
 
 SIZE_ERROR = "El tamaño de la página debe estar entre 1 y 60."
-PAGE_ERROR = "La página debe ser al menos 1."
+#: No listing is this long, and the offset of the page has to fit in a `bigint`.
+MAX_PAGE = 1_000_000
+PAGE_ERROR = f"La página debe estar entre 1 y {MAX_PAGE}."
 SORT_ERROR = "El orden debe ser relevance, popular, unit_price, price o name."
 SECTION_ERROR = "La sección no existe."
 CATEGORY_ERROR = "La categoría no existe."
@@ -58,21 +67,6 @@ MIN_PRICE_ERROR = "El precio mínimo no puede ser negativo."
 MAX_PRICE_ERROR = "El precio máximo no puede ser negativo."
 PRICE_RANGE_ERROR = "El precio mínimo no puede ser mayor que el precio máximo."
 TRAVEL_MODES = ("walk", "car")
-
-#: The zone of each chain's active stores in León; ties keep the lowest zone id.
-_CHAIN_ZONE = """
-with store_zone as (
-    select s.chain_id, s.zone_id, count(*) as stores
-    from store s
-    where s.is_active
-    group by s.chain_id, s.zone_id
-),
-chosen as materialized (
-    select distinct on (chain_id) chain_id, zone_id
-    from store_zone
-    order by chain_id, stores desc, zone_id
-)
-"""
 
 #: Product joined with its chosen zone and a current price. `{products}` is the relation the
 #: products are read from and `{chain}` the place of the join with their chain, which not every
@@ -142,6 +136,41 @@ or exists (
 )
 """
 
+#: The same answer as `_PROMO_ACTIVE_SQL` for the few products of a page or a detail: each one
+#: looks its own promotions up by index instead of reading every active promotion first.
+#: Requires `_PROMO_GROUP_CTE` in the WITH clause and `cz`, the chosen zone, in the FROM.
+_PROMO_VALID_SQL = """
+pr.valid @> current_date
+and (
+    not exists (select 1 from promotion_zone pz where pz.promotion_id = pr.id)
+    or exists (
+        select 1 from promotion_zone pz where pz.promotion_id = pr.id and pz.zone_id = cz.zone_id
+    )
+)
+"""
+_PROMO_GROUP_CTE = f"""
+promo_groups as materialized (
+    select pr.chain_id, pt.canonical_id, pt.category_id
+    from promotion_target pt
+    join promotion pr on pr.id = pt.promotion_id
+    join chosen cz on cz.chain_id = pr.chain_id
+    where (pt.canonical_id is not null or pt.category_id is not null) and {_PROMO_VALID_SQL}
+)
+"""
+_PROMO_LOOKUP_SQL = f"""
+exists (
+    select 1
+    from promotion_target pt
+    join promotion pr on pr.id = pt.promotion_id
+    where pt.chain_product_id = cp.id and pr.chain_id = cp.chain_id and {_PROMO_VALID_SQL}
+)
+or exists (
+    select 1 from promo_groups pg
+    where pg.chain_id = cp.chain_id
+      and (pg.canonical_id = cp.canonical_id or pg.category_id = ec.id)
+)
+"""
+
 #: Superset check over `chain_product` alone (before joining categories) to pre-narrow
 #: `listed_products` via index lookup when `on_promo=true`.
 _PROMO_PREFILTER_SQL = """
@@ -172,7 +201,7 @@ _PRODUCT_COLUMNS = f"""
     cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
-    ({_PROMO_ACTIVE_SQL}) as on_promo
+    ({_PROMO_LOOKUP_SQL}) as on_promo
 """
 #: The effective category of a product: its canonical's one, else its chain category's one.
 _PRODUCT_CATEGORY_JOINS = """
@@ -232,10 +261,13 @@ _FOLDED_NAME = _fold_sql("cp.name")
 #: Characters with a meaning inside a PostgreSQL regular expression (the hyphen is literal).
 _REGEX_SPECIAL = frozenset(".^$*+?()[]{}|\\")
 
+#: What each section lists: a canonical once, however many chains sell it, so the number on the
+#: home page is the one its catalog page shows.
 _SECTION_COUNTS_SQL = (
     _CHAIN_ZONE
     + """
-select cl.ancestor_id as section_id, count(distinct cp.id) as products
+select cl.ancestor_id as section_id,
+       count(distinct coalesce(cp.canonical_id, -cp.id)) as products
 from category section
 join category_closure cl on cl.ancestor_id = section.id
 join chain_product cp on cp.is_active
@@ -293,7 +325,9 @@ join chosen_group cg
     on cg.section_id = sp.section_id
     and cg.by_canonical = sp.by_canonical
     and cg.node_id = sp.node_id
-order by sp.section_id, sp.product_id
+order by sp.section_id, (sp.image_url !~ '"""
+    + COPIED_SQL
+    + """'), sp.product_id
 """
 )
 
@@ -305,7 +339,7 @@ class SectionSummary(BaseModel):
     key: str
     name: str
     products: int
-    image_url: str | None
+    image_url: PhotoUrl
 
 
 class SectionsResponse(BaseModel):
@@ -327,7 +361,7 @@ class ProductOut(BaseModel):
     brand: str | None
     private_label: bool
     packaging: str | None
-    image_url: str | None
+    image_url: PhotoUrl
     chain: str
     price: str
     unit_price: str | None
@@ -349,6 +383,14 @@ class ProductsResponse(BaseModel):
 
 class ProductDetail(ProductOut):
     alternatives: list[ProductOut]
+    #: What the recorded prices say of it today (FR-43).
+    price_signal: PriceSignal = Field(default_factory=PriceSignal)
+
+    @computed_field
+    @property
+    def image_full_url(self) -> str | None:
+        """The photo as the chain publishes it: a page of its own shows it large."""
+        return large_photo(self.image_url)
 
 
 # Helpers -------------------------------------------------------------------
@@ -398,7 +440,7 @@ def _relevance_rank_sql(
     Level 0 is an exact name match or a category-form match whose name starts with the query;
     level 1 is a canonical prefix match of the whole normalized phrase; level 2 is a category
     subtree match or a prefix match of the first word; level 3 is a plain all-words match.
-    A canonical linked to a category the query names (`canonical_column`, decision 0030) ranks
+    A canonical that a leaf the query names stood for (`canonical_column`, decision 0036) ranks
     as one below it.
     """
     folded = [_fold_sql(column) for column in name_columns]
@@ -408,7 +450,7 @@ def _relevance_rank_sql(
     if has_categories:
         in_categories = (
             f"(ec.id in ({_QUERY_CATEGORIES_SQL})"
-            f" or {canonical_column} in ({linked_canonicals_sql(_QUERY_CATEGORIES_SQL)}))"
+            f" or {canonical_column} in ({linked_canonicals_sql(QUERY_LINKS)}))"
         )
         level_zero = f"({exact}) or ({in_categories} and ({starts}))"
         level_two = f"({in_categories}) or ({starts})"
@@ -480,13 +522,13 @@ def _search_restriction(query: tuple[str, ...], category_ids: list[int]) -> str:
     return (
         "cp.id in (select cp.id from chain_product cp"
         f" where cp.is_active and ({_name_match_sql(query)})"
-        f" union all {_products_in_categories_sql(_QUERY_CATEGORIES_SQL)})"
+        f" union all {_products_in_categories_sql(_QUERY_CATEGORIES_SQL, QUERY_LINKS)})"
     )
 
 
-def _products_in_categories_sql(categories: str) -> str:
+def _products_in_categories_sql(categories: str, links: str) -> str:
     """Ids of the active products whose effective category is one of `categories` (a query), or
-    whose canonical is linked to one of them (decision 0030)."""
+    whose canonical one of them stood for (`links`, decision 0036)."""
     return (
         "select cp.id from chain_product cp where cp.is_active and cp.canonical_id in ("
         f"select canon.id from canonical_product canon where canon.category_id in ({categories}))"
@@ -496,43 +538,85 @@ def _products_in_categories_sql(categories: str) -> str:
         f"select ccat.id from chain_category ccat where ccat.category_id in ({categories}))"
         " union all"
         " select cp.id from chain_product cp where cp.is_active"
-        f" and cp.canonical_id in ({linked_canonicals_sql(categories)})"
+        f" and cp.canonical_id in ({linked_canonicals_sql(links)})"
     )
 
 
-def linked_canonicals_sql(categories: str) -> str:
-    """The canonicals linked to one of `categories` (a query of category ids) besides their own
-    leaf: `canonical_category_link` rows that were accepted (decision 0030)."""
-    return (
-        "select link.canonical_id from canonical_category_link link"
-        f" where link.accepted and link.category_id in ({categories})"
-    )
+#: The parameters with the canonicals that the categories a query names, and the section and
+#: category asked for, stand for besides the ones they hold (`LeafMeaningCache`).
+QUERY_LINKS = "q_linked"
+TAXONOMY_LINKS = "taxonomy_linked"
+
+
+def linked_canonicals_sql(links: str) -> str:
+    """The canonicals in the parameter `links`: what the leaves that went to an article type
+    meant (`leaf_meaning`, decision 0036)."""
+    return f"select unnest(cast(:{links} as bigint[]))"
+
+
+def bind_query_links(session: Session, category_ids: list[int], params: dict[str, Any]) -> None:
+    """Set `QUERY_LINKS` for a query that names categories."""
+    if category_ids:
+        below = set(session.execute(text(_QUERY_CATEGORIES_SQL), params).scalars())
+        params[QUERY_LINKS] = sorted(default_leaf_meaning.canonicals(session, below))
+
+
+def bind_taxonomy_links(session: Session, taxonomy: Sequence[str], params: dict[str, Any]) -> None:
+    """Set `TAXONOMY_LINKS` for a listing narrowed to a section or a category."""
+    if taxonomy:
+        categories = _taxonomy_categories(session, taxonomy, params)
+        params[TAXONOMY_LINKS] = sorted(default_leaf_meaning.canonicals(session, categories))
 
 
 def taxonomy_with_links(taxonomy: Sequence[str], canonical_column: str) -> str:
     """The section and category conditions on `ec`, met by the row's own category or by a
-    category its canonical (`canonical_column`) is linked to (decision 0030)."""
+    leaf that stood for its canonical (`canonical_column`, decision 0036)."""
     own = " and ".join(taxonomy)
-    return (
-        f"(({own}) or {canonical_column} in (select link.canonical_id"
-        " from canonical_category_link link join category ec on ec.id = link.category_id"
-        f" where link.accepted and {own}))"
-    )
+    return f"(({own}) or {canonical_column} in ({linked_canonicals_sql(TAXONOMY_LINKS)}))"
 
 
+#: The active products of the canonicals a listing holds through a leaf that stood for them.
 _LINKED_PRODUCTS_SQL = text(
-    "select cp.id from chain_product cp"
-    " join canonical_category_link link on link.canonical_id = cp.canonical_id and link.accepted"
-    " where cp.is_active and link.category_id = any(:categories)"
+    "select cp.id from chain_product cp where cp.is_active and cp.canonical_id = any(:canonicals)"
 )
 
 
-def linked_rows(session: Session, statement: Any, categories: Collection[int] | None) -> set[int]:
-    """Ids `statement` gives for the categories of a listing: the rows listed there through a
-    link of their canonical (decision 0030); none when the listing is not narrowed."""
-    if not categories:
+class LeafMeaningCache(KeyedCache[dict[int, array[int]]]):
+    """The view `leaf_meaning` (decision 0036): category id → the canonicals it stood for.
+
+    The view joins every consolidation, and a search read it twice, so it is read whole once and
+    reused like the order of the catalog, which changes with it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(CATALOG_ORDER_TTL_SECONDS)
+
+    @staticmethod
+    def _load(session: Session) -> dict[int, array[int]]:
+        links: dict[int, array[int]] = {}
+        for category_id, canonical_id in session.execute(
+            text("select category_id, canonical_id from leaf_meaning")
+        ):
+            links.setdefault(category_id, array("q")).append(canonical_id)
+        return links
+
+    def canonicals(self, session: Session, categories: Collection[int] | None) -> set[int]:
+        """The canonicals any of `categories` stood for; none when the listing is not narrowed."""
+        if not categories:
+            return set()
+        links = self.cached(0, lambda: self._load(session))
+        return {canonical for category in categories for canonical in links.get(category, ())}
+
+
+default_leaf_meaning = LeafMeaningCache()
+
+
+def _linked_products(session: Session, categories: Collection[int] | None) -> set[int]:
+    """The products listed under `categories` because one of them stood for their canonical."""
+    canonicals = default_leaf_meaning.canonicals(session, categories)
+    if not canonicals:
         return set()
-    return set(session.execute(statement, {"categories": sorted(categories)}).scalars())
+    return set(session.execute(_LINKED_PRODUCTS_SQL, {"canonicals": sorted(canonicals)}).scalars())
 
 
 def _taxonomy_categories(
@@ -789,7 +873,7 @@ class SectionsCache:
         with self._lock:
             if self._value is None or self._stored_at is None:
                 return None
-            if self._clock() - self._stored_at >= self.ttl_seconds:
+            if expired(self._stored_at, self.ttl_seconds, self._clock()):
                 return None
             return self._value
 
@@ -808,9 +892,29 @@ class SectionsCache:
 default_sections_cache = SectionsCache()
 
 
+#: Whether a price is by the piece. Euros a piece and euros a kilo or litre do not compare.
+_BY_PIECE_SQL = "(cp.base_unit is not distinct from 'ud')"
+
+
+def by_unit_kind(by_piece: str) -> str:
+    """The first key of an order by unit price: the unit most of the listing is priced in.
+
+    A triangle of cheese at 0,18 € apiece is not cheaper than a wedge at 7 € a kilo, so the
+    prices by weight or volume and the prices by the piece are listed one after the other.
+    """
+    return (
+        f"case when count(*) filter (where {by_piece}) over () * 2 > count(*) over ()"
+        f" then not {by_piece} else {by_piece} end"
+    )
+
+
 def _catalog_order_sql(order: str) -> str:
     """Id and category of every listed product, in the order of `_ORDERS[order]`."""
-    select = _CHAIN_ZONE + "select cp.id, ec.id as category_id" + _PRODUCT_FROM
+    select = (
+        _CHAIN_ZONE
+        + f"select cp.id, ec.id as category_id, {_BY_PIECE_SQL} as by_piece"
+        + _PRODUCT_FROM
+    )
     if order != "popular":
         return f"{select} where cp.is_active order by {_ORDERS[order]}"
     # The same order as `_ORDERS["popular"]`, with the chains of each canonical counted once
@@ -840,29 +944,46 @@ class CatalogOrderCache:
         self.ttl_seconds = ttl_seconds
         self._clock = clock
         self._lock = threading.Lock()
-        self._entries: dict[str, tuple[float, array[int], array[int]]] = {}
+        self._entries: dict[str, tuple[float, array[int], array[int], frozenset[int]]] = {}
 
     def _entry(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
-    ) -> tuple[array[int], array[int]]:
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
+    ) -> tuple[array[int], array[int], frozenset[int]]:
         # The lock is held while loading so that concurrent requests sort the catalog once.
+        # Read without the lock first: a refresh holds it while it sorts the new catalog.
+        entry = self._entries.get(sort)
+        if entry is not None and not expired(entry[0], self.ttl_seconds, self._clock()):
+            return entry[1], entry[2], entry[3]
         with self._lock:
             entry = self._entries.get(sort)
-            if entry is None or self._clock() - entry[0] >= self.ttl_seconds:
-                ids, category_ids = array("q"), array("q")
-                for row_id, category_id in load():
+            if entry is None or expired(entry[0], self.ttl_seconds, self._clock()):
+                ids, category_ids, by_piece = array("q"), array("q"), set[int]()
+                for row_id, category_id, piece in load():
                     ids.append(row_id)
                     category_ids.append(category_id)
-                entry = (self._clock(), ids, category_ids)
+                    if piece:
+                        by_piece.add(row_id)
+                entry = (self._clock(), ids, category_ids, frozenset(by_piece))
                 self._entries[sort] = entry
-        return entry[1], entry[2]
+        return entry[1], entry[2], entry[3]
+
+    @staticmethod
+    def _page(
+        sort: str, listed: Sequence[int], by_piece: Collection[int], offset: int, size: int
+    ) -> tuple[list[int], int]:
+        if sort == "unit_price":
+            # The same grouping as `by_unit_kind`, over the rows this listing keeps.
+            pieces = [row_id for row_id in listed if row_id in by_piece]
+            rest = [row_id for row_id in listed if row_id not in by_piece]
+            listed = pieces + rest if len(pieces) > len(rest) else rest + pieces
+        return list(listed[offset : offset + size]), len(listed)
 
     def page(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
         categories: Collection[int] | None,
         offset: int,
         size: int,
@@ -870,24 +991,25 @@ class CatalogOrderCache:
     ) -> tuple[list[int], int]:
         """Ids of one page in the order of `sort`, and how many rows the listing has.
 
-        `load` returns the (id, category) pairs of the whole listing in order; it runs when the
+        `load` returns the id, the category and whether the price is by the piece of every row
+        of the whole listing in order; it runs when the
         entry is missing or older than the TTL. `categories` keeps the rows of those categories,
         and `also` the rows listed there through a link of their canonical (decision 0030).
         """
-        ids, category_ids = self._entry(sort, load)
+        ids, category_ids, by_piece = self._entry(sort, load)
         if categories is None:
-            return list(ids[offset : offset + size]), len(ids)
+            return self._page(sort, ids, by_piece, offset, size)
         listed = [
             row_id
             for row_id, category_id in zip(ids, category_ids, strict=True)
             if category_id in categories or row_id in also
         ]
-        return listed[offset : offset + size], len(listed)
+        return self._page(sort, listed, by_piece, offset, size)
 
     def page_for_ids(
         self,
         sort: str,
-        load: Callable[[], Iterable[tuple[int, int]]],
+        load: Callable[[], Iterable[tuple[int, int, bool]]],
         allowed: Collection[int],
         offset: int,
         size: int,
@@ -895,9 +1017,9 @@ class CatalogOrderCache:
         """Ids of one page in the order of `sort`, narrowed to `allowed`."""
         if not allowed:
             return [], 0
-        ids, _ = self._entry(sort, load)
+        ids, _, by_piece = self._entry(sort, load)
         listed = [row_id for row_id in ids if row_id in allowed]
-        return listed[offset : offset + size], len(listed)
+        return self._page(sort, listed, by_piece, offset, size)
 
     def reset(self) -> None:
         """Forget every cached order; tests call it between databases."""
@@ -932,7 +1054,7 @@ def ranked_page(
 
 @router.get("/sections", response_model=SectionsResponse)
 def sections(session: SessionDep) -> SectionsResponse:
-    """Top-level taxonomy sections with their product count and a representative photo."""
+    """Top-level taxonomy sections with how many articles each lists and a representative photo."""
     cached = default_sections_cache.get()
     if cached is not None:
         return cached
@@ -991,7 +1113,7 @@ def products(
     """A page of the chain products of a section or category, filtered, searched and sorted."""
     if not 1 <= size <= MAX_PAGE_SIZE:
         raise HTTPException(status_code=422, detail=SIZE_ERROR)
-    if page < 1:
+    if not 1 <= page <= MAX_PAGE:
         raise HTTPException(status_code=422, detail=PAGE_ERROR)
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail=SORT_ERROR)
@@ -1026,6 +1148,8 @@ def products(
     # Without a search, relevance is popularity.
     order = "popular" if sort == "relevance" else sort
     order_clause = _ORDERS[order]
+    if order == "unit_price":
+        order_clause = f"{by_unit_kind(_BY_PIECE_SQL)}, {order_clause}"
     offset = (page - 1) * size
     if not query and not own_conditions and not joined_conditions:
         # Nothing but the section narrows the listing: a slice of the cached catalog order.
@@ -1036,9 +1160,11 @@ def products(
             categories,
             offset,
             size,
-            linked_rows(session, _LINKED_PRODUCTS_SQL, categories),
+            _linked_products(session, categories),
         )
     else:
+        bind_query_links(session, category_ids, params)
+        bind_taxonomy_links(session, taxonomy, params)
         if query:
             rank = _relevance_rank_sql(("cp.name", "canon.name"), bool(category_ids))
             order_clause = f"{rank}, {order_clause}"
@@ -1050,7 +1176,8 @@ def products(
             # Only narrows what is read: the section is checked again below. A brand is more
             # selective than a section and has its own index.
             in_categories = _products_in_categories_sql(
-                f"select ec.id from category ec where {' and '.join(taxonomy)}"
+                f"select ec.id from category ec where {' and '.join(taxonomy)}",
+                TAXONOMY_LINKS,
             )
             restrict = f" and cp.id in ({in_categories})"
         else:
@@ -1089,7 +1216,7 @@ def products(
                 text(
                     _CHAIN_ZONE
                     + ","
-                    + _PROMO_CTES
+                    + _PROMO_GROUP_CTE
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM
@@ -1109,14 +1236,16 @@ def products(
 
 
 @router.get("/products/{product_id}", response_model=ProductDetail)
-def product(product_id: int, session: SessionDep) -> ProductDetail:
+def product(
+    product_id: int, session: SessionDep, today: Annotated[date, Depends(get_today)]
+) -> ProductDetail:
     """One available product and the cheapest other products of its canonical."""
     row = (
         session.execute(
             text(
                 _CHAIN_ZONE
                 + ","
-                + _PROMO_CTES
+                + _PROMO_GROUP_CTE
                 + "select "
                 + _PRODUCT_COLUMNS
                 + _PRODUCT_FROM
@@ -1138,7 +1267,7 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
                 text(
                     _CHAIN_ZONE
                     + ","
-                    + _PROMO_CTES
+                    + _PROMO_GROUP_CTE
                     + "select "
                     + _PRODUCT_COLUMNS
                     + _PRODUCT_FROM
@@ -1155,4 +1284,11 @@ def product(product_id: int, session: SessionDep) -> ProductDetail:
                 },
             ).mappings()
         ]
-    return ProductDetail(**_to_product(row, brands).model_dump(), alternatives=alternatives)
+    reading = read_signals(session, [product_id], today).get(product_id)
+    return ProductDetail(
+        # Dumping turns the photo into the address of its copy, and the page needs the original.
+        **_to_product(row, brands).model_dump(exclude={"image_url"}),
+        image_url=row["image_url"],
+        alternatives=alternatives,
+        price_signal=reading.signal if reading is not None else PriceSignal(),
+    )

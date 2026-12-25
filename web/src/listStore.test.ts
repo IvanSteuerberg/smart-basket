@@ -7,6 +7,7 @@ import {
   toDraftItems,
   unifiedLineCount,
   type UnifiedLine,
+  withProduct,
 } from "./listStore";
 
 function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
@@ -28,6 +29,7 @@ function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
     generic: false,
     genericKey: null,
     usual: false,
+    canonicalId: null,
     family: null,
     nav: null,
     values: [],
@@ -49,6 +51,7 @@ function cartLine(overrides: Partial<CartLine> = {}): CartLine {
     accept: "exact",
     locked: false,
     exact_only: false,
+    canonical_id: null,
     family: null,
     nav: null,
     values: [],
@@ -77,6 +80,23 @@ describe("listReducer", () => {
     const twice = listReducer(once, { type: "add", line: line({ id: "l2", quantity: "2" }) });
     expect(twice).toHaveLength(1);
     expect(twice[0].quantity).toBe("3");
+  });
+
+  it("tells the cards of a category by their canonical", () => {
+    const one = listReducer([], { type: "add", line: line({ canonicalId: 1 }) });
+    const other = listReducer(one, { type: "add", line: line({ id: "l2", canonicalId: 2 }) });
+    expect(other).toHaveLength(2);
+    const again = listReducer(other, { type: "add", line: line({ id: "l3", canonicalId: 2 }) });
+    expect(again.map((item) => item.quantity)).toEqual(["1", "2"]);
+  });
+
+  it("keeps two articles of the same category apart", () => {
+    const one = listReducer([], { type: "add", line: line({ text: "Yogur natural" }) });
+    const two = listReducer(one, {
+      type: "add",
+      line: line({ id: "l2", text: "Yogur griego natural" }),
+    });
+    expect(two.map((item) => item.text)).toEqual(["Yogur natural", "Yogur griego natural"]);
   });
 
   it("merges the same view and keeps views of the same family with other values apart", () => {
@@ -136,6 +156,18 @@ describe("listReducer", () => {
     expect(listReducer(lines, { type: "remove", id: "l1" })).toHaveLength(1);
     expect(listReducer(lines, { type: "update", id: "l2", patch: { text: "x" } })[1].text).toBe("x");
     expect(listReducer(lines, { type: "clear" })).toEqual([]);
+  });
+});
+
+describe("withProduct", () => {
+  it("counts the packs of the plan on a line written by weight", () => {
+    const rice = line({ productId: null, quantity: "500", unit: "g", canonicalId: 7 });
+    const swapped = withProduct(rice, 99, 2);
+    expect(swapped).toMatchObject({ productId: 99, quantity: "2", unit: "ud", canonicalId: null });
+  });
+
+  it("keeps the packs of a line that already names a product", () => {
+    expect(withProduct(line({ productId: 1, quantity: "3", unit: "ud" }), 99, 1).quantity).toBe("3");
   });
 });
 
@@ -208,10 +240,10 @@ describe("toDraftItems", () => {
 });
 
 describe("unifiedLineCount", () => {
-  it("adds packs and counts a weighed line once", () => {
+  it("counts products, not their units", () => {
     expect(unifiedLineCount([])).toBe(0);
     expect(
       unifiedLineCount([line({ quantity: "3" }), line({ id: "l2", unit: "kg", quantity: "1.5" })]),
-    ).toBe(4);
+    ).toBe(2);
   });
 });

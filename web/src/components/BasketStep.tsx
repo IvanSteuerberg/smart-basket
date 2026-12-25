@@ -5,6 +5,7 @@ import type {
   CardSaving,
   CheaperPlan,
   Recommendation,
+  WaitSaving,
 } from "../api";
 import {
   formatAmount,
@@ -13,13 +14,15 @@ import {
   formatEuro,
   formatMinutes,
   formatQuantity,
+  formatWeekday,
   haversineDistanceMeters,
   parseDecimal,
 } from "../format";
 import type { StoredOrigin } from "../storage";
+import { keepAmounts } from "../texts";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
-import { MapView } from "./MapView";
+import { MapView } from "./LazyMap";
 import { ProductAlternativesModal } from "./ProductAlternativesModal";
 import { ProductImage } from "./ProductImage";
 
@@ -37,11 +40,7 @@ const CHANGE =
 
 /** Case- and accent-insensitive comparison base for store and brand names (B4). */
 function normalizeFold(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "");
+  return value.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }
 
 /**
@@ -107,6 +106,11 @@ export function cheaperText(plan: CheaperPlan): string {
   return `En ${stores}: ${formatEuro(plan.total_cost)}, ${formatEuro(plan.savings)} menos${minutes}.`;
 }
 
+/** «Si puedes esperar al lunes 28 de diciembre, pagarías 5,79 €: 2,00 € menos.» */
+export function waitText(wait: WaitSaving): string {
+  return `Si puedes esperar al ${formatWeekday(wait.starts_on)}, esta lista te costaría ${formatEuro(wait.total_cost)}: ${formatEuro(wait.savings)} menos por ofertas ya anunciadas.`;
+}
+
 /** «Con Club Dia ahorrarías 1,20 €.» */
 export function cardSavingText(saving: CardSaving): string {
   return `Con ${saving.program} ahorrarías ${formatEuro(saving.savings)}.`;
@@ -118,6 +122,11 @@ export function offerText(line: BasketLine): string | null {
   if (line.offer_kind === "loyalty_price") return `Precio ${line.offer ?? "con tarjeta"}`;
   if (line.offer_kind === "promo_price") return "Precio de oferta";
   return line.offer ?? "Oferta";
+}
+
+/** A nuance of the line the product does not state: «No dice “finos”: es lo más parecido.» */
+export function lacksText(line: BasketLine): string | null {
+  return line.lacks ? `No dice «${line.lacks}»: es lo más parecido aquí` : null;
 }
 
 export interface BasketStepProps {
@@ -238,7 +247,7 @@ export function BasketStep({
 
       {/* The single summary of the plan (M5). */}
       <p className="min-w-0 max-w-prose text-[0.9375rem] leading-relaxed text-[var(--ink-secondary)]">
-        {summaryText}
+        {keepAmounts(summaryText)}
       </p>
 
       {/* Flex savings callout */}
@@ -288,6 +297,23 @@ export function BasketStep({
           >
             Usar esta opción
           </button>
+        </div>
+      )}
+
+      {/* An offer a chain has announced: what the whole list would cost from that day (FR-44). */}
+      {recommendation.wait && (
+        <div
+          data-testid="wait-saving"
+          className="grid min-w-0 gap-1 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[0.9375rem] text-[var(--savings-fg)]"
+        >
+          <p className="font-semibold">{waitText(recommendation.wait)}</p>
+          <ul className="grid gap-0.5 text-[0.8125rem]">
+            {recommendation.wait.items.map((item) => (
+              <li key={`${item.line_id}-${item.product_id}`}>
+                {item.product_name} en {item.chain}: {formatEuro(item.price)}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -346,7 +372,10 @@ export function BasketStep({
         {stores.map((store) => {
           const distanceText = origin
             ? formatDistance(
-                haversineDistanceMeters(origin, { lat: store.lat, lon: store.lon }),
+                haversineDistanceMeters(origin, {
+                  lat: store.lat,
+                  lon: store.lon,
+                }),
               )
             : null;
 
@@ -403,6 +432,11 @@ export function BasketStep({
                             <p className="min-w-0 text-[0.8125rem] text-[var(--ink-secondary)]">
                               {formatBoughtLine(line)}
                             </p>
+                            {lacksText(line) && (
+                              <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
+                                {lacksText(line)}
+                              </p>
+                            )}
                             {offerText(line) && (
                               <p className="text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                                 {offerText(line)}

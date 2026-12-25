@@ -4,7 +4,9 @@ The new navigation filters the canonicals by the values of their characteristics
 them in one column instead of aggregating `product_characteristic` on every page.
 `canonical_product.facets` keeps an object `{"<characteristic key>": ["<value key>", …]}`: the
 distinct values, sorted, of the active products of the canonical, of every role (`separates`,
-`filter` and `price`), since a filter may narrow by any of them.
+`filter` and `price`), since a filter may narrow by any of them. Only the characteristics of the
+canonical's own family count: one that moved keeps the values its products had in the old family,
+whose words for the same thing differ («rodajas» and «rodaja»).
 
 A canonical out of scope (`merged_into` set, or no active product left) carries the empty object
 instead, so a stale value never outlives the products that wrote it.
@@ -59,7 +61,7 @@ def refresh_canonical_facets(
 _REFRESH = text(
     """
     with scope as (
-        select canon.id
+        select canon.id, canon.category_id
         from canonical_product canon
         where canon.merged_into is null
           and (cast(:canonical_ids as bigint[]) is null
@@ -77,8 +79,13 @@ _REFRESH = text(
           on state.chain_product_id = product.id
          and state.status = 'value'
         join characteristic on characteristic.id = state.characteristic_id
+        join scope on scope.id = product.canonical_id
         where product.is_active
-          and product.canonical_id in (select id from scope)
+          and exists (
+              select 1 from category_closure closure
+              where closure.descendant_id = scope.category_id
+                and closure.ancestor_id = characteristic.family_category_id
+          )
         group by product.canonical_id, characteristic.key
     ),
     computed as (

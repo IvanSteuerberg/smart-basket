@@ -68,6 +68,10 @@ _SEGMENT_LEXICON: tuple[tuple[str, frozenset[str]], ...] = (
     ("ibérico de bellota", frozenset({"bellota"})),
     ("cápsulas", frozenset({"capsula", "capsulas"})),
 )
+#: A rise back to a price the product held this many days, this near, is no news: an offer
+#: nobody announced has ended.
+_OWN_PRICE_DAYS = 3
+_OWN_PRICE_SLACK = Decimal("0.02")
 _BULK_MARKER = "formato 5 kg o más"
 _BRAND_MARKER = "misma marca"
 
@@ -88,6 +92,7 @@ def detect_price_jumps(
     A rise that only returns to the reference price of a web offer whose window applied to the
     previous period and ended before the current one is the end of that offer, not a market
     event: it is not emitted and is counted as `promo_ended` (in `stats` when one is passed).
+    Neither is a rise back to a price the product itself already had (`price_returned`).
     """
     now = now or datetime.now(UTC)
     window_start = now - timedelta(days=settings.watcher_peer_window_days)
@@ -103,7 +108,7 @@ def detect_price_jumps(
         },
     ).mappings()
     observations: list[WatcherObservation] = []
-    promo_ended = 0
+    promo_ended = returned = 0
     for row in rows:
         kind = WatcherObservationKind(row["kind"])
         observed = _dec(row["price"])
@@ -113,8 +118,13 @@ def detect_price_jumps(
         if kind is WatcherObservationKind.PRICE_SPIKE and bool(row["web_offer_ended"]):
             promo_ended += 1
             continue
+        if kind is WatcherObservationKind.PRICE_SPIKE and _was_its_price(row, observed):
+            returned += 1
+            continue
         delta = _delta_pct(observed, baseline)
         details = _jump_details(row)
+        if "flyer_evidence" in details:
+            details["observed_on"] = now.date().isoformat()
         severity = _severity_jump(kind, delta)
         seen_days = details.get("previous_seen_days")
         if isinstance(seen_days, int) and seen_days > 2:
@@ -144,6 +154,7 @@ def detect_price_jumps(
         )
     if stats is not None:
         stats["promo_ended"] = promo_ended
+        stats["price_returned"] = returned
     return observations
 
 
@@ -179,6 +190,8 @@ def detect_unit_price_outliers(
             if low <= ratio <= high:
                 continue
             details = _unit_details(item, members, markers, marker)
+            if _normal_in_its_segment(price_per_unit, details, low, high):
+                continue
             severity = (
                 WatcherSeverity.HIGH
                 if ratio > Decimal("8") or ratio < Decimal("0.12")
@@ -313,6 +326,7 @@ def detect_promo_anomalies(
             evidence = row["raw_text"] or row["source_ref"]
             if evidence:
                 details["flyer_evidence"] = str(evidence)
+                details["observed_on"] = now.date().isoformat()
         observations.append(
             WatcherObservation(
                 kind=WatcherObservationKind.PROMO_ANOMALY,
@@ -454,7 +468,8 @@ def collect_watcher_observations(
 
     `limit=None` returns the whole sweep; a limit truncates it to the first `limit` items.
     `now` fixes the instant every detector measures its windows from (the clock by default).
-    `stats`, when passed, receives the run counters the detectors produce (`promo_ended`).
+    `stats`, when passed, receives the run counters the detectors produce (`promo_ended`,
+    `price_returned`).
     """
     active = settings or get_settings()
     now = now or datetime.now(UTC)
@@ -472,6 +487,7 @@ def collect_watcher_observations(
         collected.extend(detector(session, active, chain_code=chain_code, now=now))
     if stats is not None:
         stats["promo_ended"] = jump_stats.get("promo_ended", 0)
+        stats["price_returned"] = jump_stats.get("price_returned", 0)
 
     deduped: dict[tuple[str, int, int], WatcherObservation] = {}
     for observation in collected:
@@ -574,6 +590,8 @@ select e.*,
        promo.regular_price_before_promo,
        coalesce(offer.registered, false) as web_offer_registered,
        coalesce(offer.ended, false) as web_offer_ended,
+       own.earlier_price as own_earlier_price,
+       own.earlier_days as own_earlier_days,
        seen.previous_seen_days,
        seen.previous_seen_date,
        seen.current_seen_date
@@ -650,6 +668,16 @@ left join lateral (
     where p.applied_in_price and p.source = 'web' and p.chain_id = e.chain_id
       and t.chain_product_id = e.product_id and pz.zone_id = e.zone_id
 ) offer on true
+left join lateral (
+    select (array_agg(h.price order by abs(h.price - e.price), h.valid_from desc))[1]
+               as earlier_price,
+           round(extract(epoch from sum(h.valid_to - h.valid_from)) / 86400)::int as earlier_days
+    from price_history h
+    where h.chain_product_id = e.product_id and h.zone_id = e.zone_id
+      and h.valid_from < e.previous_from
+      and h.valid_from >= e.valid_from - interval '90 days'
+      and abs(h.price - e.price) <= 0.05 * e.price
+) own on true
 left join lateral (
     select cur.started_at as current_started_at,
            prev.started_at as previous_started_at,
@@ -913,6 +941,14 @@ order by r.chain_id, r.zone_id
 # -- row shaping --------------------------------------------------------------------------
 
 
+def _was_its_price(row: Any, observed: Decimal) -> bool:
+    """Whether a rise only takes the product back to the price it already had for days."""
+    earlier, days = _dec(row["own_earlier_price"]), row["own_earlier_days"]
+    if earlier is None or days is None or int(days) < _OWN_PRICE_DAYS:
+        return False
+    return abs(observed - earlier) <= _OWN_PRICE_SLACK * earlier
+
+
 def _jump_details(row: Any) -> dict[str, Any]:
     details: dict[str, Any] = {
         "previous_price": _price(row["previous_price"]),
@@ -931,6 +967,9 @@ def _jump_details(row: Any) -> dict[str, Any]:
     if row["regular_price_before_promo"] is not None:
         details["previous_was_promo"] = True
         details["regular_price_before_promo"] = _price(row["regular_price_before_promo"])
+    if row["own_earlier_price"] is not None:
+        details["own_earlier_price"] = _price(row["own_earlier_price"])
+        details["own_earlier_days"] = int(row["own_earlier_days"] or 0)
     if row["previous_seen_days"] is not None:
         details["previous_seen_days"] = int(row["previous_seen_days"])
     backing: list[str] = []
@@ -1003,6 +1042,24 @@ def _unit_details(
                 step = Decimal("0.0001") if median < _CENT else _CENT
                 details["segment_median"] = _price(median, step)
     return details
+
+
+def _normal_in_its_segment(
+    price_per_unit: Decimal, details: Mapping[str, Any], low: Decimal, high: Decimal
+) -> bool:
+    """Whether the price is an ordinary one among the products of its own segment.
+
+    An organic oil three times dearer than the median of all oils, and priced like the other
+    organic ones, is neither an error nor news: figures settle it and no model is asked. A size
+    that contradicts the title is still reported.
+    """
+    median = _dec(details.get("segment_median"))
+    if median is None or median <= 0:
+        return False
+    title = details.get("title_net_content")
+    if title is not None and title != details.get("current_net_content"):
+        return False
+    return low <= price_per_unit / median <= high
 
 
 def _segment_peers(

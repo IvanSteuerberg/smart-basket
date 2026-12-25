@@ -659,7 +659,7 @@ def test_the_unit_of_a_canonical_is_the_one_most_of_its_products_state(db: World
     capsules = add_canonical(db, "Café en cápsulas", base_unit="kg")
     add_product(db, "p1", "Chocolate 100 g", canonical_id=stale, base_unit="kg")
     add_product(db, "p2", "Chocolate", canonical_id=stale, base_quantity=None, base_unit=None)
-    add_product(db, "p3", "Tortillas", canonical_id=tied, base_unit="ud")
+    add_product(db, "p3", "Tortillas unidad", canonical_id=tied, base_unit="ud")
     add_product(db, "p4", "Tortillas", canonical_id=tied, base_unit="kg")
     add_product(db, "p5", "Escoba", canonical_id=unsized, base_quantity=None, base_unit=None)
     counted = [

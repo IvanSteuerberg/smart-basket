@@ -87,6 +87,7 @@ def _row(
     return CanonicalRow(
         id=row_id,
         leaf=leaf,
+        leaf_name=leaf.replace("_", " ").capitalize(),
         name=name,
         folded_name=fold_name(name),
         facets=facets or {},
@@ -222,8 +223,8 @@ def test_labels_fall_back_to_the_value_key():
 
     assert facets["tipo"].label == "Tipo"
     assert {value.key: value.label for value in facets["tipo"].values} == {
-        "griego": "griego",
-        "natural": "natural",
+        "griego": "Griego",
+        "natural": "Natural",
     }
 
 
@@ -357,6 +358,7 @@ def test_a_section_rule_reads_the_folded_name_cached_on_the_row():
     row = CanonicalRow(
         id=1,
         leaf="queso",
+        leaf_name="Queso",
         name="Otro",
         folded_name="queso anejo",
         facets={},
@@ -366,3 +368,42 @@ def test_a_section_rule_reads_the_folded_name_cached_on_the_row():
     )
 
     assert [found.id for found in select([row], catalog.families["quesos"], "anejos", {})] == [1]
+
+
+def test_the_article_types_on_screen_are_a_filter_of_their_own():
+    catalog = parse_sections(
+        {
+            "version": 1,
+            "families": [
+                {
+                    "family": "menaje",
+                    "sections": [
+                        {"key": "mesa", "name": "Mesa", "rule": {"leaves": ["plato", "vaso"]}},
+                        {"key": "luz", "name": "Luz", "rule": {"leaves": ["bombilla"]}},
+                    ],
+                    "facets": [],
+                }
+            ],
+        }
+    )
+    menaje = catalog.families["menaje"]
+    rows = [
+        _row(1, leaf="plato"),
+        _row(2, leaf="vaso"),
+        _row(3, leaf="vaso"),
+        _row(4, leaf="bombilla"),
+    ]
+
+    (articles,) = facet_counts(rows, menaje, None, {}, {})
+    assert (articles.key, articles.kind) == ("articulo", "pick")
+    assert [(v.key, v.label, v.count) for v in articles.values] == [
+        ("vaso", "Vaso", 2),
+        ("bombilla", "Bombilla", 1),
+        ("plato", "Plato", 1),
+    ]
+    # A pick keeps offering its siblings, and the listing keeps the chosen type only.
+    (articles,) = facet_counts(rows, menaje, "mesa", {"articulo": {"plato"}}, {})
+    assert [v.key for v in articles.values] == ["vaso", "plato"]
+    assert [row.id for row in select(rows, menaje, "mesa", {"articulo": {"plato"}})] == [1]
+    # One type alone is nothing to choose.
+    assert facet_counts(rows, menaje, "luz", {}, {}) == []

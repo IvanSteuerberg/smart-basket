@@ -416,6 +416,22 @@ def _seed(session: Session) -> dict[str, int]:
     }
 
 
+def test_a_package_assumed_for_a_product_without_a_size_does_not_say_how_it_is_sold(
+    session: Session,
+) -> None:
+    _seed(session)
+    session.execute(
+        text(
+            "update chain_product set name = 'Pizza de jamón york OTRA', packaging = null, "
+            "base_quantity = 1, base_unit = 'ud', pack_count = 1 where name like '%york OTRA%'"
+        )
+    )
+
+    york = next(entry for entry in load_products(session) if "york" in entry.name)
+
+    assert (york.quantity, york.unit) == (None, None)
+
+
 def test_the_agent_joins_creates_and_shares_a_new_canonical_and_a_run_is_undone(
     session: Session,
 ) -> None:
@@ -467,6 +483,27 @@ def test_the_agent_joins_creates_and_shares_a_new_canonical_and_a_run_is_undone(
         text("select count(*) from chain_product where canonical_id is null")
     ).scalar_one()
     assert left == 3
+
+
+def test_an_empty_leaf_is_not_offered_next_to_the_namesake_that_sells(session: Session) -> None:
+    ids = _seed(session)
+    parent = session.execute(text("select id from category where key = 'platos'")).scalar_one()
+    twin, alone = (
+        _insert(
+            session,
+            "insert into category (key, name, level, parent_id) values (:k, :n, 2, :p)",
+            k=key,
+            n=name,
+            p=parent,
+        )
+        for key, name in (("pizza_jamon_2", "Pizzas de jamón"), ("empanada", "Empanada"))
+    )
+
+    offered = load_index(session).leaf_ids
+
+    assert ids["canonical"] in load_index(session).cards
+    assert twin not in offered
+    assert alone in offered
 
 
 def test_a_product_left_out_is_recorded_and_not_asked_again_for_a_while(session: Session) -> None:

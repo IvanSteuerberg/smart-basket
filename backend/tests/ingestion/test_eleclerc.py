@@ -314,7 +314,7 @@ def test_eleclerc_adapter_reports_a_failing_flyer_without_stopping_the_run():
     adapter = ELeclercAdapter(fetcher=Fetcher(client, delay=0.0, backoff=0.0, retries=0))
     result = collect(adapter, "es")
 
-    assert result.status == "partial"
+    assert result.status == "failed"
     assert result.complete is False
     assert [error.url for error in result.errors] == [flyer_url]
     assert result.products == ()

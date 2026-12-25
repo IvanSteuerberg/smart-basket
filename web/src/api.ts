@@ -1,5 +1,7 @@
 // Thin client of the HTTP API, the only contract with the backend (decision 0008).
 
+import { RequestCache } from "./requestCache";
+
 export type Unit = "ud" | "kg" | "g" | "l" | "ml";
 export type SearchKind = "leaf" | "group";
 export type TravelMode = "walk" | "car";
@@ -78,6 +80,8 @@ export interface InterpretedItem {
    * `options` stay as refinements.
    */
   generic?: boolean;
+  /** What the bare word buys when it has a usual meaning («queso» → «Queso en lonchas»). */
+  usual_names?: string[];
   /** Choices for a vague term ("pollo", "fruta"); empty when the line is not vague. */
   options: InterpretOption[];
 }
@@ -134,8 +138,53 @@ export interface Product {
 }
 
 export interface ProductDetail extends Product {
+  /** The photo as its chain publishes it, for the page of the product. */
+  image_full_url?: string | null;
   /** Other products of the same canonical, cheapest per unit first. */
   alternatives: Product[];
+  /** What the recorded prices say of it today; absent in an answer of an older server. */
+  price_signal?: PriceSignal;
+}
+
+/** A cheaper price a chain has announced and that has not started. */
+export interface UpcomingOffer {
+  price: Decimal;
+  starts_on: string;
+  ends_on: string | null;
+  requires_loyalty: boolean;
+}
+
+/** What the prices of the chain did when earlier offers were over (FR-45). */
+export interface OfferEnds {
+  cases: number;
+  rose: number;
+  /** Mean change of all the cases, in whole per cent. */
+  average_change: number;
+  /** Big campaigns measured, whose prices move together. */
+  campaigns: number;
+}
+
+/** What the recorded prices say of a product (FR-43); null where nothing can be said. */
+export interface PriceSignal {
+  drop: { previous_price: Decimal; changed_on: string } | null;
+  /** The price is the lowest since this day, the first one with a price. */
+  lowest_since: string | null;
+  /** Last day of the offer, only when the chain publishes it. */
+  offer_ends_on: string | null;
+  /** Only with enough offers of the chain seen to end. */
+  after_offer?: OfferEnds | null;
+  upcoming: UpcomingOffer | null;
+}
+
+export interface PriceAlert {
+  kind: "drop" | "upcoming" | "ending";
+  product_id: number;
+  canonical_id: number | null;
+  name: string;
+  chain: string;
+  image_url: string | null;
+  price: Decimal;
+  signal: PriceSignal;
 }
 
 /** A top-level section of the catalog, with a representative photo. */
@@ -216,6 +265,8 @@ export interface CanonicalCard {
 }
 
 export interface CanonicalDetail extends CanonicalCard {
+  /** The photo as its chain publishes it, for the page of the article. */
+  image_full_url?: string | null;
   /** Its concrete products, cheapest per unit first. */
   products: Product[];
 }
@@ -268,6 +319,10 @@ export interface CanonicalsPage {
   facets?: Facet[];
   /** Brands of the listed canonicals, most common first. */
   brands?: BrandCount[];
+  /** How many canonicals each section of the family lists with the filters in force. */
+  section_counts?: Record<string, number> | null;
+  /** The same over the whole family, for «Todo». */
+  family_count?: number | null;
 }
 
 export interface CanonicalsQuery extends CatalogFilterQuery {
@@ -323,6 +378,8 @@ export interface RecommendationItemRequest {
   unit: Unit;
   brand: string | null;
   private_label_ok: boolean;
+  /** Canonical of the catalog card the line came from: any product of it, and only of it. */
+  canonical_id?: number;
   /** Family of a view line: it accepts any product of the view; absent for other lines. */
   family?: string;
   /** Open navigation section of that family; null shows all of them. */
@@ -363,6 +420,8 @@ export interface BasketLine {
   offer_kind?: string | null;
   /** How that offer reads: the card («Club Dia») or the multi-buy («2ª UD AL 50% DTO.»). */
   offer?: string | null;
+  /** What the line says and this product does not («finos»): the closest one the shop has. */
+  lacks?: string | null;
 }
 
 export interface BasketStore {
@@ -414,6 +473,23 @@ export interface Recommendation {
   cheaper?: CheaperPlan | null;
   /** Cards the shopper has not marked that would make this list cheaper, best first. */
   card_savings?: CardSaving[];
+  /** What waiting for an announced offer would save on the whole list; null when too little. */
+  wait?: WaitSaving | null;
+}
+
+/** The plan from the day some announced offers start (FR-44). */
+export interface WaitSaving {
+  starts_on: string;
+  total_cost: Decimal;
+  savings: Decimal;
+  items: {
+    line_id: number;
+    product_id: number;
+    product_name: string;
+    chain: string;
+    price: Decimal;
+    ends_on: string | null;
+  }[];
 }
 
 /** What the plan would save with a chain's card or app. */
@@ -483,12 +559,7 @@ export interface AgentPendingQuestion {
   options?: AgentPendingOption[];
 }
 
-export type AgentRunStatus =
-  | "running"
-  | "waiting_shopper"
-  | "completed"
-  | "failed"
-  | "timed_out";
+export type AgentRunStatus = "running" | "waiting_shopper" | "completed" | "failed" | "timed_out";
 
 export interface AgentRunResponse {
   run_id: string;
@@ -583,7 +654,8 @@ export function isChoiceRequired(
   return code === "VAGUE_LINE" || code === "EXACT_ONLY";
 }
 
-const NETWORK_ERROR_MESSAGE = "No hemos podido conectar con el servidor. Inténtalo en unos segundos.";
+const NETWORK_ERROR_MESSAGE =
+  "No hemos podido conectar con el servidor. Inténtalo en unos segundos.";
 
 /** Spanish text for an HTTP status the backend answered without a readable `detail`. */
 function describeStatus(status: number): string | null {
@@ -659,11 +731,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<Health> {
-  const response = await fetch("/api/health", { signal, headers: { Accept: "application/json" } });
+  const response = await fetch("/api/health", {
+    signal,
+    headers: { Accept: "application/json" },
+  });
   if (!response.ok && response.status !== 503) {
     throw await errorOf(response);
   }
   return (await response.json()) as Health;
+}
+
+const catalogCache = new RequestCache((path, signal) => request<unknown>(path, { signal }));
+
+/** Only for the catalog reads: never the profile, the health, the plans or anything personal. */
+function cachedRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return catalogCache.get<T>(path, signal);
+}
+
+export function clearCatalogCache(): void {
+  catalogCache.clear();
 }
 
 let categoriesRequest: Promise<CategoriesResponse> | null = null;
@@ -688,14 +774,16 @@ export function getCategories(signal?: AbortSignal): Promise<CategoriesResponse>
       reject(signal.reason);
       return;
     }
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
     shared.then(resolve, reject);
   });
 }
 
 export function searchProducts(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const path = `/api/search?q=${encodeURIComponent(query)}`;
-  return request<SearchResponse>(path, { signal }).then((body) => body.results);
+  return cachedRequest<SearchResponse>(path, signal).then((body) => body.results);
 }
 
 export function interpretText(text: string, signal?: AbortSignal): Promise<InterpretResponse> {
@@ -716,20 +804,35 @@ export function getSections(signal?: AbortSignal): Promise<SectionsResponse> {
   return request<SectionsResponse>("/api/sections", { signal });
 }
 
+function familiesPath(section: string): string {
+  return `/api/families?section=${encodeURIComponent(section)}`;
+}
+
 /** The families of a section, with their photo and how many canonicals each one groups. */
-export async function getFamilies(
-  section: string,
-  signal?: AbortSignal,
-): Promise<FamilySummary[]> {
-  const path = `/api/families?section=${encodeURIComponent(section)}`;
+export async function getFamilies(section: string, signal?: AbortSignal): Promise<FamilySummary[]> {
+  const path = familiesPath(section);
   // The listing is a bare array; a wrapped one is accepted too, like the rest of the catalog.
-  const body = await request<FamilySummary[] | FamiliesResponse>(path, { signal });
+  const body = await cachedRequest<FamilySummary[] | FamiliesResponse>(path, signal);
   return Array.isArray(body) ? body : body.families;
+}
+
+/** The families already in memory, to paint them without a skeleton. */
+export function peekFamilies(section: string): FamilySummary[] | undefined {
+  const body = catalogCache.peek<FamilySummary[] | FamiliesResponse>(familiesPath(section));
+  return body === undefined || Array.isArray(body) ? body : body.families;
 }
 
 /** The sections and the filters of a family, for its navigation screen. */
 export function getFamilyNav(key: string, signal?: AbortSignal): Promise<FamilyNav> {
-  return request<FamilyNav>(`/api/families/${encodeURIComponent(key)}`, { signal });
+  return cachedRequest<FamilyNav>(familyNavPath(key), signal);
+}
+
+function familyNavPath(key: string): string {
+  return `/api/families/${encodeURIComponent(key)}`;
+}
+
+export function peekFamilyNav(key: string): FamilyNav | undefined {
+  return catalogCache.peek<FamilyNav>(familyNavPath(key));
 }
 
 /** Serializes the filters shared by the product and canonical listings. */
@@ -762,10 +865,7 @@ export function getChains(signal?: AbortSignal): Promise<ChainsResponse> {
   return request<ChainsResponse>("/api/chains", { signal });
 }
 
-export function getProducts(
-  query: ProductsQuery = {},
-  signal?: AbortSignal,
-): Promise<ProductsPage> {
+function productsPath(query: ProductsQuery): string {
   const params = new URLSearchParams();
   if (query.section) params.set("section", query.section);
   if (query.category) params.set("category", query.category);
@@ -775,17 +875,29 @@ export function getProducts(
   if (query.page !== undefined) params.set("page", String(query.page));
   if (query.size !== undefined) params.set("size", String(query.size));
   const search = params.toString();
-  return request<ProductsPage>(`/api/products${search === "" ? "" : `?${search}`}`, { signal });
+  return `/api/products${search === "" ? "" : `?${search}`}`;
+}
+
+export function getProducts(
+  query: ProductsQuery = {},
+  signal?: AbortSignal,
+): Promise<ProductsPage> {
+  return cachedRequest<ProductsPage>(productsPath(query), signal);
+}
+
+export function peekProducts(query: ProductsQuery): ProductsPage | undefined {
+  return catalogCache.peek<ProductsPage>(productsPath(query));
 }
 
 export function getProduct(id: number, signal?: AbortSignal): Promise<ProductDetail> {
-  return request<ProductDetail>(`/api/products/${id}`, { signal });
+  return cachedRequest<ProductDetail>(`/api/products/${id}`, signal);
 }
 
-export function getCanonicals(
-  query: CanonicalsQuery = {},
-  signal?: AbortSignal,
-): Promise<CanonicalsPage> {
+export function peekProduct(id: number): ProductDetail | undefined {
+  return catalogCache.peek<ProductDetail>(`/api/products/${id}`);
+}
+
+function canonicalsPath(query: CanonicalsQuery): string {
   const params = new URLSearchParams();
   if (query.section) params.set("section", query.section);
   if (query.category) params.set("category", query.category);
@@ -800,13 +912,38 @@ export function getCanonicals(
   if (query.page !== undefined) params.set("page", String(query.page));
   if (query.size !== undefined) params.set("size", String(query.size));
   const search = params.toString();
-  return request<CanonicalsPage>(`/api/canonicals${search === "" ? "" : `?${search}`}`, {
-    signal,
-  });
+  return `/api/canonicals${search === "" ? "" : `?${search}`}`;
+}
+
+export function getCanonicals(
+  query: CanonicalsQuery = {},
+  signal?: AbortSignal,
+): Promise<CanonicalsPage> {
+  return cachedRequest<CanonicalsPage>(canonicalsPath(query), signal);
+}
+
+export function peekCanonicals(query: CanonicalsQuery): CanonicalsPage | undefined {
+  return catalogCache.peek<CanonicalsPage>(canonicalsPath(query));
 }
 
 export function getCanonical(id: number, signal?: AbortSignal): Promise<CanonicalDetail> {
-  return request<CanonicalDetail>(`/api/canonicals/${id}`, { signal });
+  return cachedRequest<CanonicalDetail>(`/api/canonicals/${id}`, signal);
+}
+
+export function peekCanonical(id: number): CanonicalDetail | undefined {
+  return catalogCache.peek<CanonicalDetail>(`/api/canonicals/${id}`);
+}
+
+export function getPriceAlerts(
+  body: { products: number[]; canonicals: number[]; chains: string[] | null },
+  signal?: AbortSignal,
+): Promise<{ items: PriceAlert[] }> {
+  return request<{ items: PriceAlert[] }>("/api/price-alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
 }
 
 export function requestRecommendation(

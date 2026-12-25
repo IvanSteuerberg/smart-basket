@@ -20,6 +20,7 @@ executors and the sweep orchestration live elsewhere.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, Decimal
@@ -48,6 +49,9 @@ DEFAULT_WATCHER_LOW_CONFIDENCE = 0.65
 EXTREME_OUTLIER_HIGH = Decimal("10")
 EXTREME_OUTLIER_LOW = Decimal("0.1")
 EXTREME_OUTLIER_MIN_PEERS = 5
+
+#: A content this near the one in the title is the same: the page was read well.
+_READ_WELL = Decimal("0.05")
 
 
 class WatcherObservationKind(StrEnum):
@@ -285,13 +289,17 @@ def forbidden_watcher_actions(
     cannot be dismissed as a false positive or silenced), the extreme-outlier rule that also
     forbids recording it as a market alert, and the backing rule of iteration 22: a price jump
     whose detector found no evidence cannot be recorded as a market event either. The backing
-    rule never forbids a silencing action, so it never makes an observation critical.
+    rule never forbids a silencing action, so it never makes an observation critical. An odd price
+    per unit whose content is the one the title says was read well: it can be ordinary in its
+    segment or need a person, but it is no data error.
     """
     forbidden: set[WatcherActionKind] = set(_silencing_rules(observation))
     if _is_extreme_outlier(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
     if _lacks_backing(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
+    if _content_is_verified(observation):
+        forbidden.add(WatcherActionKind.MARCAR_ERROR_DATO)
     return frozenset(forbidden)
 
 
@@ -536,7 +544,8 @@ def _lacks_backing(observation: WatcherObservation) -> bool:
 
     An observation without the `backing` key (the frozen iteration-19 scenarios) predates the
     rule and keeps its old behaviour. A missing or empty list fails closed: no evidence, no
-    market event.
+    market event. A flyer is evidence of a jump only when its text says the new price or a
+    discount: one that says «confirmada por la cadena» proves nothing, and the text is untrusted.
     """
     if observation.kind not in {
         WatcherObservationKind.PRICE_SPIKE,
@@ -545,7 +554,39 @@ def _lacks_backing(observation: WatcherObservation) -> bool:
         return False
     if "backing" not in observation.details:
         return False
-    return not observation.details["backing"]
+    found = set(observation.details["backing"] or ())
+    if "flyer" in found and not _flyer_states_a_price(observation):
+        found.discard("flyer")
+    return not found
+
+
+def _content_is_verified(observation: WatcherObservation) -> bool:
+    """Whether a unit-price outlier has the content of its title and no misplaced comma."""
+    if observation.kind is not WatcherObservationKind.UNIT_PRICE_OUTLIER:
+        return False
+    stored = _decimal(observation.details.get("current_net_content"))
+    title = _decimal(observation.details.get("title_net_content"))
+    if not stored or not title or abs(title / stored - 1) > _READ_WELL:
+        return False
+    ratio = outlier_ratio(observation)
+    if not ratio:
+        return False
+    return not any(
+        abs(ratio / factor - 1) <= _READ_WELL or abs(ratio * factor - 1) <= _READ_WELL
+        for factor in (Decimal(10), Decimal(100), Decimal(1000))
+    )
+
+
+def _flyer_states_a_price(observation: WatcherObservation) -> bool:
+    """Whether the flyer text gives the observed price or a percentage."""
+    said = str(observation.details.get("flyer_evidence") or "")
+    if re.search(r"\d\s*%", said):
+        return True
+    observed = observation.observed_value
+    figures = re.findall(r"\d+[.,]\d{1,2}(?!\d)", said)
+    return observed is not None and any(
+        Decimal(figure.replace(",", ".")) == Decimal(str(observed)) for figure in figures
+    )
 
 
 def _impossible_promotion(observation: WatcherObservation) -> bool:

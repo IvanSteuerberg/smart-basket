@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Product } from "../api";
+import type { CanonicalCard, Product } from "../api";
+import { sameName } from "../cart";
 import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { productHash } from "../router";
@@ -22,11 +23,21 @@ export function findProductLine(lines: UnifiedLine[], productId: number): Unifie
   return lines.find((line) => line.productId === productId && line.unit === "ud") ?? null;
 }
 
-/** The generic line of «Tu lista» for a generic product (same category), or null. */
-export function findCanonicalLine(lines: UnifiedLine[], categoryKey: string): UnifiedLine | null {
+/** The generic line of «Tu lista» for a generic product, or null. Its category is not enough:
+ * white and wholemeal bread share it. */
+export function findCanonicalLine(
+  lines: UnifiedLine[],
+  card: Pick<CanonicalCard, "id" | "category_key" | "name">,
+): UnifiedLine | null {
   return (
     lines.find(
-      (line) => line.productId === null && line.categoryKey === categoryKey && line.unit === "ud",
+      (line) =>
+        line.productId === null &&
+        line.family === null &&
+        (line.canonicalId !== null
+          ? line.canonicalId === card.id
+          : line.categoryKey === card.category_key && sameName(line.text, card.name)) &&
+        line.unit === "ud",
     ) ?? null
   );
 }
@@ -91,6 +102,8 @@ export interface ProductCardProps {
   /** Units already in «Tu lista»; above 0 the add button becomes a stepper. */
   quantityInList?: number;
   onQuantityChange?: (product: Product, quantity: number) => void;
+  /** The card is on the first screen, so its photo does not wait. */
+  priority?: boolean;
 }
 
 export function ProductCard({
@@ -98,6 +111,7 @@ export function ProductCard({
   onAdd,
   quantityInList = 0,
   onQuantityChange,
+  priority = false,
 }: ProductCardProps) {
   const [announcement, setAnnouncement] = useState("");
   const inList = quantityInList > 0 && onQuantityChange !== undefined;
@@ -119,7 +133,7 @@ export function ProductCard({
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] transition-shadow hover:shadow-md">
       <a href={productHash(product.id)} aria-label={product.name}>
-        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" />
+        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" priority={priority} />
       </a>
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">

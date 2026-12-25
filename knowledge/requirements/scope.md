@@ -5,8 +5,8 @@ description: What the MVP covers and excludes, constraints and assumptions agree
 tags: [requirements, scope, mvp]
 status: draft
 generated:
-  by: google-antigravity/gemini-4-argon-high
-  at: 2026-11-20T21:22:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-24T20:30:00+01:00
 ---
 # In scope
 
@@ -31,6 +31,17 @@ generated:
 * Online ordering or checkout at the chains.
 * Real-time stock and live traffic.
 * Cities other than León.
+
+# Future lines
+
+Agreed with the author on 2026-12-23. None is part of the MVP except the first step of the fifth, already built.
+
+1. **More cities and chains.** Several of the twelve chains are national. New work: prices per zone, the stores of each city and the regional chains.
+2. **Agreements with the chains.** Affiliation or access to their data. It would also lower the main threat, that a site changes, and publishing their photos would need their permission.
+3. **Accounts and a shopper profile.** Tastes, diet, cards and accumulated savings, under the GDPR. The [path](#path-to-user-accounts) is already open.
+4. **Shared lists** for a home or a flat.
+5. **Better alerts and forecasts.** Both exist ([0038](/decisions/0038-price-alerts-from-recorded-prices.md), [0039](/decisions/0039-buy-now-from-published-offer-ends.md)); what is left is that they improve as the price history grows, with the published forecasts as the measure.
+6. **Data for third parties.** A price observatory for consumers or the press, within what the chains and the law allow.
 
 # Constraints
 

@@ -5,7 +5,9 @@ comes from the lexicon, and personal vocabulary will live per user in the browse
 All keys are folded (lower case, no accents), as produced by `text.fold`.
 """
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 from smart_basket.preprocessor.lexicon import UnitTerm
 
@@ -269,3 +271,73 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("cuchillas", "de", "afeitar"): ("maquinillas", "de", "afeitar"),
     ("papas", "fritas"): ("patatas", "fritas"),
 }
+
+
+#: What the same product is called in other Spanish-speaking places: singular and plural, there
+#: and here. Without them the typo correction found the nearest product word, and «porotos» bought
+#: wine. A word that also names something else in Spain («torta», «manteca») stays out.
+_REGIONAL: tuple[tuple[str, str, str, str], ...] = (
+    ("aji", "ajies", "pimiento", "pimientos"),
+    ("ahuyama", "ahuyamas", "calabaza", "calabazas"),
+    ("anana", "ananas", "pina", "pinas"),
+    ("arveja", "arvejas", "guisante", "guisantes"),
+    ("betabel", "betabeles", "remolacha", "remolacha"),
+    ("cambur", "cambures", "platano", "platanos"),
+    ("caraota", "caraotas", "alubia", "alubias"),
+    ("chaucha", "chauchas", "judia verde", "judias verdes"),
+    ("chicharo", "chicharos", "guisante", "guisantes"),
+    ("choclo", "choclos", "maiz", "maiz"),
+    ("damasco", "damascos", "albaricoque", "albaricoques"),
+    ("durazno", "duraznos", "melocoton", "melocotones"),
+    ("ejote", "ejotes", "judia verde", "judias verdes"),
+    ("elote", "elotes", "maiz", "maiz"),
+    ("frutilla", "frutillas", "fresa", "fresas"),
+    ("guineo", "guineos", "platano", "platanos"),
+    ("jitomate", "jitomates", "tomate", "tomates"),
+    ("lavandina", "lavandinas", "lejia", "lejia"),
+    ("lavaloza", "lavalozas", "lavavajillas", "lavavajillas"),
+    ("mani", "manies", "cacahuete", "cacahuetes"),
+    ("medialuna", "medialunas", "croissant", "croissants"),
+    ("palta", "paltas", "aguacate", "aguacates"),
+    ("papa", "papas", "patata", "patatas"),
+    ("parchita", "parchitas", "maracuya", "maracuyas"),
+    ("pochoclo", "pochoclos", "palomitas", "palomitas"),
+    ("poroto", "porotos", "alubia", "alubias"),
+    ("poroto verde", "porotos verdes", "judia verde", "judias verdes"),
+    ("puerco", "puercos", "cerdo", "cerdo"),
+    ("soya", "soyas", "soja", "soja"),
+    ("toronja", "toronjas", "pomelo", "pomelos"),
+    ("zapallito", "zapallitos", "calabacin", "calabacines"),
+    ("zapallo", "zapallos", "calabaza", "calabazas"),
+    ("carne de res", "carnes de res", "carne de ternera", "carne de ternera"),
+    ("carne molida", "carnes molidas", "carne picada", "carne picada"),
+    ("crema de leche", "cremas de leche", "nata", "nata"),
+    ("mantequilla de mani", "mantequillas de mani", "crema de cacahuete", "crema de cacahuete"),
+    ("pan lactal", "panes lactales", "pan de molde", "pan de molde"),
+    ("papel sanitario", "papeles sanitarios", "papel higienico", "papel higienico"),
+)
+SYNONYMS |= {
+    tuple(there.split()): tuple(here.split())
+    for one, many, one_here, many_here in _REGIONAL
+    for there, here in ((one, one_here), (many, many_here))
+}
+
+
+def _line_words() -> frozenset[str]:
+    """The words the recommender reads in a line («nuevas», «finos»), so none is a typo."""
+    path = Path(__file__).parents[1] / "seed" / "data" / "line_words_es.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    phrases = [*data["nuance"], *data["nuance_without"]]
+    return frozenset(word for phrase in phrases for word in phrase.split())
+
+
+LINE_WORDS = _line_words()
+
+#: Words of which a product is only one, without gender or number: «leche entera y desnatada» are
+#: two cartons and «pimientos rojos y verdes», two kinds of pepper.
+EITHER_OR: tuple[frozenset[str], ...] = (
+    frozenset({"enter", "semidesnatad", "desnatad"}),
+    frozenset({"roj", "verd", "amarill", "blanc", "negr", "morad", "tint", "rosad", "pint"}),
+    frozenset({"integral", "blanc"}),
+    frozenset({"natural", "descafeinad"}),
+)

@@ -400,13 +400,16 @@ def state_from_recommendation(
                 canonical_name=bought.product_name if bought is not None else None,
                 quantity=item.quantity,
                 unit=item.unit.value,
-                brand=bought.brand if bought is not None else item.brand,
+                brand=item.brand or (bought.brand if bought is not None else None),
                 brand_pinned=item.brand is not None,
                 exact_only=bought.exact_only if bought is not None else False,
                 status=status,
                 habit=habit,
                 candidate_options=_options(vague),
                 substitute_options=_options(vague, "substitute_options"),
+                buys={"amount": bought.quantity_bought, "cost": bought.cost}
+                if bought is not None
+                else None,
             )
         )
 
@@ -793,6 +796,11 @@ def _mentions(segment: str, known: KnownChains) -> list[str]:
                 continue
             spans.append((match.start(), match.end(), known.aliases[alias]))
     return list(dict.fromkeys(code for _, _, code in sorted(spans)))
+
+
+def mentioned_chains(message: str, known: KnownChains) -> list[str]:
+    """Chain codes a message names, in order of appearance."""
+    return _mentions(_fold(message), known)
 
 
 def _chains_after_cues(folded: str, known: KnownChains, cue: re.Pattern[str]) -> list[str]:

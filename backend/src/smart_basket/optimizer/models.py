@@ -117,6 +117,9 @@ class OptimizerConfig:
     near_tie: Decimal = Decimal("0.05")
     #: Distinct products mixed to cover one line in one store (e.g. a 1 kg and a 500 g pack).
     max_distinct_products: int = 2
+    #: What a near product adds to the cost its line is compared by, in euros: the shop that has
+    #: what the line says wins unless it costs more than this. The shopper never pays it.
+    near_penalty: Decimal = Decimal("1.50")
 
     def __post_init__(self) -> None:
         if not (0 < self.band_min <= 1 <= self.band_max <= self.family_band_max):
@@ -206,7 +209,10 @@ class Product:
     One pack holds `pack_count` units of `base_quantity` each (a 6 x 1 l pack of milk is
     base_quantity 1, pack_count 6). `category_ids` holds the product's category and all its
     ancestors, so category promotions match descendants. `store_ids`, when set, are the only
-    stores of its zone that sell it: a product a flyer added (decision 0033).
+    stores of its zone that sell it: a product a flyer added (decision 0033). `near` is a product
+    that lacks a nuance of the line, taken where nothing has it (decision 0040). `offer_scale` is
+    how many times the quantity an offer prices the pack holds: 0.63 for 630 g weighed to order
+    of a product whose offers, like its shelf price, are per kilo.
     """
 
     product_id: int
@@ -219,6 +225,8 @@ class Product:
     is_private_label: bool = False
     category_ids: frozenset[int] = frozenset()
     store_ids: frozenset[int] | None = None
+    near: bool = False
+    offer_scale: Decimal = Decimal(1)
 
     def sold_in(self, store_id: int) -> bool:
         return self.store_ids is None or store_id in self.store_ids
@@ -276,6 +284,11 @@ class Line:
     preferences: LinePreferences = field(default_factory=LinePreferences)
     default_quantity: Decimal | None = None
     default_is_pack: bool = False
+    #: Each unit asked is one pack, however small: nobody who writes «levadura» takes five boxes.
+    one_pack_each: bool = False
+    #: The line counts packs of a product sold by the unit («2 paquetes de pañales»): what a usual
+    #: one brings. None when it counts the units.
+    pack_units: Decimal | None = None
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:

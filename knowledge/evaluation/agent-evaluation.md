@@ -1,12 +1,12 @@
 ---
 type: Evaluation
-title: Recommender agent evaluation (I13)
-description: Frozen 41-scenario k=3 benchmark of the recommender agent (ADR 0022), comparing DefaultPolicy ablation, Gemini 3.5 Flash-Lite, and Gemini Decision 1 with deterministic state verdicts.
+title: Recommender agent evaluation
+description: How the recommender agent is measured. Frozen scenarios with prepared options for every model tried (I13 to I21), and sealed blind exams of whole conversations against the agent it replaces and against no model (decision 0041).
 tags: [evaluation, agents, llm, ablation, benchmark]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-11T00:30:00+01:00
+  by: claude-code/claude-opus-5-6
+  at: 2026-12-25T02:15:00+01:00
 sources:
   - id: adr0022
     resource: /decisions/0022-recommender-agent-and-system-agents.md
@@ -93,3 +93,22 @@ No run used the fallback policy or hit an error. The only failures are `r02` and
 | B — `scenarios_v2`, `claude-haiku-5-5` | **95.8 %** `[86.0, 98.8]` | **93.8 %** | **+95.8 pp** | **100.0 %** | **0 / 18** | 803 / 1,145 | **4 / 4 OK** |
 
 No run used the fallback policy or hit an error. It fails the same shopper requests as DeepSeek (`r02`, `r04`, all three runs), one run of the near tie `t03` and two runs of `f04` («solo compro en Hipermax», where the gold answer is to ask). A recommender step took about 1,600 input and 18 output tokens. The model is adopted in [0032](/decisions/0032-claude-haiku-agent-model.md).
+
+# Blind exams of whole conversations (2026-12-24 and 25)
+
+The benchmarks above offer the model a short list of prepared options, one of them right: they measure whether it chooses well, not whether it understands a shopper who can write anything. From decision [0041](/decisions/0041-agents-that-read-code-that-decides.md) on, the agent is graded with whole conversations.
+
+**Protocol.** Agents that know what the app does, and not how it is made, write lists and the messages that follow (one to four per conversation), with the state each message should leave: products, amounts, chains, settings, whether it had to ask. The file is hashed before the first run and opened once. A checker compares states and not prose, and a conversation counts only when all its messages are right.
+
+| Set (SHA-256) | Conversations / messages | New agent, blind (Wilson 95 %) | Agent it replaces | No model | p50 / p95 (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1 (`844694f0…`) | 80 | **95.0 %** `[87.8, 98.0]` (76) | 21.3 % (17) | 3.8 % (3) | 1,700 / 2,520 |
+| 2 (`dae5fd00…`), written to be hard | 120 / 350 | **84.2 %** `[76.6, 89.6]` (101) | — | — | — |
+| 3 (`9bb75d3d…`), written by Gemini 4 Neon | 120 / 398 | **83.3 %** `[75.7, 88.9]` (100) | — | — | 1,827 / 3,068 |
+| 4 (`e0c21c45…`), four writers | 160 / 367 | **93.1 %** `[88.1, 96.1]` (149) | 14.4 % (23) | 3.8 % (6) | 1,955 / 3,267 |
+
+* **Set 1** gave 73 before a fault of the checker was corrected (it took «solo en Dia» as an exclusion). Both figures are kept.
+* **Each set was opened with the program as it was then**, and its faults were fixed afterwards. The rise from 83 % to 93 % between sets 3 and 4 is what those fixes bring to cases never seen; sets 2 and 3 were also written to be harder.
+* **After the fixes** the opened sets give 95 to 98 %. Those figures only show that nothing got worse; they are not a claim.
+* **What fails in set 4.** Three of the eleven were not faults of the agent but of the reader of the list, which dropped the variety and the brand of a line that the model had helped to read («manzanas golden» and «manzanas rojas» both became «manzanas»). The live app had that fault too, and the 1,415 test lines of the catalog had not shown it because they ran without the model. The rest are fine readings: «al revés», «la ensalada la dejamos», «hazlo» after a comparison that changes nothing.
+* **What the guards in the code are for.** In set 3 the model lifted a limit of chains because of an unrelated question, repeated an order on top of itself when it was asked to correct another, and excluded a chain that nobody had named. Each of those is now refused by the code whatever the model says.

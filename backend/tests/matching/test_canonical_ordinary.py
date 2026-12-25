@@ -65,6 +65,13 @@ SCHEMA = {
                     "leaves": ["queso"],
                     "values": [{"key": "tierno"}, {"key": "curado"}],
                 },
+                {
+                    "key": "especie",
+                    "role": "separates",
+                    "plain": "any",
+                    "leaves": ["queso"],
+                    "values": [{"key": "vaca", "ordinary": True}, {"key": "bufala"}],
+                },
             ],
         }
     ],
@@ -148,7 +155,7 @@ def _seed(session: Session) -> World:
             "select id from characteristic where key = :key",
             key=key,
         )
-        for key in ("sabor", "calibre", "grasa", "curacion")
+        for key in ("sabor", "calibre", "grasa", "curacion", "especie")
     }
     return World(session, chain_id, categories, characteristics)
 
@@ -256,18 +263,62 @@ def test_a_canonical_of_a_flavour_is_not_ordinary(db: World) -> None:
     assert verdicts(db) == {canonical: False}
 
 
-def test_a_product_without_its_value_or_with_an_unknown_one_leaves_it_unknown(db: World) -> None:
-    without_row = add_canonical(db, "yogur", "Yogur sin dato")
-    natural(db, without_row, "p1")
-    add_product(db, "p2", without_row)
-    with_unknown = add_canonical(db, "yogur", "Yogur con duda")
-    natural(db, with_unknown, "p3")
-    state(db, add_product(db, "p4", with_unknown), "sabor", status="unknown")
+def test_a_name_that_says_nothing_of_a_value_is_what_a_bare_line_asks_for(db: World) -> None:
+    # A soap whose name gives no scent is the ordinary soap; read, it is not the same as unread.
+    silent = add_canonical(db, "yogur", "Yogur sin decir")
+    natural(db, silent, "p3")
+    state(db, add_product(db, "p4", silent), "sabor", status="unknown")
 
     report = refresh_canonical_ordinary(db.session)
 
-    assert report == OrdinaryReport(unknown=2)
-    assert verdicts(db) == {without_row: None, with_unknown: None}
+    assert report == OrdinaryReport(ordinary=1)
+    assert verdicts(db) == {silent: True}
+
+
+def test_one_misread_product_in_five_does_not_change_the_verdict(db: World) -> None:
+    plain = add_canonical(db, "yogur", "Yogur natural")
+    flavoured = add_canonical(db, "yogur", "Yogur de fresa")
+    for n in range(4):
+        natural(db, plain, f"n{n}")
+        state(db, add_product(db, f"f{n}", flavoured), "sabor", "fresa")
+    state(db, add_product(db, "n4", plain), "sabor", "fresa")
+    natural(db, flavoured, "f4")
+    halved = add_canonical(db, "yogur", "Yogur a medias")
+    natural(db, halved, "h1")
+    state(db, add_product(db, "h2", halved), "sabor", "fresa")
+
+    report = refresh_canonical_ordinary(db.session)
+
+    assert report == OrdinaryReport(ordinary=1, not_ordinary=1, unknown=1)
+    assert verdicts(db) == {plain: True, flavoured: False, halved: None}
+
+
+def test_a_product_nobody_has_read_does_not_change_the_verdict(db: World) -> None:
+    # Back on sale after months away, or new tonight: without values it says nothing.
+    plain = add_canonical(db, "yogur", "Yogur natural")
+    natural(db, plain, "p1")
+    add_product(db, "p2", plain)
+    flavoured = add_canonical(db, "yogur", "Yogur de fresa")
+    state(db, add_product(db, "p3", flavoured), "sabor", "fresa")
+    add_product(db, "p4", flavoured)
+    unread = add_canonical(db, "yogur", "Yogur sin leer")
+    add_product(db, "p5", unread)
+
+    report = refresh_canonical_ordinary(db.session)
+
+    assert report == OrdinaryReport(ordinary=1, not_ordinary=1, unknown=1)
+    assert verdicts(db) == {plain: True, flavoured: False, unread: None}
+
+
+def test_a_product_that_lacks_one_of_its_many_values_leaves_it_unknown(db: World) -> None:
+    cheese = add_canonical(db, "queso", "Queso")
+    for sku, grasa in (("p1", "entera"), ("p2", None)):
+        product = natural(db, cheese, sku)
+        state(db, product, "curacion", "tierno")
+        if grasa:
+            state(db, product, "grasa", grasa)
+
+    assert refresh_canonical_ordinary(db.session) == OrdinaryReport(unknown=1)
 
 
 def test_products_that_disagree_leave_it_unknown(db: World) -> None:
@@ -309,16 +360,21 @@ def test_products_that_all_carry_unusual_values_make_it_not_ordinary(db: World) 
         product = add_product(db, sku, skimmed_or_not)
         state(db, product, "sabor", "fresa")
         state(db, product, "grasa", fat)
-    # A product without its value could be the plain one: that stays unknown.
+    # A product whose value could not be read could be the plain one: that stays unknown.
     incomplete = add_canonical(db, "yogur", "Yogur a medias")
     state(db, add_product(db, "p5", incomplete), "sabor", "fresa")
-    add_product(db, "p6", incomplete)
+    state(db, add_product(db, "p6", incomplete), "sabor", status="unknown")
 
     report = refresh_canonical_ordinary(db.session)
 
     assert report == OrdinaryReport(not_ordinary=2, unknown=1)
     assert verdicts(db) == {flavours: False, skimmed_or_not: False, incomplete: None}
-    assert unusual_values(db) == {flavours: None, skimmed_or_not: None, incomplete: None}
+    # What every product states is still what a line can ask for; two flavours are not one value.
+    assert unusual_values(db) == {
+        flavours: None,
+        skimmed_or_not: [value_id(db, "sabor", "fresa")],
+        incomplete: None,
+    }
 
 
 def test_not_applicable_counts_as_ordinary(db: World) -> None:
@@ -364,6 +420,28 @@ def test_a_characteristic_restricted_to_its_leaf_holds_any_value_when_plain_is_a
 
     assert refresh_canonical_ordinary(db.session) == OrdinaryReport(ordinary=1, not_ordinary=1)
     assert verdicts(db) == {any_value: True, skimmed: False}
+
+
+def test_a_characteristic_that_only_reached_the_leaf_by_consolidation_is_ignored(
+    db: World,
+) -> None:
+    # `grasa` came to the cheese leaf with leaves that joined it (decision 0036): what the leaf
+    # already held keeps its verdict.
+    canonical = add_canonical(db, "queso", "Queso desnatado")
+    product = add_product(db, "q1", canonical)
+    state(db, product, "sabor", "natural")
+    state(db, product, "grasa", "desnatada")
+    state(db, product, "curacion", "tierno")
+    refresh_canonical_ordinary(db.session)
+    assert verdicts(db) == {canonical: False}
+
+    db.session.connection().execute(
+        text("update characteristic set widened_keys = '{queso}' where key = 'grasa'")
+    )
+    refresh_canonical_ordinary(db.session)
+
+    assert verdicts(db) == {canonical: True}
+    assert unusual_values(db) == {canonical: []}
 
 
 def test_a_canonical_of_a_family_without_schema_is_unknown(db: World) -> None:
@@ -439,7 +517,6 @@ def test_a_mixed_or_incomplete_canonical_has_no_unusual_value(db: World) -> None
     natural(db, mixed, "p1")
     state(db, add_product(db, "p2", mixed), "sabor", "fresa")
     without_row = add_canonical(db, "yogur", "Yogur sin dato")
-    natural(db, without_row, "p3")
     add_product(db, "p4", without_row)
 
     assert refresh_canonical_ordinary(db.session) == OrdinaryReport(unknown=2)
@@ -490,3 +567,25 @@ def test_a_full_run_clears_the_unusual_values_of_a_canonical_out_of_scope(db: Wo
 
     assert report == OrdinaryReport(unknown=1)
     assert unusual_values(db) == {canonical: None}
+
+
+def test_another_value_than_the_common_one_makes_it_particular_but_not_unusual(db: World) -> None:
+    # A bare line takes any species, and cow is the common one; no curing is.
+    marks = {}
+    for species, curing in (("vaca", "curado"), ("bufala", "tierno")):
+        cheese = add_canonical(db, "queso", f"Queso de {species}")
+        product = add_product(db, f"queso-{species}", cheese)
+        for key, value in (
+            ("sabor", "natural"),
+            ("grasa", "entera"),
+            ("curacion", curing),
+            ("especie", species),
+        ):
+            state(db, product, key, value)
+        marks[cheese] = species == "bufala"
+
+    refresh_canonical_ordinary(db.session)
+
+    assert set(verdicts(db).values()) == {True}
+    rows = db.session.execute(text("select id, particular from canonical_product")).all()
+    assert {row.id: row.particular for row in rows} == marks

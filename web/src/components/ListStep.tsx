@@ -7,6 +7,7 @@ import { CATALOG_HASH } from "../router";
 import type { SavedList, StoredOrigin } from "../storage";
 import {
   ANY_CHOICE,
+  USUAL_MEANING,
   EXACT_ONLY_PICK,
   USUAL_CHOICE_PREFIX,
   exactOnlyLine,
@@ -55,12 +56,21 @@ export interface ListNotice {
   tick: number;
 }
 
+/** The chip of a term left as it was written: what it buys when that is fixed, or anything. */
+export function anyChoiceLabel(usualNames: string[] = []): string {
+  if (usualNames.length === 0) return ANY_CHOICE;
+  // Three or more would not fit a chip: fruit is just «lo corriente».
+  if (usualNames.length > 2) return USUAL_MEANING;
+  return `${USUAL_MEANING}: ${usualNames.map((name) => name.toLocaleLowerCase("es")).join(" o ")}`;
+}
+
 /** What a vague line becomes once the user picks one of its options. */
 export function optionPatch(option: InterpretOption): Partial<UnifiedLine> {
   return {
     categoryKey: option.category_key,
     categoryName: option.name,
     imageUrl: option.image_url,
+    canonicalId: null,
     options: [],
     exactOnly: option.exact_only,
   };
@@ -301,7 +311,7 @@ export function ListStep({
                               line.categoryKey === line.genericKey ? CHIP_ON : CHIP_OFF
                             }`}
                           >
-                            {ANY_CHOICE}
+                            {anyChoiceLabel(line.usualNames)}
                           </button>
                           {line.options.map((option) => {
                             const active = line.categoryKey === option.category_key;

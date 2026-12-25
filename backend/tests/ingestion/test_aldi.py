@@ -78,6 +78,22 @@ def test_parse_aldi_categories_builds_l1_and_l2_tree():
     ]
 
 
+def test_the_sheets_of_a_paper_roll_are_not_rolls():
+    raw = {
+        "objectID": "000000000000400124",
+        "name": "Papel higiénico compacto",
+        "brandName": "ESSELT®",
+        "salesUnit": "3 x 80 ud",
+        "currentPrice": {"priceValue": 2.35},
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (None, None, 1)
+    rolls = parse_aldi_product({**raw, "salesUnit": "12 ud"})
+    assert rolls is not None
+    assert rolls.base_quantity == 12
+
+
 def test_parse_aldi_product_extracts_brand_price_size_and_image():
     raw = {
         "objectID": "000000000000400123",
@@ -337,7 +353,7 @@ def test_aldi_adapter_respects_max_categories_and_reports_errors():
         client=httpx.Client(transport=httpx.MockTransport(failing_handler)), delay=0.0
     )
     failed = collect(failing, "all", max_categories=1)
-    assert failed.status == "partial"
+    assert failed.status == "failed"
     assert failed.products == ()
     assert len(failed.errors) == 1
     assert "page=0" in failed.errors[0].url

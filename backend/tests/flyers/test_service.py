@@ -731,6 +731,63 @@ def test_an_offer_no_chain_sells_gets_a_canonical_from_the_entry_agent(
     assert (retired.is_active, retired.available) == (False, False)
 
 
+def _point_choices_at(engine: Engine, canonical: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update flyer_offer set choices = jsonb_set(choices, '{0,canonical_id}', "
+                "to_jsonb(cast(:id as bigint))) where status = 'matched'"
+            ),
+            {"id": canonical},
+        )
+
+
+def test_a_kept_decision_follows_the_merge_of_its_canonical(
+    engine: Engine, shop: dict[str, int]
+) -> None:
+    canonical = other_chain_twin(engine)
+    client = FakeClaude(pages=TWIN_PAGES)
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    with engine.begin() as conn:
+        merged = int(
+            conn.execute(
+                text(
+                    "insert into canonical_product (category_id, name, variant_key, base_unit, "
+                    "merged_into) select category_id, 'Detergente unido', '', base_unit, id "
+                    "from canonical_product where id = :id on conflict (category_id, name, "
+                    "variant_key) do update set merged_into = excluded.merged_into returning id"
+                ),
+                {"id": canonical},
+            ).scalar_one()
+        )
+    _point_choices_at(engine, merged)
+
+    again = refresher(FakeSource([REF]), client).run(["alcampo"])
+
+    assert (again.errors, client.twin_calls) == ([], 1)
+    assert [p.canonical_id for p in flyer_products(engine) if p.is_active] == [canonical]
+
+
+def test_an_offer_whose_canonical_was_deleted_is_placed_again(
+    engine: Engine, shop: dict[str, int]
+) -> None:
+    other_chain_twin(engine)
+    client = FakeClaude(pages=TWIN_PAGES)
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    _point_choices_at(engine, 2_000_000_000)
+    with engine.begin() as conn:
+        conn.execute(text("update flyer_offer set note = 'x || entry v1: o0 nueva'"))
+
+    # The flyer is not lost: the offer waits for the entry agent, off here.
+    again = refresher(FakeSource([REF]), client).run(["alcampo"])
+
+    assert again.errors == []
+    with engine.connect() as conn:
+        (offer,) = conn.execute(text("select status, choices, note from flyer_offer")).all()
+    assert (offer.status, offer.choices) == ("unmatched", [])
+    assert "entry v" not in offer.note
+
+
 def test_an_item_printed_on_two_pages_is_one_product_on_sale_over_both(
     engine: Engine, shop: dict[str, int]
 ) -> None:

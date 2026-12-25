@@ -7,11 +7,12 @@ and opens a detail view with all available chain products of that canonical.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -23,11 +24,14 @@ from smart_basket.api.products import (
     _CHAIN_ZONE,
     _ORDERS,
     _PRICED_PRODUCT_FROM_TEMPLATE,
-    _PROMO_ACTIVE_SQL,
     _PROMO_CTES,
+    _PROMO_GROUP_CTE,
+    _PROMO_LOOKUP_SQL,
     CATEGORY_ERROR,
+    MAX_PAGE,
     MAX_PAGE_SIZE,
     PAGE_ERROR,
+    QUERY_LINKS,
     SECTION_ERROR,
     SIZE_ERROR,
     SORT_ERROR,
@@ -49,8 +53,11 @@ from smart_basket.api.products import (
     _to_product,
     _unit_price,
     _validate_price_bounds,
+    bind_query_links,
+    bind_taxonomy_links,
+    by_unit_kind,
+    default_leaf_meaning,
     linked_canonicals_sql,
-    linked_rows,
     ranked_page,
     search_params,
     taxonomy_with_links,
@@ -59,14 +66,17 @@ from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.sections import parse_view_values
 from smart_basket.navigation.service import (
+    CanonicalRow,
     brand_counts,
     characteristic_labels,
     default_family_rows,
     facet_counts,
     family_info,
     family_nav,
+    section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
+from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -78,12 +88,15 @@ FAMILY_CATEGORY_ERROR = "No se pueden combinar family y category."
 NAV_FAMILY_ERROR = "El parámetro nav requiere una familia."
 NAV_VALUE_ERROR = "Cada valor debe tener la forma característica:valor."
 
-#: Order by chain coverage first (how many chains sell it), then by product count.
-_COVERAGE_ORDER = "chain_count desc, product_count desc, length(name), name, id"
+#: Order by chain coverage first (how many chains sell it), then by product count. The plain
+#: article of its shelf counts half as much again: «pan de molde» opens with the white loaf that
+#: nine chains sell and not with the wholemeal one of ten. One that came to an article type from
+#: another leaf is plain for that leaf alone: condensed milk is not the plain milk.
+_COVERAGE_ORDER = "reach desc, product_count desc, length(name), name, id"
 #: Popularity: most products first, then the canonical sold by more chains.
 _POPULAR_ORDER = "product_count desc, chain_count desc, name, id"
 #: Unit price of the cheapest product of each canonical.
-_UNIT_PRICE_ORDER = "unit_price asc nulls last, name, id"
+_UNIT_PRICE_ORDER = f"{by_unit_kind('by_piece')}, unit_price asc nulls last, name, id"
 _UNITS = ("kg", "l", "ud")
 
 #: Unit price of a sized product, as in `_ORDERS["unit_price"]`; `base_quantity` is never null here.
@@ -102,7 +115,7 @@ class CanonicalSummary(BaseModel):
     name: str
     category_key: str
     category_name: str
-    image_url: str | None
+    image_url: PhotoUrl
     from_price: str
     from_unit_price: str
     base_unit: str
@@ -123,10 +136,20 @@ class CanonicalsResponse(BaseModel):
     facets: list[FacetOut] | None = None
     #: Brands of the listed canonicals, most common first.
     brands: list[BrandCountOut] | None = None
+    #: How many canonicals each section of the family would list with the filters in force.
+    section_counts: dict[str, int] | None = None
+    #: The same over the whole family («Todo»).
+    family_count: int | None = None
 
 
 class CanonicalDetail(CanonicalSummary):
     products: list[ProductOut]
+
+    @computed_field
+    @property
+    def image_full_url(self) -> str | None:
+        """The photo as the chain publishes it: a page of its own shows it large."""
+        return large_photo(self.image_url)
 
 
 #: A listed product always has a canonical, and a canonical always has a category (foreign keys
@@ -139,7 +162,7 @@ join category ec on ec.id = canon.category_id
 _CANONICAL_DETAIL_SQL = (
     _CHAIN_ZONE
     + ","
-    + _PROMO_CTES
+    + _PROMO_GROUP_CTE
     + """
 select
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
@@ -158,7 +181,7 @@ order by
 """
     + _OFF_UNIT_LAST
     + _ORDERS["unit_price"]
-).replace("{promo}", _PROMO_ACTIVE_SQL)
+).replace("{promo}", _PROMO_LOOKUP_SQL)
 
 
 def _listed_ctes(
@@ -217,7 +240,16 @@ def _listed_ctes(
             " join promo_categories pcat on pcat.category_id = c2.category_id"
             ")"
         )
-    if conditions:
+    materialized = "materialized" if conditions else ""
+    candidates = restrict = ""
+    if nav_ids:
+        # Said on the product too: the planner takes the semi join with `candidates` for most of
+        # the catalog and would read all of it.
+        restrict = "and cp.canonical_id = any(:nav_ids)"
+    if conditions == ["canon.id in (select canonical_id from matched)"]:
+        # As an array, for the same reason.
+        restrict = "and cp.canonical_id = any(array(select canonical_id from matched))"
+    elif len(conditions) > nav_ids:
         candidates = f"""
 candidates as (
     select canon.id
@@ -225,11 +257,20 @@ candidates as (
     join category ec on ec.id = canon.category_id
     where {" and ".join(conditions)}
 ),"""
-        restrict = "and cp.canonical_id in (select id from candidates)"
-        materialized = "materialized"
-    else:
-        candidates = restrict = materialized = ""
+        restrict += " and cp.canonical_id in (select id from candidates)"
     promo_ctes = f",\n{_PROMO_CTES}" if on_promo is not None else ""
+    # Whether a canonical came from another leaf: looked up for the few of a narrowed listing,
+    # and gathered once for the whole catalog.
+    moved_from = """
+            from category_consolidation_canonical moved
+            join category_consolidation active
+              on active.id = moved.consolidation_id and active.undone_at is null
+            where (moved.arrived or moved.old_category_id <> moved.new_category_id)"""
+    moved = (
+        f"exists (select 1 {moved_from} and moved.canonical_id = canon.id)"
+        if conditions
+        else f"canon.id in (select moved.canonical_id {moved_from})"
+    )
     named = ", cp.id in (select id from named_products) as name_match" if search else ""
     # The filters are computed once per product, below the aggregates that share them; without
     # `offset 0` the planner would inline them into each aggregate.
@@ -243,12 +284,16 @@ candidates as (
     )
     unit_price_minima = "".join(f", min(unit_price_{unit}) as unit_price_{unit}" for unit in _UNITS)
     # With no product left in the canonical's unit, the card shows one that keeps its own.
-    unit_price_of_canonical = (
-        "coalesce(case canon.base_unit "
+    in_its_unit = (
+        "case canon.base_unit "
         + " ".join(f"when '{unit}' then cs.unit_price_{unit}" for unit in _UNITS)
-        + " end, least("
-        + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS)
-        + "))"
+        + " end"
+    )
+    in_any_unit = "least(" + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS) + ")"
+    unit_price_of_canonical = f"coalesce({in_its_unit}, {in_any_unit})"
+    by_piece = (
+        f"case when {in_its_unit} is not null then canon.base_unit = 'ud'"
+        f" else coalesce(cs.unit_price_ud = {in_any_unit}, false) end"
     )
     return (
         _CHAIN_ZONE
@@ -314,7 +359,10 @@ listed as (
         cs.product_count,
         cs.from_price,
         {unit_price_of_canonical} as unit_price,
-        cs.chain_count
+        {by_piece} as by_piece,
+        cs.chain_count,
+        cs.chain_count * case when canon.ordinary and not {moved}
+            then 1.5 else 1 end as reach
         {f", {rank} as rank" if rank else ""}
     from canonical_stats cs
     join canonical_product canon on canon.id = cs.canonical_id
@@ -333,9 +381,16 @@ order by {order}
 limit :size offset :offset
 """
 
+#: Every canonical of `listed`, in order: a family listing cuts its page and counts from it.
+_ALL_IDS_SQL = """
+select id
+from listed
+order by {order}
+"""
+
 #: The whole catalog in the order asked for, with the category that sections filter by.
 _CATALOG_ORDER_SQL = """
-select id, category_id
+select id, category_id, by_piece
 from listed
 order by {order}
 """
@@ -351,7 +406,7 @@ def _search_ctes(canon_name_match: str, product_name_match: str, in_categories: 
     below_categories = (
         " union select canon.id from canonical_product canon"
         f" where canon.category_id in ({in_categories})"
-        f" union {linked_canonicals_sql(in_categories)}"
+        f" union {linked_canonicals_sql(QUERY_LINKS)}"
         if in_categories
         else ""
     )
@@ -373,8 +428,8 @@ matched as (
 _CARDS_SQL = (
     _CHAIN_ZONE
     + ","
-    + _PROMO_CTES
-    + f""",
+    + _PROMO_GROUP_CTE
+    + f"""{{promo_ctes}},
 active_products as (
     select
         cp.canonical_id,
@@ -382,10 +437,11 @@ active_products as (
         cp.base_unit,
         cp.base_quantity,
         cp.pack_count,
+        ch.code,
         pc.price,
         count(*) over (partition by cp.canonical_id) as product_count,
         min(pc.price) over (partition by cp.canonical_id) as from_price,
-        bool_or({_PROMO_ACTIVE_SQL}) over (partition by cp.canonical_id) as on_promo,
+        bool_or({_PROMO_LOOKUP_SQL}) over (partition by cp.canonical_id) as on_promo,
         row_number() over (
             partition by cp.canonical_id
             order by {_OFF_UNIT_LAST}{_ORDERS["unit_price"]}
@@ -397,15 +453,8 @@ active_products as (
       and cp.base_quantity is not null
       {{product_where}}
 ),
-all_chains as (
-    select
-        cp.canonical_id,
-        array_agg(distinct ch.code order by ch.code) as chains
-    {_ACTIVE_PRICED_PRODUCT_FROM}
-    where cp.is_active
-      and cp.canonical_id = any(:ids)
-      and cp.base_quantity is not null
-    group by cp.canonical_id
+all_chains as materialized (
+    {{all_chains}}
 )
 select
     canon.id,
@@ -413,7 +462,8 @@ select
     ec.key as category_key,
     ec.name as category_name,
     ec.exact_only,
-    cheap.image_url,
+    case when cheap.image_url ~ '{COPIED_SQL}' then cheap.image_url
+         else coalesce(ac.copied_image_url, cheap.image_url, ac.any_image_url) end as image_url,
     cheap.price as best_price,
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
@@ -431,6 +481,37 @@ where canon.id = any(:ids)
 )
 
 
+#: The chains of each card and the photos of the article: read from the products of the page, or
+#: again when a filter hid some.
+_CARD_PHOTOS_SQL = f"""
+        min(image_url) filter (where image_url ~ '{COPIED_SQL}') as copied_image_url,
+        min(image_url) as any_image_url
+"""
+_LISTED_CHAINS_SQL = f"""
+    select canonical_id, array_agg(distinct code order by code) as chains, {_CARD_PHOTOS_SQL}
+    from active_products
+    group by canonical_id
+"""
+_EVERY_CHAIN_SQL = f"""
+    select cp.canonical_id, array_agg(distinct ch.code order by ch.code) as chains,
+        {_CARD_PHOTOS_SQL}
+    {_ACTIVE_PRICED_PRODUCT_FROM}
+    where cp.is_active
+      and cp.canonical_id = any(:ids)
+      and cp.base_quantity is not null
+    group by cp.canonical_id
+"""
+
+
+def _cards_sql(product_conditions: Sequence[str], on_promo: bool | None) -> str:
+    """`_CARDS_SQL` for the products the filters keep; only `on_promo` reads every promotion."""
+    return (
+        _CARDS_SQL.replace("{promo_ctes}", "" if on_promo is None else f",\n{_PROMO_CTES}")
+        .replace("{all_chains}", _EVERY_CHAIN_SQL if product_conditions else _LISTED_CHAINS_SQL)
+        .replace("{product_where}", "".join(f" and {part}" for part in product_conditions))
+    )
+
+
 def _canonicals_order(sort: str) -> str:
     """The requested order over the columns of `listed`; a search ranks by relevance first."""
     if sort == "relevance":
@@ -445,12 +526,6 @@ def _canonicals_order(sort: str) -> str:
 
 
 default_catalog_order_cache = CatalogOrderCache()
-
-#: The canonicals linked to the categories of a listing besides their own leaf (decision 0030).
-_LINKED_CANONICALS_SQL = text(
-    "select canonical_id from canonical_category_link"
-    " where accepted and category_id = any(:categories)"
-)
 
 
 def _nav_values(raw: list[str] | None) -> dict[str, set[str]]:
@@ -488,7 +563,7 @@ def canonicals(
     """A page of canonical products, filtered by taxonomy, chain, brand or text, with prices."""
     if not 1 <= size <= MAX_PAGE_SIZE:
         raise HTTPException(status_code=422, detail=SIZE_ERROR)
-    if page < 1:
+    if not 1 <= page <= MAX_PAGE:
         raise HTTPException(status_code=422, detail=PAGE_ERROR)
     if sort not in SORTS:
         raise HTTPException(status_code=422, detail=SORT_ERROR)
@@ -520,17 +595,28 @@ def canonicals(
         nearby = _chains_within_radius(session, near_lat, near_lon, radius)
         chains_set = chains_set & nearby if chains_set else nearby
         if not chains_set:
-            return CanonicalsResponse(items=[], total=0, page=page, size=size)
+            none = {} if family_row is not None else None
+            return CanonicalsResponse(
+                items=[],
+                total=0,
+                page=page,
+                size=size,
+                section_counts=none,
+                family_count=None if none is None else 0,
+            )
 
     brands = brands_for(session)
     params: dict[str, Any] = {}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
-    # A canonical is listed under its own leaf and under the leaves it is linked to (0030).
-    # For a navigation family, `nav_ids` already holds that exact set (own + accepted links).
+    # A canonical is listed under its article type; an old leaf lists what it stood for (0036).
+    # For a navigation family, `nav_ids` already holds the exact set.
     narrowed = taxonomy_with_links(taxonomy, "canon.id") if taxonomy else ""
     where_parts = [] if family_row is not None else ([narrowed] if narrowed else [])
 
-    nav_facets = nav_brands = None
+    nav_facets = nav_brands = nav_sections = family_count = None
+    family_rows: list[CanonicalRow] = []
+    nav_family = None
+    chosen_ids: frozenset[int] = frozenset()
     if family_row is not None:
         family_rows = default_family_rows.rows(session, family_row.id, brands)
         nav_family = family_nav(family_row.key)
@@ -541,16 +627,9 @@ def canonicals(
         # The family listing is always the set the navigation selected, so a canonical merged
         # away or without a priced product never comes back through the plain taxonomy.
         where_parts.append("canon.id = any(:nav_ids)")
-        params["nav_ids"] = [row.id for row in chosen_rows]
-        # The counts are answered over the family rows with `nav` and `v` applied only: a
-        # search or a product filter does not change which values and brands are on offer.
-        nav_facets = facet_counts(
-            family_rows,
-            nav_family,
-            nav,
-            nav_values,
-            characteristic_labels(session, family_row.id),
-        )
+        params["nav_ids"] = [row.id for row in family_rows]
+        chosen_ids = frozenset(row.id for row in chosen_rows)
+        # The brands are the ones of the view: the brand filter would leave only its own.
         nav_brands = brand_counts(chosen_rows)
 
     query, category_ids = search_params(q, search_forms_for(session), params)
@@ -570,7 +649,7 @@ def canonicals(
         match = f"({canon_name_match}) or cs.name_match"
         if in_categories:
             match += f" or ec.id in ({in_categories})"
-            match += f" or canon.id in ({linked_canonicals_sql(in_categories)})"
+            match += f" or canon.id in ({linked_canonicals_sql(QUERY_LINKS)})"
         where_parts.append(f"({match})")
         rank = _relevance_rank_sql(("canon.name",), bool(category_ids), "canon.id")
 
@@ -599,7 +678,7 @@ def canonicals(
 
         if family_row is not None:
             ids, total = default_catalog_order_cache.page_for_ids(
-                sort, _load_order, frozenset(params["nav_ids"]), offset, size
+                sort, _load_order, chosen_ids, offset, size
             )
         else:
             categories = _taxonomy_categories(session, taxonomy, params)
@@ -609,37 +688,62 @@ def canonicals(
                 categories,
                 offset,
                 size,
-                linked_rows(session, _LINKED_CANONICALS_SQL, categories),
+                default_leaf_meaning.canonicals(session, categories),
             )
     else:
-        ids, total = ranked_page(
-            session,
-            _listed_ctes(
-                keep=" and ".join(product_conditions),
-                taxonomy=narrowed,
-                nav_ids=family_row is not None,
-                search=search,
-                brand=_brand_condition(brand_name, brands, params) if brand_name else "",
-                on_promo=on_promo,
-                needs_chain=bool(chains_set),
-                # The promotion filter reads the category of the product.
-                needs_category=on_promo is not None,
-                where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
-                rank=rank,
-            )
-            + _PAGE_SQL.format(order=("rank, " if rank else "") + _canonicals_order(sort)),
-            params,
-            offset,
-            size,
+        bind_query_links(session, category_ids, params)
+        if family_row is None:
+            bind_taxonomy_links(session, taxonomy, params)
+        listed_sql = _listed_ctes(
+            keep=" and ".join(product_conditions),
+            taxonomy=narrowed,
+            nav_ids=family_row is not None,
+            search=search,
+            brand=_brand_condition(brand_name, brands, params) if brand_name else "",
+            on_promo=on_promo,
+            needs_chain=bool(chains_set),
+            # The promotion filter reads the category of the product.
+            needs_category=on_promo is not None,
+            where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
+            rank=rank,
         )
+        order = ("rank, " if rank else "") + _canonicals_order(sort)
+        if family_row is not None:
+            # The whole family is read with the search and the filters, and its view is cut
+            # here: every section and value is counted over the same listing the page shows.
+            found = list(
+                session.execute(text(listed_sql + _ALL_IDS_SQL.format(order=order)), params)
+                .scalars()
+                .all()
+            )
+            passing = set(found)
+            family_rows = [row for row in family_rows if row.id in passing]
+            view = [canonical_id for canonical_id in found if canonical_id in chosen_ids]
+            ids, total = view[offset : offset + size], len(view)
+        else:
+            ids, total = ranked_page(
+                session, listed_sql + _PAGE_SQL.format(order=order), params, offset, size
+            )
+    if family_row is not None:
+        nav_facets = facet_counts(
+            family_rows,
+            nav_family,
+            nav,
+            nav_values,
+            characteristic_labels(session, family_row.id),
+        )
+        kept_rows = select_nav_rows(family_rows, nav_family, None, nav_values)
+        family_count = len(kept_rows)
+        nav_sections = {
+            section.key: section.count for section in section_counts(kept_rows, nav_family)
+        }
 
     cards = {}
     if ids:
-        product_where = "".join(f" and {condition}" for condition in product_conditions)
         cards = {
             row["id"]: row
             for row in session.execute(
-                text(_CARDS_SQL.replace("{product_where}", product_where)),
+                text(_cards_sql(product_conditions, on_promo)),
                 {**params, "ids": ids},
             ).mappings()
         }
@@ -678,6 +782,8 @@ def canonicals(
         page=page,
         size=size,
         facets=nav_facets,
+        section_counts=nav_sections,
+        family_count=family_count,
         brands=nav_brands,
     )
 
@@ -707,7 +813,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         name=best["canonical_name"],
         category_key=best["category_key"],
         category_name=best["category_name"],
-        image_url=best["image_url"],
+        image_url=next((row["image_url"] for row in rows if row["image_url"]), None),
         from_price=decimal_text(min(row["price"] for row in rows)),
         from_unit_price=unit_price,
         base_unit=best["base_unit"],

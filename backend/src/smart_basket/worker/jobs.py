@@ -20,8 +20,14 @@ from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
+from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
 from smart_basket.ingestion.__main__ import ADAPTERS
-from smart_basket.ingestion.store import expire_offers, ingest_catalog, log_ingest_summary
+from smart_basket.ingestion.store import (
+    IngestSummary,
+    expire_offers,
+    ingest_catalog,
+    log_ingest_summary,
+)
 from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.claude import claude_client
 from smart_basket.llm.embeddings import embedding_provider_from_settings
@@ -35,6 +41,8 @@ from smart_basket.matching.embeddings import (
     embed_missing_products,
     refresh_centroids,
 )
+from smart_basket.photos import PhotoStore, warm
+from smart_basket.photos_cli import shown_photos
 from smart_basket.stores.directory import run_directory_sync
 
 log = logging.getLogger(__name__)
@@ -46,28 +54,55 @@ PIPELINE_MINUTE = 7
 PIPELINE_DONE = "daily_pipeline.done"
 
 
+def _refused(summary: IngestSummary) -> bool:
+    """Whether the site denied every request: a block, which asking again only makes worse."""
+    denied = [error.get("error") == "HTTP 403" for error in summary.errors]
+    return summary.status == "failed" and bool(denied) and all(denied)
+
+
+def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | None:
+    """One chain's catalog for one zone: whether it was read, at least in part, or None when
+    the site refused it."""
+    adapter = None
+    try:
+        adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
+        summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
+        log_ingest_summary(summary)
+        if _refused(summary):
+            log.warning("chain %s refused the crawl; not asked again today", chain_code)
+            return None
+        return summary.status != "failed"
+    except Exception:
+        log.exception(
+            "catalog ingestion failed for zone %s of chain %s; other chains keep running",
+            zone_code,
+            chain_code,
+        )
+        return False
+    finally:
+        if adapter is not None:
+            try:
+                adapter.close()
+            except Exception:
+                # What was read is already stored.
+                log.exception("closing chain %s failed; other chains keep running", chain_code)
+
+
 def ingest_catalogs() -> None:
     """Collect every registered chain's catalog for its configured zones (decision 0006).
 
-    A failing zone is logged and skipped so the other zones and chains keep running (NFR-09).
+    A failing zone is logged and skipped so the other zones and chains keep running (NFR-09), and
+    asked once more when all of them are done: a site that did not answer for a minute would
+    otherwise lose its prices of the day. One that refused every request is left for tomorrow.
     """
     settings = get_settings()
-    ingested = False
-    for chain_code, entry in ADAPTERS.items():
-        for zone_code in entry.zones(settings):
-            adapter = entry.adapter(delay=settings.ingest_delay_seconds)
-            try:
-                summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
-                log_ingest_summary(summary)
-                ingested = ingested or summary.status == "succeeded"
-            except Exception:
-                log.exception(
-                    "catalog ingestion failed for zone %s of chain %s; other chains keep running",
-                    zone_code,
-                    chain_code,
-                )
-            finally:
-                adapter.close()
+    zones = [(code, zone) for code, entry in ADAPTERS.items() for zone in entry.zones(settings)]
+    results = [(target, _ingest_zone(settings, *target)) for target in zones]
+    failed = [target for target, read in results if read is False]
+    ingested = any(read for _target, read in results)
+    for target in failed:
+        log.info("asking chain %s, zone %s, once more", *target)
+        ingested = bool(_ingest_zone(settings, *target)) or ingested
     if ingested:
         _follow_merges_step()
     if ingested and not settings.match_after_ingest:
@@ -176,6 +211,25 @@ def import_stores() -> None:
         log.exception("store import failed; other jobs keep running")
 
 
+def import_missing_stores() -> None:
+    """Import the stores when there are none: a new installation, or a first download that failed.
+
+    The monthly job would leave a new installation up to a month without a store, and without
+    stores no list gets a basket. A failure is logged and swallowed (NFR-09).
+    """
+    try:
+        with session_scope() as session:
+            known = session.execute(
+                text("select exists (select 1 from store where is_active)")
+            ).scalar_one()
+    except Exception:
+        log.exception("could not look for stores; other jobs keep running")
+        return
+    if not known:
+        log.info("no stores yet: importing them now")
+        import_stores()
+
+
 def end_offers() -> None:
     """End the dated offers whose last day has passed (decision 0007, point 5).
 
@@ -202,6 +256,7 @@ def daily_pipeline() -> None:
     would run them over a half-finished ingestion. Each step is isolated: the watcher and the BI
     refresh still run when the ingestion fails, because the watcher reports that failure.
     """
+    import_missing_stores()
     try:
         ingest_catalogs()
     except Exception:
@@ -212,9 +267,22 @@ def daily_pipeline() -> None:
     except Exception:
         log.exception("catalog views refresh failed; other jobs keep running")
     refresh_flyers()
+    forecast_offer_ends()
     watch_prices()
     refresh_bi()
+    copy_photos()
     _pipeline_mark(get_settings()).write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+
+
+def copy_photos() -> None:
+    """Copy the photos of the products the crawl brought, so no card waits for a chain's site."""
+    try:
+        with session_scope() as session:
+            urls = shown_photos(session)
+        done = warm(PhotoStore(get_settings().photos_dir), urls)
+        log.info("copy_photos: %d copied", sum(made for made, _ in done.values()))
+    except Exception:
+        log.exception("copy_photos failed; the web keeps loading the originals")
 
 
 def _pipeline_mark(settings: Settings) -> Path:
@@ -338,6 +406,16 @@ def refresh_catalog_views() -> None:
         log.info("refresh_catalog_views: %s", facets.message())
     except Exception:
         log.exception("refresh_catalog_views: characteristic values failed")
+
+
+def forecast_offer_ends() -> None:
+    """Compare the offers that are over with their price now and write today's down (0039)."""
+    try:
+        with session_scope() as session:
+            summary = refresh_offer_ends(session, datetime.now(ZoneInfo("Europe/Madrid")).date())
+        log.info("forecast_offer_ends: %s", summary.message())
+    except Exception:
+        log.exception("forecast_offer_ends failed; other jobs keep running")
 
 
 def watch_prices() -> None:

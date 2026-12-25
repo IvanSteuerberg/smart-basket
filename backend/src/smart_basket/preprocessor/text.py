@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?|[^\W\d_]+(?:-[^\W\d_]+)*|[×/%]", re.UNICODE)
 
@@ -63,5 +64,7 @@ def same_word(a: str, b: str) -> bool:
     return b in (a + "s", a + "es")
 
 
+@lru_cache(maxsize=65_536)
 def words(text: str) -> tuple[str, ...]:
+    """The folded words of a name; the catalog's names come back with every request."""
     return tuple(t.key for t in tokenize(text))

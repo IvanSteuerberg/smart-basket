@@ -231,6 +231,29 @@ def test_a_canonical_whose_products_hold_no_value_gets_an_empty_object(db: World
 
 
 @pytest.mark.db
+def test_a_canonical_that_moved_leaves_the_values_of_its_old_family(db: World) -> None:
+    moved = add_canonical(db, "yogur", "Yogur de fresa")
+    state(db, add_product(db, "p1", moved), "sabor", "fresa")
+    refresh_canonical_facets(db.session)
+    assert stored_facets(db) == {moved: {"sabor": ["fresa"]}}
+
+    other = _scalar(
+        db.session.connection(),
+        "insert into category (key, name, level) values ('otra', 'Otra', 2) returning id",
+    )
+    db.session.connection().execute(
+        text(
+            "with moved as (update canonical_product set category_id = :other) "
+            "insert into category_closure (ancestor_id, descendant_id, depth) "
+            "values (:other, :other, 0)"
+        ),
+        {"other": other},
+    )
+    refresh_canonical_facets(db.session)
+    assert stored_facets(db) == {moved: {}}
+
+
+@pytest.mark.db
 def test_a_full_run_clears_the_facets_of_a_merged_canonical(db: World) -> None:
     target = add_canonical(db, "yogur", "Yogur natural")
     state(db, add_product(db, "p1", target), "sabor", "natural")
@@ -287,6 +310,9 @@ def test_a_failing_catalog_views_refresh_does_not_stop_the_pipeline(
 ) -> None:
     calls = []
     monkeypatch.setattr(jobs, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: None)
+    monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: None)
+    monkeypatch.setattr(jobs, "copy_photos", lambda: None)
     monkeypatch.setattr(jobs, "ingest_catalogs", lambda: calls.append("ingest"))
     monkeypatch.setattr(jobs, "enter_products", lambda: calls.append("entry"))
 

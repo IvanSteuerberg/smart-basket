@@ -39,8 +39,12 @@ export interface DraftItem {
   genericKey: string | null;
   /** The chosen option came from the usual choice of the profile, not from this list. */
   usual: boolean;
+  /** What the bare word buys without choosing («queso» → «Queso en lonchas»), if it is fixed. */
+  usualNames?: string[];
   /** Family of the view the line was added from; null for every other line. */
   family: string | null;
+  /** Canonical of the catalog card the line was added from: any product of it; null otherwise. */
+  canonicalId: number | null;
   /** Open navigation section of that family; null shows all of them. */
   nav: string | null;
   /** Facet values in force, each "característica:valor". */
@@ -71,6 +75,7 @@ export function draftFromInterpreted(item: InterpretedItem): DraftItem {
     exactOnly: item.exact_only,
     generic: item.generic === true,
     genericKey: item.generic === true ? item.category_key : null,
+    usualNames: item.usual_names ?? [],
   };
 }
 
@@ -85,6 +90,7 @@ export const GENERIC_DEFAULTS = {
   generic: false,
   genericKey: null,
   usual: false,
+  canonicalId: null,
   family: null,
   nav: null,
   values: [] as string[],
@@ -99,6 +105,7 @@ export const GENERIC_DEFAULTS = {
   | "generic"
   | "genericKey"
   | "usual"
+  | "canonicalId"
   | "family"
   | "nav"
   | "values"
@@ -111,6 +118,7 @@ export function withLineDefaults(item: Omit<DraftItem, keyof typeof GENERIC_DEFA
     ...GENERIC_DEFAULTS,
     ...item,
     options: item.options ?? [],
+    canonicalId: item.canonicalId ?? null,
     family: item.family ?? null,
     nav: item.nav ?? null,
     values: item.values ?? [],
@@ -213,6 +221,7 @@ export function lineFromSearchResult(result: SearchResult): Partial<DraftItem> {
   return {
     categoryKey: result.key,
     categoryName: result.name,
+    canonicalId: null,
     options: [],
     exactOnly: result.exact_only,
   };
@@ -274,7 +283,14 @@ export function toRequestItem(item: DraftItem): RecommendationItemRequest {
       ? { product_id: item.productId, accept: item.accept, unit: "ud" as const }
       : anyOfGeneric
         ? { category_key: item.genericKey, accept: "any" as const, unit: item.unit }
-        : { category_key: item.categoryKey, accept: "equivalent" as const, unit: item.unit };
+        : {
+            category_key: item.categoryKey,
+            accept: "equivalent" as const,
+            unit: item.unit,
+            ...(item.canonicalId === null || item.family !== null
+              ? {}
+              : { canonical_id: item.canonicalId }),
+          };
   // A view line says which family, section and values the recommender may pick from;
   // a concrete product line never carries a navigation view.
   const view =

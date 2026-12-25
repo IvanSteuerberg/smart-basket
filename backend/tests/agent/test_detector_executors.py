@@ -336,8 +336,14 @@ def _run(state: AgentState, observation: Observation, key: str) -> Any:
 
 
 def test_every_action_kind_executes_propose_validate_apply() -> None:
+    # Only a message read whole asks for these (`test_requests.py`).
+    read_only = {
+        ActionKind.PERMITIR_CADENA,
+        ActionKind.DESHACER,
+        ActionKind.COMPARAR_PRECIOS,
+    }
     failures: list[str] = []
-    for kind in ActionKind:
+    for kind in set(ActionKind) - read_only:
         state = _base_state()
         observation = _TOPIC_OBSERVATION.get(kind, _SHOPPER)
         try:
@@ -875,6 +881,22 @@ def test_real_cambiar_marca_reoptimizes(session: Session) -> None:
     assert result.steps[0].error is None
     assert result.state.lines[1].status == "ok"
     assert result.state.lines[1].brand == "Hacendado"
+
+
+@pytest.mark.db
+def test_a_brand_the_catalogue_does_not_know_is_still_dropped(session: Session) -> None:
+    query = _db_query()
+    asked = replace(query.items[1], text="yogur Hacendado", brand="Hacendado")
+    query = replace(query, items=(query.items[0], asked, *query.items[2:]))
+    state, executors = _db_setup(session, query)
+    assert state.lines[1].brand == "Hacendado"
+    # What is bought may come without its brand; the one the shopper asked for is what counts.
+    unknown = replace(state.lines[1], brand=None)
+    state = replace(state, lines=(state.lines[0], unknown, *state.lines[2:]))
+
+    engine = executors[ActionKind.CAMBIAR_MARCA].engine
+    free = engine.set_brand(state, 1, None).lines[1]
+    assert (free.raw_text, free.brand_pinned) == ("yogur", False)
 
 
 @pytest.mark.db

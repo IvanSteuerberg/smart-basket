@@ -376,7 +376,7 @@ def test_lidl_adapter_reads_the_products_from_the_flyer_pdf():
         D("5.49"),
         D("15.1600"),
     )
-    assert gamba.image_url == "https://img.lidl.example/p1.jpg"
+    assert gamba.image_url is None
     assert gamba.url == "https://www.lidl.es/l/folletos/folleto-alimentacion"
     assert (gamba.valid_from, gamba.valid_until) == ("2026-11-16", "2026-11-22")
     # A loose product is named «… kg» so the recommender weighs it to the amount a line asks.
@@ -419,7 +419,7 @@ def test_lidl_adapter_reports_a_failing_flyer_without_stopping_the_run():
     )
     result = collect(adapter, "es")
 
-    assert result.status == "partial"
+    assert result.status == "failed"
     assert result.complete is False
     assert [error.url for error in result.errors] == [
         "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier=folleto-alimentacion&region_id=0&region_code=0"

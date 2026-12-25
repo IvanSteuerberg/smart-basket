@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from smart_basket.api.lexicon_cache import LexiconCache, default_cache
-from tests.api.conftest import FakeClock
+from tests.api.conftest import FakeClock, forget_category_caches
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -22,7 +22,8 @@ def node(nodes: list[dict], key: str) -> dict | None:
     return None
 
 
-def test_categories_are_sections_groups_and_leaves(client):
+def test_categories_are_sections_groups_and_leaves(client, add_product):
+    add_product("pan_molde", sku="pan-0")
     sections = client.get("/api/categories").json()["sections"]
     assert node(sections, "panaderia") is not None
     assert node(sections, "yogures") is not None
@@ -33,11 +34,12 @@ def test_categories_are_sections_groups_and_leaves(client):
     assert set(group) == {"key", "name", "vague", "products", "listed", "children"}
     assert group["vague"] is False
     assert node(sections, "yogures")["vague"] is True
+    # A leaf that holds nothing is not sent.
+    assert len(group["children"]) == 1
     leaf = node(group["children"], "pan_molde")
     assert set(leaf) == {"key", "name", "base_unit", "products", "listed"}
     assert leaf["base_unit"] == "kg"
-    assert leaf["products"] == 0
-    assert leaf["listed"] == 0
+    assert leaf["products"] == 1
 
 
 def test_stale_categories_are_left_out(client, session):
@@ -209,11 +211,30 @@ def test_search_leaves_out_a_category_with_nothing_on_sale_today(client, session
         text("update chain_product set is_active = false where id = :p"), {"p": product}
     )
     session.flush()
+    forget_category_caches()
     assert "pan_molde" not in keys()
     # Its products come back, and so does the category.
     session.execute(text("update chain_product set is_active = true where id = :p"), {"p": product})
     session.flush()
+    forget_category_caches()
     assert keys()[0] == "pan_molde"
+
+
+def test_search_leaves_out_a_leaf_that_joined_a_type_and_means_nothing(client, session):
+    # «Pan de molde» went to the type of the loaves and nothing it held is on sale (0036).
+    session.execute(
+        text(
+            "with k as (insert into category_consolidation (family_category_id, source, mapping) "
+            "  select parent_id, 'test', '{}' from category where key = 'pan_molde' returning id) "
+            "insert into category_consolidation_leaf "
+            "  (consolidation_id, old_category_id, new_category_id, implied_values) "
+            "select k.id, o.id, n.id, '{}' from k, category o, category n "
+            "where o.key = 'pan_molde' and n.key = 'molde'"
+        )
+    )
+    session.flush()
+    results = client.get("/api/search", params={"q": "pan de molde"}).json()["results"]
+    assert "pan_molde" not in [result["key"] for result in results]
 
 
 def test_search_keeps_a_vague_node_that_lists_nothing_itself(client, session):

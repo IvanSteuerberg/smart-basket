@@ -71,6 +71,10 @@ class Proposal:
     payload: dict[str, Any] = field(default_factory=dict)
 
 
+class AlreadySo(str):
+    """Why an action is not needed: the plan is already as it asks. The shopper can read it."""
+
+
 class ActionExecutor(Protocol):
     """Two-phase effect: propose, validate, then apply. `validate` returns an error or None."""
 
@@ -258,7 +262,9 @@ class AgentHarness:
     * `low_confidence_action` is the kind the loop forces when the confidence is too low
       (defaults to `ActionKind.PREGUNTAR`); `None` disables the override;
     * `pause_action` is the kind that pauses the run into `waiting_shopper` (defaults to
-      `ActionKind.PREGUNTAR`); `None` disables pausing, as the offline catalog agent needs.
+      `ActionKind.PREGUNTAR`); `None` disables pausing, as the offline catalog agent needs;
+    * `request_handler` reads a shopper's message whole and does everything it asks (ADR 0041),
+      when the policy can read messages; without it a message gets one action like the rest.
     """
 
     def __init__(
@@ -269,6 +275,8 @@ class AgentHarness:
         fallback_policy: Any | None = None,
         low_confidence_action: Any | None = ActionKind.PREGUNTAR,
         pause_action: Any | None = ActionKind.PREGUNTAR,
+        request_handler: Callable[..., tuple[Any, tuple[StepRecord, ...], str | None]]
+        | None = None,
     ) -> None:
         self.config = config if config is not None else HarnessConfig()
         self.candidate_generator = (
@@ -277,6 +285,7 @@ class AgentHarness:
         self.fallback_policy = fallback_policy if fallback_policy is not None else DefaultPolicy()
         self.low_confidence_action = low_confidence_action
         self.pause_action = pause_action
+        self.request_handler = request_handler
 
     def run(
         self,
@@ -341,6 +350,8 @@ class AgentHarness:
         model_name: str | None = None
         status = RunStatus.COMPLETED
         stopped_reason: str | None = None
+        #: Steps that came out of one reading: only the reading counts towards the cap.
+        followed = 0
 
         while True:
             if state.status is RunStatus.WAITING_SHOPPER:
@@ -352,7 +363,7 @@ class AgentHarness:
             if not state.observations:
                 status = RunStatus.COMPLETED
                 break
-            if state.steps_taken >= self.config.max_steps:
+            if state.steps_taken - followed >= self.config.max_steps:
                 status, stopped_reason = RunStatus.COMPLETED, "max_steps"
                 break
             if (clock() - started) * 1000.0 >= self.config.time_budget_ms:
@@ -362,6 +373,23 @@ class AgentHarness:
             step_started = clock()
             observation = state.observations[0]
             remaining = state.observations[1:]
+            if (
+                self.request_handler is not None
+                and observation.kind is ObservationKind.SHOPPER_REQUEST
+                and callable(getattr(policy, "read_request", None))
+            ):
+                state, read_steps, read_model = self.request_handler(
+                    policy,
+                    replace(state, observations=remaining),
+                    observation,
+                    executors,
+                    clock=clock,
+                )
+                model_name = read_model or model_name
+                steps.extend(read_steps)
+                followed += max(0, len(read_steps) - 1)
+                state = replace(state, observations=_still_open(state))
+                continue
             candidates = self.candidate_generator(state, observation)
             decision, action, retries, used_default, error = self._choose(
                 policy, state, observation, candidates
@@ -536,3 +564,17 @@ def _question_for(action: CandidateAction, observation: Observation) -> PendingQ
 def _describe(exc: Exception) -> str:
     message = str(exc)
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+
+
+def _still_open(state: AgentState) -> tuple[Observation, ...]:
+    """What is left to look at once a message was answered.
+
+    The list was observed before the message, which may have settled it, and the answer already
+    says what cannot be bought: only a line whose type is still unknown needs a question.
+    """
+    vague = {line.index for line in state.lines if line.status == "vague"}
+    return tuple(
+        seen
+        for seen in state.observations
+        if seen.kind is ObservationKind.VAGUE_LINE and seen.line_index in vague
+    )

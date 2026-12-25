@@ -30,6 +30,7 @@ def _patch_ingestion(
     dia_zones: str = "24001",
     chains: tuple[str, ...] = ("mercadona",),
     failing: tuple[str, ...] = (),
+    refusing: tuple[str, ...] = (),
     match_after_ingest: bool = True,
 ) -> list[str]:
     """Point the job at fake chains and zones and return the zones it tried, in order."""
@@ -58,10 +59,10 @@ def _patch_ingestion(
             run_id=1,
             chain_code="fake",
             zone_code=zone,
-            status="succeeded",
-            products_seen=2,
+            status="failed" if zone in refusing else "succeeded",
+            products_seen=0 if zone in refusing else 2,
             prices_changed=0,
-            errors=(),
+            errors=({"url": "/", "error": "HTTP 403"},) if zone in refusing else (),
         )
 
     monkeypatch.setattr(jobs, "ingest_catalog", fake_ingest)
@@ -94,6 +95,16 @@ def test_ingest_catalogs_swallows_a_failing_zone(monkeypatch):
 
     jobs.ingest_catalogs()
 
+    # The failing one is asked once more when the rest are done, and only once.
+    assert calls == ["W1", "W2", "W1"]
+
+
+def test_a_site_that_refuses_the_crawl_is_not_asked_again(monkeypatch):
+    calls = _patch_ingestion(monkeypatch, refusing=("W1",))
+    monkeypatch.setattr(jobs, "match_products", lambda: None)
+
+    jobs.ingest_catalogs()
+
     assert calls == ["W1", "W2"]
 
 
@@ -112,7 +123,31 @@ def test_a_failing_chain_does_not_stop_the_next(monkeypatch):
 
     jobs.ingest_catalogs()
 
-    assert calls == ["W1", "W2", "24001"]
+    assert calls == ["W1", "W2", "24001", "W1", "W2"]
+
+
+def test_a_chain_that_cannot_open_or_close_its_site_does_not_stop_the_next(monkeypatch):
+    calls = _patch_ingestion(monkeypatch, chains=("mercadona", "dia"))
+    matched = []
+    monkeypatch.setattr(jobs, "match_products", lambda: matched.append(True))
+
+    class Stuck(_Adapter):
+        """A browser that has already gone away: closing it fails, but the crawl is stored."""
+
+        def close(self) -> None:
+            raise RuntimeError("Target closed")
+
+    def broken(*, delay: float) -> _Adapter:
+        raise RuntimeError("no browser")
+
+    jobs.ADAPTERS["mercadona"] = ChainEntry(Stuck, zones=lambda s: ["W1"])
+    jobs.ADAPTERS["gadis"] = ChainEntry(broken, zones=lambda s: ["G1"])
+    jobs.ADAPTERS["lupa"] = ChainEntry(_Adapter, zones=lambda s: ["L1"])
+
+    jobs.ingest_catalogs()
+
+    assert calls == ["W1", "24001", "L1"]
+    assert matched == [True]
 
 
 def test_the_classifier_runs_once_after_every_chain_and_zone(monkeypatch):
@@ -179,13 +214,16 @@ def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(jobs, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
     monkeypatch.setattr(jobs, "ingest_catalogs", lambda: calls.append("ingest"))
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: calls.append("stores"))
     monkeypatch.setattr(jobs, "refresh_catalog_views", lambda: calls.append("views"))
+    monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: calls.append("offers"))
     monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
     monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+    monkeypatch.setattr(jobs, "copy_photos", lambda: calls.append("photos"))
 
     jobs.daily_pipeline()
 
-    assert calls == ["ingest", "views", "watch", "bi"]
+    assert calls == ["stores", "ingest", "views", "offers", "watch", "bi", "photos"]
 
 
 def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog, tmp_path):
@@ -196,13 +234,16 @@ def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog, 
         raise RuntimeError("ingestion boom")
 
     monkeypatch.setattr(jobs, "ingest_catalogs", fail)
+    monkeypatch.setattr(jobs, "import_missing_stores", lambda: calls.append("stores"))
     monkeypatch.setattr(jobs, "refresh_catalog_views", lambda: calls.append("views"))
+    monkeypatch.setattr(jobs, "forecast_offer_ends", lambda: calls.append("offers"))
     monkeypatch.setattr(jobs, "watch_prices", lambda: calls.append("watch"))
     monkeypatch.setattr(jobs, "refresh_bi", lambda: calls.append("bi"))
+    monkeypatch.setattr(jobs, "copy_photos", lambda: calls.append("photos"))
     with caplog.at_level(logging.ERROR, logger=jobs.log.name):
         jobs.daily_pipeline()
 
-    assert calls == ["views", "watch", "bi"]
+    assert calls == ["stores", "views", "offers", "watch", "bi", "photos"]
     assert any(r.getMessage().startswith("catalog ingestion step failed") for r in caplog.records)
 
 

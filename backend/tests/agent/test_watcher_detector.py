@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.agent.watcher_agent import WatcherObservationKind, WatcherSeverity
 from smart_basket.agent.watcher_detector import (
+    _normal_in_its_segment,
     collect_watcher_observations,
     detect_ingest_drops,
     detect_price_jumps,
@@ -788,6 +789,28 @@ def test_unit_price_outlier_flags_the_ratio_and_ignores_the_one_below_the_thresh
     assert [item.product_id for item in only_dia] == [outlier]
     assert only_dia[0].baseline_value == Decimal("2")
     assert detect_unit_price_outliers(session, settings(), chain_code="carrefour") == []
+
+
+@pytest.mark.parametrize(
+    ("price", "details", "normal"),
+    [
+        ("5.71", {"segment_median": "5.60"}, True),
+        ("5.71", {"segment_median": "1.50"}, False),
+        ("5.71", {}, False),
+        (
+            "5.71",
+            {
+                "segment_median": "5.60",
+                "title_net_content": "0.75",
+                "current_net_content": "0.075",
+            },
+            False,
+        ),
+    ],
+)
+def test_a_price_ordinary_in_its_own_segment_is_no_observation(price, details, normal):
+    found = _normal_in_its_segment(Decimal(price), details, Decimal("0.33"), Decimal("3"))
+    assert found is normal
 
 
 def test_unit_price_outlier_segment_markers(session):
@@ -1711,3 +1734,34 @@ def test_collect_propagates_query_errors():
 
     with pytest.raises(RuntimeError):
         collect_watcher_observations(BrokenSession(), settings())
+
+
+def _earlier(session: Session, target: int, z: int, value: str, days: int) -> None:
+    end = NOW - timedelta(days=3)
+    history(session, target, z, value, f"{Decimal(value):.4f}", end - timedelta(days=days), end)
+
+
+def test_a_rise_back_to_its_own_earlier_price_is_no_news(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "1.99", 12)
+
+    stats: dict[str, int] = {}
+    assert detect_price_jumps(session, settings(), now=NOW, stats=stats) == []
+    assert stats["price_returned"] == 1
+
+
+def test_a_short_or_only_similar_earlier_price_is_told_as_evidence(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "1.92", 12)
+
+    (observation,) = detect_price_jumps(session, settings(), now=NOW)
+    assert observation.details["own_earlier_price"] == "1.92"
+    assert observation.details["own_earlier_days"] == 12
+
+
+def test_a_price_held_one_day_does_not_make_it_the_usual_one(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    _earlier(session, target, z, "2.00", 1)
+
+    (observation,) = detect_price_jumps(session, settings(), now=NOW)
+    assert observation.details["own_earlier_days"] == 1

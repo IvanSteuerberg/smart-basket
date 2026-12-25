@@ -5,12 +5,17 @@ import { canonicalHash } from "../router";
 import { ADD_BUTTON_CLASS, QuantityStepper } from "./ProductCard";
 import { ProductImage } from "./ProductImage";
 
+/** Cards on screen before any scroll: their photos are requested first. */
+export const PRIORITY_CARDS = 4;
+
 export interface CanonicalCardProps {
   card: CanonicalCardData;
   onAdd: (card: CanonicalCardData) => void;
   /** Units of this generic product already in «Tu lista»; above 0 a stepper replaces «Añadir». */
   quantityInList?: number;
   onQuantityChange?: (card: CanonicalCardData, quantity: number) => void;
+  /** The card is on the first screen, so its photo does not wait. */
+  priority?: boolean;
 }
 
 /** «3 productos en 2 tiendas», «1 producto». */
@@ -27,6 +32,7 @@ export function CanonicalCard({
   onAdd,
   quantityInList = 0,
   onQuantityChange,
+  priority = false,
 }: CanonicalCardProps) {
   const [announcement, setAnnouncement] = useState("");
   const inList = !card.exact_only && quantityInList > 0 && onQuantityChange !== undefined;
@@ -46,7 +52,7 @@ export function CanonicalCard({
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] transition-shadow hover:shadow-md">
       <a href={canonicalHash(card.id)} aria-label={card.name}>
-        <ProductImage src={card.image_url} alt={card.name} className="rounded-none border-0" />
+        <ProductImage src={card.image_url} alt={card.name} className="rounded-none border-0" priority={priority} />
       </a>
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
         <a

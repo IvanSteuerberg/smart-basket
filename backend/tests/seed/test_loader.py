@@ -537,3 +537,25 @@ def test_family_category_id_of_a_leaf_is_its_level2_parent(session, seed_dir):
     assert family_category_id(session, ids["yogures"]) == ids["yogures"]
     assert family_category_id(session, ids["lacteos_huevos"]) is None
     assert family_category_id(session, -1) is None
+
+
+def test_the_scores_of_the_agents_are_replaced_on_every_load(session, seed_dir, tmp_path):
+    data_dir = copy_seed(seed_dir, tmp_path)
+    score = {
+        "agent": "watcher",
+        "exam": "Ciego",
+        "variant": "Agente",
+        "blind": True,
+        "taken_on": "2026-12-24",
+        "cases": 56,
+        "solved": 51,
+    }
+    path = data_dir / "agent_exams_es.json"
+    path.write_text(json.dumps({"version": 1, "exams": [score]}), encoding="utf-8")
+    load(session, data_dir)
+    row = session.execute(text("select solved_share, low_95, high_95 from bi.v_agent_exam")).one()
+    assert tuple(row) == (Decimal("0.9107"), Decimal("0.8074"), Decimal("0.9613"))
+
+    path.write_text(json.dumps({"version": 1, "exams": []}), encoding="utf-8")
+    load(session, data_dir)
+    assert count(session, "agent_exam") == 0

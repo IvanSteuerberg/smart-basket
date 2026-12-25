@@ -8,7 +8,7 @@ and marking the rest as unresolved, to be sent to the LLM. Deterministic and off
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -27,6 +27,7 @@ from smart_basket.preprocessor.text import Token, fold, join, same_word, tokeniz
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 SPLIT_RE = re.compile(r"\r?\n|;|(?<!\d),|,(?!\d)|\s\+\s|•|·")
+_LINE_RE = re.compile(r"\r?\n|;|•|·")
 EDGE_CHARS = " \t-*.:"
 
 
@@ -51,10 +52,19 @@ class PreprocessedItem:
     alternatives: tuple[str, ...] = ()
     #: Whether the line wrote a quantity; without one, `quantity` is the default 1 ud.
     quantity_stated: bool = False
+    #: Every word of the line but its quantity, folded and corrected, brand included.
+    said: tuple[str, ...] = ()
+    #: The line is, word by word, a form of its category of two words or more.
+    explained: bool = False
 
     @property
     def needs_llm(self) -> bool:
-        return not self.resolved
+        """Whether the rules left something unexplained.
+
+        A general word («queso») is not resolved, because it can mean several articles, but there
+        is nothing in it to interpret: the catalog knows what it buys and what else it offers.
+        """
+        return not self.resolved and self.reasons != ("vague_item",)
 
     def to_item(self) -> dict[str, Any]:
         """The item in the shape of the LLM item schema (experiments/llm-benchmark)."""
@@ -100,6 +110,8 @@ class GenericHit:
     length: int
 
 
+#: The most units a number after the name counts («huevos 30»); above it says something else.
+MOST_COUNTED = 36
 #: Words a number after them names a size or a stage of the product, not how many to buy.
 _SIZE_MARKERS = frozenset({"talla", "tallas", "numero", "n", "no", "fase", "etapa"})
 
@@ -134,6 +146,9 @@ class Preprocessor:
                 content = tuple(w for w in words(form) if w not in R.CONNECTORS)
                 if content:
                     self.generic_forms.append((content, order, term))
+        self._forms_by_word: dict[str, list[int]] = {}
+        for at, (content, _, _) in enumerate(self.generic_forms):
+            self._forms_by_word.setdefault(content[0], []).append(at)
         self.variant_forms = sorted(
             ((words(f), v) for v in lexicon.variants() for f in (v.name, *v.forms)),
             key=lambda fv: -len(fv[0]),
@@ -201,6 +216,8 @@ class Preprocessor:
         #: Candidates for typo correction: product words only, sorted for determinism.
         self.typo_candidates = sorted(w for w in lexical if len(w) >= 3)
         self.segment_pieces = {w for w in self.vocabulary if len(w) >= 3} | {"de", "con", "al"}
+        # «Patatas nuevas» are not of the brand Cuevas.
+        self.vocabulary |= R.LINE_WORDS
 
     def _learn(self, form: str, lexical: set[str]) -> None:
         for token in tokenize(form):
@@ -239,16 +256,64 @@ class Preprocessor:
                 items.append(self._line(piece, len(items)))
         return PreprocessResult(tuple(items))
 
+    def lines(self, text: str) -> list[str]:
+        """The lines of a list as they were written.
+
+        In a list of several lines a comma belongs to its line («cerveza lata, 12»); one written
+        all along is separated by them.
+        """
+        parts = [part.strip(EDGE_CHARS) for part in _LINE_RE.split(text)]
+        lines = [part for part in parts if part]
+        if len(lines) == 1:
+            lines = [p.strip(EDGE_CHARS) for p in SPLIT_RE.split(lines[0]) if p.strip(EDGE_CHARS)]
+        return lines
+
+    def one_line(self, text: str) -> PreprocessedItem:
+        """A line that is known to be a single article."""
+        return self._line(text, 0)
+
     def _split_on_and(self, part: str) -> list[str]:
         """Split "pan y leche" when both halves resolve on their own ("kilo y medio" stays).
         A line with alternatives resolves on one of them, so it is tried as well
         ("leche/zumo y huevos")."""
         whole = self._line(part, 0)
-        halves = re.split(r"\s+y\s+", part, maxsplit=1)
-        if (whole.resolved and not whole.alternatives) or len(halves) != 2:
+        halves = re.split(r"\s+(?:y|e)\s+", part, maxsplit=1)
+        if len(halves) != 2:
             return [part]
+        each = _one_of_each(*halves)
+        if each is not None and not whole.explained:
+            return each
         a, b = self._line(halves[0], 0), self._line(halves[1], 0)
-        return halves if a.resolved and b.resolved else [part]
+        if whole.resolved and not whole.alternatives and not self._two_of_a_kind(whole, a, b):
+            return [part]
+        if a.needs_llm or b.needs_llm or self._two_flavours(halves[0], a, b):
+            return [part]
+        return halves
+
+    def _section(self, item: PreprocessedItem) -> str | None:
+        """The section of the shop an item is in."""
+        term = self.generic_by_key.get(item.generic_key or "")
+        return term.category if term is not None else None
+
+    def _two_of_a_kind(
+        self, whole: PreprocessedItem, a: PreprocessedItem, b: PreprocessedItem
+    ) -> bool:
+        """«Peras y naranjas» are two fruits, though «naranja» is also a flavour of a product."""
+        return (
+            not whole.explained
+            and a.resolved
+            and b.resolved
+            and a.generic_key == whole.generic_key != b.generic_key
+            and self._section(a) == self._section(b)
+        )
+
+    def _two_flavours(self, first: str, a: PreprocessedItem, b: PreprocessedItem) -> bool:
+        """«Yogur de fresa y plátano» is one yogurt: both fruits say what it is made of."""
+        flavour = re.split(r"\s+(?:de|con|sabor(?:\s+a)?)\s+", first)[-1]
+        if flavour == first or flavour.endswith("s") != b.raw.endswith("s"):
+            return False
+        named = self._line(flavour, 0)
+        return named.resolved and self._section(named) == self._section(b) != self._section(a)
 
     # One line -----------------------------------------------------------------
 
@@ -277,6 +342,19 @@ class Preprocessor:
         if generic is None and brand is not None and brand.implies in self.generic_by_key:
             # "6 latas de coca-cola": the brand names the product, not the container word.
             generic = self.generic_by_key[brand.implies]
+        elif generic is not None and generic.vague and brand is not None:
+            # «Queso philadelphia» is the spread the brand is, not any cheese of the brand; but
+            # «leche nesquik» is still milk.
+            implied = self.generic_by_key.get(brand.implies or "")
+            if implied is not None and _shares_a_word(implied.name, generic.name):
+                generic = implied
+        if generic is not None and qty.container and qty.container[0].key in _TINS:
+            # "3 latas de mejillones": the preserve, when a category answers to the tin.
+            tin = [Token("lata", "lata", "word"), Token("de", "de", "word"), *seq]
+            generic2, span2, rest2 = self._match_generic(tin)
+            if span and generic2 is not None and len(span2) > len(span) and span2[0] is tin[0]:
+                generic, rest_after = generic2, rest2
+                span = [t for t in span2 if t not in tin[:2]]
         if generic is None and qty.container:
             # "2 bolsas de basura": the container word belongs to the product.
             generic2, span2, rest2 = self._match_generic(qty.container + seq)
@@ -295,6 +373,9 @@ class Preprocessor:
                 seq = tokens_after_qty
                 brand = None
 
+        if generic is not None and generic.base_unit == "ud" and qty.unit == "l":
+            # "bolsas de basura 30 litros": what each bag holds, and one roll of them.
+            qty = _Quantity(Decimal(1), "ud", qty.found, qty.container)
         attributes, rest_after = self.find_variants(rest_after)
         if brand is None and generic is not None:
             brand, rest_after = self._bare_brand(rest_after, seq)
@@ -342,6 +423,9 @@ class Preprocessor:
             context=context,
             alternatives=tuple(alternatives),
             quantity_stated=qty.found,
+            said=tuple(t.key for t in tokens_after_qty if t.kind == "word"),
+            explained=_content_count(span) > 1
+            and _content_count(span) == _content_count(tokens_after_qty),
         )
 
     # Normalization ------------------------------------------------------------
@@ -400,14 +484,26 @@ class Preprocessor:
         return out
 
     def _closest(self, key: str) -> str | None:
-        """Most similar product word (Damerau-Levenshtein), first in sorted order on ties."""
-        best, best_score = None, self.typo_similarity
+        """Most similar product word (Damerau-Levenshtein).
+
+        A plural is also tried without its ending: the lexicon knows «zanahoria», and
+        «zanaorias» is two letters away from it.
+        """
+        word = self._most_similar(key)
+        if word is None and key.endswith("s") and len(key) > self.min_typo_length + 1:
+            word = self._most_similar(key[:-1])
+        return word
+
+    def _most_similar(self, key: str) -> str | None:
+        """On ties the word as long as the key: «cerevza» swaps two letters of «cerveza»."""
+        best, best_rank = None, (self.typo_similarity, -3)
         for word in self.typo_candidates:
-            if abs(len(word) - len(key)) > 2:
+            apart = abs(len(word) - len(key))
+            if apart > 2:
                 continue
-            score = DamerauLevenshtein.normalized_similarity(key, word)
-            if score > best_score or (best is None and score >= best_score):
-                best, best_score = word, score
+            rank = (DamerauLevenshtein.normalized_similarity(key, word), -apart)
+            if rank > best_rank:
+                best, best_rank = word, rank
         return best
 
     def _segment(self, key: str) -> list[str] | None:
@@ -514,6 +610,11 @@ class Preprocessor:
             unit = self._unit(tokens, i + 3)
             if b is not None and unit is not None and not unit.container:
                 return _Quantity(a * b * unit.factor, unit.unit), i + 4
+        # "agua 6 x 1,5": a decimal after the times sign is the litres of each bottle.
+        if a is not None and i + 2 < len(tokens) and tokens[i + 1].key in R.MULTIPLIERS:
+            b = self._number(tokens, i + 2, words_ok=False)
+            if b is not None and b != b.to_integral_value():
+                return _Quantity(a * b, "l"), i + 3
         # "pack de 3", "pack 6".
         if key in ("pack", "packs"):
             j = i + 2 if i + 1 < len(tokens) and tokens[i + 1].key == "de" else i + 1
@@ -545,6 +646,18 @@ class Preprocessor:
             j += 1
             if j + 1 < len(tokens) and tokens[j].key == "de" and self._unit(tokens, j + 1):
                 j += 1
+        # "cuarto de queso", "cuarto y mitad de jamón": at the counter a quarter is of a kilo.
+        if i == 0 and tokens[0].key == "cuarto":
+            amount, end = Decimal("0.25"), 1
+            if [t.key for t in tokens[1:3]] == ["y", "mitad"]:
+                amount, end = Decimal("0.375"), 3
+            of_something = end + 1 < len(tokens) and tokens[end].key == "de"
+            if of_something and self._unit(tokens, end + 1) is None:
+                return _Quantity(amount, "kg"), end
+        # The same written in figures: "1/4 de jamón", "3/4 de carne picada".
+        figures = i == 0 and tokens[0].key in ("0.25", "0.75") and len(tokens) > 2
+        if figures and tokens[1].key == "de" and self._unit(tokens, 2) is None:
+            return _Quantity(Decimal(tokens[0].key), "kg"), 1
         unit = self._unit(tokens, j)
         if unit is not None and (value is not None or (j == i == 0 and not unit.container)):
             amount = value if value is not None else Decimal(1)
@@ -584,6 +697,10 @@ class Preprocessor:
         if i == 0:
             return True
         if tokens[i].glued and tokens[i - 1].kind == "word":
+            return False
+        number = self._number(tokens, i, words_ok=False)
+        if number is not None and number > MOST_COUNTED:
+            # "chocolate negro 85" is a share of cocoa and "cerveza 1906" a brand.
             return False
         return after is None or (after.kind == "word" and after.key in R.FILLERS)
 
@@ -675,13 +792,23 @@ class Preprocessor:
         ]
         keys = [tokens[i].key for i in content]
         found = []
-        for form, order, term in self.generic_forms:
+        # A form is only looked for when its first word is said, which leaves out nearly all.
+        said = sorted({at for key in keys for at in self._forms_starting(key)})
+        for form, order, term in (self.generic_forms[at] for at in said):
             n = len(form)
             for pos in range(len(keys) - n + 1):
                 if all(same_word(keys[pos + k], form[k]) for k in range(n)):
                     found.append(((-n, pos, order), content[pos], content[pos + n - 1] + 1, term))
                     break
         return found
+
+    def _forms_starting(self, key: str) -> Iterator[int]:
+        """Positions in `generic_forms` of the forms whose first word is `key` (`same_word`)."""
+        for word in (key, key + "s", key + "es"):
+            yield from self._forms_by_word.get(word, ())
+        for suffix in ("s", "es"):
+            if key.endswith(suffix):
+                yield from self._forms_by_word.get(key[: -len(suffix)], ())
 
     def _match_generic(
         self, tokens: list[Token]
@@ -769,9 +896,21 @@ class Preprocessor:
         return join(out)
 
 
+#: Containers that say a food is preserved.
+_TINS = frozenset({"lata", "latas", "bote", "botes", "tarro", "tarros", "frasco", "frascos"})
+
+
 def _name_number(t: Token) -> bool:
     """A number (or "%") left after the quantity: part of the name ("0%", "A3")."""
     return t.kind == "num" or t.key == "%"
+
+
+def _content_count(tokens: Sequence[Token]) -> int:
+    return sum(1 for t in tokens if t.kind == "word" and t.key not in R.CONNECTORS)
+
+
+def _shares_a_word(name: str, other: str) -> bool:
+    return any(same_word(a, b) for a in words(name) for b in words(other) if a not in R.CONNECTORS)
 
 
 def _alternatives(tokens: list[Token]) -> list[list[Token]]:
@@ -801,6 +940,15 @@ def _pluralize(word: str, suffix: str) -> str:
             if word[i] in "aeiouáéíóú":
                 return word[:i] + word[i].translate(_UNACCENT) + word[i + 1 :] + suffix
     return word + suffix
+
+
+def _one_of_each(first: str, second: str) -> list[str] | None:
+    """«Leche entera» and «leche desnatada» from «leche entera» and «desnatada»."""
+    *head, last = first.split()
+    kinds = {re.sub(r"[aoe]?s?$", "", fold(word)) for word in (last, second.strip())}
+    if not head or len(kinds) != 2 or not any(kinds <= group for group in R.EITHER_OR):
+        return None
+    return [first, " ".join((*head, second.strip()))]
 
 
 def _find(keys: list[str], pattern: list[str], plural: bool = False) -> int | None:

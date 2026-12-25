@@ -16,9 +16,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.api.products import _CHAIN_ZONE
+from smart_basket.api.products import _CHAIN_ZONE, SECTIONS_TTL_SECONDS
 from smart_basket.db.engine import get_session
 from smart_basket.loyalty import LOYALTY_PROGRAMS
+from smart_basket.navigation.service import KeyedCache
 
 router = APIRouter(tags=["catalog"])
 
@@ -67,9 +68,17 @@ class ChainsResponse(BaseModel):
     chains: list[ChainSummary]
 
 
+#: The counts change with the nightly load, as the sections summary does.
+default_chains: KeyedCache[ChainsResponse] = KeyedCache(SECTIONS_TTL_SECONDS)
+
+
 @router.get("/chains", response_model=ChainsResponse)
 def chains(session: SessionDep) -> ChainsResponse:
     """Chains with at least one active store, ordered by name."""
+    return default_chains.cached(0, lambda: _load_chains(session))
+
+
+def _load_chains(session: Session) -> ChainsResponse:
     rows = session.execute(text(_ACTIVE_CHAINS_SQL)).mappings().all()
     return ChainsResponse(
         chains=[

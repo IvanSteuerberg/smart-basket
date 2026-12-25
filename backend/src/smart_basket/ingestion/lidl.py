@@ -133,17 +133,13 @@ def parse_lidl_flyer(
         if observation is not None and observation.sku not in seen_skus:
             seen_skus.add(observation.sku)
             products.append(observation)
-    pages = flyer.get("pages") if isinstance(flyer.get("pages"), list) else []
     for item in pdf_items:
-        page = pages[item.page - 1] if 0 < item.page <= len(pages) else None
-        image_url = _http_image(page.get("image")) if isinstance(page, Mapping) else None
         observation = _pdf_observation(
             item,
             category_code=category_code,
             flyer_url=flyer_url,
             valid_from=item.valid_from.isoformat() if item.valid_from else valid_from,
             valid_until=item.valid_until.isoformat() if item.valid_until else valid_until,
-            image_url=image_url,
             today=today,
         )
         if observation is not None and observation.sku not in seen_skus:
@@ -308,11 +304,11 @@ def _pdf_observation(
     flyer_url: str | None,
     valid_from: str | None,
     valid_until: str | None,
-    image_url: str | None,
     today: date | None = None,
 ) -> ProductObservation | None:
     """A verified PDF block as an observation: the size joins the name as other chains print it,
-    and a loose product is named «… kg» so it is weighed to the amount a list asks for.
+    and a loose product is named «… kg» so it is weighed to the amount a list asks for. It has
+    no photo: the only picture is that of the whole page.
 
     The price everyone pays is the shelf price. An offer that needs the Lidl Plus app, or one
     that starts after `today`, is not: the block sells at its regular price and carries the
@@ -353,7 +349,6 @@ def _pdf_observation(
         pack_count=item.pack_count,
         price=price,
         price_per_unit=(price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP),
-        image_url=image_url,
         regular_price=regular,
         is_temporary=_temporary_name(name),
         valid_from=valid_from,

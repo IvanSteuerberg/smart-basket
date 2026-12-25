@@ -10,6 +10,7 @@ The file looks like this:
 
     {"version": 1, "families": [{"family": "<key>",
      "sections": [{"key": "<key>", "name": "<name>", "rule": {…}}],
+     "rest": {"<section key>": ["<leaf>", …]},
      "facets": [{"characteristic": "<key>", "label": "<label>", "kind": "pick" | "flag",
                  "value": "<value, only for flag>"}]}]}
 
@@ -21,6 +22,12 @@ and a rule is an object with a single key:
 * `{"name": "<regex>"}`: the name of the canonical, lowercase and without accents, matches it;
 * `{"all": [rule, …]}`, `{"any": [rule, …]}` and `{"not": rule}` combine rules.
 
+`rest` keeps every article reachable: a canonical of one of those leaves that no section of the
+family takes falls in the named section («Refresco sabor chicle», which no flavour section
+expects). It is folded into the rule of that section when the file is read, so whoever asks a
+rule needs to know nothing about it. A section with `"across": true` gathers a trait and not a
+kind of article («Sin lactosa»), so what it takes is still left over.
+
 A characteristic the canonical does not carry has no values, which is what the rules see: the
 `silent` value of the schema is the pipeline's business, not the rule's.
 """
@@ -31,7 +38,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
@@ -72,13 +79,19 @@ class Rule:
     children: tuple[Rule, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class NavSection:
-    """One navigation section of a family: a name and the rule that fills it."""
+    """One navigation section of a family: a name and the rule that fills it.
+
+    An `across` section gathers a trait of the whole family («Sin lactosa»): being in it does not
+    say what an article is, so it does not count when the rest of a leaf is worked out.
+    Compared by identity, so a section is a cheap key for what each canonical remembers.
+    """
 
     key: str
     name: str
     rule: Rule
+    across: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +151,23 @@ def parse_view_values(raw: Iterable[str]) -> dict[str, set[str]]:
             raise ValueError(f"invalid view value {item!r}: expected 'characteristic:value'")
         values.setdefault(characteristic, set()).add(value)
     return values
+
+
+#: The filter over the article type itself («Bombilla» inside «Menaje»). It travels as any other
+#: value of a view, `articulo:<type key>`, and no characteristic may be called like it.
+ARTICLE = "articulo"
+
+
+def has_values(
+    wanted: Mapping[str, Collection[str]], *, leaf: str, facets: Mapping[str, Sequence[str]]
+) -> bool:
+    """Whether a canonical has one of the wanted values of every characteristic asked for."""
+    return all(
+        leaf in values
+        if characteristic == ARTICLE
+        else any(value in values for value in facets.get(characteristic) or ())
+        for characteristic, values in wanted.items()
+    )
 
 
 def matches(
@@ -269,6 +299,8 @@ def _parse_family(
         seen.add(section.key)
         sections.append(section)
 
+    sections = _with_rest(sections, data.get("rest", {}), family, family_leaves)
+
     facets_data = data.get("facets", [])
     if not isinstance(facets_data, list):
         raise SectionsError(f"family {family!r} needs a list of facets")
@@ -297,7 +329,42 @@ def _parse_section(
     if "rule" not in data:
         raise SectionsError(f"{where}: the section needs a rule")
     rule = _parse_rule(data["rule"], where, schema_family, family_leaves)
-    return NavSection(key=key, name=name, rule=rule)
+    across = data.get("across", False)
+    if not isinstance(across, bool):
+        raise SectionsError(f"{where}: 'across' is true or false")
+    return NavSection(key=key, name=name, rule=rule, across=across)
+
+
+def _with_rest(
+    sections: list[NavSection],
+    data: Any,
+    family: str,
+    family_leaves: frozenset[str] | None,
+) -> list[NavSection]:
+    """Give the sections named in `rest` what no section takes of its leaves."""
+    if not isinstance(data, Mapping):
+        raise SectionsError(f"family {family!r} needs its rest as section → leaves")
+    if not data:
+        return sections
+    keys = {section.key for section in sections}
+    seen: set[str] = set()
+    taken = Rule(op="any", children=tuple(s.rule for s in sections if not s.across))
+    rest: dict[str, Rule] = {}
+    for key, leaves in data.items():
+        where = f"family {family!r}, rest {key!r}"
+        if key not in keys:
+            raise SectionsError(f"{where}: the family has no such section")
+        own = _parse_rule({"leaves": leaves}, where, None, family_leaves)
+        if repeated := sorted(own.leaves & seen):
+            raise SectionsError(f"{where}: {repeated[0]!r} is already the rest of another section")
+        seen |= own.leaves
+        rest[key] = Rule(op="all", children=(own, Rule(op="not", children=(taken,))))
+    return [
+        replace(section, rule=Rule(op="any", children=(section.rule, rest[section.key])))
+        if section.key in rest
+        else section
+        for section in sections
+    ]
 
 
 def _parse_facet(data: Any, family: str, schema_family: FamilySchema | None) -> FacetSpec:

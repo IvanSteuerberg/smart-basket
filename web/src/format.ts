@@ -1,6 +1,6 @@
 // Spanish formatting of the values the API returns.
 
-import type { Decimal } from "./api";
+import type { Decimal, OfferEnds } from "./api";
 
 /** Nullable values come straight from the API; none of the helpers below ever throws on them. */
 type MaybeDecimal = Decimal | null | undefined;
@@ -46,7 +46,9 @@ export function formatAmount(value: MaybeDecimal): string {
 
 /** Quantities such as packs or bought amounts, without trailing zeros. */
 export function formatQuantity(value: MaybeDecimal): string {
-  return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 3 }).format(parseDecimal(value) || 0);
+  return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 3 }).format(
+    parseDecimal(value) || 0,
+  );
 }
 
 /** A travel time in whole minutes; the raw value if it is not a number. */
@@ -103,3 +105,85 @@ export function formatDistance(meters: number): string {
   return `a ${formatted} km`;
 }
 
+/** A calendar day (`YYYY-MM-DD`) at local midnight; null if it is not one. */
+function localDay(value: string | null | undefined): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+}
+
+/** «lunes 28 de diciembre». */
+export function formatWeekday(value: string): string {
+  const day = localDay(value);
+  if (day === null) return value;
+  const weekday = new Intl.DateTimeFormat("es-ES", { weekday: "long" }).format(day);
+  return `${weekday} ${formatDay(value)}`;
+}
+
+/** «28 de diciembre». */
+export function formatDay(value: string): string {
+  const day = localDay(value);
+  if (day === null) return value;
+  return new Intl.DateTimeFormat("es-ES", {
+    day: "numeric",
+    month: "long",
+  }).format(day);
+}
+
+/** «Su precio más bajo desde el 20 de noviembre»: only what was recorded is said. */
+export function lowestText(since: string | null | undefined): string | null {
+  return localDay(since) === null ? null : `Su precio más bajo desde el ${formatDay(since!)}`;
+}
+
+/** «Oferta hasta el 6 de enero»; null once it is over, as an old answer may say. */
+export function offerEndText(
+  endsOn: string | null | undefined,
+  today: Date = new Date(),
+): string | null {
+  const day = localDay(endsOn);
+  if (day === null) return null;
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (day < start) return null;
+  if (day.getTime() === start.getTime()) return "La oferta acaba hoy";
+  return `Oferta hasta el ${formatDay(endsOn!)}`;
+}
+
+/** Days ahead from which an offer that is known to be followed by a rise is «compra ya». */
+const BUY_NOW_DAYS = 7;
+
+/** «Compra ya: la oferta acaba el 29 de diciembre»; null when it is far away or over. */
+export function buyNowText(
+  signal: { offer_ends_on: string | null; after_offer?: OfferEnds | null },
+  today: Date = new Date(),
+): string | null {
+  const day = localDay(signal.offer_ends_on);
+  if (day === null || !signal.after_offer) return null;
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const days = Math.round((day.getTime() - start.getTime()) / 86_400_000);
+  if (days < 0 || days > BUY_NOW_DAYS) return null;
+  return days === 0
+    ? "Compra ya: la oferta acaba hoy"
+    : `Compra ya: la oferta acaba el ${formatDay(signal.offer_ends_on!)}`;
+}
+
+/** The record behind it, with its cases: nobody has to take the advice on trust. */
+export function afterOfferText(after: OfferEnds, chain: string): string {
+  const percent = Math.round((after.rose / after.cases) * 100);
+  return (
+    `Al acabar otras ofertas de ${chain}, el ${percent} % de los productos subió un 5 % o más ` +
+    `(${after.rose} de los ${after.cases} que seguían a la venta). Medido en ` +
+    (after.campaigns === 1 ? "una sola campaña." : `${after.campaigns} campañas.`)
+  );
+}
+
+/** «Desde el lunes 28 de diciembre, con su tarjeta o app». */
+export function upcomingText(offer: { starts_on: string; requires_loyalty: boolean }): string {
+  const card = offer.requires_loyalty ? ", con su tarjeta o app" : "";
+  return `Desde el ${formatWeekday(offer.starts_on)}${card}`;
+}
+
+/** Whole percentage a price goes down; null when it does not. */
+export function dropPercent(before: MaybeDecimal, now: MaybeDecimal): number | null {
+  const [from, to] = [parseDecimal(before), parseDecimal(now)];
+  if (!(from > 0) || !(to < from)) return null;
+  return Math.max(1, Math.round((1 - to / from) * 100));
+}

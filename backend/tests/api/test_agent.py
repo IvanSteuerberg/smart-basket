@@ -16,6 +16,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from smart_basket.agent import executors
 from smart_basket.agent.core import PolicyDecision, ScriptedPolicy
 from smart_basket.api.agent import get_agent_policy
 from tests.recommender.conftest import engine, world  # noqa: F401
@@ -641,3 +642,181 @@ def test_a_message_that_cannot_be_applied_keeps_the_accumulated_plan(world):
     assert run["excluded_chains"] == ["mercadona"]
     assert run["steps"][-1]["error"]
     assert run["recommendation"]["route"]
+
+
+# -- a message read whole (ADR 0041) --------------------------------------
+
+
+class _Reader:
+    """A policy whose reading of the next message is written by the test."""
+
+    name = "scripted_reader"
+
+    def __init__(self, *readings: list[dict]) -> None:
+        self.readings = list(readings)
+
+    def choose(self, state, observation, candidates):
+        return PolicyDecision(action_key="no_hacer_nada")
+
+    def read_request(self, system, user, schema):
+        orders = self.readings.pop(0)
+        return json.dumps({"lectura": "", "ordenes": orders}), "reader"
+
+
+def _ask(world, run_id: str, message: str, *readings: list[dict]) -> dict:
+    reader = _Reader(*readings)
+    world.client.app.dependency_overrides[get_agent_policy] = lambda: reader
+    response = world.client.post(
+        f"/api/agent/runs/{run_id}/message", json={"message": message, "origin": ORIGIN}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _add(text: str, quantity: float = 0, unit: str = "") -> dict:
+    return {"accion": "anadir_linea", "texto": text, "cantidad": quantity, "unidad": unit}
+
+
+def _stored_lines(world, run_id: str) -> dict[str, tuple[str, str]]:
+    return {
+        line["raw_text"]: (line["quantity"], line["unit"])
+        for line in _stored_state(world, run_id)["lines"]
+    }
+
+
+def test_one_message_changes_several_things_and_recalculates_once(world, monkeypatch):
+    run_id = _first_turn(world)["run_id"]
+    calls = []
+    real = executors.recommend_with_basket
+    monkeypatch.setattr(
+        executors, "recommend_with_basket", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    run = _ask(
+        world,
+        run_id,
+        "el arroz a 3 kilos, medio kilo de plátanos y a una tienda",
+        [
+            {"accion": "modificar_cantidad", "linea": 1, "cantidad": 3, "unidad": "kg"},
+            _add("plátanos", 500, "g"),
+            {"accion": "cambiar_max_tiendas", "valor": "1"},
+        ],
+    )
+    assert calls == [1]
+    assert _stored_lines(world, run_id) == {
+        "leche semidesnatada": ("2", "l"),
+        "arroz redondo": ("3", "kg"),
+        "plátanos": ("500", "g"),
+    }
+    assert run["max_stores"] == 1
+    assert [step["step_number"] for step in run["steps"]] == [1, 2, 3]
+    assert "He añadido «plátanos» a la lista." in run["buyer_summary"]
+    _assert_no_origin_or_route(_stored_state(world, run_id))
+
+
+def test_an_order_that_cannot_be_served_does_not_take_the_others_with_it(world):
+    run_id = _first_turn(world)["run_id"]
+    run = _ask(
+        world,
+        run_id,
+        "cambia el arroz por xyzzy y pon plátanos",
+        [
+            {
+                "accion": "cambiar_producto",
+                "linea": 1,
+                "texto": "xyzzy",
+                "cantidad": 0,
+                "unidad": "",
+            },
+            _add("plátanos"),
+        ],
+        [],
+    )
+    assert set(_stored_lines(world, run_id)) == {
+        "leche semidesnatada",
+        "arroz redondo",
+        "plátanos",
+    }
+    assert "No he podido hacer esto: Cambiar «arroz redondo» por «xyzzy»" in run["buyer_summary"]
+
+
+def test_a_brand_nobody_sells_leaves_the_line_as_it_was(world):
+    run_id = _first_turn(world)["run_id"]
+    pinned = {"accion": "cambiar_marca", "linea": 1, "marca": "Marca Inexistente"}
+    run = _ask(world, run_id, "arroz Inexistente", [pinned], [])
+    assert _bought(run).count("Arroz redondo Carrefour") == 1
+    assert "no encuentro «arroz redondo» de la marca" in run["buyer_summary"]
+
+
+def test_a_turn_is_undone_with_its_quantities_and_settings(world):
+    first = _first_turn(world)
+    run_id = first["run_id"]
+    changed = _ask(
+        world,
+        run_id,
+        "sin leche y en coche",
+        [
+            {"accion": "quitar_linea", "lineas": [0]},
+            {"accion": "cambiar_modo", "valor": "en_coche"},
+        ],
+    )
+    assert (changed["mode"], _bought(changed)) == ("car", ["Arroz redondo Carrefour"])
+    back = _ask(
+        world, run_id, "déjalo como estaba", [{"accion": "deshacer", "turno": 1, "solo": []}]
+    )
+    assert back["mode"] == "walk"
+    assert sorted(_bought(back)) == sorted(_bought(first))
+    assert back["recommendation"]["total_cost"] == first["recommendation"]["total_cost"]
+
+
+def test_a_what_if_answers_with_figures_and_changes_nothing(world):
+    first = _first_turn(world)
+    what_if = {
+        "accion": "comparar_escenarios",
+        "modo": "",
+        "tiendas": 0,
+        "prioridad": "",
+        "solo_cadenas": [],
+        "sin_cadenas": [],
+        "sin_lineas": [0],
+    }
+    run = _ask(world, first["run_id"], "¿y sin la leche cuánto sería?", [what_if])
+    assert run["buyer_summary"].startswith("Sin comprar «leche semidesnatada» comprarías en ")
+    assert "€ menos" in run["buyer_summary"]
+    assert run["recommendation"]["total_cost"] == first["recommendation"]["total_cost"]
+
+
+def test_a_line_chosen_browsing_keeps_its_values_after_a_message(world):
+    run_id = _first_turn(world)["run_id"]
+    stored = _stored_state(world, run_id)
+    stored["_plan_spec"]["items"][0] |= {"family": "lacteos", "nav": "leche", "values": ["a:b"]}
+    world.connection.execute(
+        text("update agent_run set state_json = cast(:s as jsonb) where id = cast(:i as uuid)"),
+        {"s": json.dumps(stored), "i": run_id},
+    )
+    _ask(world, run_id, "en coche", [{"accion": "cambiar_modo", "valor": "en_coche"}])
+    kept = _stored_state(world, run_id)["_plan_spec"]["items"][0]
+    assert (kept["family"], kept["nav"], kept["values"]) == ("lacteos", "leche", ["a:b"])
+
+
+def test_the_list_can_be_emptied(world):
+    run_id = _first_turn(world)["run_id"]
+    run = _ask(world, run_id, "vacía la lista", [{"accion": "quitar_linea", "lineas": [0, 1]}])
+    assert _stored_lines(world, run_id) == {}
+    assert "He quitado «leche semidesnatada» y «arroz redondo»" in run["buyer_summary"]
+
+
+def test_where_a_product_costs_less_is_answered_with_the_prices_of_the_plan(world):
+    first = _first_turn(world)
+    ask = {"accion": "comparar_precios", "linea": 0, "texto": ""}
+    run = _ask(world, first["run_id"], "¿dónde está más barata la leche?", [ask])
+    assert "Leche semidesnatada Hacendado" in run["buyer_summary"]
+    assert "ya está en tu plan" in run["buyer_summary"]
+    other = {"accion": "comparar_precios", "linea": -1, "texto": "plátanos"}
+    run = _ask(world, first["run_id"], "¿y los plátanos?", [other])
+    assert "€" in run["buyer_summary"]
+    assert "No he cambiado nada" in run["buyer_summary"]
+    unknown = {"accion": "comparar_precios", "linea": -1, "texto": "xyzzy"}
+    run = _ask(world, first["run_id"], "¿y el xyzzy?", [unknown])
+    assert "No encuentro «xyzzy»" in run["buyer_summary"]
+    assert run["recommendation"]["total_cost"] == first["recommendation"]["total_cost"]
+    assert len(_stored_lines(world, first["run_id"])) == 2
