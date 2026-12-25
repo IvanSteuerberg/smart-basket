@@ -82,6 +82,8 @@ scripts/
   osf_publish.py      Compile the documents and publish the PDFs to OSF (dry run by default)
   osf_index.py        Generate the OSF wiki index from the live file listing (+ osf_index.json)
   catalog_snapshot.py Save and rebuild the curated catalog (product to canonical and leaf)
+  metabase_bi_dashboards.py, metabase_agent_dashboard.py
+                      Create or update the Metabase dashboards
 ```
 
 ## Recommender components
@@ -102,65 +104,88 @@ Requires Docker with Compose v2. With `LLM_PROVIDER=ollama`, Ollama runs nativel
 cp .env.example .env
 ```
 
-Edit `.env` and set the three passwords, then:
+Edit `.env` and set the three passwords (letters and digits, since they go inside URLs), then:
 
 ```bash
 docker compose up -d --build
 ```
 
+This also starts the worker, which reads the twelve chains at once if it has not done so today. To look at the application without reading any supermarket, leave the worker out; everything starts and answers, with an empty catalog:
+
+```bash
+docker compose up -d --build --scale worker=0
+```
+
 * Web app: <http://localhost:8080>.
 * API: <http://localhost:8080/api/health>, OpenAPI docs at <http://localhost:8080/api/docs>.
-* Metabase: <http://localhost:3000>. On first use, add a PostgreSQL database with host `db`, database `smart_basket`, user `bi_reader` and the `BI_READER_PASSWORD` of `.env`; that role only sees the `bi` schema.
+* Metabase: <http://localhost:3000>. On first use, create the account it asks for and add a PostgreSQL database named `Smart Basket BI` with host `db`, database `smart_basket`, user `bi_reader` and the `BI_READER_PASSWORD` of `.env`; that role only sees the `bi` schema. The dashboards are then created by two scripts, as described [below](#metabase-dashboards).
 * Valhalla: <http://localhost:8002/status>. On first start it downloads the Castilla y León extract from Geofabrik and builds the routing tiles (several minutes); later starts reuse the `routing-data` volume.
 * PostgreSQL: `127.0.0.1:5432` (user and password from `.env`).
 
 The `migrate` service applies the migrations and exits; `api`, `worker` and `metabase` wait for it. The roles `bi_reader` and `metabase` are created when the data volume is first initialized, so changing their passwords later needs `ALTER ROLE` (or `docker compose down -v`, which deletes all data).
 
-A new database has no products: they come with the first daily cycle (`docker compose logs -f worker`), which takes several hours, and the curated catalog is restored as described below. After that the worker runs the cycle every day at 05:07, or when it starts if the last one was missed:
+A new database has no products, prices or stores: they come with the first daily cycle, which takes several hours, and the curated catalog is restored as described below. Until then the catalog is empty and a basket answers that there are no stores with prices nearby. `docker compose logs -f worker` follows the cycle, which has ended when it says `Job "daily_pipeline …" executed successfully`. After that the worker runs it every day at 05:07, or when it starts if the last one was missed:
 
-1. read the twelve chains; a chain that fails is asked once more at the end,
+1. import the stores from OpenStreetMap if there are none (they are refreshed every month) and read the twelve chains; a chain that fails is asked once more at the end,
 2. place the new products in the catalog and refresh the columns derived from it,
 3. read the flyers, record the forecasts and run the price watcher,
 4. refresh the star schema and copy the new product photos.
 
-Each step also has a command (`smart-basket-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them).
+Each step also has a command (`smart-basket-stores`, `-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them), for example `docker compose exec worker smart-basket-stores import`.
 
-Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull qwen3.5:0.8b`) and keep `ollama serve` running. The containers reach it at `OLLAMA_URL`. `LLM_PROVIDER=none` runs in rules-only mode (FR-41).
+Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull qwen3.5:0.8b`) and keep `ollama serve` running. The containers reach it at `OLLAMA_URL`. `LLM_PROVIDER=none` runs in rules-only mode (FR-41), which is also what happens while Ollama does not answer.
+
+### Metabase dashboards
+
+With the account and the database of the first use, and any Python 3 (standard library only):
+
+```bash
+export METABASE_EMAIL=<account email> METABASE_PASSWORD=<account password>
+python scripts/metabase_bi_dashboards.py
+python scripts/metabase_agent_dashboard.py
+```
+
+They can be run again: they update what exists. The charts are empty until the star schema has data.
 
 ## Keeping the curated catalog
 
 Products and prices come back with a crawl; the canonical layer does not. Which product belongs to which canonical and leaf comes from batches of model judgements and reviews by hand, so it is saved apart from the database, in two files. `catalog/catalog-snapshot.json` holds the category tree, every canonical with its name, leaf, unit, usual quantity and products, and the consolidations in force, which translate the old leaves to article types (decision 0036). `catalog/catalog-characteristics.json`, written and read next to it (`--characteristics` names another path), holds the characteristics of every product. A product is written as its chain and a fingerprint of its SKU and name, never the SKU or the name themselves, so nothing a chain publishes is in this repository.
 
 ```bash
-# Save it, both files (from backend/, with DATABASE_URL set)
+# From backend/, after `uv sync` (see Developing); the variable makes `uv run` read the root .env
+export UV_ENV_FILE=../.env
+
+# Save it, both files
 uv run python ../scripts/catalog_snapshot.py export ../catalog/catalog-snapshot.json
 
-# Rebuild it on a database that was crawled again (after `alembic upgrade head`, `smart-basket-seed` and the crawl)
+# Rebuild it on a database that was crawled again (when the first daily cycle has ended)
 uv run python ../scripts/catalog_snapshot.py restore ../catalog/catalog-snapshot.json --grouping grouping.json --apply
-smart-basket-catalog-agent regroup --grouping grouping.json
+uv run smart-basket-catalog-agent regroup --grouping grouping.json
 uv run python ../scripts/catalog_snapshot.py finish ../catalog/catalog-snapshot.json --apply
 uv run python ../scripts/catalog_snapshot.py compare ../catalog/catalog-snapshot.json
 ```
+
+The files hold no products, only their fingerprints, so there is nothing to restore before the crawl: `restore` and `finish` stop on a database without products. Restore once every chain has been read, because `finish` records each consolidation only once. Then set `MATCH_AFTER_INGEST=false` in `.env` and run `docker compose up -d`, or the rules would add their own duplicates of the curated products at the next cycle.
 
 `restore` creates the categories the seed does not have, finds each product by chain and SKU and leaves the unmatched ones in a staging canonical, because the regroup only moves products that already have a canonical. The regroup is reversible (`undo-regroup`) and pins what it moves against the name rules. `finish` puts the withdrawn products with their group, gives each canonical back its variant key, usual quantity and unit, stores the characteristics and the consolidations, and refreshes the columns derived from them (`ordinary`, `unusual`, `facets`). A restored consolidation cannot be undone, because its undo trail is not in the files. Products the snapshot does not know stay as the crawl left them. Export the snapshot again after every session that changes the catalog; both files have one entry per line and the same catalog always gives the same bytes, so the commit shows what changed.
 
 ## Developing
 
-Backend (needs [uv](https://docs.astral.sh/uv/); it installs Python 3.15 itself):
+Backend (needs [uv](https://docs.astral.sh/uv/) 0.13.6 or newer; it installs Python 3.15 itself):
 
 ```bash
 cd backend && uv sync
 ```
 
 ```bash
-docker compose up -d db && uv run smart-basket-migrate upgrade head
+docker compose up -d db && uv run --env-file ../.env smart-basket-migrate upgrade head && uv run --env-file ../.env smart-basket-seed
 ```
 
 ```bash
-uv run smart-basket-api
+uv run --env-file ../.env smart-basket-api
 ```
 
-The backend reads `DATABASE_URL` and the other settings from the environment or a `.env` file in the working directory (see `smart_basket/config.py`). Lint and format with ruff:
+The backend reads its settings from the environment or a `.env` file in the working directory (see `smart_basket/config.py`); `--env-file` gives it the one at the root, whose `DATABASE_URL` and `VALHALLA_URL` point at the ports Compose publishes. Lint and format with ruff:
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
@@ -178,7 +203,7 @@ cd web && npm ci && npm run dev
 cd backend && uv run pytest
 ```
 
-The migration tests need a disposable database; they downgrade it to empty and upgrade it again:
+Without `TEST_DATABASE_URL` the tests that need a database are skipped. The migration tests need a disposable database; they downgrade it to empty and upgrade it again:
 
 ```bash
 docker compose exec db createdb -U smart_basket smart_basket_test
@@ -188,19 +213,29 @@ docker compose exec db createdb -U smart_basket smart_basket_test
 TEST_DATABASE_URL=postgresql+psycopg://smart_basket:<password>@localhost:5432/smart_basket_test uv run pytest tests/db
 ```
 
-Web type check and build:
+Without `tests/db` the same command runs the whole suite, as CI does.
+
+Web type check, build and unit tests:
 
 ```bash
-cd web && npm run typecheck && npm run build
+cd web && npm run typecheck && npm run build && npm run test
 ```
 
-End-to-end tests of the web, against a running app:
+End-to-end tests of the web. They start their own development server and answer the API with mocks, so nothing else has to be running, and they use the Google Chrome of the machine:
 
 ```bash
-cd web && npx playwright test
+cd web && npm run e2e
 ```
 
-CI (`.github/workflows/ci.yml`) runs ruff, pytest with the migration tests against the repository's database image, the TypeScript check and web build, and validates and builds the Compose images.
+Without Chrome, use Playwright's own Chromium:
+
+```bash
+npx playwright install chromium && PLAYWRIGHT_CHANNEL= npm run e2e
+```
+
+`npm run e2e:real` runs one flow against the running app instead (`E2E_BASE_URL`, `http://127.0.0.1:8080` by default); it needs a catalog with prices and Valhalla ready.
+
+CI (`.github/workflows/ci.yml`) runs ruff, pytest with the migration tests against the repository's database image, the TypeScript check, web build, unit and end-to-end tests, and validates and builds the Compose images.
 
 ## Building the documentation
 

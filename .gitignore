@@ -27,6 +27,7 @@ __pycache__/
 # Datos descargados por el scraping (no versionar volcados)
 /data/
 /backend/data/
+/backend/grouping.json
 /experiments/supervised-unlock/profiles/
 /experiments/supervised-unlock/samples/
 /experiments/supervised-unlock/.venv/

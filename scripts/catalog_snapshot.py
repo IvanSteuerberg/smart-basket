@@ -515,6 +515,23 @@ STAGING_VARIANT = "catalog-snapshot-staging"
 EMPTIED_VARIANT = "catalog-snapshot-emptied"
 
 
+NO_PRODUCTS = (
+    "the database has no products: let the first daily cycle finish and run this again "
+    "(nothing stored)"
+)
+
+
+def has_products(session: Session) -> bool:
+    """Whether there is something to restore onto.
+
+    Without products `finish` would record the consolidations with nothing in them, and a
+    family with a consolidation in force is left as it is when the products come.
+    """
+    return bool(
+        session.execute(text("select exists (select 1 from chain_product)")).scalar_one()
+    )
+
+
 def _locate(
     session: Session, snapshot: dict[str, Any], stats: Counter[str]
 ) -> list[tuple[dict[str, Any], list[tuple[int, list[Any]]]]]:
@@ -1194,6 +1211,9 @@ def main() -> int:
             print(f"characteristics written to {beside}")
             _print(Counter(characteristics["counts"]))
             return 0
+        if args.command in ("restore", "finish") and not has_products(session):
+            print(NO_PRODUCTS, file=sys.stderr)
+            return 1
         snapshot = read_snapshot(args.file)
         print(f"snapshot of format {snapshot['format']} (schema {snapshot['schema_revision']})")
         characteristics = None
@@ -1219,7 +1239,7 @@ def main() -> int:
                 json.dumps({"groups": groups}, ensure_ascii=False), encoding="utf-8"
             )
             print(f"grouping written to {args.grouping}")
-            print("next: smart-basket-catalog-agent regroup --grouping <it>, then finish")
+            print("next: uv run smart-basket-catalog-agent regroup --grouping <it>, then finish")
         if args.command != "compare" and not args.apply:
             session.rollback()
             print("nothing stored (run it again with --apply)")

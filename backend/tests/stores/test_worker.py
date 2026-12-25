@@ -1,6 +1,9 @@
 """The monthly store job and the settings it reads, without network or database."""
 
+from contextlib import nullcontext
 from types import SimpleNamespace
+
+import pytest
 
 from smart_basket.config import Settings
 from smart_basket.worker import __main__ as worker
@@ -54,10 +57,15 @@ def test_the_job_fetches_and_imports_the_stores(monkeypatch):
     monkeypatch.setattr(
         jobs.stores, "log_store_summary", lambda value: calls.append(("log", value))
     )
+    monkeypatch.setattr(jobs.stores, "fill_municipalities", lambda client: 1)
+    directory = SimpleNamespace(message=lambda: "directory read")
+    monkeypatch.setattr(
+        jobs, "run_directory_sync", lambda settings, client: calls.append("directory") or directory
+    )
 
     jobs.import_stores()
 
-    assert calls == [("client", "https://overpass.test/api"), ("log", summary)]
+    assert calls == [("client", "https://overpass.test/api"), ("log", summary), "directory"]
 
 
 def test_a_failing_import_is_logged_and_swallowed(monkeypatch, caplog):
@@ -72,3 +80,28 @@ def test_a_failing_import_is_logged_and_swallowed(monkeypatch, caplog):
 
     assert "store import failed" in caplog.text
     assert "overpass down" in caplog.text
+
+
+@pytest.mark.parametrize(("known", "imports"), [(False, 1), (True, 0)])
+def test_a_new_installation_does_not_wait_a_month_for_its_stores(monkeypatch, known, imports):
+    calls = []
+    session = SimpleNamespace(execute=lambda query: SimpleNamespace(scalar_one=lambda: known))
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
+    monkeypatch.setattr(jobs, "import_stores", lambda: calls.append("import"))
+
+    jobs.import_missing_stores()
+
+    assert len(calls) == imports
+
+
+def test_a_database_that_does_not_answer_does_not_stop_the_pipeline(monkeypatch, caplog):
+    def boom():
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(jobs, "session_scope", boom)
+    monkeypatch.setattr(jobs, "import_stores", lambda: pytest.fail("nothing to import into"))
+    caplog.set_level("ERROR", logger="smart_basket.worker")
+
+    jobs.import_missing_stores()
+
+    assert "could not look for stores" in caplog.text

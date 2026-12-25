@@ -37,7 +37,7 @@ sources:
 
 # Daily cycle
 
-The worker starts it at 05:07, or at once when it starts and the last one was missed: twelve chains, entry of new products, derived catalog columns, flyers, forecasts, price watcher, star schema and photos. A failing step is logged and the rest go on ([NFR-09](/requirements/non-functional.md)). On 2026-12-24 it took from 12:28 to 17:52: the chains until 14:04 and the photos, more than half of them for the first time, most of the rest.
+The worker starts it at 05:07, or at once when it starts and the last one was missed: the stores if there are none yet, twelve chains, entry of new products, derived catalog columns, flyers, forecasts, price watcher, star schema and photos. A failing step is logged and the rest go on ([NFR-09](/requirements/non-functional.md)). On 2026-12-24 it took from 12:28 to 17:52: the chains until 14:04 and the photos, more than half of them for the first time, most of the rest.
 
 # Deployment
 
