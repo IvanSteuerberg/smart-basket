@@ -16,6 +16,7 @@ import {
   lineQuantity,
   ProductCard,
 } from "./ProductCard";
+import { PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 
 /** Concrete products shown at first and added by each «Ver más productos» (B9). */
@@ -97,6 +98,7 @@ export function CanonicalPage({
               <p className="mt-4 text-[1.375rem] font-bold tabular-nums">
                 desde {formatUnitPrice(canonical.from_unit_price, canonical.base_unit)}
               </p>
+              <PriceDate seenAt={canonical.price_seen_at} />
               <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
                 {canonicalCountLabel(canonical)}
               </p>

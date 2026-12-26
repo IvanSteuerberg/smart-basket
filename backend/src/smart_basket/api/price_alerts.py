@@ -8,7 +8,7 @@ told only in the chains whose prices were seen to go up after it (FR-45).
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -35,6 +35,7 @@ _PRODUCTS_SQL = (
     _CHAIN_ZONE
     + """
 select cp.id, cp.name, cp.image_url, cp.canonical_id, cp.base_unit, c.name as chain,
+       pc.last_seen_at,
        cp.id = any(cast(:products as bigint[])) as chosen,
        min(pc.price_per_unit) over (partition by cp.canonical_id, cp.base_unit) as best_unit_price
 from chain_product cp
@@ -67,6 +68,7 @@ class AlertOut(BaseModel):
     chain: str
     image_url: PhotoUrl
     price: str
+    price_seen_at: datetime
     signal: PriceSignal
 
 
@@ -119,6 +121,7 @@ def price_alerts(
                     chain=row["chain"],
                     image_url=row["image_url"],
                     price=f"{reading.price:.2f}",
+                    price_seen_at=row["last_seen_at"],
                     signal=reading.signal,
                 ),
             )

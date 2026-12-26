@@ -3,6 +3,7 @@ import type { CanonicalCard as CanonicalCardData } from "../api";
 import { formatUnitPrice } from "../format";
 import { canonicalHash } from "../router";
 import { ADD_BUTTON_CLASS, QuantityStepper } from "./ProductCard";
+import { PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 
 /** Cards on screen before any scroll: their photos are requested first. */
@@ -74,6 +75,7 @@ export function CanonicalCard({
         <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
           {canonicalCountLabel(card)}
         </p>
+        <PriceDate seenAt={card.price_seen_at} />
         <div className="mt-2">
           {card.exact_only ? (
             <a href={canonicalHash(card.id)} className={ADD_BUTTON_CLASS}>

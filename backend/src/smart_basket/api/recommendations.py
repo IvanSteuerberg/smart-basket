@@ -19,7 +19,7 @@ from smart_basket.config import get_settings
 from smart_basket.db import get_session
 from smart_basket.navigation.sections import UnknownNavSection, parse_view_values
 from smart_basket.optimizer import BaseUnit, PriorityMode, Unit
-from smart_basket.optimizer.models import UNIT_TO_BASE
+from smart_basket.optimizer.models import UNIT_TO_BASE, ShelfReplacement
 from smart_basket.recommender import NoCandidateStores, RecommendationQuery
 from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
 from smart_basket.recommender.service import (
@@ -103,6 +103,35 @@ class OriginRequest(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
+class ShelfExclusion(BaseModel):
+    store_id: RowId
+    product_id: RowId
+
+
+class KeptLine(BaseModel):
+    line_id: int = Field(ge=0)
+    store_id: RowId
+    product_ids: list[RowId] = Field(default_factory=list, max_length=2)
+
+
+class ReplacementRequest(BaseModel):
+    line_id: int = Field(ge=0)
+    store_id: RowId
+    route_store_ids: list[RowId] = Field(min_length=1, max_length=3)
+    kept_lines: list[KeptLine] = Field(default_factory=list)
+
+    def as_replacement(self) -> ShelfReplacement:
+        return ShelfReplacement(
+            line_id=str(self.line_id),
+            store_id=self.store_id,
+            route_store_ids=tuple(self.route_store_ids),
+            kept_lines=tuple(
+                (str(line.line_id), line.store_id, frozenset(line.product_ids))
+                for line in self.kept_lines
+            ),
+        )
+
+
 class RecommendationRequest(BaseModel):
     items: list[ItemRequest] = Field(min_length=1)
     origin: OriginRequest
@@ -114,6 +143,40 @@ class RecommendationRequest(BaseModel):
     chains: list[StorableText] | None = None
     #: Chain codes whose card or app the shopper holds («Mis tarjetas»).
     loyalty_chains: list[StorableText] | None = None
+    shopping_date: date | None = None
+    dietary_rules: list[StorableText] = Field(default_factory=list, max_length=32)
+    excluded_products: list[ShelfExclusion] = Field(default_factory=list, max_length=500)
+    replacement: ReplacementRequest | None = None
+    expected_plan: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def _check_replacement(self) -> RecommendationRequest:
+        change = self.replacement
+        if change is None:
+            return self
+        route = set(change.route_store_ids)
+        if (
+            change.store_id not in route
+            or len(route) != len(change.route_store_ids)
+            or len(route) > self.max_stores
+            or any(line.store_id not in route for line in change.kept_lines)
+        ):
+            raise ValueError("Las tiendas del cambio deben pertenecer a la ruta.")
+        lines = [change.line_id, *(line.line_id for line in change.kept_lines)]
+        if max(lines) >= len(self.items) or len(set(lines)) != len(lines):
+            raise ValueError("Las líneas del cambio deben ser distintas y pertenecer a la lista.")
+        return self
+
+    def exclusions(self) -> tuple[tuple[int, int], ...]:
+        return tuple(dict.fromkeys((x.store_id, x.product_id) for x in self.excluded_products))
+
+
+def check_shopping_date(day: date | None, today: date) -> None:
+    if day is not None and day < today:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Elige hoy o una fecha posterior para hacer la compra.",
+        )
 
 
 def get_routing_engine() -> Iterator[RoutingEngine]:
@@ -140,6 +203,7 @@ def create_recommendation(
 ) -> RecommendationResponse:
     """What to buy and where. A trial (tests, quality checks) is answered but not stored, so the
     use and savings of the dashboards stay those of real lists."""
+    check_shopping_date(request.shopping_date, today)
     wait_for_reading(session, [item.text for item in request.items if item.product_id is None])
     query = RecommendationQuery(
         items=tuple(
@@ -168,11 +232,21 @@ def create_recommendation(
         degraded=request.degraded,
         chains=tuple(request.chains or ()),
         loyalty_chains=tuple(request.loyalty_chains or ()),
-        payload=request.model_dump(mode="json"),
+        shopping_date=request.shopping_date or today,
+        dietary_rules=tuple(request.dietary_rules),
+        excluded_products=request.exclusions(),
+        replacement=request.replacement.as_replacement() if request.replacement else None,
+        payload=request.model_dump(mode="json", exclude={"expected_plan"}),
     )
     try:
         return recommend_with_basket(
-            session, query, routing, today, get_settings(), persist=not trial
+            session,
+            query,
+            routing,
+            today,
+            get_settings(),
+            persist=not trial,
+            expected_plan=request.expected_plan,
         )[0]
     except ChoiceRequired as exc:
         raise HTTPException(

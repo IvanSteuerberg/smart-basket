@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.config import Settings
 from smart_basket.routing.base import GeoPoint, TravelMode
+from smart_basket.stores.hours import weekly_hours
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +26,9 @@ class CandidateStore:
     longitude: float
     zone_id: int
     distance_m: float
+    opening_status: str = "unknown"
+    opening_hours: tuple[str, ...] = ()
+    excluded_product_ids: frozenset[int] = frozenset()
 
 
 def candidate_stores(
@@ -32,6 +37,10 @@ def candidate_stores(
     mode: TravelMode,
     settings: Settings,
     chains: frozenset[str] = frozenset(),
+    *,
+    shopping_date: date | None = None,
+    excluded_products: tuple[tuple[int, int], ...] = (),
+    route_store_ids: tuple[int, ...] = (),
 ) -> list[CandidateStore]:
     """The nearest store of each chain, price zone and set of flyers within the radius.
 
@@ -44,14 +53,14 @@ def candidate_stores(
     """
     radius = settings.walk_radius_m if mode is TravelMode.WALK else settings.car_radius_m
     chain_filter = "and c.code in :chains" if chains else ""
+    route_filter = "and s.id = any(cast(:route as bigint[]))" if route_store_ids else ""
     statement = text(
         f"""
         with origin as (
             select st_setsrid(st_makepoint(:lon, :lat), 4326)::geography as point
         )
-        select * from (
-            select distinct on (s.chain_id, s.zone_id, flyers.ids)
-                   s.id, s.chain_id, s.name, s.address, c.name as chain, s.zone_id,
+            select s.id, s.chain_id, s.name, s.address, c.name as chain, s.zone_id,
+                   s.opening_hours, flyers.ids as flyer_ids,
                    st_y(s.geom::geometry) as latitude,
                    st_x(s.geom::geometry) as longitude,
                    st_distance(s.geom, origin.point) as distance_m
@@ -60,18 +69,17 @@ def candidate_stores(
             cross join origin
             cross join lateral (
                 select coalesce(array_agg(f.id order by f.id), '{{}}') as ids from flyer f
-                where s.id = any(f.store_ids) and upper(f.valid) > current_date
+                where s.id = any(f.store_ids)
+                  and upper(f.valid) > coalesce(cast(:day as date), current_date)
             ) flyers
             where s.is_active
               {chain_filter}
+              {route_filter}
               and exists (
                   select 1 from price_current pc where pc.zone_id = s.zone_id
               )
               and st_dwithin(s.geom, origin.point, :radius)
-            order by s.chain_id, s.zone_id, flyers.ids, distance_m, s.id
-        ) nearest
-        order by distance_m, id
-        limit :limit
+            order by distance_m, s.id
         """
     )
     if chains:
@@ -82,24 +90,46 @@ def candidate_stores(
             "lat": origin.latitude,
             "lon": origin.longitude,
             "radius": radius,
-            "limit": settings.candidate_stores,
+            "day": shopping_date,
+            "route": list(route_store_ids),
             "chains": sorted(chains),
         },
     ).mappings()
-    return [
-        CandidateStore(
-            store_id=row["id"],
-            chain_id=row["chain_id"],
-            name=row["name"],
-            chain=row["chain"],
-            address=row["address"],
-            latitude=row["latitude"],
-            longitude=row["longitude"],
-            zone_id=row["zone_id"],
-            distance_m=row["distance_m"],
+    excluded: dict[int, set[int]] = {}
+    for store_id, product_id in excluded_products:
+        excluded.setdefault(store_id, set()).add(product_id)
+    # Group only after discarding closed stores. A shortage makes two otherwise identical
+    # branches distinct. During an in-store replacement the exact stops matter.
+    seen = set()
+    candidates = []
+    for row in rows:
+        status, hours = weekly_hours(row["opening_hours"], shopping_date)
+        if status == "closed":
+            continue
+        omitted = frozenset(excluded.get(row["id"], ()))
+        key = (row["chain_id"], row["zone_id"], tuple(row["flyer_ids"]), omitted)
+        if not route_store_ids and key in seen:
+            continue
+        seen.add(key)
+        candidates.append(
+            CandidateStore(
+                store_id=row["id"],
+                chain_id=row["chain_id"],
+                name=row["name"],
+                chain=row["chain"],
+                address=row["address"],
+                latitude=row["latitude"],
+                longitude=row["longitude"],
+                zone_id=row["zone_id"],
+                distance_m=row["distance_m"],
+                opening_status=status,
+                opening_hours=hours,
+                excluded_product_ids=omitted,
+            )
         )
-        for row in rows
-    ]
+        if not route_store_ids and len(candidates) >= settings.candidate_stores:
+            break
+    return candidates
 
 
 def other_chain_zones(session: Session, chain_ids: set[int]) -> set[int]:

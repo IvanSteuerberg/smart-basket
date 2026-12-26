@@ -227,6 +227,8 @@ class Product:
     store_ids: frozenset[int] | None = None
     near: bool = False
     offer_scale: Decimal = Decimal(1)
+    #: A published future price when there is no reliable regular price to fall back on.
+    fixed_offer: Promotion | None = None
 
     def sold_in(self, store_id: int) -> bool:
         return self.store_ids is None or store_id in self.store_ids
@@ -314,6 +316,17 @@ class TravelTimes:
 
 
 @dataclass(frozen=True, slots=True)
+class ShelfReplacement:
+    """Replace one line on the current route, keeping the other purchases in their stores."""
+
+    line_id: str
+    store_id: int
+    route_store_ids: tuple[int, ...]
+    #: Line id, store id and the products already chosen (including mixed packs).
+    kept_lines: tuple[tuple[str, int, frozenset[int]], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class BasketRequest:
     lines: tuple[Line, ...]
     stores: tuple[Store, ...]
@@ -333,6 +346,7 @@ class BasketRequest:
     #: (used when the shopper explicitly selects a multi-chain alternative plan).
     required_chain_ids: frozenset[int] = frozenset()
     config: OptimizerConfig = field(default_factory=OptimizerConfig)
+    replacement: ShelfReplacement | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_stores <= 3:

@@ -13,6 +13,8 @@ import {
   shouldShowBrand,
   type BasketStepProps,
 } from "./BasketStep";
+import { isPriceStale } from "./PriceDate";
+import { sameShoppingPlan, shelfChange, shelfReports, type ShelfActions } from "../notFound";
 
 // Leaflet needs a browser; the step only embeds the map.
 vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
@@ -105,6 +107,118 @@ function render(overrides: Partial<BasketStepProps> = {}): string {
   );
 }
 
+describe("shelf reports", () => {
+  const [report] = shelfReports(store(), line());
+  const exact = {
+    text: "Tinte", product_id: 902, quantity: "1", unit: "ud", accept: "exact",
+    brand: "Marca", private_label_ok: false,
+  } as const;
+  const shelf: ShelfActions = {
+    reports: [{ ...report, store_id: 2 }],
+    activeChains: ["dia", "alimerka"],
+    apply: vi.fn(),
+    request: {
+      items: [exact], origin: ORIGIN, mode: "walk", max_stores: 3, priority_mode: "balanced",
+      shopping_date: "2026-12-27", return_to_origin: true, loyalty_chains: ["dia"], degraded: false,
+      dietary_rules: ["sin_lactosa"],
+    },
+  };
+
+  it("shows the filters applied to the basket and carries them into a shelf change", () => {
+    const html = render({ shelf, appliedDietaryRules: ["sin_lactosa"] });
+    expect(html).toContain("Sin lactosa");
+    expect(html).toContain("Comprueba siempre el etiquetado en tienda");
+    const change = shelfChange(shelf, sampleRecommendation(), null, report, 0);
+    expect(change.request.dietary_rules).toEqual(["sin_lactosa"]);
+  });
+
+  it("preserves the effective line constraints, route order, mixed packs and other branches", () => {
+    const diet = {
+      text: "Leche", category_key: "leche", quantity: "2", unit: "l" as const,
+      variants: ["sin_lactosa"], brand: "Marca", private_label_ok: false,
+    };
+    const run = sampleAgentRun({
+      mode: "car", max_stores: 2, priority: "savings", excluded_chains: ["dia"],
+      plan_items: [{ index: 1, ...diet }, { index: 3, ...exact }],
+    });
+    const plan = sampleRecommendation({ stores: [
+      store({ store_id: 3, position: 2, lines: [line({ line_id: 1, product_ids: [902, 911] })] }),
+      store(),
+    ] });
+    const change = shelfChange(shelf, plan, run, report, 0);
+    expect(change.request).toEqual({
+      ...shelf.request, items: [diet, exact], mode: "car", max_stores: 2,
+      priority_mode: "savings", chains: ["alimerka"],
+      excluded_products: [{ store_id: 1, product_id: 101 }, { store_id: 2, product_id: 101 }],
+      replacement: { line_id: 0, store_id: 1, route_store_ids: [1, 3],
+        kept_lines: [{ line_id: 1, store_id: 3, product_ids: [902, 911] }] },
+    });
+    const undo = shelfChange({ ...shelf, reports: change.reports }, plan, run, report);
+    expect(undo.reports).toEqual(shelf.reports);
+    expect(undo.request.replacement).toBeUndefined();
+  });
+
+  it("reports only the selected reference in a mix, even for matching names", () => {
+    const reports = shelfReports(store(), line({ product_ids: [101, 207], product_names: ["Pan", "Pan"] }));
+    expect(reports.map((entry) => entry.product_id)).toEqual([101, 207]);
+    expect(shelfChange(shelf, sampleRecommendation(), null, reports[1], 0).request.excluded_products)
+      .toEqual([{ store_id: 1, product_id: 207 }, { store_id: 2, product_id: 101 }]);
+  });
+
+  it("keeps the not-found action on exact products and undo on an empty route", () => {
+    const html = render({ shelf, recommendation: sampleRecommendation({
+      stores: [store({ lines: [line({ exact_only: true, canonical_id: null })] })],
+    }) });
+    expect(html).toContain("No lo encuentro");
+    expect(html).not.toContain(">Cambiar<");
+    expect(render({ shelf, recommendation: sampleRecommendation({ stores: [] }) })).toContain("Deshacer");
+  });
+
+  it("requires another confirmation on a price, store, pack or coverage change", () => {
+    const plan = sampleRecommendation();
+    expect(sameShoppingPlan(plan, { ...plan, id: "another" })).toBe(true);
+    expect(sameShoppingPlan(plan, { ...plan, total_cost: "31.99" })).toBe(false);
+    expect(sameShoppingPlan(plan, { ...plan, stores: [store({ store_id: 99 })] })).toBe(false);
+    expect(sameShoppingPlan(plan, { ...plan, stores: [store({ lines: [line({ packs: 2 })] })] })).toBe(false);
+    expect(sameShoppingPlan(plan, { ...plan, missing: [
+      { text: "pan", line_id: 1, reason: "not_available", stop: null },
+    ] })).toBe(false);
+  });
+});
+
+describe("shopping day", () => {
+  it("shows all weekly intervals and distinguishes an unknown schedule from a closure", () => {
+    const html = render({ recommendation: sampleRecommendation({
+      shopping_date: "2026-12-27",
+      stores: [
+        store({ opening_status: "open", opening_hours: ["09:00–14:00", "16:00–20:00"] }),
+        store({ store_id: 2, opening_status: "unknown", opening_hours: [] }),
+      ],
+    }) });
+    expect(html).toContain("domingo 27 de diciembre");
+    expect(html).toContain("Horario habitual · 09:00–14:00 y 16:00–20:00");
+    expect(html).toContain("Horario desconocido");
+    expect(html).toContain("pueden variar en festivos");
+    expect(render()).not.toContain("Horario habitual");
+  });
+
+  it("distinguishes future price sources without advertising an expired discount", () => {
+    const html = render({ recommendation: sampleRecommendation({
+      shopping_date: "2099-12-27",
+      stores: [store({ lines: [
+        line({ price_basis: "observed" }),
+        line({ line_id: 1, price_basis: "announced", offer_kind: "promo_price" }),
+        line({ line_id: 2, price_basis: "regular", offer_kind: "promo_price" }),
+      ] })],
+    }) });
+    expect(html).toContain("El total es orientativo");
+    expect(html).toContain("Precio observado");
+    expect(html).toContain("Oferta anunciada");
+    expect(html).toContain("Precio previsto sin rebaja");
+    expect(html).not.toContain("Precio de oferta");
+  });
+});
+
 const BANNED_PATTERNS: [string, RegExp][] = [
   ["transition-all", /transition-all/],
   ["transition: all", /transition:\s*all/],
@@ -126,6 +240,49 @@ function buttonWithTestId(html: string, testId: string): string {
 }
 
 describe("BasketStep", () => {
+  it("uses elapsed hours across time zones and treats exactly 48 hours as fresh", () => {
+    const now = Date.parse("2026-12-26T14:00:00+01:00");
+    expect(isPriceStale("2026-12-24T13:00:00Z", now)).toBe(false);
+    expect(isPriceStale("2026-12-24T12:59:59Z", now)).toBe(true);
+    expect(isPriceStale(null, now)).toBe(false);
+  });
+
+  it("names only the chain with an old price and dates both purchases", () => {
+    const old = "2026-12-23T12:00:00Z";
+    const recent = "2026-12-26T08:00:00Z";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T14:00:00Z"));
+    try {
+      const current = store({ lines: [line({ price_seen_at: recent })] });
+      const other = store({
+        store_id: 2,
+        position: 2,
+        chain: "El Corte Inglés",
+        lines: [line({ price_seen_at: old })],
+      });
+      const html = render({
+        recommendation: sampleRecommendation({ data_as_of: old, stores: [current, other] }),
+      });
+      expect(html).toContain("Hay precios de El Corte Inglés que llevan más de 48 horas");
+      expect(html.match(/Sin actualizar/g)).toHaveLength(1);
+      expect(html.match(/<time /g)).toHaveLength(2);
+      expect(html).not.toContain("Precio más antiguo del plan");
+      const fresh = sampleRecommendation({ data_as_of: recent, stores: [current] });
+      expect(render({ recommendation: fresh })).not.toContain("El total puede variar");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("warns about an old saved plan without assigning its date to individual products", () => {
+    const html = render({
+      recommendation: sampleRecommendation({ data_as_of: "2001-01-01T10:00:00Z" }),
+    });
+    expect(html).toContain("El total puede variar");
+    expect(html).toContain("Precio más antiguo del plan");
+    expect(html).not.toContain("Sin actualizar ·");
+    expect(html).not.toContain("Hay precios de Alimerka");
+  });
+
   it("is titled «Tu plan de compra» with a big tabular total (M1)", () => {
     const html = render();
     expect(html).toContain("Tu plan de compra");

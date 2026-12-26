@@ -522,6 +522,7 @@ def build_catalog(
     brands: Brands | None = None,
     prefetched_rows: Sequence[Mapping[str, Any]] | None = None,
     prefetched_headers: Mapping[int, Mapping[str, Any]] | None = None,
+    dietary_rules: Sequence[str] = (),
 ) -> tuple[CatalogEntry, ...]:
     """Resolve every item against the priced products of the candidate zones.
 
@@ -538,7 +539,9 @@ def build_catalog(
     rows = (
         prefetched_rows
         if prefetched_rows is not None
-        else fetch_catalog_rows(session, items, categories, zone_ids, headers=headers)
+        else fetch_catalog_rows(
+            session, items, categories, zone_ids, headers=headers, dietary_rules=dietary_rules
+        )
     )
     index = _RowIndex(rows)
     forms = load_value_forms(
@@ -743,6 +746,7 @@ def fetch_catalog_rows(
     *,
     headers: Mapping[int, Mapping[str, Any]] | None = None,
     include_exact_canonicals: bool = False,
+    dietary_rules: Sequence[str] = (),
 ) -> list[Mapping[str, Any]]:
     """Only the product rows the items can use: their categories, canonicals and products.
 
@@ -782,7 +786,7 @@ def fetch_catalog_rows(
             canonical_ids.update(key for key, mark in item.marks.by_canonical.items() if mark)
     if not (category_ids or canonical_ids or product_ids):
         return []
-    rows = _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids)
+    rows = _product_rows(session, zone_ids, category_ids, canonical_ids, product_ids, dietary_rules)
     asked = {
         pair[0]
         for category in categories.values()
@@ -942,6 +946,7 @@ def _cut(product: Product, pieces: int, each: Decimal) -> Product:
         base_quantity=Decimal(1),
         base_unit=BaseUnit.UD,
         pack_count=pieces,
+        offer_scale=pieces * each / product.net_quantity,
     )
 
 
@@ -1977,6 +1982,7 @@ def _product_rows(
     category_ids: set[int],
     canonical_ids: set[int],
     product_ids: set[int],
+    dietary_rules: Sequence[str] = (),
 ) -> list[Mapping[str, Any]]:
     """Active products with a current price in each zone, with their canonical category.
 
@@ -2038,7 +2044,7 @@ def _product_rows(
                            canon_category.key as canonical_leaf,
                            coalesce(canon.category_id, cc.category_id) as category_id,
                            cp.chain_category_id in (select id from frozen_aisles) as frozen,
-                           pc.zone_id, pc.price, fp.store_ids as only_store_ids
+                           pc.zone_id, pc.price, pc.last_seen_at, fp.store_ids as only_store_ids
                     from usable
                     join chain_product cp on cp.id = usable.id
                     left join canonical_product canon on canon.id = cp.canonical_id
@@ -2050,6 +2056,7 @@ def _product_rows(
                     join price_current pc
                       on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
                     where cpz.zone_id in :zones
+                      and cp.dietary_tags @> cast(:dietary as text[])
                 ),
                 ancestors as (
                     select descendant_id, array_agg(ancestor_id) as ancestor_ids
@@ -2071,7 +2078,7 @@ def _product_rows(
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
                        m.particular,
                        m.canonical_leaf,
-                       m.zone_id, m.price, m.only_store_ids,
+                       m.zone_id, m.price, m.last_seen_at, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
                        coalesce(anc.ancestor_ids && array(
@@ -2086,6 +2093,7 @@ def _product_rows(
         ).bindparams(bindparam("zones", expanding=True)),
         {
             "zones": sorted(zone_ids),
+            "dietary": list(dietary_rules),
             "category_ids": sorted(category_ids),
             "canonical_ids": sorted(canonical_ids),
             "product_ids": sorted(product_ids),

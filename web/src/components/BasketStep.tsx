@@ -17,14 +17,19 @@ import {
   formatWeekday,
   haversineDistanceMeters,
   parseDecimal,
+  shoppingDay,
 } from "../format";
 import type { StoredOrigin } from "../storage";
-import { keepAmounts } from "../texts";
+import { DIETARY_DISCLAIMER, DIETARY_LABELS, keepAmounts } from "../texts";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
 import { MapView } from "./LazyMap";
+import { isPriceStale, PriceDate } from "./PriceDate";
 import { ProductAlternativesModal } from "./ProductAlternativesModal";
 import { ProductImage } from "./ProductImage";
+import { ShelfDialog } from "./ShelfDialog";
+import { shelfChange, shelfReports, type ShelfActions, type ShelfChange, type ShelfReport } from "../notFound";
+import { isId } from "../storage";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
@@ -118,6 +123,10 @@ export function cardSavingText(saving: CardSaving): string {
 
 /** How a line's offer reads under its product: «Precio Club Dia», «2ª UD AL 50% DTO.». */
 export function offerText(line: BasketLine): string | null {
+  if (line.price_basis === "regular") return null;
+  if (line.price_basis === "announced") {
+    return line.offer ? `Oferta anunciada · ${line.offer}` : "Oferta anunciada";
+  }
   if (!line.offer_kind) return null;
   if (line.offer_kind === "loyalty_price") return `Precio ${line.offer ?? "con tarjeta"}`;
   if (line.offer_kind === "promo_price") return "Precio de oferta";
@@ -154,9 +163,12 @@ export interface BasketStepProps {
   /** Marks a chain's card and asks for the plan again (`card_savings`). */
   onUseCard?: (chain: string) => void;
   onChangeProduct: (lineId: number, productId: number) => void;
+  appliedDietaryRules?: string[];
+  shelf?: ShelfActions;
 }
 
 interface EditingLine {
+  reports: ShelfReport[];
   lineId: number;
   canonicalId: number;
   currentProductId: number | null;
@@ -181,8 +193,49 @@ export function BasketStep({
   onUseCheaper,
   onUseCard,
   onChangeProduct,
+  appliedDietaryRules,
+  shelf,
 }: BasketStepProps) {
   const [editingLine, setEditingLine] = useState<EditingLine | null>(null);
+  const [change, setChange] = useState<ShelfChange | null>(null);
+  const [shelfError, setShelfError] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
+
+  function reportButtons(reports: ShelfReport[], lineId: number) {
+    if (!shelf || !isId(reports[0]?.store_id)) return null;
+    return reports.map((report) => (
+      <button
+        key={report.product_id}
+        type="button"
+        disabled={calculating || agentLoading}
+        onClick={() => review(report, lineId)}
+        className={CHANGE}
+      >
+        {reports.length === 1 ? "No lo encuentro" : `No encuentro ${report.product} (ref. ${report.product_id})`}
+      </button>
+    ));
+  }
+
+  function review(report: ShelfReport, lineId?: number) {
+    if (!shelf) return;
+    setEditingLine(null);
+    setShelfError(null);
+    try {
+      setChange(shelfChange(shelf, recommendation, agentRun, report, lineId));
+    } catch (error) {
+      setShelfError((error as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -199,7 +252,19 @@ export function BasketStep({
   }, []);
 
   const stores = [...recommendation.stores].sort((a, b) => a.position - b.position);
+  const day = recommendation.shopping_date;
+  const future = day && day > shoppingDay(undefined, now);
+  const filters = appliedDietaryRules?.map((rule) => DIETARY_LABELS[rule] ?? rule).join(" · ");
   const plannedChains = stores.map((store) => chainCode(store.chain));
+  const staleChains = [
+    ...new Set(
+      stores
+        .filter((store) => store.lines.some((line) => isPriceStale(line.price_seen_at, now)))
+        .map((store) => store.chain),
+    ),
+  ];
+  const hasOldPrices = staleChains.length > 0 || isPriceStale(recommendation.data_as_of, now);
+  const needsBasketDate = stores.some((store) => store.lines.some((line) => !line.price_seen_at));
 
   // One summary, never two (M5): the agent's confirmation when there is one, the engine's
   // explanation only when the agent did not run (or runs without it).
@@ -230,6 +295,7 @@ export function BasketStep({
       <header className="flex min-w-0 flex-col gap-1 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
         <div className="min-w-0">
           <h2 className="text-[1.375rem] font-bold tracking-tight">Tu plan de compra</h2>
+          {day && <time dateTime={day} className="font-semibold">{formatWeekday(day)}</time>}
           <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{travelText}</p>
         </div>
         <p className="min-w-0 text-left tabular-nums text-[var(--ink-primary)] sm:text-right">
@@ -238,6 +304,30 @@ export function BasketStep({
           </span>
         </p>
       </header>
+
+      {day && stores.length > 0 && (
+        <p className="text-sm text-[var(--ink-secondary)]">
+          {future && "El total es orientativo. Los precios observados pueden cambiar. "}
+          Los horarios habituales pueden variar en festivos. Confírmalos antes de salir.
+        </p>
+      )}
+
+      {filters && (
+        <p className="text-sm text-[var(--ink-secondary)]">
+          <strong>{filters}.</strong> {DIETARY_DISCLAIMER}
+        </p>
+      )}
+
+      {hasOldPrices && (
+        <p
+          role="status"
+          className="rounded-xl bg-[var(--alert-bg)] px-4 py-3 text-sm text-[var(--alert-fg)]"
+        >
+          <strong>El total puede variar.</strong>{" "}
+          Hay precios{staleChains.length > 0 ? ` de ${staleChains.join(", ")}` : ""} que llevan
+          más de 48 horas sin comprobar. Confírmalos en la tienda.
+        </p>
+      )}
 
       {calcError && (
         <p className="text-[0.9375rem] font-semibold text-[var(--danger-fg)]" role="alert">
@@ -395,6 +485,13 @@ export function BasketStep({
                           {store.address}
                         </p>
                       )}
+                      {(day || store.opening_status) && (
+                        <p className="text-[0.8125rem] font-semibold tabular-nums">
+                          {store.opening_status === "open" && store.opening_hours?.length
+                            ? `Horario habitual · ${store.opening_hours.join(" y ")}`
+                            : "Horario desconocido"}
+                        </p>
+                      )}
                     </div>
                   </div>
                   {distanceText && (
@@ -411,9 +508,9 @@ export function BasketStep({
                     return (
                       <li
                         key={`${line.line_id}-${line.product_id}`}
-                        className="flex min-w-0 items-center justify-between gap-3 p-2"
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-2"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex min-w-0 flex-1 basis-36 items-center gap-3">
                           <ProductImage
                             src={line.image_url}
                             alt={line.product_name}
@@ -432,6 +529,15 @@ export function BasketStep({
                             <p className="min-w-0 text-[0.8125rem] text-[var(--ink-secondary)]">
                               {formatBoughtLine(line)}
                             </p>
+                            {filters && <p className="text-xs font-semibold">{filters}</p>}
+                            {(line.price_basis === "regular" || (future && line.price_basis !== "announced")) && (
+                              <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
+                                {line.price_basis === "regular"
+                                  ? "Precio previsto sin rebaja. La oferta habrá terminado."
+                                  : "Precio observado"}
+                              </p>
+                            )}
+                            <PriceDate seenAt={line.price_seen_at} now={now} />
                             {lacksText(line) && (
                               <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
                                 {lacksText(line)}
@@ -450,16 +556,17 @@ export function BasketStep({
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 text-right">
+                        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-right [overflow-wrap:anywhere]">
                           <span className="text-[0.9375rem] font-bold tabular-nums text-[var(--ink-primary)]">
                             {formatEuro(line.cost)}
                           </span>
-                          {line.canonical_id !== null && !line.exact_only && (
+                          {line.canonical_id !== null && !line.exact_only ? (
                             <button
                               type="button"
-                              disabled={calculating}
+                              disabled={calculating || agentLoading}
                               onClick={() =>
                                 setEditingLine({
+                                  reports: shelfReports(store, line),
                                   lineId: line.line_id,
                                   canonicalId: line.canonical_id!,
                                   currentProductId: line.product_id,
@@ -469,7 +576,7 @@ export function BasketStep({
                             >
                               Cambiar
                             </button>
-                          )}
+                          ) : reportButtons(shelfReports(store, line), line.line_id)}
                         </div>
                       </li>
                     );
@@ -486,6 +593,28 @@ export function BasketStep({
           );
         })}
       </ol>
+
+      {shelfError && <p role="alert">{shelfError}</p>}
+      {shelf && shelf.reports.length > 0 && (
+        <details className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">
+            Productos que no encontraste ({shelf.reports.length})
+          </summary>
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {shelf.reports.map((report) => (
+              <li key={`${report.store_id}-${report.product_id}`} className="flex items-center justify-between gap-2 py-2">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <p className="font-semibold">{report.product}</p>
+                  <p>{report.store}</p>
+                </div>
+                <button type="button" className={CHANGE} disabled={calculating || agentLoading} onClick={() => review(report)}>
+                  Deshacer
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {/* Missing items */}
       {recommendation.missing.length > 0 && (
@@ -511,9 +640,9 @@ export function BasketStep({
       {/* Map */}
       <MapView origin={origin} stores={stores} route={recommendation.route} fitContent />
 
-      {recommendation.data_as_of && (
+      {recommendation.data_as_of && needsBasketDate && (
         <p className="text-center text-[0.8125rem] text-[var(--ink-secondary)]">
-          Precios del {formatDateTime(recommendation.data_as_of)}
+          Precio más antiguo del plan · {formatDateTime(recommendation.data_as_of)}
         </p>
       )}
 
@@ -534,9 +663,14 @@ export function BasketStep({
           lineId={editingLine.lineId}
           currentProductId={editingLine.currentProductId}
           plannedChains={plannedChains}
+          dietaryRules={shelf?.request.dietary_rules ?? appliedDietaryRules}
+          notFoundActions={reportButtons(editingLine.reports, editingLine.lineId)}
           onSelect={onChangeProduct}
           onClose={() => setEditingLine(null)}
         />
+      )}
+      {change && shelf && (
+        <ShelfDialog change={change} current={recommendation} apply={shelf.apply} onClose={() => setChange(null)} />
       )}
     </section>
   );

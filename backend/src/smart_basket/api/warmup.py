@@ -22,9 +22,12 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from sqlalchemy import make_url, text
+from sqlalchemy.orm import Session
 
 from smart_basket.api.catalog import prefill_lists
+from smart_basket.api.lexicon_cache import preprocessor_for, shelf_words_for
 from smart_basket.api.reader import shelf_reader
+from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.navigation.freshness import refresh_now, refresh_started, watch
@@ -238,6 +241,14 @@ def restore_answers(app: FastAPI) -> str | None:
     return state
 
 
+def warm_list_reader(session: Session) -> None:
+    """Build the indexes both the rules and the optional model need on the first list."""
+    preprocessor_for(session)
+    shelf_words_for(session)
+    brands_for(session)
+    shelf_reader(session)
+
+
 def _watch(app: FastAPI, stop: threading.Event, restored: str | None = None) -> None:
     watcher: CatalogWatcher
 
@@ -249,7 +260,7 @@ def _watch(app: FastAPI, stop: threading.Event, restored: str | None = None) -> 
     watcher = CatalogWatcher(refresh)
     try:
         with session_scope() as session:
-            shelf_reader(session)
+            warm_list_reader(session)
     except Exception:
         log.warning("the shelves will be read with the first list", exc_info=True)
     while not stop.is_set():

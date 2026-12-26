@@ -11,6 +11,7 @@ import {
 import { STALE_MS } from "../requestCache";
 import { productHash } from "../router";
 import type { AlertSubjects } from "../usual";
+import { isPriceStale, PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 
 /** The few that fit in a glance; the server sends them best first. */
@@ -65,8 +66,11 @@ export function PriceAlerts({ subjects, chains }: PriceAlertsProps) {
 }
 
 export function AlertList({ alerts, today }: { alerts: PriceAlert[]; today?: Date }) {
-  if (alerts.length === 0) return null;
-  const shown = alerts.slice(0, MAX_SHOWN);
+  const now = today?.getTime() ?? Date.now();
+  const shown = alerts
+    .filter((alert) => !isPriceStale(alert.price_seen_at, now))
+    .slice(0, MAX_SHOWN);
+  if (shown.length === 0) return null;
   const title = shown.some((alert) => alert.kind === "drop")
     ? "Ha bajado lo que sueles comprar"
     : shown.some((alert) => alert.kind === "upcoming")
@@ -132,6 +136,7 @@ function AlertCard({ alert, today }: { alert: PriceAlert; today?: Date }) {
           {alert.chain}
           {note && ` · ${note}`}
         </span>
+        <PriceDate seenAt={alert.price_seen_at} now={today?.getTime()} />
       </span>
     </a>
   );

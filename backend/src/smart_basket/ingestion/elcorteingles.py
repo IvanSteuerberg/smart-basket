@@ -31,6 +31,7 @@ from smart_basket.ingestion.sizes import LOOSE_PACKAGING, checked_by_unit_price,
 
 BASE_URL = "https://www.elcorteingles.es"
 STORE_PREFIX = "/supermercado"
+INITIAL_URL = f"{BASE_URL}{STORE_PREFIX}/alimentacion-general/"
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
 
@@ -57,6 +58,12 @@ async (u) => {
 """
 
 _TOTAL_PAGES_RE = re.compile(r'data-lr-plp-total-pages="(\d+)"')
+_DELIVERY_RE = re.compile(
+    # Shipping markup in a comment or client template is not a displayed selection.
+    r"<!--.*?(?:-->|\Z)|<(?P<block>script|style|template)\b.*?(?:</(?P=block)\s*>|\Z)"
+    r"|<span\b[^>]*>\s*Envío\s+a\s*</span>\s*<span\b[^>]*>\s*(?P<zip>[0-9]{5})\s*</span>",
+    re.IGNORECASE | re.DOTALL,
+)
 _ITEM_SPLIT_RE = re.compile(
     r'(?=<div[^>]*class="[^"]*\bfood-product-preview-responsive__image_block\b)', re.IGNORECASE
 )
@@ -118,6 +125,8 @@ _PERCENT_OFF_RE = re.compile(r"^(\d{1,2})\s*% de descuento$", re.I)
 class ElCorteInglesTransport(Protocol):
     """Injectable transport for El Corte Inglés; unit tests use a fake."""
 
+    def open_listing(self) -> RawResponse: ...
+
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]: ...
 
     def close(self) -> None: ...
@@ -132,6 +141,7 @@ class PlaywrightElCorteInglesTransport:
         self._playwright: Any = None
         self._browser: Any = None
         self._page: Any = None
+        self._initial: RawResponse | None = None
         self._requests = 0
 
     def _headless_flag(self) -> bool:
@@ -139,9 +149,9 @@ class PlaywrightElCorteInglesTransport:
             return self._headless
         return not (os.environ.get("DISPLAY") or sys.platform == "win32")
 
-    def _ensure_page(self) -> Any:
-        if self._page is not None:
-            return self._page
+    def open_listing(self) -> RawResponse:
+        if self._initial is not None:
+            return self._initial
         from playwright.sync_api import sync_playwright
 
         self._playwright = sync_playwright().start()
@@ -149,18 +159,20 @@ class PlaywrightElCorteInglesTransport:
             self._browser = self._playwright.chromium.launch(headless=self._headless_flag())
             context = self._browser.new_context(locale="es-ES")
             self._page = context.new_page()
-            self._page.goto(
-                f"{BASE_URL}{STORE_PREFIX}/alimentacion-general/",
+            response = self._page.goto(
+                INITIAL_URL,
                 wait_until="domcontentloaded",
                 timeout=60_000,
             )
-            # Akamai initializes its session cookies on the first listing; a short wait
-            # keeps the later same-origin fetches from being challenged.
-            self._page.wait_for_timeout(2500)
+            if response is None:
+                raise RuntimeError("Initial supermarket navigation returned no HTTP response")
+            self._initial = RawResponse(INITIAL_URL, response.status, response.body())
+            if response.status == 200:
+                self._page.wait_for_timeout(2500)
+            return self._initial
         except Exception:
             self.close()
             raise
-        return self._page
 
     def _pause(self) -> None:
         if self._requests and self._delay_seconds:
@@ -168,19 +180,21 @@ class PlaywrightElCorteInglesTransport:
         self._requests += 1
 
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]:
-        page = self._ensure_page()
+        if self._initial is None or self._initial.status_code != 200:
+            raise RuntimeError("Section requested without a successful initial navigation")
         self._pause()
         url = (
             path_and_query
             if path_and_query.startswith(("http://", "https://"))
             else f"{BASE_URL}{path_and_query}"
         )
-        status, text = page.evaluate(_FETCH_TEXT_JS, url)
+        status, text = self._page.evaluate(_FETCH_TEXT_JS, url)
         return int(status), str(text).encode("utf-8")
 
     def close(self) -> None:
         page, browser, playwright = self._page, self._browser, self._playwright
         self._page = self._browser = self._playwright = None
+        self._initial = None
         if page is not None:
             with contextlib.suppress(Exception):
                 page.context.close()
@@ -422,12 +436,25 @@ def _absolute_url(value: str) -> str | None:
     return None
 
 
-class ElCorteInglesAdapter:
-    """Crawls the El Corte Inglés Supermercado catalog through one browser session.
+def _delivery_error(page: str, url: str, zone_code: str) -> CrawlError | None:
+    """Verify every product listing against the displayed delivery postcode."""
+    confirmed = False
+    for match in _DELIVERY_RE.finditer(page):
+        postcode = match["zip"]
+        if postcode is None:
+            continue
+        if postcode != zone_code:
+            return CrawlError(url, f"Delivery postcode {postcode} differs from zone {zone_code}")
+        confirmed = True
+    # The initial navigation contains no products we persist. Some landing pages have
+    # no shipping header yet, but every subsequent listing must identify its zone.
+    if not confirmed and url != INITIAL_URL:
+        return CrawlError(url, f"Unverified delivery postcode for zone {zone_code}")
+    return None
 
-    The catalog is national, so `zone_code` (a postal code) only selects which zone the
-    products are recorded against; the crawl itself is identical for every zone.
-    """
+
+class ElCorteInglesAdapter:
+    """Reject the entire catalog if a listing cannot confirm the requested delivery zone."""
 
     chain_code = "elcorteingles"
     zone_kind = "postal_code"
@@ -455,6 +482,20 @@ class ElCorteInglesAdapter:
         # A bounded run stays bounded: one listing page per section, no pagination.
         max_pages = 1 if max_categories is not None else self._max_pages
 
+        if not sections:
+            return
+        initial = self._transport.open_listing()
+        yield initial
+        if initial.status_code != 200:
+            yield CrawlError(initial.url, f"Initial navigation HTTP {initial.status_code}")
+            return
+        initial_html = initial.body.decode("utf-8", errors="replace")
+        if error := _delivery_error(initial_html, initial.url, zone_code):
+            yield error
+            return
+
+        # A late denial or zone mismatch must leave the entire previous snapshot untouched.
+        pending: list[CategoryObservation | ProductObservation] = []
         seen_skus: set[str] = set()
         for l1_slug, l1_name in sections:
             path = f"{STORE_PREFIX}/{l1_slug}/"
@@ -462,11 +503,16 @@ class ElCorteInglesAdapter:
             yield RawResponse(path, status, body)
             if status != 200:
                 yield CrawlError(url=path, error=f"HTTP {status}")
+                if status == 403:
+                    return
                 continue
             html1 = body.decode("utf-8", errors="replace")
-            yield from parse_eci_categories(html1, l1_code=l1_slug, l1_name=l1_name)
+            if error := _delivery_error(html1, path, zone_code):
+                yield error
+                return
+            pending.extend(parse_eci_categories(html1, l1_code=l1_slug, l1_name=l1_name))
             default_cat_code = f"{l1_slug}/general"
-            yield from _fresh_products(html1, default_cat_code, seen_skus)
+            pending.extend(_fresh_products(html1, default_cat_code, seen_skus))
             total_pages = min(parse_eci_total_pages(html1), max_pages)
             for page_num in range(2, total_pages + 1):
                 page_path = f"{STORE_PREFIX}/{l1_slug}/{page_num}/"
@@ -474,12 +520,18 @@ class ElCorteInglesAdapter:
                 yield RawResponse(page_path, status, body)
                 if status != 200:
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
+                    if status == 403:
+                        return
                     break
                 page_html = body.decode("utf-8", errors="replace")
+                if error := _delivery_error(page_html, page_path, zone_code):
+                    yield error
+                    return
                 fresh = _fresh_products(page_html, default_cat_code, seen_skus)
-                yield from fresh
+                pending.extend(fresh)
                 if not fresh:
                     break
+        yield from pending
 
 
 def _fresh_products(

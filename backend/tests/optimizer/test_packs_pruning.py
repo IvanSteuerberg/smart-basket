@@ -15,7 +15,7 @@ from smart_basket.optimizer import (
     cover_line,
     packs,
 )
-from tests.optimizer.helpers import DAY, product, promo
+from tests.optimizer.helpers import DAY, _random_promo, product, promo
 
 CTX = PricingContext(DAY)
 
@@ -92,3 +92,36 @@ def test_random_stores_match_the_unpruned_result(monkeypatch, seed, max_distinct
     config = OptimizerConfig(max_distinct_products=max_distinct)
     quantity = D(rng.choice(["0.5", "1", "1.5", "2"]))
     assert_same(monkeypatch, Line("l", 1, quantity, Unit.KG), products, promotions, config)
+
+
+def test_bounded_pairs_match_full_enumeration_with_non_linear_promotions(monkeypatch):
+    def exhaustive(priced, lo, hi, tie):
+        return packs._combinations(priced, lo, hi, 2)
+
+    rng = random.Random(487)
+    for _ in range(100):
+        products = tuple(
+            product(pid, 1, str(rng.randint(0, 100) / 100), rng.choice(["0.1", "0.3", "0.5", "1"]))
+            for pid in range(1, 6)
+        )
+        promos = tuple(
+            _random_promo(rng, p.product_id, p.product_id, rng.choice(list(PromotionKind)), p.price)
+            for p in products
+        )
+        store = Store(1, 1, products, promos)
+        line = Line("l", 1, D(rng.choice(["0.5", "1", "1.5", "2"])), Unit.KG)
+        config = OptimizerConfig(near_tie=D(rng.choice(["0", "0.05", "0.2"])))
+        ctx = PricingContext(DAY, frozenset({1}), frozenset({"CUPON"}))
+        bounded = cover_line(line, store, ctx, config)
+        with monkeypatch.context() as patch:
+            patch.setattr(packs, "_pairs", exhaustive)
+            assert bounded == cover_line(line, store, ctx, config)
+
+
+def test_a_pair_can_be_the_only_way_into_the_band():
+    products = (product(1, 1, "1.20", "0.4"), product(2, 1, "1.10", "0.6"))
+    line = Line("l", 1, D("1"), Unit.KG)
+    config = OptimizerConfig(band_min=D("1"), band_max=D("1"))
+    result = cover_line(line, Store(1, 1, products), CTX, config)
+    assert result.cost == D("2.30")
+    assert [pack.product_id for pack in result.packs] == [1, 2]

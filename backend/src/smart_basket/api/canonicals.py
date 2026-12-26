@@ -8,6 +8,7 @@ and opens a detail view with all available chain products of that canonical.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -118,6 +119,8 @@ class CanonicalSummary(BaseModel):
     image_url: PhotoUrl
     from_price: str
     from_unit_price: str
+    #: The product behind the unit price can differ from the cheapest pack and the photo.
+    price_seen_at: datetime
     base_unit: str
     product_count: int
     chains: list[str]
@@ -167,7 +170,7 @@ _CANONICAL_DETAIL_SQL = (
 select
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
     cp.pack_count, cp.dietary_tags,
-    cp.chain_id, ch.code as chain_code, ch.name as chain_name, pc.price,
+    cp.chain_id, ch.code as chain_code, ch.name as chain_name, pc.price, pc.last_seen_at,
     cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
@@ -439,6 +442,7 @@ active_products as (
         cp.pack_count,
         ch.code,
         pc.price,
+        pc.last_seen_at,
         count(*) over (partition by cp.canonical_id) as product_count,
         min(pc.price) over (partition by cp.canonical_id) as from_price,
         bool_or({_PROMO_LOOKUP_SQL}) over (partition by cp.canonical_id) as on_promo,
@@ -465,6 +469,7 @@ select
     case when cheap.image_url ~ '{COPIED_SQL}' then cheap.image_url
          else coalesce(ac.copied_image_url, cheap.image_url, ac.any_image_url) end as image_url,
     cheap.price as best_price,
+    cheap.last_seen_at,
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
     cheap.pack_count as best_pack_count,
@@ -769,6 +774,7 @@ def canonicals(
                 image_url=row["image_url"],
                 from_price=decimal_text(row["from_price"]),
                 from_unit_price=unit_price,
+                price_seen_at=row["last_seen_at"],
                 base_unit=row["best_unit"],
                 product_count=row["product_count"],
                 chains=list(row["chains"]),
@@ -816,6 +822,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         image_url=next((row["image_url"] for row in rows if row["image_url"]), None),
         from_price=decimal_text(min(row["price"] for row in rows)),
         from_unit_price=unit_price,
+        price_seen_at=best["last_seen_at"],
         base_unit=best["base_unit"],
         product_count=len(rows),
         chains=sorted({row["chain_code"] for row in rows}),

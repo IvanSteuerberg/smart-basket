@@ -84,7 +84,8 @@ def test_a_product_a_flyer_added_is_sold_only_in_the_flyers_stores() -> None:
     flyer = Product(6, 50, D("1.50"), D(1), BaseUnit.KG, store_ids=frozenset({190}))
     entry = SimpleNamespace(products_by_zone={9: (shelf, flyer)})
     candidates = [
-        SimpleNamespace(store_id=store_id, chain_id=2, zone_id=9) for store_id in (190, 187)
+        SimpleNamespace(store_id=store_id, chain_id=2, zone_id=9, excluded_product_ids=frozenset())
+        for store_id in (190, 187)
     ]
 
     named, other = _stores(candidates, (entry,))

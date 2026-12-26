@@ -14,6 +14,7 @@ import {
   blockUnmocked,
   countAgentRunResponses,
   expect,
+  expectNoHorizontalOverflow,
   mockJson,
   test,
   TRANSPARENT_1X1_PNG,
@@ -210,6 +211,7 @@ const mockRecommendation: Recommendation = {
           brand: "Pascual",
           image_url: null,
           product_name: "Leche entera Pascual 1L",
+          price_seen_at: "2020-11-13T12:00:00Z",
           packs: 2,
           quantity_bought: "2",
           cost: "1.90",
@@ -314,6 +316,7 @@ test.beforeEach(async ({ page }) => {
 
 async function setPrestoredOrigin(page: Page) {
   await page.addInitScript(() => {
+    if (localStorage.getItem("smart-basket.lists")) return;
     localStorage.setItem(
       "smart-basket.lists",
       JSON.stringify({
@@ -324,6 +327,76 @@ async function setPrestoredOrigin(page: Page) {
         options: { mode: "walk", maxStores: 2, priority: "balanced", returnToOrigin: true },
       }),
     );
+  });
+}
+
+for (const width of [375, 1280]) {
+  test(`Sunday survives reload and a restarted chat at ${width}px`, async ({ page, guard }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.clock.setFixedTime(new Date("2026-12-25T23:15:00Z"));
+    await setPrestoredOrigin(page);
+    await mockJson(page, "**/api/interpret", {
+      ...mockInterpretResolved,
+      items: [...mockInterpretResolved.items, { ...mockInterpretWithGeneric.items[0], line: 2 }],
+    });
+    const sunday = "2026-12-27";
+    const plan: Recommendation = {
+      ...mockRecommendation,
+      shopping_date: sunday,
+      stores: [
+        { ...mockRecommendation.stores[0], opening_status: "open", opening_hours: ["09:00–14:00"] },
+        {
+          ...mockRecommendation.stores[0],
+          store_id: "store-2", position: 2, chain: "Dia", name: "Dia", opening_status: "unknown",
+          lat: 42.6031, lon: -5.563, address: "Calle Mayor",
+          lines: [{
+            ...mockRecommendation.stores[0].lines[0], line_id: 1, product_id: 999,
+            product_name: "Yogur natural", price_seen_at: "2026-12-25T09:00:00Z",
+            text: "yogur", brand: null, packs: 1, quantity_bought: "1", canonical_id: null,
+            price_basis: "announced",
+          }],
+        },
+      ],
+      total_cost: "3.80",
+      route: [[42.5987, -5.5671], [42.6001, -5.565], [42.6031, -5.563], [42.5987, -5.5671]],
+      explanation: "Dos tiendas a pie.",
+    };
+    await mockJson(page, "**/api/recommendations", plan);
+    guard.allowHttpError(/\/api\/agent\/runs\/run-1\/message/);
+    await mockJson(page, "**/api/agent/runs/run-1/message", { detail: "Expired" }, 404);
+    await page.goto("/#/lista");
+    const day = page.getByLabel("Día de compra");
+    await expect(day).toHaveValue("2026-12-26");
+    await expect(day).toHaveAttribute("min", "2026-12-26");
+    await day.fill(sunday);
+    await page.reload();
+    await expect(day).toHaveValue(sunday);
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("textbox", { name: "Escribe tu lista" }).fill("2 l de leche\nyogur");
+    const calculation = page.waitForRequest("**/api/recommendations");
+    const review = page.waitForRequest("**/api/agent/runs");
+    await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+    expect((await calculation).postDataJSON().shopping_date).toBe(sunday);
+    expect((await review).postDataJSON().request.shopping_date).toBe(sunday);
+    await expect(page.getByLabel("Pide un cambio")).toBeEnabled();
+    await page.reload();
+    await expect(page.getByText("domingo 27 de diciembre")).toBeVisible();
+    await expect(page.getByText("Horario habitual · 09:00–14:00")).toBeVisible();
+    await expect(page.getByText("Horario desconocido")).toBeVisible();
+    await expect(page.getByText("Oferta anunciada")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    const restarted = page.waitForRequest("**/api/agent/runs");
+    await page.getByLabel("Pide un cambio").fill("Voy en coche");
+    await page.getByRole("button", { name: "Pedir", exact: true }).click();
+    expect((await restarted).postDataJSON()).toMatchObject({
+      previous_run_id: "run-1", request: { shopping_date: sunday },
+    });
+    await expect(page.getByLabel("Pide un cambio")).toBeEnabled();
+    await page.clock.setFixedTime(new Date("2026-12-27T23:00:00Z"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText(/Ya pasó el día de compra/)).toBeVisible();
+    await page.getByRole("link", { name: "Ir a tu lista" }).click();
+    await expect(day).toHaveValue("2026-12-28");
   });
 }
 
@@ -374,6 +447,8 @@ test("vague line presents choices inline and resolves before calculation", async
   // The plan is shown
   await expect(page.getByRole("heading", { name: "Tu plan de compra" })).toBeVisible();
   await expect(page.getByText("Leche entera Pascual 1L")).toBeVisible();
+  await expect(page.getByText(/Hay precios de Mercadona que llevan más de 48 horas/)).toBeVisible();
+  await expect(page.getByText(/Sin actualizar ·/)).toBeVisible();
   expect(recRequests).toHaveLength(1);
 });
 

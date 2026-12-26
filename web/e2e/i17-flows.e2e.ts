@@ -251,6 +251,139 @@ test.beforeEach(async ({ page }) => {
   await mockJson(page, "**/api/agent/runs", agentRun());
 });
 
+for (const width of [375, 1280]) {
+  test(`Sunday shelf changes are previewed, persisted and reversible at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.clock.setFixedTime(new Date("2026-12-25T23:15:00Z"));
+    await seedStore(page, { draftItems: [
+      lecheDraftItem(),
+      { ...lecheDraftItem(), id: "line-2", text: "Pan", categoryKey: "pan", categoryName: "Pan", quantity: "1", unit: "ud" },
+    ] });
+    const store = baseRecommendation.stores[0];
+    const milk = { ...store.lines[0], price_seen_at: "2026-12-23T09:00:00Z" };
+    const bread = {
+      ...milk, product_id: 205, line_id: 1, product_name: "Pan de pueblo", text: "Pan",
+      cost: "1.00", packs: 1, brand: null, price_seen_at: "2026-12-25T12:00:00Z",
+    };
+    const original: Recommendation = {
+      ...baseRecommendation, shopping_date: "2026-12-27", total_cost: "2.90",
+      stores: [
+        { ...store, store_id: 1, lines: [milk], opening_status: "open", opening_hours: ["09:00–14:00"] },
+        { ...store, store_id: 2, position: 2, chain: "Dia", name: "Dia", address: "Calle Mayor", lines: [bread], subtotal: "1.00", opening_status: "unknown" },
+      ],
+    };
+    const replacement = {
+      ...milk, product_name: "Leche entera Dia", brand: "Dia", product_id: 202, cost: "2.20",
+    };
+    const changed: Recommendation = {
+      ...original, id: "rec-2", total_cost: "3.20", minutes: "10.00", preview_key: "a".repeat(64),
+      stores: [{ ...original.stores[1], position: 1, lines: [replacement, bread], subtotal: "3.20" }],
+      explanation: "Tu cesta en Dia.",
+    };
+    await mockJson(page, "**/api/canonicals/201", { id: 201, name: "Leche", products: [] });
+    const calls: { trial: boolean; body: Record<string, unknown> }[] = [];
+    await page.route("**/api/recommendations", (route) => {
+      const body = route.request().postDataJSON();
+      const trial = route.request().headers()["x-smart-basket-trial"] === "true";
+      calls.push({ trial, body });
+      if (width === 375 && body.expected_plan) {
+        return route.fulfill({ json: { ...changed, preview_key: "b".repeat(64), minutes: "11.00" } });
+      }
+      return route.fulfill({ json: body.excluded_products?.length ? changed : original });
+    });
+    await page.goto("/#/lista");
+    await page.getByLabel("Día de compra").fill("2026-12-27");
+    await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+    await expect(page.getByText("Horario desconocido")).toBeVisible();
+    await expect(page.getByText("Horario habitual · 09:00–14:00")).toBeVisible();
+    await expect(page.getByText(/Sin actualizar/)).toBeVisible();
+    await expect(page.getByText(/Comprobado el/)).toBeVisible();
+    const dialog = page.getByRole("dialog");
+    const apply = dialog.getByRole("button", { name: "Aplicar cambios" });
+    for (const cancel of [true, false]) {
+      await page.getByRole("button", { name: "Cambiar", exact: true }).first().click();
+      await dialog.getByRole("button", { name: "No lo encuentro" }).click();
+      await expect(dialog.getByText(/Leche entera Dia/)).toBeVisible();
+      await expect(dialog.getByText(/3,20 € · 10 min/)).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      if (cancel) {
+        await dialog.getByRole("button", { name: "Cancelar" }).click();
+        await expect(page.getByText("Productos que no encontraste", { exact: false })).toHaveCount(0);
+      } else {
+        await apply.click();
+        if (width === 375) {
+          await expect(dialog.getByText(/El plan ha cambiado/)).toBeVisible();
+          await expect(dialog.getByText(/3,20 € · 11 min/)).toBeVisible();
+          await apply.click();
+          expect(calls[4].body.expected_plan).toBe("b".repeat(64));
+        }
+      }
+    }
+    await expect(dialog).toHaveCount(0);
+    expect(calls.map((call) => call.trial)).toEqual(
+      width === 375 ? [false, true, true, false, false] : [false, true, true, false],
+    );
+    expect(calls[3].body).toMatchObject({
+      expected_plan: "a".repeat(64),
+      items: calls[0].body.items, shopping_date: "2026-12-27",
+      excluded_products: [{ store_id: 1, product_id: 101 }],
+      replacement: { line_id: 0, store_id: 1, route_store_ids: [1, 2],
+        kept_lines: [{ line_id: 1, store_id: 2, product_ids: [205] }] },
+    });
+    await page.reload();
+    await expect(page.getByText("Leche entera Dia", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pan de pueblo", { exact: true })).toBeVisible();
+    await expect(page.getByText("domingo 27 de diciembre")).toBeVisible();
+    const chat = page.waitForRequest("**/api/agent/runs");
+    await page.getByLabel("Pide un cambio").fill("¿Cuánto tardo?");
+    await page.getByRole("button", { name: "Pedir", exact: true }).click();
+    const continued = (await chat).postDataJSON();
+    expect(continued).toMatchObject({
+      recommendation_id: "rec-2",
+      request: { shopping_date: "2026-12-27", excluded_products: [{ store_id: 1, product_id: 101 }] },
+    });
+    expect(continued.request).not.toHaveProperty("replacement");
+    await page.getByText("Productos que no encontraste (1)").click();
+    await page.getByRole("button", { name: "Deshacer", exact: true }).click();
+    await apply.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("article").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
+    expect(calls.at(-1)?.body.excluded_products).toEqual([]);
+    await expectNoHorizontalOverflow(page);
+  });
+}
+
+test("an unavailable exact reference stays missing until the shopper undoes the report", async ({ page }) => {
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  const store = baseRecommendation.stores[0];
+  const original = {
+    ...baseRecommendation,
+    stores: [{ ...store, store_id: 11, lines: [{ ...store.lines[0], exact_only: true }] }],
+  };
+  const missing: Recommendation = {
+    ...baseRecommendation, id: "empty", total_cost: "0", minutes: "0", stores: [], route: [],
+    missing: [{ line_id: 0, text: "2 l de leche", reason: "not_available", stop: null }],
+    explanation: "Falta la leche.",
+  };
+  await page.route("**/api/recommendations", (route) =>
+    route.fulfill({ json: route.request().postDataJSON().excluded_products?.length ? missing : original }),
+  );
+  await calculatePlan(page);
+  await page.getByRole("button", { name: "No lo encuentro" }).click();
+  await expect(page.getByText("Sin cubrir: 2 l de leche")).toBeVisible();
+  await page.getByRole("button", { name: "Aplicar cambios" }).click();
+  await expect(page.getByText("No incluido")).toBeVisible();
+  await page.getByRole("button", { name: "Volver a la lista" }).click();
+  await page.reload();
+  const recalculation = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  expect((await recalculation).postDataJSON().excluded_products).toEqual([{ store_id: 11, product_id: 101 }]);
+  await page.getByText("Productos que no encontraste (1)").click();
+  await page.getByRole("button", { name: "Deshacer", exact: true }).click();
+  await page.getByRole("button", { name: "Aplicar cambios" }).click();
+  await expect(page.getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
+});
+
 test("a waiting agent question offers clickable options and applies the answer", async ({
   page,
 }) => {
@@ -827,6 +960,28 @@ test("the plan map draws the route as a Leaflet polyline", async ({ page }) => {
   // The mocked route has two points, so the plan draws one interactive path.
   await expect(page.locator(".map path.leaflet-interactive")).toHaveCount(1);
   await expect.poll(agentRunsDone).toBe(1);
+});
+
+test("a saved plan on a phone warns when a price passes 48 hours", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.install({ time: new Date("2026-12-26T11:59:30Z") });
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  const plan = structuredClone(baseRecommendation);
+  plan.data_as_of = "2026-12-24T12:00:00Z";
+  plan.stores[0].lines[0].price_seen_at = plan.data_as_of;
+  await page.addInitScript((recommendation) => {
+    sessionStorage.setItem(
+      "smart-basket.last-plan",
+      JSON.stringify({ recommendation, agentRun: null, savedAt: new Date().toISOString() }),
+    );
+  }, plan);
+  await page.goto("/#/cesta");
+  await expect(page.getByText(/Comprobado el/)).toBeVisible();
+  await expect(page.getByText(/El total puede variar/)).toHaveCount(0);
+  await page.clock.fastForward(65_000);
+  await expect(page.getByText(/Hay precios de Mercadona/)).toBeVisible();
+  await expect(page.getByText(/Sin actualizar ·/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 const MOBILE_SCREENS: { width: number; height: number }[] = [

@@ -316,6 +316,53 @@ def _combinations(
     yield from walk(0, max_distinct, 0, 0, (), 0, True)
 
 
+def _pairs(
+    priced: list[_Priced], lo: int, hi: int, tie: Fraction
+) -> Iterator[tuple[int, int, tuple[tuple[int, int], ...]]]:
+    """Bound two-product mixes by the lowest unit price achieved with one product.
+
+    A winner cannot exceed that price times the near-tie factor, even if a mix sets a
+    better minimum later. At this ceiling the excess of a pack count is its actual cost
+    minus the allowed cost for its quantity. Two counts can compete only if their excesses
+    sum to zero or less. Calculate in integer cents scaled by the common denominator.
+    """
+    counts = []
+    best_cost = best_total = 0
+    for i, item in enumerate(priced):
+        choices = []
+        for n in range(1, hi // item.size + 1):
+            total, cost = n * item.size, item.cost(n)
+            choices.append((total, cost, n))
+            if total >= lo:
+                yield total, cost, ((i, n),)
+                if not best_total or cost * best_total < best_cost * total:
+                    best_cost, best_total = cost, total
+        counts.append(choices)
+
+    # Without a feasible single, both factors are zero and every pair is considered.
+    numerator = best_cost * tie.numerator
+    denominator = best_total * tie.denominator
+    ranked = [
+        sorted(
+            (cost * denominator - total * numerator, total, cost, n) for total, cost, n in choices
+        )
+        for choices in counts
+    ]
+    for i, first in enumerate(ranked):
+        for j in range(i + 1, len(ranked)):
+            second = ranked[j]
+            if not second:
+                continue
+            for excess, total, cost, n in first:
+                if excess + second[0][0] > 0:
+                    break
+                for extra, amount, price, m in second:
+                    if excess + extra > 0:
+                        break
+                    if lo <= total + amount <= hi:
+                        yield total + amount, cost + price, ((i, n), (j, m))
+
+
 def _family_if_cheaper(
     candidates: list[tuple[int, int, tuple[tuple[int, int], ...]]], hi: int, near_tie: Decimal
 ) -> list[tuple[int, int, tuple[tuple[int, int], ...]]]:
@@ -389,7 +436,11 @@ def _cover(
         else hi
     )
     priced = _prune_dominated(priced, config.max_distinct_products)
-    candidates = list(_combinations(priced, lo, top, config.max_distinct_products, cap))
+    tie = Fraction(1) + Fraction(config.near_tie)
+    if cap is None and config.max_distinct_products == 2 and len(priced) > 1:
+        candidates = list(_pairs(priced, lo, top, tie))
+    else:
+        candidates = list(_combinations(priced, lo, top, config.max_distinct_products, cap))
     if top > hi:
         candidates = _family_if_cheaper(candidates, hi, config.near_tie)
     if not candidates:
@@ -401,12 +452,9 @@ def _cover(
         if cost * best_total < best_cost * total:
             best_total, best_cost = total, cost
 
-    tie = Fraction(1) + Fraction(config.near_tie)
-    near = [
-        c
-        for c in candidates
-        if c[1] * best_total * tie.denominator <= best_cost * c[0] * tie.numerator
-    ]
+    denominator = best_total * tie.denominator
+    numerator = best_cost * tie.numerator
+    near = [c for c in candidates if c[1] * denominator <= c[0] * numerator]
 
     def product_key(c: tuple[int, int, tuple[tuple[int, int], ...]]) -> tuple[tuple[int, int], ...]:
         return tuple((priced[i].product.product_id, units) for i, units in c[2])
