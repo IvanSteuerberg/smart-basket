@@ -346,7 +346,8 @@ for (const width of [375, 1280]) {
     await page.getByText("Productos que no encontraste (1)").click();
     await page.getByRole("button", { name: "Deshacer", exact: true }).click();
     await apply.click();
-    await expect(page.getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("article").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
     expect(calls.at(-1)?.body.excluded_products).toEqual([]);
     await expectNoHorizontalOverflow(page);
   });
