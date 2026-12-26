@@ -61,13 +61,27 @@ def _refused(summary: IngestSummary) -> bool:
 
 
 def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | None:
-    """One chain's catalog for one zone: whether it was read, at least in part, or None when
-    the site refused it."""
+    """Return whether the catalog was read, or None for a failure that must not be retried."""
     adapter = None
     try:
         adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
         summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
         log_ingest_summary(summary)
+        if chain_code == "elcorteingles" and summary.status == "failed":
+            # A terminal denial can follow an unrelated section error. A second crawl
+            # cannot correct a missing or contradictory delivery postcode either.
+            for record in summary.errors:
+                reason = record.get("error", "")
+                if reason in ("HTTP 403", "Initial navigation HTTP 403") or reason.startswith(
+                    ("Delivery postcode ", "Unverified delivery postcode ")
+                ):
+                    log.warning(
+                        "chain %s, zone %s: %s; prices unchanged, no retry today",
+                        chain_code,
+                        zone_code,
+                        reason,
+                    )
+                    return None
         if _refused(summary):
             log.warning("chain %s refused the crawl; not asked again today", chain_code)
             return None

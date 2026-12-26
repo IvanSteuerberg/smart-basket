@@ -59,8 +59,10 @@ async (u) => {
 
 _TOTAL_PAGES_RE = re.compile(r'data-lr-plp-total-pages="(\d+)"')
 _DELIVERY_RE = re.compile(
-    r"<span\b[^>]*>\s*Envío\s+a\s*</span>\s*<span\b[^>]*>\s*([0-9]{5})\s*</span>",
-    re.IGNORECASE,
+    # Shipping markup in a comment or client template is not a displayed selection.
+    r"<!--.*?(?:-->|\Z)|<(?P<block>script|style|template)\b.*?(?:</(?P=block)\s*>|\Z)"
+    r"|<span\b[^>]*>\s*Envío\s+a\s*</span>\s*<span\b[^>]*>\s*(?P<zip>[0-9]{5})\s*</span>",
+    re.IGNORECASE | re.DOTALL,
 )
 _ITEM_SPLIT_RE = re.compile(
     r'(?=<div[^>]*class="[^"]*\bfood-product-preview-responsive__image_block\b)', re.IGNORECASE
@@ -438,8 +440,11 @@ def _delivery_error(page: str, url: str, zone_code: str) -> CrawlError | None:
     """Verify every product listing against the displayed delivery postcode."""
     confirmed = False
     for match in _DELIVERY_RE.finditer(page):
-        if match[1] != zone_code:
-            return CrawlError(url, f"Delivery postcode {match[1]} differs from zone {zone_code}")
+        postcode = match["zip"]
+        if postcode is None:
+            continue
+        if postcode != zone_code:
+            return CrawlError(url, f"Delivery postcode {postcode} differs from zone {zone_code}")
         confirmed = True
     # The initial navigation contains no products we persist. Some landing pages have
     # no shipping header yet, but every subsequent listing must identify its zone.
@@ -489,7 +494,7 @@ class ElCorteInglesAdapter:
             yield error
             return
 
-        # Keep raw responses even on a late mismatch, but never refresh a mixed-zone catalog.
+        # A late denial or zone mismatch must leave the entire previous snapshot untouched.
         pending: list[CategoryObservation | ProductObservation] = []
         seen_skus: set[str] = set()
         for l1_slug, l1_name in sections:
@@ -498,6 +503,8 @@ class ElCorteInglesAdapter:
             yield RawResponse(path, status, body)
             if status != 200:
                 yield CrawlError(url=path, error=f"HTTP {status}")
+                if status == 403:
+                    return
                 continue
             html1 = body.decode("utf-8", errors="replace")
             if error := _delivery_error(html1, path, zone_code):
@@ -513,6 +520,8 @@ class ElCorteInglesAdapter:
                 yield RawResponse(page_path, status, body)
                 if status != 200:
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
+                    if status == 403:
+                        return
                     break
                 page_html = body.decode("utf-8", errors="replace")
                 if error := _delivery_error(page_html, page_path, zone_code):

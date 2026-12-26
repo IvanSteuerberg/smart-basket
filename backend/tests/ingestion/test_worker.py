@@ -5,6 +5,8 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from smart_basket.agent.catalog_gate import GatedCatalogPolicy
 from smart_basket.agent.catalog_policies import LLMVerifiedCatalogPolicy
 from smart_basket.config import Settings
@@ -106,6 +108,42 @@ def test_a_site_that_refuses_the_crawl_is_not_asked_again(monkeypatch):
     jobs.ingest_catalogs()
 
     assert calls == ["W1", "W2"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Initial navigation HTTP 403",
+        "HTTP 403",
+        "Delivery postcode 28224 differs from zone 24001",
+        "Unverified delivery postcode for zone 24001",
+    ],
+)
+def test_eci_denial_or_unverified_zone_is_logged_without_retry(monkeypatch, caplog, reason):
+    _patch_ingestion(monkeypatch)
+    entries = {"elcorteingles": ChainEntry(_Adapter, zones=lambda _: ["24001"])}
+    monkeypatch.setattr(jobs, "ADAPTERS", entries)
+    calls = []
+
+    def fake_ingest(adapter, zone, *, data_dir):
+        calls.append(zone)
+        errors = [{"url": "/", "error": reason}]
+        if reason == "HTTP 403":
+            errors.insert(0, {"url": "/first", "error": "HTTP 500"})
+        return SimpleNamespace(
+            run_id=1,
+            chain_code="elcorteingles",
+            zone_code=zone,
+            status="failed",
+            products_seen=0,
+            prices_changed=0,
+            errors=tuple(errors),
+        )
+
+    monkeypatch.setattr(jobs, "ingest_catalog", fake_ingest)
+    jobs.ingest_catalogs()
+    assert calls == ["24001"]
+    assert f"elcorteingles, zone 24001: {reason}; prices unchanged, no retry today" in caplog.text
 
 
 def test_every_registered_chain_ingests_its_configured_zones(monkeypatch):

@@ -136,6 +136,38 @@ def _shipping(postcode: str) -> str:
     return f'<!--[--><span class="pr-1">Envío a</span><span>{postcode}</span><!--]-->'
 
 
+@pytest.mark.parametrize("denied", ["/supermercado/frescos/2/", "/supermercado/lacteos/"])
+def test_late_denial_stops_the_crawl_without_refreshing_earlier_products(denied):
+    first = "/supermercado/frescos/"
+    pages = "2" if denied.endswith("/2/") else "1"
+    transport = FakeElCorteInglesTransport(
+        {
+            first: (200, _shipping("24001") + _nav(pages) + REAL_CARD),
+            denied: (403, "Access Denied"),
+        }
+    )
+    sections = (("frescos", "Frescos"), ("lacteos", "Lácteos"), ("bebes", "Bebés"))
+    result = collect(ElCorteInglesAdapter(transport=transport, sections=sections), "24001")
+    assert transport.requested == [first, denied]
+    assert result.status == "failed"
+    assert not result.complete
+    assert not result.products
+    assert not result.categories
+    assert result.raw[-1] == RawResponse(denied, 403, b"Access Denied")
+    assert result.errors == (CrawlError(denied, "HTTP 403"),)
+
+
+@pytest.mark.parametrize("wrapper", ["<!--{}-->", "<script>{}</script>", "<template>{}</template>"])
+def test_inactive_shipping_markup_cannot_confirm_delivery(wrapper):
+    path = "/supermercado/frescos/"
+    page = wrapper.format("<span>Envío a</span><span>24001</span>") + REAL_CARD
+    transport = FakeElCorteInglesTransport({path: (200, page)})
+    result = collect(ElCorteInglesAdapter(transport=transport), "24001")
+    assert result.status == "failed"
+    assert not result.products
+    assert result.errors == (CrawlError(path, "Unverified delivery postcode for zone 24001"),)
+
+
 @pytest.mark.parametrize("mismatch", [0, 1, 2])
 def test_delivery_mismatch_aborts_and_withholds_even_previously_seen_products(mismatch):
     bread = _card("B7001", "pan-de-barra", "pan de barra 250 g", "1,05 €", "ud")
