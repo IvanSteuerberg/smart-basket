@@ -2133,6 +2133,9 @@ class _RecommenderEngine:
             chains=chains,
             required_chains=tuple(required_chains),
             loyalty_chains=self.base_query.loyalty_chains,
+            shopping_date=self.base_query.shopping_date,
+            excluded_products=self.base_query.excluded_products,
+            dietary_rules=self.base_query.dietary_rules,
             max_alternatives=max_alternatives,
         )
         return query, positions
@@ -2277,7 +2280,13 @@ class _RecommenderEngine:
             if zones:
                 return zones
         stores = candidate_stores(
-            self.session, self.base_query.origin, TravelMode(state.mode), self.settings
+            self.session,
+            self.base_query.origin,
+            TravelMode(state.mode),
+            self.settings,
+            frozenset(self.base_query.chains),
+            shopping_date=self.base_query.shopping_date or self.today,
+            excluded_products=self.base_query.excluded_products,
         )
         return tuple(sorted({store.zone_id for store in stores}))
 

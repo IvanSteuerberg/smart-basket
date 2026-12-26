@@ -155,6 +155,25 @@ def test_five_item_basket_has_prices_minutes_and_route(world):
     )
 
 
+def test_each_line_dates_the_price_in_the_selected_zone(world):
+    # A later sighting in another zone must not make our milk look fresher.
+    world.connection.execute(
+        text(
+            "update price_current set last_seen_at = '2026-11-16 05:07+00' "
+            "where chain_product_id <> :milk or zone_id <> :zone"
+        ),
+        {"milk": product_row(world, "L1")["id"], "zone": world.ids["z1"]},
+    )
+    response = world.client.post("/api/recommendations", json=payload(FIVE_ITEMS))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data_as_of"] == "2026-11-13T05:07:00Z"
+    milk, *others = body["stores"][0]["lines"]
+    assert milk["price_seen_at"] == body["data_as_of"]
+    assert {line["price_seen_at"] for line in others} == {"2026-11-16T05:07:00Z"}
+    assert body["total_cost"] == "11.70"
+
+
 def test_line_without_products_is_missing_with_its_reason(world):
     response = world.client.post(
         "/api/recommendations",

@@ -5,6 +5,7 @@ import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { productHash } from "../router";
 import { ChainLogoPlate } from "./ChainLogo";
+import { PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 
 const BUTTON_FOCUS =
@@ -166,6 +167,7 @@ export function ProductCard({
         <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
           {formatUnitPrice(product.unit_price, product.base_unit)}
         </p>
+        <PriceDate seenAt={product.price_seen_at} />
         <div className="mt-2">
           {inList ? (
             <QuantityStepper

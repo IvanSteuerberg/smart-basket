@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import pairwise
 
@@ -423,6 +424,20 @@ def test_product_fields(client, catalog):
     assert loose["base_quantity"] is None
     assert loose["base_unit"] is None
     assert loose["unit_price"] is None
+
+
+def test_price_date_is_the_last_observation_even_if_the_price_did_not_change(
+    client, session, catalog
+):
+    product = catalog.products["platano-1"]
+    session.execute(
+        text("update price_current set last_seen_at = '2026-11-16 06:30+00'"),
+    )
+    listed = next(row for row in _items(client) if row["id"] == product)
+    detail = client.get(f"/api/products/{product}").json()
+    expected = datetime(2026, 11, 16, 6, 30, tzinfo=UTC)
+    for row in [listed, detail, *detail["alternatives"]]:
+        assert datetime.fromisoformat(row["price_seen_at"]) == expected
 
 
 def test_brand_and_private_label_come_from_the_name(client, catalog):

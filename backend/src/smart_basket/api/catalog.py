@@ -12,6 +12,7 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Any, Literal
@@ -345,6 +346,7 @@ class OptionOut(BaseModel):
     name: str
     image_url: PhotoUrl
     from_unit_price: str
+    price_seen_at: datetime
     base_unit: str | None
     #: Only concrete products are bought here (shades): choosing it needs a product.
     exact_only: bool
@@ -664,7 +666,7 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
             select opt.key as option_key, opt.name as option_name,
                    opt.base_unit as option_base_unit,
                    cp.id as product_id, cp.chain_id, cp.name, cp.base_quantity, cp.base_unit,
-                   cp.pack_count, cp.image_url, pc.price
+                   cp.pack_count, cp.image_url, pc.price, pc.last_seen_at
             from category opt
             join category_closure cl on cl.ancestor_id = opt.id
             join (
@@ -709,6 +711,7 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
                 "base_unit": unit,
                 "name": row["option_name"],
                 "from_unit_price": price,
+                "price_seen_at": row["last_seen_at"],
             }
             if row["image_url"] and copied(row["image_url"]):
                 photo = (candidate["price"], row["product_id"], row["image_url"])
@@ -786,6 +789,7 @@ def _read_category_options(session: Session, keys: set[str]) -> dict[str, list[O
                     name=price["name"],
                     image_url=price["image_url"],
                     from_unit_price=price["from_unit_price"],
+                    price_seen_at=price["price_seen_at"],
                     base_unit=price["base_unit"],
                     exact_only=category_key in exact_only_keys,
                 )

@@ -168,6 +168,14 @@ def quick_watch(client, watched, monkeypatch, tmp_path):
     return client.app
 
 
+def test_the_watch_prepares_the_list_indexes_once_even_without_a_model(quick_watch, monkeypatch):
+    built = []
+    for name in ("preprocessor_for", "shelf_words_for", "brands_for", "shelf_reader"):
+        monkeypatch.setattr(warmup, name, lambda session, name=name: built.append(name))
+    warmup._watch(quick_watch, _Looks(2))
+    assert sorted(built) == ["brands_for", "preprocessor_for", "shelf_reader", "shelf_words_for"]
+
+
 def test_a_copy_that_cannot_be_written_does_not_stop_the_watch(quick_watch, monkeypatch, tmp_path):
     (tmp_path / "file").write_text("", encoding="utf-8")
     monkeypatch.setattr(warmup, "answers_file", lambda: tmp_path / "file" / "answers.jsonl.gz")

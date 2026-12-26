@@ -21,6 +21,7 @@ import {
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
 import { ChainLogoPlate } from "./ChainLogo";
+import { isPriceStale, PriceDate } from "./PriceDate";
 import { changeLineQuantity, findProductLine, lineQuantity, ProductCard } from "./ProductCard";
 import { ProductImage } from "./ProductImage";
 
@@ -165,8 +166,9 @@ export function ProductPage({
             <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
               {formatUnitPrice(product.unit_price, product.base_unit)}
             </p>
+            <PriceDate seenAt={product.price_seen_at} />
 
-            {product.price_signal && (
+            {product.price_signal && !isPriceStale(product.price_seen_at) && (
               <PriceNotes
                 price={product.price}
                 chain={product.chain}

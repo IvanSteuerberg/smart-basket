@@ -96,9 +96,11 @@ import { HomePage } from "./components/HomePage";
 import { LazyMapView } from "./components/LazyMap";
 import type { ListNotice } from "./components/ListStep";
 import { type RouteOptions } from "./components/OriginStep";
+import { shoppingDay } from "./format";
 import { ProductPage } from "./components/ProductPage";
 import { SiteHeader } from "./components/SiteHeader";
 import { lazyScreen, whenIdle } from "./lazyScreen";
+import { exclusions, loadReports, saveReports, type ShelfChange } from "./notFound";
 import { installPrefetch, savesData } from "./prefetch";
 import {
   clearAcceptedBaskets,
@@ -396,6 +398,7 @@ export default function App() {
   const [calcError, setCalcError] = useState<string | null>(null);
   // The last plan survives a reload of the tab (F5 on #/cesta).
   const [initialPlan] = useState(() => loadLastPlan());
+  const [reports, setReports] = useState(loadReports);
   const [recommendation, setRecommendation] = useState<Recommendation | null>(
     initialPlan?.recommendation ?? null,
   );
@@ -404,7 +407,7 @@ export default function App() {
   const [agentError, setAgentError] = useState<string | null>(null);
   const [withoutAgent, setWithoutAgent] = useState(false);
   const busyRef = useRef(false);
-  const lastRecommendationRequestRef = useRef<RecommendationRequest | null>(null);
+  const lastRecommendationRequestRef = useRef<RecommendationRequest | null>(initialPlan?.request ?? null);
   /** «Ahorro» once the shopper takes the cheaper plan, until a new list or a change of options. */
   const planPriorityRef = useRef<PriorityMode | null>(null);
   const baseRecommendationRef = useRef<Recommendation | null>(initialPlan?.recommendation ?? null);
@@ -757,6 +760,7 @@ export default function App() {
   }
 
   function handleOptionsChange(patch: Partial<RouteOptions>) {
+    if ("shoppingDate" in patch) clearPlan();
     planPriorityRef.current = null;
     setOptions((current) => {
       const updated = { ...current, ...patch };
@@ -850,7 +854,7 @@ export default function App() {
       const run = await startAgentRun(body, controller.signal);
       if (controller.signal.aborted || seq !== agentSeqRef.current) return;
       setAgentRun(run);
-      saveLastPlan({ recommendation: run.recommendation ?? baseResult, agentRun: run });
+      saveLastPlan({ request: requestPayload, recommendation: run.recommendation ?? baseResult, agentRun: run });
     } catch {
       // Fail gracefully: never break the basket if the agent endpoint is unavailable.
     } finally {
@@ -870,11 +874,14 @@ export default function App() {
       items: toDraftItems(targetLines).map(toRequestItem),
       origin: { lat: targetOrigin.lat, lon: targetOrigin.lon },
       mode: targetOptions.mode,
+      shopping_date: shoppingDay(targetOptions.shoppingDate),
       max_stores: targetOptions.maxStores,
       priority_mode: planPriorityRef.current ?? targetOptions.priority,
       return_to_origin: targetOptions.returnToOrigin,
       degraded: isDegraded,
       chains: chainFilter,
+      ...(reports.length > 0 ? { excluded_products: exclusions(reports) } : {}),
+      ...(dietaryRules.length > 0 ? { dietary_rules: dietaryRules } : {}),
       ...(loyaltyCardsRef.current.length > 0 ? { loyalty_chains: loyaltyCardsRef.current } : {}),
     };
   }
@@ -895,7 +902,7 @@ export default function App() {
       lastRecommendationRequestRef.current = requestPayload;
       baseRecommendationRef.current = result;
       setRecommendation(result);
-      saveLastPlan({ recommendation: result, agentRun: null });
+      saveLastPlan({ request: requestPayload, recommendation: result, agentRun: null });
       dismissOverlayForNavigation();
       goTo(BASKET_HASH);
       void runAgentForPlan(requestPayload, result, withoutAgent);
@@ -1004,19 +1011,23 @@ export default function App() {
     await recalculateWithLines(result.lines, result.degraded);
   }
 
-  function handleNewList() {
+  function clearPlan() {
     cancelAgentRun();
     lastRecommendationRequestRef.current = null;
     planPriorityRef.current = null;
     baseRecommendationRef.current = null;
+    setRecommendation(null);
+    clearLastPlan();
+  }
+
+  function handleNewList() {
+    handleOptionsChange({ shoppingDate: undefined });
     setText("");
     dispatchList({ type: "clear" });
     setDegraded(false);
     setInterpretError(null);
     setCalcError(null);
     setListNotice(null);
-    setRecommendation(null);
-    clearLastPlan();
     goTo(LIST_HASH);
   }
 
@@ -1079,6 +1090,18 @@ export default function App() {
   function handleEditList() {
     dismissOverlayForNavigation();
     goTo(LIST_HASH);
+  }
+
+  function applyShelfChange(change: ShelfChange, result: Recommendation) {
+    cancelAgentRun();
+    setReports(change.reports);
+    setCalcError(saveReports(change.reports) ? null : "No se pudo guardar el cambio en este navegador. Solo se conserva hasta que recargues la página.");
+    // The route constraint only applies to this substitution, not future requests in chat.
+    const { replacement: _replacement, ...request } = change.request;
+    lastRecommendationRequestRef.current = request;
+    baseRecommendationRef.current = result;
+    setRecommendation(result);
+    saveLastPlan({ request, recommendation: result, agentRun: null });
   }
 
   async function handleChangeProduct(lineId: number, productId: number) {
@@ -1161,7 +1184,7 @@ export default function App() {
   /** Keeps the plan the agent produced, so a reload of the tab shows it again. */
   function persistPlan(run: AgentRunResponse) {
     const plan = run.recommendation ?? baseRecommendationRef.current;
-    if (plan) saveLastPlan({ recommendation: plan, agentRun: run });
+    if (plan) saveLastPlan({ request: lastRecommendationRequestRef.current, recommendation: plan, agentRun: run });
   }
 
   /**
@@ -1230,7 +1253,21 @@ export default function App() {
     }
   }
 
-  const displayedRecommendation = agentRun?.recommendation ?? recommendation;
+  // A tab may stay open past midnight. Never send yesterday's plan back to the chat.
+  const [today, setToday] = useState(() => shoppingDay());
+  useEffect(() => {
+    const refresh = () => setToday(shoppingDay());
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  const plan = agentRun?.recommendation ?? recommendation;
+  const planDay = plan?.shopping_date ?? lastRecommendationRequestRef.current?.shopping_date;
+  const expired = planDay && planDay < today;
+  const displayedRecommendation = expired ? null : plan;
 
   useEffect(() => {
     if (displayedRecommendation) setUsual(rememberPlan(displayedRecommendation));
@@ -1298,7 +1335,9 @@ export default function App() {
       {route.name === "basket" && !displayedRecommendation && (
         <section className="grid gap-3 py-8">
           <p className="text-[0.9375rem] text-[var(--ink-primary)]">
-            Aún no has calculado un plan de compra. Ve a tu lista para calcularlo.
+            {expired
+              ? "Ya pasó el día de compra. Vuelve a tu lista para calcular un plan actualizado."
+              : "Aún no has calculado un plan de compra. Ve a tu lista para calcularlo."}
           </p>
           <div>
             <a
@@ -1346,6 +1385,16 @@ export default function App() {
             void handleUseCard(code);
           }}
           onChangeProduct={handleChangeProduct}
+          appliedDietaryRules={lastRecommendationRequestRef.current?.dietary_rules}
+          shelf={lastRecommendationRequestRef.current ? {
+            reports,
+            request: {
+              ...lastRecommendationRequestRef.current,
+              dietary_rules: dietaryRules,
+            },
+            activeChains: activeChains.map((chain) => chain.code),
+            apply: applyShelfChange,
+          } : undefined}
         />
       )}
 

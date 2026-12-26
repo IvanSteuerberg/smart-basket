@@ -148,7 +148,7 @@ def marks_of(sessions, line):
         found = store.marks_for(session, [line]).get(store.line_key(line))
         if found is None:
             return None
-        names = dict(session.execute(text("select id, name from chain_product")).tuples().all())
+        names = dict(session.execute(text("select id, name from chain_product")).all())
         return {names[product_id]: mark for product_id, mark in found.by_product.items()}
 
 

@@ -1,6 +1,6 @@
 // Versioned browser storage for the user's saved lists (data model, browser storage).
 
-import type { AgentRunResponse, PriorityMode, Recommendation, TravelMode } from "./api";
+import type { AgentRunResponse, PriorityMode, Recommendation, RecommendationRequest, TravelMode } from "./api";
 import { withCartDefaults, type CartLine, type StoredCartLine } from "./cart";
 import { isUnit, newId, withLineDefaults, type DraftItem } from "./draft";
 
@@ -30,6 +30,7 @@ export interface StoredOrigin {
 }
 
 export interface StoredRouteOptions {
+  shoppingDate?: string;
   mode: TravelMode;
   maxStores: number;
   priority: PriorityMode;
@@ -300,6 +301,7 @@ export function saveDraft(draft: StoredDraft, storage: Storage | null = defaultS
 
 /** The last computed plan; it lives in the tab session so a reload (F5) keeps the result. */
 export interface LastPlan {
+  request?: RecommendationRequest | null;
   recommendation: Recommendation;
   /** The agent run that produced it, when the plan came from the agent. */
   agentRun: AgentRunResponse | null;
@@ -333,6 +335,9 @@ export function loadLastPlan(storage: Storage | null = sessionStorageOrNull()): 
     if (value.agentRun !== null && !isRecord(value.agentRun)) return null;
     if (value.agentRun?.recommendation && !isPlan(value.agentRun.recommendation)) return null;
     return {
+      request: isRecord(value.request) && Array.isArray(value.request.items) && isRecord(value.request.origin)
+        ? (value.request as unknown as RecommendationRequest)
+        : null,
       recommendation: value.recommendation as unknown as Recommendation,
       agentRun: (value.agentRun ?? null) as AgentRunResponse | null,
       savedAt: typeof value.savedAt === "string" ? value.savedAt : "",

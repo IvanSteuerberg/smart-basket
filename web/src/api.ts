@@ -92,6 +92,7 @@ export interface InterpretOption {
   name: string;
   image_url: string | null;
   from_unit_price: Decimal | null;
+  price_seen_at?: string | null;
   base_unit: BaseUnit;
   /** Only concrete products are bought here (shades): choosing it still needs a product. */
   exact_only: boolean;
@@ -127,6 +128,8 @@ export interface Product {
   image_url: string | null;
   chain: string;
   price: Decimal;
+  /** Last check of this price in the shopping zone, including unchanged prices. */
+  price_seen_at?: string | null;
   /** Null when the supermarket gives no size to compute it from. */
   unit_price: Decimal | null;
   base_unit: BaseUnit | null;
@@ -184,6 +187,7 @@ export interface PriceAlert {
   chain: string;
   image_url: string | null;
   price: Decimal;
+  price_seen_at?: string | null;
   signal: PriceSignal;
 }
 
@@ -253,6 +257,8 @@ export interface CanonicalCard {
   image_url: string | null;
   from_price: Decimal;
   from_unit_price: Decimal;
+  /** Observation of the product behind the unit price, which can differ from the cheapest pack. */
+  price_seen_at?: string | null;
   base_unit: BaseUnit;
   /** Number of concrete products of this canonical. */
   product_count: number;
@@ -388,7 +394,13 @@ export interface RecommendationItemRequest {
   values?: string[];
 }
 
+export interface ExcludedProduct {
+  store_id: number;
+  product_id: number;
+}
+
 export interface RecommendationRequest {
+  shopping_date?: string;
   items: RecommendationItemRequest[];
   origin: LatLon;
   mode: TravelMode;
@@ -400,9 +412,21 @@ export interface RecommendationRequest {
   chains?: string[] | null;
   /** Chain codes whose card or app the shopper holds («Mis tarjetas»): their prices apply. */
   loyalty_chains?: string[] | null;
+  excluded_products?: ExcludedProduct[];
+  dietary_rules?: string[];
+  expected_plan?: string;
+  replacement?: {
+    line_id: number;
+    store_id: number;
+    route_store_ids: number[];
+    kept_lines: { line_id: number; store_id: number; product_ids: number[] }[];
+  };
 }
 
 export interface BasketLine {
+  product_ids?: number[];
+  product_names?: string[];
+  price_basis?: "observed" | "announced" | "regular";
   /** Index of the line in the request `items`. */
   line_id: number;
   text: string;
@@ -416,6 +440,8 @@ export interface BasketLine {
   packs: number;
   quantity_bought: Decimal;
   cost: Decimal;
+  /** Oldest check of the packs used, absent in plans saved before I25. */
+  price_seen_at?: string | null;
   /** The offer the cost includes beyond the shelf price («loyalty_price», «second_unit»…). */
   offer_kind?: string | null;
   /** How that offer reads: the card («Club Dia») or the multi-buy («2ª UD AL 50% DTO.»). */
@@ -425,6 +451,8 @@ export interface BasketLine {
 }
 
 export interface BasketStore {
+  opening_status?: "open" | "unknown";
+  opening_hours?: string[];
   store_id: string | number;
   name: string;
   chain: string;
@@ -452,6 +480,8 @@ export interface MissingItem {
 }
 
 export interface Recommendation {
+  preview_key?: string | null;
+  shopping_date?: string | null;
   id: string | number;
   /** Null when there was nothing to buy; there is no price date then. */
   data_as_of: string | null;
@@ -562,6 +592,10 @@ export interface AgentPendingQuestion {
 export type AgentRunStatus = "running" | "waiting_shopper" | "completed" | "failed" | "timed_out";
 
 export interface AgentRunResponse {
+  plan_items?: (RecommendationItemRequest & { index: number })[] | null;
+  priority?: PriorityMode | null;
+  max_stores?: number | null;
+  allowed_chains?: string[];
   run_id: string;
   recommendation_id: string | null;
   status: AgentRunStatus;
@@ -949,10 +983,14 @@ export function getPriceAlerts(
 export function requestRecommendation(
   body: RecommendationRequest,
   signal?: AbortSignal,
+  trial = false,
 ): Promise<Recommendation> {
   return request<Recommendation>("/api/recommendations", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(trial ? { "X-Smart-Basket-Trial": "true" } : {}),
+    },
     body: JSON.stringify(body),
     signal,
   });

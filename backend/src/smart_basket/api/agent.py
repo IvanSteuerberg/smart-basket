@@ -65,6 +65,7 @@ from smart_basket.api.recommendations import (
     ROUTING_FAILED,
     OriginRequest,
     RecommendationRequest,
+    check_shopping_date,
     get_routing_engine,
     get_today,
 )
@@ -178,6 +179,8 @@ class AgentRunResponse(BaseModel):
     allowed_chains: list[str] = Field(default_factory=list)
     max_stores: int | None = None
     priority: str | None = None
+    #: Current request lines, in the same compact order as the live basket.
+    plan_items: list[dict[str, Any]] | None = None
     recommendation: RecommendationResponse | None = None
     steps: list[AgentStepResponse]
 
@@ -232,6 +235,9 @@ def _query_from_request(request: RecommendationRequest) -> RecommendationQuery:
         degraded=request.degraded,
         chains=tuple(request.chains or ()),
         loyalty_chains=tuple(request.loyalty_chains or ()),
+        shopping_date=request.shopping_date,
+        dietary_rules=tuple(request.dietary_rules),
+        excluded_products=request.exclusions(),
         payload=payload,
         max_alternatives=MAX_ALTERNATIVES,
     )
@@ -255,6 +261,9 @@ def _query_payload(query: RecommendationQuery) -> dict[str, Any]:
         "degraded": query.degraded,
         "chains": list(query.chains),
         "loyalty_chains": list(query.loyalty_chains),
+        "shopping_date": query.shopping_date.isoformat() if query.shopping_date else None,
+        "excluded_products": [list(pair) for pair in query.excluded_products],
+        "dietary_rules": list(query.dietary_rules),
         "payload": request_payload,
     }
 
@@ -277,6 +286,9 @@ def _plan_spec(
         "degraded": query.degraded,
         "chains": list(state.allowed_chains),
         "loyalty_chains": list(query.loyalty_chains),
+        "shopping_date": query.shopping_date.isoformat() if query.shopping_date else None,
+        "excluded_products": [list(pair) for pair in query.excluded_products],
+        "dietary_rules": list(query.dietary_rules),
     }
 
 
@@ -295,6 +307,11 @@ def _query_from_spec(
         degraded=bool(spec["degraded"]),
         chains=tuple(str(chain) for chain in spec.get("chains") or ()),
         loyalty_chains=tuple(str(chain) for chain in spec.get("loyalty_chains") or ()),
+        shopping_date=date.fromisoformat(spec["shopping_date"])
+        if spec.get("shopping_date")
+        else None,
+        excluded_products=tuple((sid, pid) for sid, pid in spec.get("excluded_products", ())),
+        dietary_rules=tuple(spec.get("dietary_rules", ())),
         payload={},
         max_alternatives=MAX_ALTERNATIVES,
     )
@@ -314,6 +331,11 @@ def _query_from_payload(data: dict[str, Any]) -> RecommendationQuery:
         degraded=bool(data["degraded"]),
         chains=tuple(str(chain) for chain in data.get("chains") or ()),
         loyalty_chains=tuple(str(chain) for chain in data.get("loyalty_chains") or ()),
+        shopping_date=date.fromisoformat(data["shopping_date"])
+        if data.get("shopping_date")
+        else None,
+        excluded_products=tuple((sid, pid) for sid, pid in data.get("excluded_products", ())),
+        dietary_rules=tuple(data.get("dietary_rules", ())),
         payload=dict(data.get("payload") or {}),
         max_alternatives=MAX_ALTERNATIVES,
     )
@@ -449,6 +471,19 @@ def _step_response(row: AgentStepRow) -> AgentStepResponse:
     )
 
 
+def _live_items(state: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Expose the effective lines for an in-store change without exposing the origin."""
+    spec = state.get("_plan_spec")
+    if not isinstance(spec, dict):
+        return None
+    by_index = {item["index"]: item for item in spec.get("items", ())}
+    return [
+        {**by_index[line["index"]], "quantity": str(line["quantity"]), "unit": line["unit"]}
+        for line in state.get("lines", ())
+        if line.get("status") not in {"vague", "skipped"} and line["index"] in by_index
+    ]
+
+
 def _run_response(
     run: AgentRunRow, *, live_recommendation: RecommendationResponse | None = None
 ) -> AgentRunResponse:
@@ -481,6 +516,7 @@ def _run_response(
         allowed_chains=[str(chain) for chain in state.get("allowed_chains") or ()],
         max_stores=state.get("max_stores"),
         priority=state.get("priority"),
+        plan_items=_live_items(state),
         recommendation=recommendation,
         steps=[_step_response(step) for step in run.steps],
     )
@@ -517,7 +553,10 @@ def _fresh_start(
     dict[ActionKind, ActionExecutor],
 ]:
     """Run the pipeline over the request and build the first state with its executors."""
-    query = _query_from_request(body.request)
+    check_shopping_date(body.request.shopping_date, today)
+    query = replace(
+        _query_from_request(body.request), shopping_date=body.request.shopping_date or today
+    )
     vague_lines: tuple[dict[str, Any], ...] = ()
     try:
         response, basket = recommend_with_basket(
@@ -528,7 +567,16 @@ def _fresh_start(
         # agent can ask, instead of failing the whole run with a 422.
         response, basket = None, None
         zones = {
-            store.zone_id for store in candidate_stores(session, query.origin, query.mode, settings)
+            store.zone_id
+            for store in candidate_stores(
+                session,
+                query.origin,
+                query.mode,
+                settings,
+                frozenset(query.chains),
+                shopping_date=query.shopping_date,
+                excluded_products=query.excluded_products,
+            )
         }
         vague_lines = (
             {
@@ -608,6 +656,7 @@ def _continued(
         )
     try:
         query, items = _query_from_spec(spec, origin)
+        check_shopping_date(query.shopping_date, today)
         state = AgentState.from_dict({k: v for k, v in stored.items() if not k.startswith("_")})
     except KeyError, ValueError, TypeError:
         raise HTTPException(
@@ -806,6 +855,7 @@ def _resume_waiting(
     settings = get_settings()
     state = AgentState.from_dict(stored)
     base_query = _query_from_payload(query_payload)
+    check_shopping_date(base_query.shopping_date, today)
     items: dict[int, Item] | None = None
     spec = stored.get("_plan_spec")
     if isinstance(spec, dict):

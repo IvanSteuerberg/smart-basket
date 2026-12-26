@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchProducts, type InterpretOption, type SearchResult, type Unit } from "../api";
 import { UNITS, lineFromSearchResult } from "../draft";
-import { formatUnitPrice } from "../format";
+import { formatUnitPrice, formatWeekday, shoppingDay } from "../format";
 import { unifiedLineCount, type UnifiedLine } from "../listStore";
 import { CATALOG_HASH } from "../router";
 import type { SavedList, StoredOrigin } from "../storage";
@@ -34,6 +34,7 @@ import {
   QuantityStepper,
 } from "./CartDrawer";
 import { OriginStep, type RouteOptions } from "./OriginStep";
+import { PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 import { SavedListsDialog } from "./SavedListsDialog";
 import { SearchBox } from "./SearchBox";
@@ -159,6 +160,8 @@ export function ListStep({
   onToggleOriginOpen,
 }: ListStepProps) {
   const [listsOpen, setListsOpen] = useState(false);
+  const today = shoppingDay();
+  const selectedDay = shoppingDay(options.shoppingDate);
   const originRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef<HTMLDivElement>(null);
   // Initialize to 0 so an alert raised right before navigating to #/lista still scrolls and focuses.
@@ -243,6 +246,29 @@ export function ListStep({
           {LIST_ORIGIN_REQUIRED}
         </p>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <label htmlFor="shopping-day" className="font-semibold">Día de compra</label>
+          <p className="text-sm text-[var(--ink-secondary)]">
+            {selectedDay === today ? "Hoy, " : ""}{formatWeekday(selectedDay)}
+          </p>
+        </div>
+        <input
+          id="shopping-day"
+          type="date"
+          min={today}
+          value={selectedDay}
+          disabled={calculating || interpreting}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value !== selectedDay && value === shoppingDay(value)) {
+              onOptionsChange({ shoppingDate: value });
+            }
+          }}
+          className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[var(--ink-primary)]"
+        />
+      </div>
 
       <section aria-labelledby="list-title" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -410,6 +436,7 @@ export function ListStep({
                             {option.from_unit_price !== null && (
                               <span className="block text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
                                 desde {formatUnitPrice(option.from_unit_price, option.base_unit)}
+                                <PriceDate seenAt={option.price_seen_at} />
                               </span>
                             )}
                           </span>

@@ -13,7 +13,7 @@ import time
 from array import array
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
 
@@ -197,7 +197,7 @@ cp.id in (
 _PRODUCT_COLUMNS = f"""
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
     cp.pack_count, cp.dietary_tags,
-    cp.chain_id, ch.name as chain_name, pc.price,
+    cp.chain_id, ch.name as chain_name, pc.price, pc.last_seen_at,
     cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
@@ -364,6 +364,7 @@ class ProductOut(BaseModel):
     image_url: PhotoUrl
     chain: str
     price: str
+    price_seen_at: datetime
     unit_price: str | None
     base_unit: str | None
     base_quantity: str | None
@@ -842,6 +843,7 @@ def _to_product(row: Mapping[str, Any], brands: Brands) -> ProductOut:
         image_url=row["image_url"],
         chain=row["chain_name"],
         price=decimal_text(row["price"]),
+        price_seen_at=row["last_seen_at"],
         unit_price=_unit_price(
             row["price"], row["base_quantity"], row["base_unit"], row.get("pack_count")
         ),

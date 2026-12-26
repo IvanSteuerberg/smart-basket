@@ -180,3 +180,25 @@ def test_invalid_promotions_are_rejected():
         promo(1, PromotionKind.LOYALTY_PRICE, 1, promo_price=D(1))
     with pytest.raises(ValueError, match="percent"):
         promo(1, PromotionKind.PERCENT_OFF, 1, percent=D(120))
+
+
+def test_the_index_keeps_store_offers_separate_and_respects_broader_targets():
+    direct = promo(1, PromotionKind.PROMO_PRICE, 1, promo_price=D("0.50"))
+    other = promo(2, PromotionKind.PROMO_PRICE, 1, promo_price=D("0.80"))
+    category = Promotion(
+        3,
+        PromotionKind.PROMO_PRICE,
+        (Target(TargetKind.CATEGORY, 50),),
+        DAY,
+        promo_price=D("0.40"),
+    )
+    stores = (
+        Store(1, 1, (P,), (direct,)),
+        Store(2, 1, (P,), (other,)),
+        Store(3, 1, (P,), (other, category)),
+    )
+    indexed = CTX.for_stores(stores)
+    for store in stores:
+        assert effective_price(store, P, 1, indexed) == effective_price(store, P, 1, CTX)
+    changed = Store(1, 1, (P,), (other,))
+    assert effective_price(changed, P, 1, indexed).promotion == other

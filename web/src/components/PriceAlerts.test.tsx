@@ -53,6 +53,16 @@ function text(node: React.ReactElement): string {
 }
 
 describe("AlertList", () => {
+  it("does not promote a drop whose price has gone unchecked for more than 48 hours", () => {
+    const old = { ...DROP, price_seen_at: "2026-12-19T10:00:00Z" };
+    const recent = { ...COMING, price_seen_at: "2026-12-23T12:00:00Z" };
+    expect(text(<AlertList alerts={[old]} today={TODAY} />)).toBe("");
+    const mixed = text(<AlertList alerts={[old, recent]} today={TODAY} />);
+    expect(mixed).not.toContain(old.name);
+    expect(mixed).toContain(recent.name);
+    expect(mixed).toContain("Comprobado el");
+  });
+
   it("shows the price now and before, and until when", () => {
     const shown = text(<AlertList alerts={[DROP]} today={TODAY} />);
     expect(shown).toContain("Ha bajado lo que sueles comprar");

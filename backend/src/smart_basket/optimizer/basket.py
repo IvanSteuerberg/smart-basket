@@ -33,7 +33,7 @@ from smart_basket.optimizer.pricing import PricingContext
 
 #: Version of the optimizer and effective-price rules; stored with each recommendation
 #: (NFR-03, NFR-05). Bump it whenever the same input could give a different basket.
-ENGINE_VERSION = "basket-engine/1.2.0"
+ENGINE_VERSION = "basket-engine/1.3.0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,12 +94,19 @@ def optimize(
         shopping_date=request.shopping_date,
         loyalty_chain_ids=request.loyalty_chain_ids,
         coupon_codes=request.coupon_codes,
-    )
+    ).for_stores(request.stores)
     in_matrix = set(request.travel_times.store_ids)
     unknown = [s.store_id for s in request.stores if s.store_id not in in_matrix]
     if unknown:
         raise ValueError(f"stores without travel times: {unknown}")
+    replacement = request.replacement
     stores = sorted(request.stores, key=lambda s: s.store_id)
+    kept = {}
+    if replacement:
+        # A shelf change returns one proposal for confirmation, never Pareto alternatives.
+        max_alternatives = 0
+        stores = [s for s in stores if s.store_id in replacement.route_store_ids]
+        kept = {line: (sid, ids) for line, sid, ids in replacement.kept_lines}
     by_id = {s.store_id: s for s in stores}
 
     # Best option of every line in every store, computed once.
@@ -107,13 +114,28 @@ def optimize(
     known: Purchases = {} if purchases is None else purchases
     for line in request.lines:
         per_store = {}
+        pin = kept.get(line.line_id)
         for store in stores:
+            if pin and pin[0] != store.store_id:
+                continue
             place = (line.line_id, store.store_id, store.chain_id in request.loyalty_chain_ids)
             if place not in known:
+                if pin and pin[1]:
+                    store = replace(
+                        store, products=tuple(p for p in store.products if p.product_id in pin[1])
+                    )
                 known[place] = cover_line(line, store, ctx, request.config)
             option = known[place]
             if option is not None:
                 per_store[store.store_id] = option
+        # A shopper already at the shelf gets a suitable local option first, even if a
+        # different stop sells it for less. Never substitute outside the current route.
+        if (
+            replacement
+            and line.line_id == replacement.line_id
+            and replacement.store_id in per_store
+        ):
+            per_store = {replacement.store_id: per_store[replacement.store_id]}
         options[line.line_id] = per_store
 
     coverable = [line.line_id for line in request.lines if options[line.line_id]]
@@ -156,6 +178,10 @@ def optimize(
             uncovered = len(coverable) - len(assignment)
             objective = cost + lam * route.minutes
             key = (objective + penalty, uncovered, size, route.minutes, ids)
+            if replacement:
+                # The shopper agreed to the existing stops. Do not silently drop a purchase
+                # to save travel time when a replacement is possible on that route.
+                key = (uncovered, *key)
             if max_alternatives:
                 ranked.append((key, (ids, route, assignment)))
             elif best_key is None or key < best_key:

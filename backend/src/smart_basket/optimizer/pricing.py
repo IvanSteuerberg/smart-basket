@@ -7,11 +7,13 @@ best single mechanic (no stacking). Pure and deterministic.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from smart_basket.optimizer.models import Product, Promotion, PromotionKind, Store, TargetKind
+
+type _OfferIndex = tuple[tuple[Promotion, ...], dict[int, list[Promotion]]]
 
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
@@ -27,6 +29,23 @@ class PricingContext:
     shopping_date: date
     loyalty_chain_ids: frozenset[int] = frozenset()
     coupon_codes: frozenset[str] = frozenset()
+    _by_store: dict[int, _OfferIndex] = field(default_factory=dict, repr=False, compare=False)
+
+    def for_stores(self, stores: tuple[Store, ...]) -> PricingContext:
+        """Index single-product offers once per basket. Broader targets still need matching."""
+        index: dict[int, _OfferIndex] = {}
+        for store in stores:
+            if not store.promotions:
+                continue
+            by_product: dict[int, list[Promotion]] = {}
+            for promo in store.promotions:
+                target = promo.targets[0]
+                if len(promo.targets) != 1 or target.kind is not TargetKind.PRODUCT:
+                    break
+                by_product.setdefault(target.id, []).append(promo)
+            else:
+                index[store.store_id] = (store.promotions, by_product)
+        return replace(self, _by_store=index)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +75,11 @@ def candidate_promotions(store: Store, product: Product, ctx: PricingContext) ->
     Order: higher `priority` first, then lower id (the stable tie-break).
     """
     found = []
-    for promo in store.promotions:
+    index = ctx._by_store.get(store.store_id)
+    candidates = store.promotions
+    if index is not None and index[0] is store.promotions:
+        candidates = index[1].get(product.product_id, ())
+    for promo in candidates:
         if promo.applied_in_price or not promo.is_valid_on(ctx.shopping_date):
             continue
         if promo.zone_ids and store.zone_id not in promo.zone_ids:
@@ -128,6 +151,11 @@ def best_price(product: Product, units: int, promotions: list[Promotion]) -> Pri
     A promotion must be strictly cheaper to win, so ties keep the plain price (simpler to
     explain) or the earlier promotion in priority order.
     """
+    if product.fixed_offer is not None:
+        # This is the only known price. No shelf price exists to apply other discounts to.
+        cost = mechanic_cost(product.fixed_offer, product.price, units, product.offer_scale)
+        assert cost is not None
+        return PricedLine(cost, product.fixed_offer)
     best = PricedLine(round_money(product.price * units), None)
     for promo in promotions:
         cost = mechanic_cost(promo, product.price, units, product.offer_scale)

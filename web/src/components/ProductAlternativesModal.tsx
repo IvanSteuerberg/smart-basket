@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   describeError,
   getCanonical,
@@ -8,6 +8,7 @@ import {
 } from "../api";
 import { formatEuro, formatUnitPrice } from "../format";
 import { chainCode, ChainLogoPlate } from "./ChainLogo";
+import { PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 import { useModalDialog } from "./SavedListsDialog";
 
@@ -73,6 +74,7 @@ export function ProductOptionRow({
           {product.packaging && (
             <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{product.packaging}</p>
           )}
+          <PriceDate seenAt={product.price_seen_at} />
           {current && (
             <p className="text-[0.8125rem] font-semibold text-[var(--accent-primary)]">
               En tu plan actual
@@ -108,6 +110,8 @@ export interface ProductAlternativesModalProps {
   /** Chain codes the plan already shops in, to warn about products in other chains. */
   plannedChains: string[];
   onSelect: (lineId: number, productId: number) => void;
+  notFoundActions?: ReactNode;
+  dietaryRules?: string[];
   onClose: () => void;
 }
 
@@ -123,6 +127,8 @@ export function ProductAlternativesModal({
   currentProductId,
   plannedChains,
   onSelect,
+  notFoundActions,
+  dietaryRules,
   onClose,
 }: ProductAlternativesModalProps) {
   const dialog = useModalDialog(open, onClose);
@@ -178,7 +184,7 @@ export function ProductAlternativesModal({
     relatedLoadedRef.current = true;
     setRelatedLoading(true);
     setRelatedError(null);
-    getProducts({ category: detail.category_key, size: 24 }, controller.signal)
+    getProducts({ category: detail.category_key, size: 24, dietary: dietaryRules }, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
         setRelated(
@@ -195,7 +201,12 @@ export function ProductAlternativesModal({
         if (!controller.signal.aborted) setRelatedLoading(false);
       });
     return () => controller.abort();
-  }, [open, tab, detail, currentProductId]);
+  }, [open, tab, detail, currentProductId, dietaryRules]);
+
+  const matchesDiet = (product: Product) =>
+    !dietaryRules?.length || dietaryRules.every((rule) => product.dietary_tags?.includes(rule));
+  const same = detail?.products.filter(matchesDiet) ?? [];
+  const similar = related.filter(matchesDiet);
 
   function handleSelect(productId: number) {
     onSelect(lineId, productId);
@@ -220,6 +231,8 @@ export function ProductAlternativesModal({
             Cerrar
           </button>
         </div>
+
+        {notFoundActions}
 
         <div
           role="group"
@@ -263,14 +276,14 @@ export function ProductAlternativesModal({
                   {detailError}
                 </p>
               )}
-              {detail && detail.products.length === 0 && !detailLoading && (
+              {detail && same.length === 0 && !detailLoading && (
                 <p className="py-4 text-center text-[0.9375rem] text-[var(--ink-secondary)]">
                   No hay otras opciones de este producto.
                 </p>
               )}
-              {detail && detail.products.length > 0 && (
+              {same.length > 0 && (
                 <ul className="flex min-w-0 flex-col gap-2">
-                  {detail.products.map((product) => (
+                  {same.map((product) => (
                     <ProductOptionRow
                       key={product.id}
                       product={product}
@@ -300,14 +313,14 @@ export function ProductAlternativesModal({
                   {relatedError}
                 </p>
               )}
-              {!relatedLoading && !relatedError && related.length === 0 && (
+              {!relatedLoading && !relatedError && similar.length === 0 && (
                 <p className="py-4 text-center text-[0.9375rem] text-[var(--ink-secondary)]">
                   No encontramos otras opciones parecidas.
                 </p>
               )}
-              {related.length > 0 && (
+              {similar.length > 0 && (
                 <ul className="flex min-w-0 flex-col gap-2">
-                  {related.map((product) => (
+                  {similar.map((product) => (
                     <ProductOptionRow
                       key={product.id}
                       product={product}

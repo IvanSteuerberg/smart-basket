@@ -105,6 +105,18 @@ export function formatDistance(meters: number): string {
   return `a ${formatted} km`;
 }
 
+const leonDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" });
+
+/** Calendar date in León, independent of the browser's time zone. */
+export function shoppingDay(value?: string, now = Date.now()): string {
+  const today = leonDay.format(now);
+  if (typeof value !== "string" || value < today || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return today;
+  }
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? value : today;
+}
+
 /** A calendar day (`YYYY-MM-DD`) at local midnight; null if it is not one. */
 function localDay(value: string | null | undefined): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");

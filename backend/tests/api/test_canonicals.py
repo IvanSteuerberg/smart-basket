@@ -390,7 +390,7 @@ def test_a_product_in_another_unit_never_sets_the_unit_price_of_its_canonical(
     manzana_cat = _chain_category(session, chain_id, "T-MANZANA", "manzana")
     manzana_canon = _canonical(session, "manzana", "Manzana Golden")
     common = {"chain_id": chain_id, "chain_category_id": manzana_cat, "zone_id": zone_id}
-    _product(
+    bag_id = _product(
         session,
         sku="manzana-kilo",
         name="Manzana Golden bolsa",
@@ -412,6 +412,13 @@ def test_a_product_in_another_unit_never_sets_the_unit_price_of_its_canonical(
         canonical_id=manzana_canon,
         **common,
     )
+    session.execute(
+        text(
+            "update price_current set last_seen_at = '2026-11-15 05:12+00' "
+            "where chain_product_id = :id"
+        ),
+        {"id": bag_id},
+    )
     session.flush()
 
     detail = client.get(f"/api/canonicals/{manzana_canon}").json()
@@ -428,6 +435,9 @@ def test_a_product_in_another_unit_never_sets_the_unit_price_of_its_canonical(
     items = listing.json()["items"]
     manzana = next(item for item in items if item["name"] == "Manzana Golden")
     assert (manzana["from_unit_price"], manzana["base_unit"]) == ("2", "kg")
+    assert manzana["price_seen_at"] == detail["price_seen_at"]
+    assert detail["price_seen_at"] == detail["products"][0]["price_seen_at"]
+    assert manzana["price_seen_at"] != detail["products"][1]["price_seen_at"]
     assert manzana["product_count"] == 2
     # Plátano costs 1,20 €/kg: the 0,40 €/ud of the loose apple does not put Manzana first.
     assert [item["name"] for item in items] == ["Plátano de Canarias", "Manzana Golden"]
