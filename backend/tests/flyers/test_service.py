@@ -713,6 +713,29 @@ def test_refresh_preserves_the_regrouped_assignment_and_same_printed_sku(engine,
         ).all() == [made.canonical_id]
 
 
+def test_refresh_replaces_the_previous_printed_size_after_a_conversion(engine, regrouped):
+    made, target = regrouped
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update chain_product set stated_quantity = 1, stated_unit = 'l', "
+                "stated_pack_count = 2 where id = :id"
+            ),
+            {"id": made.id},
+        )
+    result = refresher(FakeSource([REF]), FakeClaude(pages=TWIN_PAGES)).run(["alcampo"])
+    assert not result.errors
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select canonical_id, base_quantity, base_unit, pack_count, stated_quantity, "
+                "stated_unit, stated_pack_count from chain_product where id = :id"
+            ),
+            {"id": made.id},
+        ).one()
+    assert tuple(row) == (target, D(40), "ud", 1, None, None, None)
+
+
 @pytest.fixture
 def overwritten(engine, regrouped):
     made, target = regrouped

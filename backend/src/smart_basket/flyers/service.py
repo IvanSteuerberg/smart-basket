@@ -1152,6 +1152,9 @@ class FlyerRefresher:
                     "on conflict (chain_id, chain_sku) do update set name = excluded.name, "
                     "base_quantity = excluded.base_quantity, base_unit = excluded.base_unit, "
                     "pack_count = excluded.pack_count, dietary_tags = excluded.dietary_tags, "
+                    # The new base size already is the printed size. A previous conversion
+                    # must not bring its old count back during comparable-size sync.
+                    "stated_quantity = null, stated_unit = null, stated_pack_count = null, "
                     "measures = excluded.measures, "
                     "canonical_id = coalesce(chain_product.canonical_id, excluded.canonical_id), "
                     "match_method = coalesce(chain_product.match_method, excluded.match_method), "

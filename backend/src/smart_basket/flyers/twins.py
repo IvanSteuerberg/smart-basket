@@ -18,7 +18,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -232,12 +232,54 @@ def parse_count(text: str | None) -> int | None:
     return found.pop() if len(found) == 1 else None
 
 
+def _printed_pack(offer: FlyerOffer, option: Option) -> Measure | None:
+    """Reconcile a single physical pack whose count and size appear in separate fields."""
+    if (
+        offer.price_per != "unit"
+        or offer.mechanic != "price"
+        or offer.covers_range
+        or len(offer.options) != 1
+    ):
+        return None
+    size = _plain(offer.size or "").strip()
+    product = _plain(offer.product).strip()
+    # One shared size, sometimes repeated with the two bottle counts in the size field.
+    # A plus elsewhere (gifts, promotions, cases of mixed volumes) is not evidence.
+    if (
+        not option.variant
+        and re.fullmatch(r"(?:caja\s+2\s+botellas\s*\+\s*2\s+botellas\s+)?75\s*cl", size)
+        and re.fullmatch(r"caja\s+2\s+botellas\b[^+]*\+\s*2\s+botellas\b[^+]*\b75\s*cl", product)
+        and len(re.findall(r"\d\s*(?:ml|cl|l|litros?)\b", product)) == 1
+        and offer.unit_price is None
+        and not re.search(r"\b(?:gratis|regalo|lleva|paga)\b|\s+o\s+", product)
+    ):
+        return Measure("l", Decimal("0.75"), 4)
+
+    # A weight alongside "Pack N unidades" can describe one piece or the full pack.
+    # Require exactly one interpretation to reproduce the printed €/kg to the cent.
+    pack = re.fullmatch(r"pack\s+([2-9])\s+unidades", _plain(option.variant or "").strip())
+    grams = re.fullmatch(r"([1-9]\d{0,3})\s*g", size)
+    price = offer.single_price(option)
+    if not pack or not grams or not price or not offer.unit_price or parse_sizes(product):
+        return None
+    kg = Decimal(grams[1]) / 1000
+    matches = [
+        measure
+        for measure in (Measure("kg", kg), Measure("kg", kg, int(pack[1])))
+        if (price / measure.total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        == offer.unit_price
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def offer_measure(offer: FlyerOffer, option: Option) -> Measure | None:
     """The size the flyer prints for one option: its variant's, the offer's or its name's.
 
     An item priced by the kilo or litre is one kilo or litre at its printed price."""
     if offer.price_per in BY_WEIGHT:
         return Measure(offer.price_per, Decimal(1))
+    if pack := _printed_pack(offer, option):
+        return pack
     price = offer.single_price(option)
     for text in (option.variant, offer.size, offer.product):
         sizes = parse_sizes(text)
