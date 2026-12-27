@@ -10,6 +10,7 @@ from smart_basket.ingestion.sizes import (
     _legacy_parse,
     checked_by_unit_price,
     comparable_size,
+    counted_pack_size,
     grade_numbers,
     has_sized_pack,
     parse_measures,
@@ -21,6 +22,49 @@ from smart_basket.ingestion.sizes import (
     sold_by_the_kilo,
     states_no_size,
 )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "pieces"),
+    [
+        ("Comida gatos 4 x 85 g + 2 gratis", (D("0.085"), "kg", 6), 6),
+        ("Bombones 2 x 103 gr + 1 gratis", (D("0.103"), "kg", 3), 3),
+        ("Bombones 2 x 198 gr + 1 gratis 187 g.", (D("0.583"), "kg", 1), 3),
+    ],
+)
+def test_gift_in_a_multipack_counts_its_own_weight_and_pieces(name, expected, pieces):
+    assert promo_pack_size(name, parse_size(name)) == expected
+    measures = product_measures(*expected, name)
+    assert measures == {"kg": expected[0] * expected[2], "ud": D(pieces)}
+
+
+@pytest.mark.parametrize(
+    ("name", "quantity", "outer", "inner"),
+    [
+        ("Gel pack de 2 unidades de 60 lavados", 2, 2, 60),
+        ("Chicles 4 paquetes de 10 ud.", 10, 4, 10),
+        ("Toallitas con 4 paquetes de 60 unidades", 60, 4, 60),
+    ],
+)
+def test_count_both_levels_when_the_source_reports_just_one(name, quantity, outer, inner):
+    assert counted_pack_size(name, (D(quantity), "ud", 1)) == (D(inner), "ud", outer)
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    [
+        ("Pack de 4 paquetes de 54 ud.", (D(216), "ud", 1)),
+        ("Pack de 2 unidades de 50 lavados", (D(50), "ud", 2)),
+        ("Pack de 2 unidades de 50 lavados", (D(80), "ud", 1)),
+        ("Pack de 2 unidades de 50 lavados", (D(2), "l", 1)),
+        ("Pack de 2 unidades de 50 lavados 3 l", (D(50), "ud", 1)),
+        ("Pack de 2 unidades 50 lavados", (D(50), "ud", 1)),
+        ("Gel 2 unidades de 50 lavados + 10 gratis", (D(50), "ud", 1)),
+        ("Gel 2 unidades de 50 lavados (100 lavados)", (D(50), "ud", 1)),
+    ],
+)
+def test_ambiguous_units_or_already_counted_packs_keep_the_source(name, size):
+    assert counted_pack_size(name, size) is None
 
 
 @pytest.mark.parametrize(
@@ -53,6 +97,36 @@ from smart_basket.ingestion.sizes import (
 )
 def test_parse_size_reads_the_criteria_and_chain_shapes(name, quantity, unit, pack):
     assert parse_size(name) == (quantity, unit, pack)
+
+
+@pytest.mark.parametrize(
+    ("name", "grams", "count"),
+    [
+        ("Barras de chocolate blanco 5 x 2x23 g) 230 g.", 23, 10),
+        ("Barritas de chocolate 3 x (2 x 25 g.) 150 g.", 25, 6),
+        ("Chocolatina pack 3 x (2x25 g)", 25, 6),
+        ("Galletas 4 × 3 X 20 g 240 g", 20, 12),
+    ],
+)
+def test_nested_packs_count_each_piece_once(name, grams, count):
+    weight = D(grams) / 1000
+    assert parse_size(name) == (weight, "kg", count)
+    assert parse_measures(name) == {"kg": weight * count, "ud": D(count)}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Oferta 3 x 2 x 25 g",
+        "Barritas pack 3 x (2 x 25 g) 50 g",
+        "Barritas 2 + 3 x (2 x 25 g) 150 g",
+        "Barritas 3 x (2 x 25 g)",
+        "Barritas pack 3 x 2 x 25 g",
+    ],
+)
+def test_an_unconfirmed_outer_multiplier_leaves_the_inner_pack_alone(name):
+    assert parse_size(name) == (D("0.025"), "kg", 2)
+    assert parse_measures(name) == {"kg": D("0.05"), "ud": D(2)}
 
 
 @pytest.mark.parametrize("name", ["Bolsa reutilizable", "Producto sin tamaño", "Pan de molde"])
@@ -296,6 +370,28 @@ def test_a_whole_piece_packaging_adds_one_unit_to_the_measures():
         "kg": D("0.75")
     }
     assert product_measures(D("0.4"), "kg", 1, "Lechuga trocadero", "Paquete") == {"kg": D("0.4")}
+
+
+@pytest.mark.parametrize(
+    ("name", "grams", "pieces"),
+    [
+        ("Café descafeinado 3 x 16 ud 297 g", 297, 48),
+        ("Tortitas de maíz 4 X 2 Und. 100 Gr.", 100, 8),
+        ("Galletas 5×2 unidades 128 g", 128, 10),
+        ("Cápsulas 3 x 16 uds de 10 g", 480, 48),
+    ],
+)
+def test_secondary_piece_count_keeps_the_outer_pack(name, grams, pieces):
+    measures = parse_measures(name)
+    assert measures == {"kg": D(grams) / 1000, "ud": D(pieces)}
+    assert comparable_size((measures["kg"], "kg", 1), measures, "ud") == (D(pieces), "ud", 1)
+
+
+def test_piece_multiplier_skips_competing_counts_sums_and_decimal_tails():
+    assert parse_measures("Café 48 ud (3 x 16 ud)") == {"ud": D(48)}
+    assert parse_measures("Superficie 1,5 x 2 unidades") == {"ud": D(2)}
+    assert "ud" not in parse_measures("Café 3 x 16 ud + 4 de regalo")
+    assert product_measures(D(48), "ud", 1, "Café 3 x 16 ud") == {"ud": D(48)}
 
 
 def test_product_measures_trust_the_stored_size_and_add_the_other_kinds():
@@ -613,6 +709,10 @@ def test_pack_of_boxes_keeps_per_unit_size_and_pack_count() -> None:
         # The weight range of the egg is not how many dozens.
         ("Huevo Marca Clase L 63/73 Docena", (D(12), "ud", 1)),
         ("Huevo Marca Clase Xl +73 Docena", (D(12), "ud", 1)),
+        ("Huevo Marca Gallinas Criadas En Suelo Cl.l/Xl Docen", (D(12), "ud", 1)),
+        ("Huevos M/L 1/2 DOCEN.", (D(6), "ud", 1)),
+        ("Huevo Marca talla M 10 uds Docen", (D(10), "ud", 1)),
+        ("Marca Docen", (None, None, 1)),
         # Spellings of the shops put right before the rules read them.
         ("Refresco de naranja botella 1 ,25 l.", (D("1.25"), "l", 1)),
         ("Tortitas de maíz sabor miel 123, 5g.", (D("0.1235"), "kg", 1)),
@@ -684,6 +784,45 @@ def test_the_printed_unit_price_checks_the_size(size, price, unit_price, unit, c
     assert checked_by_unit_price(size, D(price), stated, unit) == checked
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Mejillones 13 a 18 piezas 69 g",
+        "Espárragos blancos 8-12 uds. 69 g",
+        "Manzanas (3–4 piezas) bandeja 69 g",
+        "Alcachofas 12/14 piezas 69 g",
+    ],
+)
+def test_a_range_is_not_a_piece_count(label):
+    assert parse_measures(label) == {"kg": D("0.069")}
+    assert parse_size(label) == (D("0.069"), "kg", 1)
+
+
+def test_a_range_does_not_hide_an_independent_pack_or_model_number():
+    assert parse_size("Pilas alto voltaje 23A 2 unidades") == (D(2), "ud", 1)
+    name = "Mejillones 13-18 piezas pack 3 MARCA"
+    size = read_size("elcorteingles", name, "lata | 43 g neto escurrido")
+    assert size == (D("0.043"), "kg", 3)
+    assert product_measures(*size, name) == {"kg": D("0.129"), "ud": D(3)}
+
+
+def test_weight_before_a_pack_of_pairs_is_the_weight_of_the_box():
+    name = "Tortita Maiz 60 Grs Pack 4 X 2 Unds"
+    size = parse_size(name)
+    assert size == (D("0.060"), "kg", 1)
+    assert product_measures(*size, name) == {"kg": D("0.060"), "ud": D(8)}
+
+
+def test_sachet_counts_per_flavour_must_agree_with_the_total_and_size():
+    name = "Comida con pollo 2 sobres 85 g con pavo 2 con ternera 2 sobres 85 g"
+    assert product_measures(D("0.085"), "kg", 6, name, "sobres | 85 g") == {
+        "kg": D("0.510"),
+        "ud": D(6),
+    }
+    for packs, label in ((4, "sobres | 85 g"), (6, "sobres | 100 g"), (6, "envase | 85 g")):
+        assert product_measures(D("0.085"), "kg", packs, name, label)["ud"] == 2
+
+
 def test_an_assumed_package_is_told_apart_from_a_stated_unit() -> None:
     one = (D(1), "ud", 1)
     assert states_no_size(one, "lupa", "Fregona Marca", None)
@@ -710,6 +849,20 @@ def test_a_name_that_ends_in_its_selling_unit_is_one_kilo(name: str) -> None:
     [
         ("Cerveza rubia pack 6 1906 | botellas | 33 cl", "7.92", "4.00", "l", ("0.33", "l", 6)),
         ("Surtido de tés | sobres | 20 g", "2.00", "20.00", "kg", ("0.02", "kg", 5)),
+        (
+            "Snacks para gatos 20 x 14 g | envase | 280 g",
+            "14.99",
+            "46.55",
+            "kg",
+            ("0.014", "kg", 20),
+        ),
+        (
+            "Magdalenas 8 unidades envasadas en pack de 2 | envase | 336 g",
+            "1.99",
+            "2.96",
+            "kg",
+            ("0.336", "kg", 1),
+        ),
         (
             "Dental Care stick 25 g | caja | 28 unidades",
             "10.99",

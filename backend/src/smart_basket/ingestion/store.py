@@ -12,7 +12,8 @@ import gzip
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
+import zlib
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -41,6 +42,7 @@ from smart_basket.ingestion.quality import (
 )
 from smart_basket.ingestion.sizes import (
     comparable_size,
+    counted_pack_size,
     one_package,
     product_measures,
     promo_pack_size,
@@ -153,6 +155,11 @@ def ingest_catalog(
         run_id = _open_run(session, chain_id=chain_id, zone_id=zone_id, started_at=started_at)
 
     try:
+        # Only a reader that needs to identify a repeated document opens old responses.
+        read_archive = getattr(adapter, "read_archive", None)
+        if read_archive is not None:
+            with session_scope(database_url) as session:
+                read_archive(_archived_runs(session, data_dir, chain_id, zone_id, run_id))
         result = collect(adapter, zone_code, max_categories=max_categories)
     except BaseException as exc:  # an interrupted crawl must still close the run
         _close_failed_run(
@@ -258,14 +265,9 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
     «330+70 ml») is sized whole first: the price pays for all of it. A product left without a
     size is one package.
     """
-    whole = promo_pack_size(
-        product.name, (product.base_quantity, product.base_unit, product.pack_count)
-    )
-    if whole is not None and whole != (
-        product.base_quantity,
-        product.base_unit,
-        product.pack_count,
-    ):
+    size = (product.base_quantity, product.base_unit, product.pack_count)
+    whole = counted_pack_size(product.name, size) or promo_pack_size(product.name, size)
+    if whole is not None and whole != size:
         quantity, unit, pack_count = whole
         product = replace(
             product,
@@ -634,15 +636,21 @@ def _upsert_product(
     another unit is stored with its size in that unit when it states it, next to the stated
     size (decision 0029), and that comparable size is returned.
     """
+    stated = (product.base_quantity, product.base_unit, product.pack_count)
+    measures = product_measures(
+        *stated, size_text(chain_code, product.name, product.packaging), product.packaging
+    )
     row = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, packaging, url, image_url, "
-            "base_quantity, base_unit, pack_count, dietary_tags, chain_category_id, first_seen, "
+            "base_quantity, base_unit, pack_count, measures, dietary_tags, chain_category_id, "
+            "first_seen, "
             "last_seen, is_active) values (:chain, :sku, :name, :packaging, :url, :image_url, "
-            ":quantity, :unit, :pack_count, :tags, :category, :now, :now, true) "
+            ":quantity, :unit, :pack_count, cast(:measures as jsonb), :tags, :category, "
+            ":now, :now, true) "
             "on conflict (chain_id, chain_sku) do update set name = excluded.name, "
             "packaging = excluded.packaging, url = excluded.url, "
-            "image_url = excluded.image_url, "
+            "image_url = excluded.image_url, measures = excluded.measures, "
             f"base_quantity = case when {_STILL_CONVERTED} "
             "  then chain_product.base_quantity else excluded.base_quantity end, "
             f"base_unit = case when {_STILL_CONVERTED} "
@@ -659,8 +667,15 @@ def _upsert_product(
             "last_seen = excluded.last_seen, is_active = true "
             "returning id, base_quantity, base_unit, pack_count, "
             "  stated_quantity is not null as converted, "
-            "  (select c.base_unit from canonical_product c "
-            "   where c.id = chain_product.canonical_id) as canonical_unit"
+            # A returning item may still point to a retired card. Use the same live target
+            # as follow_merges before deriving its unit price or opening a history interval.
+            "  (with recursive path as ("
+            "    select c.base_unit, c.merged_into, 0 as depth from canonical_product c "
+            "    where c.id = chain_product.canonical_id "
+            "    union all select c.base_unit, c.merged_into, path.depth + 1 "
+            "    from path join canonical_product c on c.id = path.merged_into "
+            "    where path.depth < 50"
+            "  ) select base_unit from path where merged_into is null) as canonical_unit"
         ),
         {
             "chain": chain_id,
@@ -672,6 +687,7 @@ def _upsert_product(
             "quantity": product.base_quantity,
             "unit": product.base_unit,
             "pack_count": product.pack_count,
+            "measures": json.dumps({unit: format(qty, "f") for unit, qty in measures.items()}),
             "tags": list(
                 product.dietary_tags or extract_dietary_tags(product.name, product.packaging)
             ),
@@ -680,12 +696,8 @@ def _upsert_product(
         },
     ).one()
     product_id = row.id
-    stated = (product.base_quantity, product.base_unit, product.pack_count)
     converted: tuple[Decimal, str, int] | None = None
     if row.canonical_unit is not None and stated[1] not in (None, row.canonical_unit):
-        measures = product_measures(
-            *stated, size_text(chain_code, product.name, product.packaging), product.packaging
-        )
         quantity, unit, pack_count = comparable_size(stated, measures, row.canonical_unit)
         if quantity is not None and unit == row.canonical_unit:
             converted = (quantity, unit, pack_count)
@@ -871,6 +883,45 @@ def _update_price(
         },
     )
     return 1
+
+
+def _archived_runs(
+    session: Session, data_dir: Path, chain_id: int, zone_id: int, before_run: int
+) -> Iterator[dict[str, str]]:
+    """Intact responses in observation order, paired only within a run.
+
+    A partial run can still have a complete index and viewer pair for one flyer.
+    """
+    rows = session.execute(
+        text(
+            "select r.run_id, r.url, r.path, r.sha256 from raw_response r "
+            "join ingest_run i on i.id = r.run_id "
+            "where i.chain_id = :chain and i.zone_id = :zone and i.id < :before "
+            "and i.status in ('succeeded', 'partial') and r.status_code = 200 "
+            "order by max(r.fetched_at) over (partition by r.run_id), r.run_id, r.id"
+        ),
+        {"chain": chain_id, "zone": zone_id, "before": before_run},
+    )
+    root = (data_dir / "raw").resolve()
+    previous = None
+    documents: dict[str, str] = {}
+    for run_id, url, path, digest in rows:
+        if previous != run_id:
+            if documents:
+                yield documents
+            previous, documents = run_id, {}
+        try:
+            source = (data_dir / path).resolve()
+            if not source.is_relative_to(root):
+                continue
+            with gzip.open(source, "rb") as stream:
+                body = stream.read()
+            if hashlib.sha256(body).hexdigest() == digest:
+                documents[url] = body.decode("utf-8")
+        except OSError, EOFError, UnicodeError, zlib.error:
+            continue
+    if documents:
+        yield documents
 
 
 def _store_raw_response(
@@ -1759,6 +1810,26 @@ def _apply_controlled_staple_retention(
     reference price) is marked unavailable, and products with no available zone are
     deactivated. Returns how many prices the retention changed.
     """
+    # A complete flyer rotation ends undated extras even for a retained staple.
+    # As in _replace_offers, only replace the adapter's own single-SKU offers.
+    # Keep the reference price, dated promotions and page-based flyers intact.
+    session.execute(
+        text(
+            "delete from promotion pr using promotion_target pt, promotion_zone pz, "
+            "chain_product cp, chain_product_zone z "
+            "where pt.promotion_id = pr.id and pz.promotion_id = pr.id "
+            "and pt.chain_product_id = cp.id and z.chain_product_id = cp.id "
+            "and pz.zone_id = :zone and z.zone_id = :zone and z.last_seen < :observed "
+            "and pr.chain_id = :chain and cp.chain_id = :chain and pr.source = 'flyer' "
+            "and pr.source_ref = cp.chain_sku and pr.flyer_id is null "
+            "and not pr.applied_in_price and upper_inf(pr.valid) "
+            "and not exists (select 1 from promotion_zone other "
+            "where other.promotion_id = pr.id and other.zone_id <> :zone) "
+            "and not exists (select 1 from promotion_target other "
+            "where other.promotion_id = pr.id and other.chain_product_id is distinct from cp.id)"
+        ),
+        {"chain": chain_id, "zone": zone_id, "observed": observation_time},
+    )
     rows = session.execute(
         text(
             "select p.id, p.chain_sku as sku, p.name, p.packaging, p.url, p.image_url, "

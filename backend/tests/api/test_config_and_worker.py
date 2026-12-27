@@ -1,9 +1,14 @@
+import os
 from datetime import datetime
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
+
+import pytest
+from apscheduler.events import EVENT_SCHEDULER_STARTED
 
 from smart_basket.config import Settings
 from smart_basket.worker import jobs
-from smart_basket.worker.__main__ import build_scheduler
+from smart_basket.worker.__main__ import build_scheduler, run_scheduler
 
 
 def test_settings_from_environment(monkeypatch):
@@ -20,7 +25,33 @@ def test_ollama_default_is_the_host_from_docker(monkeypatch):
     assert Settings(_env_file=None).ollama_url == "http://host.docker.internal:11434"
 
 
-def test_worker_schedules_the_placeholder_jobs():
+def test_worker_signals_readiness_only_while_the_scheduler_is_running(tmp_path):
+    marker = tmp_path / "worker.pid"
+    marker.write_text("stale")
+    scheduler = Mock()
+
+    def start():
+        assert not marker.exists()
+        callback, event = scheduler.add_listener.call_args.args
+        assert event == EVENT_SCHEDULER_STARTED
+        callback(None)
+        assert marker.read_text() == str(os.getpid())
+        raise RuntimeError("scheduler stopped")
+
+    scheduler.start.side_effect = start
+    with pytest.raises(RuntimeError, match="scheduler stopped"):
+        run_scheduler(scheduler, marker)
+    assert not marker.exists()
+
+
+def test_worker_without_a_probe_needs_no_readiness_file():
+    scheduler = Mock()
+    run_scheduler(scheduler, None)
+    scheduler.start.assert_called_once_with()
+    scheduler.add_listener.assert_not_called()
+
+
+def test_worker_schedules_the_daily_jobs():
     ids = {job.id for job in build_scheduler().get_jobs()}
     assert ids == {
         "daily_pipeline",

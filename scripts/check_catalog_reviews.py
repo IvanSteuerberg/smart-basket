@@ -1,6 +1,7 @@
 """Check pending catalog reviews against live entry decisions. Default: read-only counts.
 
 From backend/: uv run python ../scripts/check_catalog_reviews.py
+Append --unassigned ../data/unassigned.json to include cases outside the review queue.
 To close the eligible batch, append --apply FINGERPRINT --journal ../data/reviews.json.
 To reopen the same unchanged batch, append --undo ../data/reviews.json.
 Keep the journal private. It contains review IDs, the evidence fingerprint and closing time.
@@ -24,6 +25,9 @@ def main() -> None:
     action.add_argument(
         "--manual", type=Path, help="export outstanding cases except deferred retries"
     )
+    action.add_argument(
+        "--unassigned", type=Path, help="export available unassigned products, including retries"
+    )
     parser.add_argument("--journal", type=Path, help="new local undo file, required with --apply")
     args = parser.parse_args()
     if (args.apply is not None) != (args.journal is not None):
@@ -42,7 +46,12 @@ def main() -> None:
                 print(" | ".join((*key, str(count))))
             total = sum(n for (queue, _, _), n in report.counts.items() if queue == "pending")
             print(f"pending={total} eligible={len(report.ids)} remaining={total - len(report.ids)}")
+            outside = sum(item["queue"] == "outside queue" for item in report.unassigned)
+            print(f"unassigned={len(report.unassigned)} outside_queue={outside}")
             print(f"fingerprint={report.fingerprint}")
+            if args.unassigned:
+                with args.unassigned.open("x", encoding="utf-8") as output:
+                    json.dump(report.unassigned, output, indent=2)
             if args.manual:
                 with args.manual.open("x", encoding="utf-8") as output:
                     json.dump(report.manual, output, indent=2)

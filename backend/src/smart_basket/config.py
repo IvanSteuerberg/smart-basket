@@ -142,6 +142,8 @@ class Settings(BaseSettings):
     carrefour_zones: str = "0000GV"
     alcampo_zones: str = "24003"
     ingest_delay_seconds: float = 1.5
+    #: Concurrent catalog hosts. Each host's zones share a single serial queue.
+    ingest_parallel_sources: int = Field(default=3, ge=1, le=3)
 
     @field_validator("gemini_thinking_level", "gemini_max_output_tokens", mode="before")
     @classmethod

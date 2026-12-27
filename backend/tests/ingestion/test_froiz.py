@@ -99,6 +99,17 @@ def test_the_photo_comes_from_its_id_when_the_row_has_no_address():
     )
 
 
+def test_archived_desktop_photo_requires_an_image_identifier():
+    missing = parse_froiz_product(_product(1, image="/account//desktop?exp=1", image_id=None))
+    assert missing is not None
+    assert missing.image_url is None
+
+    path = "/account/abc-1/desktop?exp=1"
+    present = parse_froiz_product(_product(2, image=path, image_id="abc-1"))
+    assert present is not None
+    assert present.image_url == f"https://imagedelivery.net{path}"
+
+
 def test_parse_froiz_product_with_brand_size_and_offer():
     raw = {
         "id": 1001,

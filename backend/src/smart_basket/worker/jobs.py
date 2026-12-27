@@ -2,6 +2,7 @@
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -65,6 +66,12 @@ def _ingest_zone(
     settings: Settings, chain_code: str, zone_code: str, *, refused: set[str]
 ) -> bool | None:
     """Return whether the catalog was read, or None for a failure that must not be retried."""
+    source = _catalog_source(chain_code)
+    if source in refused:
+        log.warning(
+            "chain %s, zone %s: skipping denied catalog host %s", chain_code, zone_code, source
+        )
+        return None
     adapter = None
     try:
         factory = ADAPTERS[chain_code].adapter
@@ -86,7 +93,7 @@ def _ingest_zone(
             if chain_code == "dia" and reason.startswith("could not bind postal code "):
                 status = reason.rsplit(": ", 1)[-1]
             if status in _DENIALS:
-                refused.add(_catalog_source(chain_code))
+                refused.add(source)
                 stop_reason = reason
             elif chain_code == "elcorteingles" and reason.startswith(
                 ("Delivery postcode ", "Unverified delivery postcode ")
@@ -117,17 +124,40 @@ def _ingest_zone(
                 log.exception("closing chain %s failed; other chains keep running", chain_code)
 
 
+def _read_sources(
+    settings: Settings, zones: list[tuple[str, str]]
+) -> tuple[list[tuple[tuple[str, str], bool | None]], set[str]]:
+    """Keep one reader per source and wait for every first pass before any retry."""
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for target in zones:
+        groups.setdefault(_catalog_source(target[0]), []).append(target)
+
+    def read(group: list[tuple[str, str]]):
+        # A browser is opened, used and closed on the same thread. No mutable
+        # refusal state is shared between concurrent sources.
+        refused: set[str] = set()
+        results = [(target, _ingest_zone(settings, *target, refused=refused)) for target in group]
+        return results, refused
+
+    workers = min(settings.ingest_parallel_sources, len(groups))
+    if workers < 2:
+        return read(zones)
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="catalog") as pool:
+        batches = list(pool.map(read, groups.values()))
+    results = [item for batch, _ in batches for item in batch]
+    return results, set().union(*(denied for _, denied in batches))
+
+
 def ingest_catalogs() -> None:
     """Collect every registered chain's catalog for its configured zones (decision 0006).
 
     A failing zone is logged and skipped so the other zones and chains keep running (NFR-09), and
     asked once more when all of them are done: a site that did not answer for a minute would
-    otherwise lose its prices of the day. A denied source gets no second pass today.
+    otherwise lose its prices of the day. A denial stops the remaining zones on that host.
     """
     settings = get_settings()
     zones = [(code, zone) for code, entry in ADAPTERS.items() for zone in entry.zones(settings)]
-    refused: set[str] = set()
-    results = [(target, _ingest_zone(settings, *target, refused=refused)) for target in zones]
+    results, refused = _read_sources(settings, zones)
     failed = [target for target, read in results if read is False]
     ingested = any(read for _target, read in results)
     for target in failed:
@@ -312,7 +342,14 @@ def copy_photos() -> None:
         with session_scope() as session:
             urls = shown_photos(session)
         done = warm(PhotoStore(get_settings().photos_dir), urls)
-        log.info("copy_photos: %d copied", sum(made for made, _ in done.values()))
+        for host, (made, failed) in sorted(done.items()):
+            if failed:
+                log.warning("copy_photos: %s: %d copied, %d failed", host, made, failed)
+        log.info(
+            "copy_photos: %d copied, %d failed",
+            sum(made for made, _ in done.values()),
+            sum(failed for _, failed in done.values()),
+        )
     except Exception:
         log.exception("copy_photos failed; the web keeps loading the originals")
 

@@ -1,8 +1,8 @@
 """Carrefour offers read from carrefour.es promotion listings and matched to RadarSuper products.
 
 RadarSuper mirrors Carrefour's online catalog and shelf prices (decision 0006) but not the
-mechanics the shelf price leaves out: 3x2, the second unit at a discount, «2x1 Acumula» paid
-back into the Club Carrefour ChequeAhorro. carrefour.es lists every product on promotion under
+mechanics the shelf price leaves out, such as a 3x2 or a discounted second unit. Amounts
+credited to the ChequeAhorro do not change this bill. carrefour.es lists promotions under
 «Ofertas en <sección>» (`/supermercado/<sección>-promocion/F-…/c`, allowed by its robots.txt),
 and the page loads the same listing as JSON from `/cloud-api/plp-food-papi/v1/<path>?offset=N`.
 Plain HTTP clients get a Cloudflare 403, so `PlaywrightCarrefourTransport` opens one Chromium
@@ -46,7 +46,6 @@ PAGE_SIZE = 24
 MAX_PAGES_PER_SECTION = 80
 PERCENT_STEP = Decimal("0.01")
 PRICE_STEP = Decimal("0.01")
-CHEQUE_AHORRO = "en tu ChequeAhorro (Club Carrefour)"
 
 #: «Ofertas en <sección>» listings, used when the hub page lists none.
 DEFAULT_SECTIONS: tuple[str, ...] = (
@@ -76,10 +75,12 @@ _SECTION_RE = re.compile(
 _CHALLENGE_RE = re.compile(r"<title>\s*Just a moment", re.I)
 _DAY_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 _NXM_RE = re.compile(r"^(\d{1,2})\s*x\s*(\d{1,2})$", re.I)
-_ACCUMULATED_NXM_RE = re.compile(r"^(\d{1,2})\s*x\s*(\d{1,2})\s+Acumula$", re.I)
 _SECOND_UNIT_RE = re.compile(r"^2\s*ª\s*unidad\s*-\s*(\d{1,3})\s*%$", re.I)
 _PERCENT_RE = re.compile(r"^-\s*(\d{1,2})\s*%$")
-_ACCUMULATED_PERCENT_RE = re.compile(r"^-\s*(\d{1,2})\s*%\s*Acumulaci[oó]n$", re.I)
+_DEFERRED_RE = re.compile(
+    r"\b(?:acumula(?:ci[oó]n|d[ao]s?|r[áa]s?)?|cheque\s*ahorro|pr[oó]xima compra)\b",
+    re.I,
+)
 _PAIR_PERCENT_RE = re.compile(r"^Comprando\s+2\s+-\s*(\d{1,2})\s*%$", re.I)
 _PAIR_PRICE_BADGE_RE = re.compile(r"^Comprando\s+2$", re.I)
 _PAIR_PRICE_TEXT_RE = re.compile(
@@ -205,8 +206,8 @@ def carrefour_offer(
 ) -> OfferObservation | None:
     """The offer one Carrefour promotion badge states on a product sold at `price`.
 
-    «NxM» buys N and pays M; «2x1 Acumula» and «-N% Acumulación» pay the discount back into the
-    Club Carrefour ChequeAhorro, so they need the card; «2ª unidad -N%» is the second unit at N %
+    «NxM» buys N and pays M. Ignore credit paid later into the Club Carrefour ChequeAhorro
+    even when only the fine print mentions it. «2ª unidad -N%» is the second unit at N %
     off; «-N%» («N% dto. en estos productos») is taken off at the checkout, as the listed price
     does not include it; «Comprando 2 -N%» takes N % off both units of a pair, which is the
     second unit at 2N % off; «Comprando 2» with «la unidad sale a X €» sells the pair at 2X.
@@ -216,7 +217,7 @@ def carrefour_offer(
     """
     badge = " ".join(badge.split())
     text = " ".join(text.split())
-    if price <= 0:
+    if price <= 0 or _DEFERRED_RE.search(badge) or _DEFERRED_RE.search(text):
         return None
     dates = {"valid_from": _iso_day(valid_from), "valid_until": _iso_day(valid_until)}
 
@@ -228,33 +229,12 @@ def carrefour_offer(
         if 1 <= pay < buy:
             return offer(badge, kind="nxm", buy_n=buy, pay_m=pay)
         return None
-    if match := _ACCUMULATED_NXM_RE.match(badge):
-        buy, pay = int(match.group(1)), int(match.group(2))
-        if 1 <= pay < buy:
-            return offer(
-                f"{buy}x{pay} acumulado {CHEQUE_AHORRO}",
-                kind="nxm",
-                buy_n=buy,
-                pay_m=pay,
-                requires_loyalty=True,
-            )
-        return None
     if match := _SECOND_UNIT_RE.match(badge):
         percent = Decimal(match.group(1))
         if percent == 100:
             return offer(badge, kind="nxm", buy_n=2, pay_m=1)
         if 0 < percent < 100:
             return offer(badge, kind="second_unit", percent=percent)
-        return None
-    if match := _ACCUMULATED_PERCENT_RE.match(badge):
-        percent = Decimal(match.group(1))
-        if 0 < percent < 100:
-            return offer(
-                f"{percent} % acumulado {CHEQUE_AHORRO}",
-                kind="percent_off",
-                percent=percent,
-                requires_loyalty=True,
-            )
         return None
     if (match := _PERCENT_RE.match(badge)) and _CHECKOUT_PERCENT_TEXT_RE.match(text):
         percent = Decimal(match.group(1))

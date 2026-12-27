@@ -24,6 +24,8 @@ CMD ["smart-basket-api"]
 # Worker image adds Playwright + Chromium + Xvfb so chains requiring a real headed browser
 # (e.g. Dia, ADR 0006/0024) run 100% inside Docker without bloating `api` or `migrate`.
 FROM runtime AS worker
+# The worker has no HTTP server. Compose checks its scheduler separately.
+HEALTHCHECK NONE
 USER root
 COPY --from=uv /uv /usr/local/bin/uv
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

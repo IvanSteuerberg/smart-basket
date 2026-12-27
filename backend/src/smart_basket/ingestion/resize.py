@@ -3,7 +3,7 @@
 `parse_size` reads the size from the name; the price and the outlier guard of `quality.py` decide
 whether it is believable for each zone. A product whose name gives no size is left alone and
 counted as still missing; one whose size the guard rejects is counted as rejected and nothing is
-written. Existing sizes are never overwritten.
+written. The separate range and pack repairs require evidence for changing an existing size.
 
 A product compared in another measure than the one it states (`stated_quantity` is set,
 decision 0029) is left alone: its size is derived by `sync_comparable_sizes`, which the CLI
@@ -24,11 +24,15 @@ from smart_basket.db import session_scope
 from smart_basket.ingestion.quality import derived_price_per_unit, sanitize_unit_pricing
 from smart_basket.ingestion.sizes import (
     NAME_AND_PACKAGING,
+    confirmed_pack_count,
+    differing_gift_weight,
     grade_numbers,
     has_sized_pack,
     has_weight_range,
     one_package,
     parse_size,
+    piece_range_endpoint,
+    promo_pack_size,
     read_size,
     size_text,
     sold_by_the_kilo,
@@ -226,7 +230,8 @@ def resize_weight_ranges(
     `parse_size` now drops the range first; this applies the same reading to the products
     already stored. The same goes for a size that came from a grade or from a fraction:
     `"Cordero 6/7 kilo"` stored as 7 kg, `"Café intensidad 7 cápsulas ... 18 cápsulas"` as
-    7 units, `"Mantequilla rulo 1/2 kilo"` as 2 kg. A name left
+    7 units, `"Mantequilla rulo 1/2 kilo"` as 2 kg. A count copied from a piece range
+    without another size means one tray, as in the live ingestion. A name left
     without any size loses its size and its unit price; any other goes through the outlier
     guard as in `resize_missing_sizes`. Chains with structured sizes are left alone, and
     running it twice changes nothing the second time.
@@ -244,6 +249,7 @@ def resize_weight_ranges(
                 "where p.is_active and p.base_quantity is not null "
                 "  and p.stated_quantity is null and ch.code <> all(:excluded) "
                 "  and (p.base_unit = 'kg' and p.name ~* '[0-9] *(kg|kilos)' "
+                "       or p.base_unit = 'ud' and p.name ~* '[0-9] *[–—/a-] *[0-9]' "
                 "       or p.name ~* '(calibre|intensidad) +[0-9]' "
                 r"       or p.name ~* '[0-9] *[/-] *[0-9]+ *(kg|kilo|l\M|litro)' "
                 r"       or p.base_unit = 'kg' and p.name ~* '\([0-9]+ *- *[0-9]+ *g') "
@@ -260,6 +266,12 @@ def resize_weight_ranges(
             first = price_rows[0]
             chain = first.chain_code
             quantity, unit, pack_count = read_size(chain, first.name, first.packaging)
+            if quantity is None and _copied_piece_count(first):
+                quantity, unit, pack_count = one_package()
+            if quantity is None and chain in ("alcampo", "carrefour"):
+                # The adapter can check the structured weight against the original
+                # printed rate. This offline pass only has the derived unit price.
+                continue
             if (quantity, unit, pack_count) == (
                 first.base_quantity,
                 first.base_unit,
@@ -304,12 +316,10 @@ def resize_packs(database_url: str | None = None, *, dry_run: bool = False) -> R
 
     `"Pepsi pack de 12 latas de 33 cl"` was stored as 0.33 l, twelve times its price per litre.
     `parse_size` now keeps the size of each unit and the count; this applies the same reading
-    to the products already stored. Only the count is written, on a product stored with
-    exactly the size of one unit: one whose stored size is already the one of the whole pack,
-    or any other than its name gives, is left alone. The outlier guard decides per zone as in
-    `resize_missing_sizes`;
-    chains with structured sizes are left alone, and running it twice changes nothing the
-    second time.
+    to the products already stored. An existing multiplier is revised only when the label
+    confirms the total or describes inner groups. A gift of a different weight changes the
+    total when the stored multiplier counted it as a full unit. As in `resize_missing_sizes`,
+    the outlier guard checks every zone. A second run changes nothing.
     """
     summary = ResizeSummary(dry_run=dry_run, packs=True)
     with session_scope(database_url) as session:
@@ -329,17 +339,22 @@ def resize_packs(database_url: str | None = None, *, dry_run: bool = False) -> R
         ).all()
         grouped: dict[int, list[Any]] = {}
         for row in rows:
-            if has_sized_pack(row.chain_code, row.name, row.packaging):
+            if row.pack_count > 1 or has_sized_pack(row.chain_code, row.name, row.packaging):
                 grouped.setdefault(row.product_id, []).append(row)
 
         for price_rows in grouped.values():
             first = price_rows[0]
             chain = first.chain_code
             quantity, unit, pack_count = read_size(chain, first.name, first.packaging)
-            if pack_count < 2 or (quantity, unit, 1) != (
-                first.base_quantity,
-                first.base_unit,
-                first.pack_count,
+            if (quantity, unit) != (first.base_quantity, first.base_unit):
+                continue
+            if pack_count == first.pack_count:
+                continue
+            gift = differing_gift_weight(first.name, unit, first.pack_count)
+            if gift and first.pack_count > pack_count > 1:
+                quantity, unit, pack_count = gift
+            elif first.pack_count > 1 and not confirmed_pack_count(
+                first.name, first.packaging, quantity, unit, pack_count
             ):
                 continue
             rejected, updates, size = _zone_updates(
@@ -413,9 +428,25 @@ def resize_sold_by_kilo(database_url: str | None = None, *, dry_run: bool = Fals
 _GRAM_RANGE = re.compile(r"\(\s*\d+\s*-\s*\d+\s*g", re.IGNORECASE)
 
 
+def _copied_piece_count(row: Any) -> bool:
+    return (
+        row.base_unit == "ud"
+        and row.pack_count == 1
+        and row.base_quantity > 1
+        and piece_range_endpoint(row.name, row.base_quantity)
+    )
+
+
 def _stored_from_range(row: Any) -> bool:
     """Whether the stored size of the row came from a weight range, a grade or a fraction."""
     size_source = _size_text(row)
+    if _copied_piece_count(row):
+        return True
+    if "+" in row.name and promo_pack_size(
+        row.name, (row.base_quantity, row.base_unit, row.pack_count)
+    ):
+        # "+1 kg" in "3 kg + 1 kg gratis" adds to the pack, unlike "+15 kg" on nappies.
+        return False
     if row.base_unit == "kg" and has_weight_range(size_source):
         return True
     if row.base_unit == "kg" and _GRAM_RANGE.search(size_source):

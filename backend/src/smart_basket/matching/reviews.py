@@ -44,6 +44,7 @@ _REVIEWS = text(
            ) as traced_flyer,
            r.id as review_id, r.created_at < e.decided_at as newer,
            e.id as entry_id, e.canonical_id as original, e.item_name <> p.name as renamed,
+           e.decided_at as entry_at,
            e.decided_at > now() - make_interval(days => :days) as recent,
            e.simultaneous = 1 and proof.n = 1 and proof.matches as confirmed,
            jsonb_build_array(r.id, extract(epoch from r.created_at), r.candidates,
@@ -75,6 +76,7 @@ class ReviewReport:
     ids: tuple[int, ...]
     fingerprint: str
     manual: tuple[dict[str, int | str | None], ...]
+    unassigned: tuple[dict[str, int | str | None], ...]
 
 
 def _comparison(row: Row, routes: SplitRoutes, merges: SplitRoutes) -> str:
@@ -146,6 +148,7 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
     counts: Counter[tuple[str, str, str]] = Counter()
     eligible = []
     manual = []
+    unassigned = {}
     digest = hashlib.sha256()
     rows = session.execute(
         _REVIEWS, {"days": RETRY_DAYS, "specific": ids is not None, "ids": ids or []}
@@ -155,6 +158,16 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
         hold = _hold(row, routes)
         queue = "pending" if row.review_id is not None else "outside queue"
         counts[queue, comparison, hold or "eligible"] += 1
+        # A product can be waiting for another classification attempt without
+        # ever having had a review. Count products separately from queue markers.
+        if row.canonical_id is None:
+            unassigned[row.id] = {
+                "product_id": row.id,
+                "queue": queue,
+                "entry_id": row.entry_id,
+                "entry_at": row.entry_at.isoformat() if row.entry_at else None,
+                "comparison": comparison,
+            }
         if hold is None:
             eligible.append(row.review_id)
             digest.update(json.dumps([row.evidence, comparison], sort_keys=True).encode())
@@ -170,7 +183,9 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
                     "reason": hold,
                 }
             )
-    return ReviewReport(counts, tuple(eligible), digest.hexdigest(), tuple(manual))
+    return ReviewReport(
+        counts, tuple(eligible), digest.hexdigest(), tuple(manual), tuple(unassigned.values())
+    )
 
 
 def _lock(session: Session) -> None:

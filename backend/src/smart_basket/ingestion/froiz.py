@@ -190,6 +190,9 @@ def parse_froiz_product(raw: Mapping[str, Any]) -> ProductObservation | None:
     url = f"{BASE_WEB_URL}/producto/{slug}" if slug else None
     image = str(raw.get("image") or "").strip()
     image_id = str(raw.get("image_id") or "").strip()
+    # Archived listings sometimes supplied /<account>//desktop with no photo ID.
+    if re.match(r"^/[^/?#]+//desktop(?:[?#]|$)", image):
+        image = ""
     if not image and image_id:
         image_url: str | None = IMAGE_URL.format(image_id=image_id)
     elif image.startswith("http"):

@@ -43,13 +43,6 @@ VALID = "Válido del 24/11/2026 al 10/12/2026."
             {"kind": "nxm", "buy_n": 4, "pay_m": 3},
         ),
         (
-            "2x1 Acumula",
-            "Compra 2 unidades, Ahorra la segunda. Descuento aplicable sobre el de menor precio "
-            f"acumulable en tu ChequeAhorro. {VALID}",
-            "0.99",
-            {"kind": "nxm", "buy_n": 2, "pay_m": 1, "requires_loyalty": True},
-        ),
-        (
             "2ª unidad -50%",
             f"Compra 2 unidades de este producto y te descontamos el 50% en la 2ª ud. {VALID}",
             "10.15",
@@ -66,12 +59,6 @@ VALID = "Válido del 24/11/2026 al 10/12/2026."
             f"30% dto. en estos productos. {VALID}",
             "5.45",
             {"kind": "percent_off", "percent": D("30"), "requires_loyalty": False},
-        ),
-        (
-            "-20% Acumulación",
-            f"20% Acumulación ChequeAhorro en estos productos. {VALID}",
-            "6.85",
-            {"kind": "percent_off", "percent": D("20"), "requires_loyalty": True},
         ),
         (
             "Comprando 2  -25%",
@@ -116,6 +103,13 @@ def test_each_badge_with_a_product_mechanic_becomes_its_offer(badge, text, price
         ("Envío Gratis", "Gastos de envío gratis por la compra mínima de 20€.", "4.35"),
         ("5€ dto.", "Te descontamos 5€ por la compra de 25€ en estos productos.", "1.75"),
         ("20% en Cupón", "Recibirás tu cupón para la próxima compra por correo.", "9.95"),
+        ("2x1 Acumula", "Compra 2, ahorra la segunda.", "0.99"),
+        ("2x1", f"Descuento acumulable en tu ChequeAhorro. {VALID}", "0.99"),
+        ("-20% Acumulación", f"20% Acumulación ChequeAhorro. {VALID}", "6.85"),
+        ("2ª unidad -50%", "Acumula el ahorro de la segunda unidad en tu tarjeta", "5.20"),
+        ("2ª unidad -50%", "Descuento acumulado en tarjeta", "5.20"),
+        ("3x2", "Acumularás el importe de la más barata", "1.25"),
+        ("2x1", "Cupón para la próxima compra", "2.45"),
         ("Lote", "Comprando 2 unidades de chocolate, regalo de 1 bolsa de churros.", "2.69"),
         ("Comprando 2", "Comprando 2 packs de yogur, el pack sale a 1,50€.", "1.42"),
         ("1x2", "", "1.00"),

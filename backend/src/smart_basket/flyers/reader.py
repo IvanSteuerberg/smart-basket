@@ -502,14 +502,59 @@ class FlyerOffer:
         return self.mechanic in ("nxm", "nth_unit")
 
     def single_price(self, option: Option) -> Decimal | None:
-        """What one unit costs alone. Beside a multi-buy the model sometimes puts the price
-        «when you take two» first and the single one as the old price («1 ud - 9,39 €»)."""
+        """What one unit costs without a card or a multi-buy."""
         prices = [p for p in (option.price, option.regular_price) if p is not None]
         if not prices:
             return None
+        # A separate reading of a Club badge may repeat its conditional price as the
+        # single. It cannot establish a second, cheaper product or a public promotion.
+        if self.card_price is not None and prices[0] == self.card_price:
+            return next((p for p in prices if p > self.card_price), None)
         if self.is_multi_buy:
+            # «When you take two» may come first and the single as the old price.
             return max(prices)
-        return option.price if option.price is not None else option.regular_price
+        return prices[0]
+
+    def nxm_agrees(self, single: Decimal) -> bool:
+        """Check a known single against the printed average, never infer it by division.
+
+        Some readings put the group total in multi_price instead (e.g. 9.50 for
+        three at 4.75 each, paying two). For a 2x1 the total alone would be
+        indistinguishable from a duplicated price, so it cannot confirm the single.
+        """
+        if self.mechanic != "nxm" or self.multi_price is None:
+            return True
+        if self.multi_price == single:
+            return False
+        if not 1 <= self.pay_m < self.buy_n:
+            # Invalid counts already prevent issuing any multi-buy terms.
+            return True
+        total = single * self.pay_m
+        if self.multi_price > single:
+            return self.multi_price == total
+        # Allow printed rounding such as 7.49 each for two at 14.95.
+        return abs(self.multi_price * self.buy_n - total) <= 2 * CENT * self.buy_n
+
+    def flyer_price(self, option: Option, *, deferred: bool) -> Decimal | None:
+        """An offer alone must establish a shelf price before we create a product."""
+        single = self.single_price(option)
+        if single is not None and not deferred and not self.nxm_agrees(single):
+            return None
+        return single
+
+    def shelf_confirms_nxm(self, option: Option, shelf_price: Decimal) -> bool:
+        """An independently sold pack can settle a conflicting flyer reading."""
+        if self.mechanic != "nxm" or self.multi_price is None:
+            return False
+        single = self.single_price(option)
+        return (
+            self.price_per == "unit"
+            and self.multi_price < shelf_price
+            and single is not None
+            and not self.nxm_agrees(single)
+            and 1 <= self.pay_m < self.buy_n
+            and self.nxm_agrees(shelf_price)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -555,16 +600,21 @@ def price_scale(
     unknown weight cannot be priced from a price per kilo: None.
     """
     single = offer.single_price(option)
-    if single is None:
+    # A card-only reading can match an existing item on the exact printed basis.
+    # Never reinterpret a card amount per kg as a pack amount.
+    amount = single
+    if amount is None and offer.card_price in (option.price, option.regular_price):
+        amount = offer.card_price
+    if amount is None:
         return None
     if offer.price_per == "unit":
-        return Decimal(1) if _fits(offer, single, shelf_price) else None
+        return Decimal(1) if _fits(offer, amount, shelf_price) else None
     if measure_quantity is None or measure_quantity <= 0:
         return None
     factor = measure_quantity * (10 if offer.price_per in ("100g", "100ml") else 1)
-    if _fits(offer, single * factor, shelf_price):
+    if _fits(offer, amount * factor, shelf_price):
         return factor
-    return Decimal(1) if _fits(offer, single, shelf_price) else None
+    return Decimal(1) if single is not None and _fits(offer, single, shelf_price) else None
 
 
 def _variable_weight(offer: FlyerOffer, measure_quantity: Decimal | None) -> bool:
@@ -583,7 +633,7 @@ def price_agrees(
 
     A percentage on a tray of variable weight cannot be checked by price and applies alike.
     """
-    if _variable_weight(offer, measure_quantity):
+    if _variable_weight(offer, measure_quantity) or offer.shelf_confirms_nxm(option, shelf_price):
         return True
     scale = price_scale(offer, option, shelf_price=shelf_price, measure_quantity=measure_quantity)
     return scale is not None
@@ -596,6 +646,7 @@ def _times(amount: Decimal | None, scale: Decimal | None) -> Decimal | None:
 
 
 _LATER = re.compile(r"acumul|cheque\s*ahorro|pr[oó]xima\s+compra", re.IGNORECASE)
+_NO_STACKING = re.compile(r"\bno\s+acumulables?\b", re.IGNORECASE)
 #: «En promociones señalizadas con 2x1 Acumulación: …», «señaladas con 3x2: …».
 _LEGEND = re.compile(r"se[ñn]al(?:iz)?ad[ao]s?\s+con\s+([^:.]{1,30})", re.IGNORECASE)
 
@@ -608,13 +659,14 @@ def saved_for_later(offer: FlyerOffer, notes: str | None = None) -> bool:
     """Whether the offer's saving comes back on a later purchase, not at the till: a coupon
     «para tu próxima compra», or Carrefour's blue «2x1 … Acumula» paid into the ChequeAhorro,
     which the page's legend tells from the red «3x2» it takes off at once."""
-    if _LATER.search(offer.label or ""):
+    if _LATER.search(_NO_STACKING.sub("", offer.label or "")):
         return True
     if not notes or not offer.label:
         return False
     later, now = set(), set()
     for found in _LEGEND.finditer(notes):
-        (later if _LATER.search(found.group(1)) else now).add(_label_key(found.group(1)))
+        legend = _NO_STACKING.sub("", found.group(1))
+        (later if _LATER.search(legend) else now).add(_label_key(legend))
     key = _label_key(offer.label)
     return bool(key) and key in later and key not in now
 
@@ -653,6 +705,17 @@ def promotion_terms(
             mechanic = "card_accumulate"
     match mechanic:
         case "nxm" if 1 <= offer.pay_m < offer.buy_n:
+            # A cached shop match may now sell at the advertised effective price.
+            if offer.price_per == "unit" and offer.multi_price == shelf_price:
+                return []
+            if not price_agrees(
+                offer, option, shelf_price=shelf_price, measure_quantity=measure_quantity
+            ):
+                return []
+            if offer.flyer_price(option, deferred=False) is None and not offer.shelf_confirms_nxm(
+                option, shelf_price
+            ):
+                return []
             found.append(
                 Terms("nxm", buy_n=offer.buy_n, pay_m=offer.pay_m, requires_loyalty=loyalty)
             )
@@ -670,7 +733,11 @@ def promotion_terms(
         case "card_price" | "card_percent" if not card_accumulates:
             if card is not None and card < shelf_price:
                 found.append(Terms("loyalty_price", promo_price=card, requires_loyalty=True))
-            elif offer.mechanic == "card_percent" and offer.percent is not None:
+            elif (
+                offer.mechanic == "card_percent"
+                and offer.percent is not None
+                and (offer.card_price is None or _variable_weight(offer, measure_quantity))
+            ):
                 found.append(Terms("percent_off", percent=offer.percent, requires_loyalty=True))
         case _:
             pass

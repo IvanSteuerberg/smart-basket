@@ -8,6 +8,8 @@ import base64
 import json
 import os
 from collections.abc import Iterator
+from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal as D
 from types import SimpleNamespace
@@ -27,6 +29,7 @@ from smart_basket.flyers.service import (
     FlyerRefresher,
     ShopStore,
     StoredFlyer,
+    _align_cover_year,
     _chain_scope,
     _load_products,
     page_validity,
@@ -35,6 +38,7 @@ from smart_basket.flyers.service import (
 )
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.store import _replace_offers
+from smart_basket.llm.base import LLMError
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -348,6 +352,60 @@ def test_a_second_run_reads_and_matches_nothing_again(engine: Engine, shop: dict
     assert len(promotions(engine)) == 2
 
 
+class RevisedSource(FakeSource):
+    def picture(self, url: str) -> bytes:
+        return b"revised " + super().picture(url)
+
+
+def test_reused_slug_cannot_move_a_failed_read_to_the_new_window(engine, shop, monkeypatch):
+    refresher(FakeSource([REF]), FakeClaude()).run(["alcampo"])
+    assert len(promotions(engine)) == 2
+    new_ref = replace(REF, valid_from=date(2026, 12, 15), valid_until=date(2026, 12, 21))
+
+    def fail(*args, **kwargs):
+        raise LLMError("unreadable page")
+
+    monkeypatch.setattr("smart_basket.flyers.service.read_page", fail)
+    client = FakeClaude()
+    result = refresher(RevisedSource([new_ref]), client).run(["alcampo"])
+    assert client.calls["scope"] == 1
+    assert len(result.errors) == 2
+    assert not promotions(engine)
+
+
+def test_a_shorter_edition_cannot_publish_a_removed_page(engine, shop):
+    pages = deepcopy(PAGES)
+    pages["super-a"][1], pages["super-a"][2] = pages["super-a"][2], pages["super-a"][1]
+    client = FakeClaude(pages=pages)
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    assert len(promotions(engine)) == 2
+    result = refresher(FakeSource([replace(REF, pages=1)]), client).run(["alcampo"])
+    assert not result.errors
+    assert result.pages_kept == 1
+    assert not promotions(engine)
+
+
+def test_a_new_offer_cannot_reuse_a_failed_match_at_the_same_position(engine, shop, monkeypatch):
+    refresher(FakeSource([REF]), FakeClaude()).run(["alcampo"])
+    pages = deepcopy(PAGES)
+    pages["super-a"][1]["offers"][0]["options"][0]["price"] = 1.15
+    revised = RevisedSource([REF])
+    client = FakeClaude(pages=pages)
+
+    def fail(*args, **kwargs):
+        raise LLMError("matcher failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("smart_basket.flyers.service.choose", fail)
+        result = refresher(revised, client).run(["alcampo"])
+    assert len(result.errors) == 1
+    assert [row.chain_product_id for row in promotions(engine)] == [shop["sweets"]]
+    recovered = refresher(revised, client).run(["alcampo"])
+    assert not recovered.errors
+    assert recovered.pages_kept == 2
+    assert promotions(engine)[0].promo_price == D("1.15")
+
+
 def test_offers_on_a_page_whose_dates_are_over_are_not_matched(
     engine: Engine, shop: dict[str, int]
 ) -> None:
@@ -464,13 +522,36 @@ def test_page_dates_are_clipped_to_the_flyers() -> None:
         date(2026, 12, 1),
         date(2026, 12, 14),
     )
-    assert page_validity({"valid_from": "2027-02-01", "valid_until": "2027-02-07"}, flyer) == (
-        date(2026, 12, 1),
-        date(2026, 12, 14),
-    )
+    assert page_validity({"valid_from": "2027-02-01", "valid_until": "2027-02-07"}, flyer) is None
+    assert page_validity({"valid_until": "2026-11-30"}, flyer) is None
     assert page_validity({"valid_from": "no", "valid_until": None}, flyer) == (
         date(2026, 12, 1),
         date(2026, 12, 14),
+    )
+
+
+def test_new_year_cover_requires_confirmation_of_both_bounds_from_the_back_page():
+    flyer = StoredFlyer(1, True, (), (), None, date(2026, 12, 1), date(2027, 1, 6))
+    front = {"valid_from": "2025-12-01", "valid_until": "2026-01-06"}
+    pages = {1: front, 2: {"valid_from": "2026-12-01", "valid_until": "2027-01-07"}}
+    _align_cover_year(pages, flyer, 2)
+    assert page_validity(pages[1], flyer) is None
+    pages[2]["valid_until"] = "2027-01-06"
+    _align_cover_year(pages, flyer, 2)
+    assert page_validity(pages[1], flyer) == (flyer.valid_from, flyer.valid_until)
+    assert front["valid_from"] == "2025-12-01"
+
+
+def test_a_coupon_redemption_period_after_the_flyer_is_not_the_purchase_period():
+    flyer = StoredFlyer(1, True, (), (), None, date(2026, 12, 1), date(2027, 1, 6))
+    page = {"valid_from": "2027-01-07", "valid_until": "2027-01-21"}
+    assert page_validity(page, flyer) is None
+    page["offers"] = [{"label": "Cupón de 1,29 € para tu próxima compra"}, {"label": "3x2"}]
+    assert page_validity(page, flyer) == (flyer.valid_from, flyer.valid_until)
+    assert page_validity({**page, "valid_from": "2027-01-14"}, flyer) is None
+    assert page_validity({**page, "valid_from": "2026-12-31"}, flyer) == (
+        date(2026, 12, 31),
+        flyer.valid_until,
     )
 
 
@@ -522,6 +603,46 @@ CARD_PAGES: dict[str, dict[int, dict[str, Any]]] = {
         },
     }
 }
+
+
+def test_an_unread_page_cannot_make_a_card_offer_an_immediate_discount(engine, shop):
+    class PartialSource(FakeSource):
+        def page(self, chain, slug, number, today):
+            page = super().page(chain, slug, number, today)
+            return replace(page, image_url=None) if number == 2 else page
+
+    client = FakeClaude(pages=CARD_PAGES)
+    summary = refresher(PartialSource([REF]), client).run(["alcampo"])
+    assert summary.errors
+    assert not promotions(engine)
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    assert [p.kind for p in promotions(engine)] == ["percent_off"]
+
+
+def test_unread_conditions_keep_only_the_public_price_beside_a_card_price(engine, shop):
+    class PartialSource(FakeSource):
+        def page(self, chain, slug, number, today):
+            page = super().page(chain, slug, number, today)
+            return replace(page, image_url=None) if number == 2 else page
+
+    pages = deepcopy(CARD_PAGES)
+    pages["super-a"][1]["offers"][0].update(
+        mechanic="price",
+        requires_card=False,
+        label=None,
+        percent=None,
+        options=[{"price": 1.20}],
+        card_price=0.99,
+    )
+    client = FakeClaude(pages=pages)
+    summary = refresher(PartialSource([REF]), client).run(["alcampo"])
+    assert summary.errors
+    assert [(p.kind, p.promo_price) for p in promotions(engine)] == [("promo_price", D("1.20"))]
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    assert [(p.kind, p.promo_price) for p in promotions(engine)] == [
+        ("loyalty_price", D("0.99")),
+        ("promo_price", D("1.20")),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -664,6 +785,99 @@ def test_an_offer_only_other_chains_sell_adds_the_product_to_the_flyers_stores(
 
     assert (again.flyer_products, client.twin_calls) == (1, 1)
     assert [p.id for p in flyer_products(engine)] == [made.id]
+
+
+def test_cached_card_badge_cannot_create_a_second_cheaper_product(engine, shop):
+    other_chain_twin(engine)
+    pages = deepcopy(TWIN_PAGES)
+    first = pages["super-a"][1]["offers"][0]
+    first["card_price"] = 4.49
+    second = deepcopy(first)
+    second["options"][0]["price"] = 4.49
+    second["card_price"] = None
+    pages["super-a"][1]["offers"].append(second)
+    client = FakeClaude(pages=pages)
+    source = FakeSource([REF])
+    refresher(source, client, flyer_card_balance_chains="alcampo").run(["alcampo"])
+    public, duplicate = flyer_products(engine)
+    assert [public.price, duplicate.price] == [D("4.99"), D("4.49")]
+    # Simulate the already matched Club badge. Both stored copies refer to the same reading.
+    second.update(mechanic="card_percent", requires_card=True, percent=10, card_price=4.49)
+    with engine.begin() as conn:
+        conn.execute(
+            text("update flyer_offer set offer = cast(:badge as jsonb) where position = 1"),
+            {"badge": json.dumps(second)},
+        )
+        conn.execute(
+            text(
+                "update flyer_page set reading = "
+                "jsonb_set(reading, '{offers,1}', cast(:badge as jsonb)) where page = 1"
+            ),
+            {"badge": json.dumps(second)},
+        )
+    for _ in range(2):
+        result = refresher(source, client, flyer_card_balance_chains="alcampo").run(["alcampo"])
+        assert not result.errors
+        assert result.offers_kept == 2
+        assert flyer_products(engine) == [public]
+        assert not promotions(engine)
+    with engine.connect() as conn:
+        assert not conn.scalar(
+            text("select is_active from chain_product where id = :id"), {"id": duplicate.id}
+        )
+
+
+def test_cached_nxm_cannot_publish_the_effective_price_as_the_single(
+    engine: Engine, shop: dict[str, int]
+) -> None:
+    other_chain_twin(engine)
+    pages = deepcopy(TWIN_PAGES)
+    pages["super-a"][1]["offers"][0].update(mechanic="nxm", buy_n=3, pay_m=2, multi_price=3.33)
+    client = FakeClaude(pages=pages)
+    refresher(FakeSource([REF]), client).run(["alcampo"])
+    (made,) = flyer_products(engine)
+    assert made.price == D("4.99")
+    assert [promo.kind for promo in promotions(engine)] == ["nxm"]
+
+    # Simulate a legacy reading with the same amount in both fields and a stored match.
+    with engine.begin() as conn:
+        conn.execute(
+            text("update flyer_offer set offer = jsonb_set(offer, '{multi_price}', '4.99')")
+        )
+        conn.execute(
+            text(
+                "update flyer_page set reading = "
+                "jsonb_set(reading, '{offers,0,multi_price}', '4.99') where page = 1"
+            )
+        )
+    again = refresher(FakeSource([REF]), client).run(["alcampo"])
+    assert again.errors == []
+    assert (again.offers_kept, client.twin_calls) == (1, 1)
+    assert promotions(engine) == []
+    assert flyer_products(engine) == []
+    with engine.connect() as conn:
+        assert not conn.scalar(
+            text("select is_active from chain_product where id = :id"), {"id": made.id}
+        )
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_only_deferred_credit_can_keep_a_duplicated_flyer_price(
+    engine: Engine, shop: dict[str, int], deferred: bool
+) -> None:
+    other_chain_twin(engine)
+    pages = deepcopy(TWIN_PAGES)
+    pages["super-a"][1]["offers"][0].update(
+        mechanic="nxm",
+        buy_n=2,
+        pay_m=1,
+        multi_price=4.99,
+        label="2x1 Acumulación" if deferred else "2x1",
+    )
+    summary = refresher(FakeSource([REF]), FakeClaude(pages=pages)).run(["alcampo"])
+    assert summary.errors == []
+    assert promotions(engine) == []
+    assert [p.price for p in flyer_products(engine)] == ([D("4.99")] if deferred else [])
 
 
 @pytest.fixture

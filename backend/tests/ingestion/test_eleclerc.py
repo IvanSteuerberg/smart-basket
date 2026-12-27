@@ -13,7 +13,9 @@ from smart_basket.ingestion.base import collect
 from smart_basket.ingestion.eleclerc import (
     FOLLETOS_LEON_URL,
     ELeclercAdapter,
+    flyer_identity,
     flyer_span,
+    index_expiries,
     parse_eleclerc_flyer_urls,
     parse_eleclerc_ipaper_html,
     parse_eleclerc_page_text,
@@ -48,6 +50,86 @@ def ipaper_html(name: str, page_texts: list[str]) -> str:
     return f"<script>window.staticSettings = {settings};</script>"
 
 
+INDEX_URL = "https://folletos.e-leclerc.es/eleclerc-spain/2026/ejemplo/"
+
+
+def _index_card(title: str, end: str, url: str = INDEX_URL) -> str:
+    return (
+        f'<a href="{url}"><img src="cover.jpg"></a>'
+        f"<p>Catálogo Nacional</p><h3>{title}</h3>"
+        f"<p>Valido hasta: {end}</p>"
+        f'<a class="button" href="{url}">Ver catálogo</a>'
+    )
+
+
+def _document(**fields) -> str:
+    settings = {"name": "Invierno León", "paperId": 11, "pageTexts": ["A", "B"], **fields}
+    return f"<script>window.staticSettings = {json.dumps(settings)};</script>"
+
+
+def test_index_binds_local_deadlines_to_the_title_and_exact_url_before_deduplication():
+    cards = _index_card("INVIERNO&nbsp;LE&Oacute;N", "14-12-26 23:00") + _index_card(
+        "Otro", "03-01-27 00:30"
+    )
+    identity = flyer_identity(_document())
+    assert identity is not None
+    title, _ = identity
+    assert index_expiries(cards) == {
+        (INDEX_URL, title): date(2026, 12, 14),
+        (INDEX_URL, "otro"): date(2027, 1, 3),
+    }
+
+
+def test_index_rejects_conflicting_dates_for_the_same_edition_only():
+    first = _index_card("Invierno León", "14-12-26 23:00")
+    conflict = _index_card("invierno_leon", "15-12-26 23:00")
+    other_url = INDEX_URL + "?page=1"
+    other = _index_card("Invierno León", "16-12-26 23:00", other_url)
+    assert index_expiries(first + conflict + first + other) == {
+        (other_url, "invierno-leon"): date(2026, 12, 16)
+    }
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        _index_card("Invierno", "31-02-26 23:00"),
+        _index_card("Invierno", "01-12-26 25:00"),
+        _index_card("Invierno", "01-12-26 23:00", INDEX_URL + "?ref=x"),
+        _index_card("Invierno", "01-12-26 23:00", INDEX_URL.replace(".es/", ".es.example/")),
+        _index_card("Invierno", "01-12-26 23:00").replace(INDEX_URL, INDEX_URL + "otro/", 1),
+        _index_card("Invierno", "01-12-26 23:00").split('<a class="button"')[0],
+    ],
+)
+def test_index_ignores_invalid_or_unpaired_cards(card):
+    assert index_expiries(card) == {}
+
+
+def test_flyer_identity_requires_the_same_paper_and_ordered_ocr_but_not_volatile_settings():
+    identity = flyer_identity(_document())
+    assert identity is not None
+    assert identity == flyer_identity(_document(name="invierno_leon", paperId="11", styles={}))
+    assert identity != flyer_identity(_document(paperId=12))
+    assert identity != flyer_identity(_document(pageTexts=["B", "A"]))
+    assert identity != flyer_identity(_document(pageTexts=["A", "C"]))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"name": "---"},
+        {"paperId": None},
+        {"paperId": True},
+        {"pageTexts": []},
+        {"pageTexts": [" ", ""]},
+        {"pageTexts": ["A", None]},
+        {"pageTexts": "Missing pages"},
+    ],
+)
+def test_incomplete_documents_have_no_identity(fields):
+    assert flyer_identity(_document(**fields)) is None
+
+
 def test_parse_eleclerc_flyer_urls_deduplicates_preserving_order():
     urls = parse_eleclerc_flyer_urls(LEON_HTML)
     assert urls == [
@@ -55,6 +137,136 @@ def test_parse_eleclerc_flyer_urls_deduplicates_preserving_order():
         "https://folletos.e-leclerc.es/eleclerc-spain/leon-perfumeria/",
     ]
     assert parse_eleclerc_flyer_urls("<p>sin folletos</p>") == []
+
+
+def _read_issue(index, document, history=(), *, other_pages=None):
+    pages = {FOLLETOS_LEON_URL: index, INDEX_URL: document, **(other_pages or {})}
+
+    def handler(request):
+        return httpx.Response(200, text=pages[str(request.url)])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        adapter = ELeclercAdapter(fetcher=Fetcher(client, delay=0), today=date(2026, 12, 14))
+        adapter.read_archive(history)
+        return collect(adapter, "es")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "",
+        "<html>Unavailable</html>",
+        _document(pageTexts=[]),
+        _document(pageTexts=[" ", ""]),
+        _document(pageTexts=[PAGE_TEXTS[1], None]),
+    ],
+)
+def test_an_unreadable_viewer_prevents_rotation_but_keeps_other_flyers(broken):
+    other = INDEX_URL + "other/"
+    index = _index_card("Invierno León", "16-12-26 23:00") + _index_card(
+        "Other", "16-12-26 23:00", other
+    )
+    result = _read_issue(index, _document(pageTexts=[PAGE_TEXTS[0]]), other_pages={other: broken})
+    assert result.status == "partial"
+    assert not result.complete
+    assert len(result.products) == 1
+    assert len(result.raw) == 3
+    assert [error.url for error in result.errors] == [other]
+
+
+@pytest.mark.parametrize(("old", "new"), [("13", "16"), ("16", "13"), ("10", "13")])
+def test_only_the_latest_confirmed_deadline_of_the_same_revision_applies(old, new):
+    document = _document(pageTexts=[PAGE_TEXTS[0]])
+    history = [
+        {FOLLETOS_LEON_URL: _index_card("Invierno León", f"{day}-12-26 23:00"), INDEX_URL: document}
+        for day in (old, new)
+    ]
+    history.append({FOLLETOS_LEON_URL: _index_card("Invierno León", "30-12-26 23:00")})
+    result = _read_issue(_index_card("Other", "31-12-26 23:00"), document, history)
+    if new == "16":
+        assert [p.valid_until for p in result.products] == ["2026-12-16"]
+    else:
+        assert not result.products
+    assert not result.errors
+
+
+def test_a_conflicting_current_index_does_not_revive_or_retire_the_undated_issue():
+    index = _index_card("Invierno León", "13-12-26 23:00") + _index_card(
+        "Invierno León", "16-12-26 23:00"
+    )
+    result = _read_issue(index, _document(pageTexts=[PAGE_TEXTS[0]]))
+    assert not result.complete
+    assert not result.products
+    assert [error.url for error in result.errors] == [INDEX_URL]
+    printed = _document(pageTexts=[PAGE_TEXTS[0], "Del 10 al 20 de diciembre de 2026"])
+    assert _read_issue(index, printed).complete
+
+
+def test_a_different_ad_cannot_extend_the_life_of_the_same_flyer():
+    current = _index_card("Otra campaña", "31-12-26 23:00")
+    old = _index_card("Invierno León", "13-12-26 23:00")
+    document = _document(pageTexts=[PAGE_TEXTS[0]])
+    history = [{FOLLETOS_LEON_URL: old + current, INDEX_URL: document}]
+    result = _read_issue(current, document, history)
+    assert not result.products
+    assert len(result.raw) == 2
+    # Neither a different revision nor a disconnected index is proof of expiry.
+    for changed in (
+        _document(pageTexts=[PAGE_TEXTS[0]], paperId=22),
+        _document(pageTexts=[PAGE_TEXTS[0], "Nueva edición"]),
+    ):
+        (item,) = _read_issue(current, changed, history).products
+        assert item.valid_until is None
+    split = [{FOLLETOS_LEON_URL: old}, {INDEX_URL: document}]
+    assert len(_read_issue(current, document, split).products) == 1
+    # The same title is explicitly extended by today's index.
+    renewed = _index_card("Invierno León", "14-12-26 23:00")
+    (item,) = _read_issue(renewed, document, history).products
+    assert item.valid_from is None
+    assert item.valid_until == "2026-12-14"
+
+
+def test_leon_index_can_omit_the_local_suffix_when_the_viewer_and_path_agree():
+    url = INDEX_URL + "felices_precios_leon/"
+    card = _index_card("Felices Precios", "05-01-27 23:00", url)
+    document = _document(name="Felices Precios Le&#243;n", pageTexts=[PAGE_TEXTS[0]])
+    result = _read_issue(card, document, other_pages={url: document})
+    (item,) = result.products
+    assert item.valid_from is None
+    assert item.valid_until == "2027-01-05"
+    assert result.categories[-1].name == "Felices Precios León"
+    assert flyer_identity(document) == flyer_identity(
+        _document(name="Felices Precios León", pageTexts=[PAGE_TEXTS[0]])
+    )
+    history = [{FOLLETOS_LEON_URL: card, url: document}]
+    unrelated = _index_card("Otra campaña", "25-01-27 23:00", url)
+    replay = _read_issue(unrelated, document, history, other_pages={url: document})
+    assert replay.products[0].valid_until == item.valid_until
+    conflict = card + _index_card("Felices Precios León", "06-01-27 23:00", url)
+    ambiguous = _read_issue(conflict, document, other_pages={url: document})
+    assert not ambiguous.complete
+    assert not ambiguous.products
+    # A different document path or city is not evidence that the campaign matches.
+    (other,) = _read_issue(card.replace(url, INDEX_URL), document).products
+    assert other.valid_until is None
+    elsewhere = _document(name="Felices Precios Lugo", pageTexts=[PAGE_TEXTS[0]])
+    assert _read_issue(card, document, other_pages={url: elsewhere}).products[0].valid_until is None
+
+
+def test_index_expiry_bounds_the_shelf_price_but_printed_dates_have_priority():
+    offer = (
+        "1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades 0 € ACUMULA "
+        ",22 En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*"
+    )
+    index = _index_card("Invierno León", "19-12-26 23:00")
+    (item,) = _read_issue(index, _document(pageTexts=[offer])).products
+    assert item.valid_from is None
+    assert item.valid_until == "2026-12-19"
+    assert not item.offers
+    full = _document(pageTexts=[offer, "Del 10 al 20 de diciembre de 2026"])
+    (dated,) = _read_issue(index, full).products
+    assert dated.valid_from == "2026-12-10"
+    assert dated.valid_until == "2026-12-20"
 
 
 def test_parse_eleclerc_page_text_rebuilds_the_split_unit_price():
@@ -94,6 +306,46 @@ def test_parse_eleclerc_page_text_keeps_the_alternative_the_price_belongs_to():
     assert product.base_quantity == D("0.2400")
     assert product.base_unit == "kg"
     assert product.price_per_unit == D("9.9600")
+
+
+FILLED = (
+    "Panadería y pastelería ROSCÓN DE REYES RELLENO DE CREMA 1200 g aprox. (1) "
+    "O SABOR NATA.* 850 g aprox. (2) (1)(El kg a 10,79 € ). 12 € "
+    "(2)(El kg a 15,24 € ). ,95 LA UNIDAD"
+)
+
+
+def test_numbered_fillings_keep_the_product_and_their_own_weight_and_unit_price():
+    products = parse_eleclerc_page_text(FILLED, category_code="pan", flyer_url=INDEX_URL)
+    assert [(p.name, p.base_quantity, p.price, p.price_per_unit) for p in products] == [
+        ("ROSCÓN DE REYES RELLENO DE CREMA 1200 g aprox", D("1.2"), D("12.95"), D("10.79")),
+        ("ROSCÓN DE REYES RELLENO SABOR NATA 850 g aprox", D("0.85"), D("12.95"), D("15.24")),
+    ]
+    assert len({p.sku for p in products}) == 2
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        FILLED.replace("10,79", "15,24").replace("15,24 € ). ,95", "10,79 € ). ,95"),
+        FILLED.replace("(2)(El kg", "(1)(El kg"),
+        FILLED.replace("RELLENO DE", "CON"),
+        "12 € SABOR NATA.* 850 g aprox. (El kg a 15,24 € ). ,95 LA UNIDAD",
+    ],
+)
+def test_a_flavour_is_not_a_standalone_product_or_proof_of_a_different_price(page):
+    assert not parse_eleclerc_page_text(page, category_code="pan", flyer_url=INDEX_URL)
+
+
+def test_counter_price_ends_before_the_next_pack_and_never_joins_the_names():
+    text = (
+        "13 PEZ ESPADA. € ,90 El kg 12 € “LA GULA DEL NORTE”. "
+        "Pack ahorro 3 x 200 g. (El kg a 21,25 € ). ,75 EL PACK"
+    )
+    (product,) = parse_eleclerc_page_text(text, category_code="fresco", flyer_url=INDEX_URL)
+    assert product.name == "“LA GULA DEL NORTE”. Pack ahorro 3 x 200 g"
+    assert (product.base_quantity, product.pack_count) == (D("0.2"), 3)
+    assert (product.price, product.price_per_unit) == (D("12.75"), D("21.25"))
 
 
 def test_parse_eleclerc_page_text_reads_the_scrambled_antes_ahora_pair():
@@ -163,6 +415,7 @@ def test_parse_eleclerc_page_text_confirms_a_kilo_pack_by_its_second_unit_refund
     assert (product.name, product.price) == ("ARROZ LARGO “ELIGES”. 1 kg", D("1.09"))
     assert (product.base_quantity, product.base_unit) == (D("1.0000"), "kg")
     assert product.price_per_unit == D("1.09")
+    assert product.offers == ()  # Credit cannot reduce today's bill.
 
 
 def test_parse_eleclerc_page_text_confirms_a_litre_pack_by_its_label():
@@ -316,19 +569,16 @@ def test_eleclerc_adapter_reports_a_failing_flyer_without_stopping_the_run():
 
     assert result.status == "failed"
     assert result.complete is False
-    assert [error.url for error in result.errors] == [flyer_url]
+    assert [error.url for error in result.errors] == [flyer_url, other_url]
     assert result.products == ()
 
 
-def test_parse_eleclerc_page_text_reads_the_second_unit_refund_as_a_card_offer():
-    (product,) = page(
-        "1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades 0 € ACUMULA "
-        ",22 En tu tarjeta E.Leclerc 20 % La 2 nda REEMBOLSADA*"
+@pytest.mark.parametrize(("amount", "percent"), [("0 € ACUMULA ,00", 0), ("2 € ACUMULA ,18", 200)])
+def test_impossible_card_credit_cannot_confirm_a_pack_price(amount, percent):
+    assert not page(
+        f"1 € ARROZ LARGO “ELIGES”. 1 kg. ,09 LA UNIDAD Comprando 2 unidades {amount} "
+        f"En tu tarjeta E.Leclerc {percent} % La 2 nda REEMBOLSADA*"
     )
-
-    assert [(o.kind, o.percent, o.requires_loyalty, o.source) for o in product.offers] == [
-        ("second_unit", D("20"), True, "flyer")
-    ]
 
 
 @pytest.mark.parametrize(
@@ -355,6 +605,8 @@ def test_parse_eleclerc_page_text_reads_the_second_unit_refund_as_a_card_offer()
             ("2026-12-01", "2027-01-06"),
         ),
         (["PUBLICIDAD DEL 09 AL 31 DE DICIEMBRE DE 2026"], "", ("2026-12-09", "2026-12-31")),
+        (["Del 9 al 21 de noviembre del 2026"], "", ("2026-11-09", "2026-11-21")),
+        (["Solo en pescadería los días 02, 03, 04 y 05 de diciembre de 2026"], "", None),
         (["Adelantate a la Navidad"], "https://x/eleclerc-spain/2026/a/", None),
     ],
 )
@@ -373,3 +625,21 @@ def test_parse_eleclerc_ipaper_html_dates_the_flyer_and_drops_an_ended_one():
 
     assert {(p.valid_from, p.valid_until) for p in current} == {("2026-11-09", "2026-11-21")}
     assert ended == []
+
+
+def test_flyer_uses_the_full_footer_range_across_years_instead_of_a_cover_deadline():
+    html = ipaper_html(
+        "Especial de invierno",
+        [
+            "HASTA EL 07 DE ENERO DE 2026",
+            PAGE_TEXTS[0],
+            "Ofertas vigentes desde el 12 de diciembre del 2026 al 07 de enero de 2027.",
+        ],
+    )
+    url = "https://folletos.e-leclerc.es/eleclerc-spain/2026/especial/"
+    _, current = parse_eleclerc_ipaper_html(html, flyer_url=url, today=date(2027, 1, 7))
+    _, expired = parse_eleclerc_ipaper_html(html, flyer_url=url, today=date(2027, 1, 8))
+
+    (product,) = current
+    assert (product.valid_from, product.valid_until) == ("2026-12-12", "2027-01-07")
+    assert expired == []

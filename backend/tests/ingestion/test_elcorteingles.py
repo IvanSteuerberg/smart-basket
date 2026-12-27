@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -11,6 +14,7 @@ from smart_basket.ingestion.elcorteingles import (
     BASE_URL,
     INITIAL_URL,
     ElCorteInglesAdapter,
+    PlaywrightElCorteInglesTransport,
     eci_offer,
     parse_eci_categories,
     parse_eci_products,
@@ -66,7 +70,7 @@ SIZELESS_CARD = """
 """
 
 
-def _nav(total_pages: str, *subcategories: tuple[str, str]) -> str:
+def _nav(total_pages: str, *subcategories: tuple[str, str], count: int = 1) -> str:
     links = "".join(
         f'<a href="/supermercado/alimentacion-general/{slug}/">{name}</a>'
         for slug, name in subcategories
@@ -77,7 +81,7 @@ def _nav(total_pages: str, *subcategories: tuple[str, str]) -> str:
   {links}
   <a href="/supermercado/alimentacion-general/2/">2</a>
 </nav>
-<div class="plp_order_by__products" data-lr-plp-total-pages="{total_pages}"><p>( 3555 )</p></div>
+<div class="plp_order_by__products" data-lr-plp-total-pages="{total_pages}"><p>( {count} )</p></div>
 """
 
 
@@ -100,18 +104,32 @@ def _card(sku: str, slug: str, description: str, price: str, sale_type: str) -> 
 """
 
 
+def _shipping(postcode: str) -> str:
+    return f'<!--[--><span class="pr-1">Envío a</span><span>{postcode}</span><!--]-->'
+
+
 class FakeElCorteInglesTransport:
     def __init__(
-        self, pages: dict[str, tuple[int, str]], initial: tuple[int, str] = (200, "")
+        self,
+        pages: dict[str, tuple[int, str]],
+        initial: tuple[int, str] = (200, _shipping("24001")),
+        *,
+        selectable: bool = False,
     ) -> None:
         self._pages = pages
         self.requested: list[str] = []
         self.initial = RawResponse(INITIAL_URL, initial[0], initial[1].encode())
         self.navigations = 0
+        self.selectable = selectable
+        self.selections: list[str] = []
 
     def open_listing(self) -> RawResponse:
         self.navigations += 1
         return self.initial
+
+    def select_delivery(self, zone_code: str) -> bool:
+        self.selections.append(zone_code)
+        return self.selectable
 
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]:
         self.requested.append(path_and_query)
@@ -130,10 +148,94 @@ def test_initial_denial_is_archived_without_requesting_sections():
     assert result.errors == (CrawlError(INITIAL_URL, "Initial navigation HTTP 403"),)
     assert transport.navigations == 1
     assert not transport.requested
+    assert not transport.selections
 
 
-def _shipping(postcode: str) -> str:
-    return f'<!--[--><span class="pr-1">Envío a</span><span>{postcode}</span><!--]-->'
+@pytest.mark.parametrize(
+    "label",
+    ["", _shipping("28224") + _shipping("24001"), f"<noscript>{_shipping('24001')}</noscript>"],
+)
+def test_missing_or_conflicting_initial_labels_stop_before_any_interaction(label):
+    transport = FakeElCorteInglesTransport({}, (200, label), selectable=True)
+    result = collect(ElCorteInglesAdapter(transport=transport), "24001")
+    assert result.status == "failed"
+    assert result.raw == (transport.initial,)
+    assert result.errors == (
+        CrawlError(INITIAL_URL, "Unverified delivery postcode for zone 24001"),
+    )
+    assert not transport.selections
+    assert not transport.requested
+
+
+@pytest.mark.parametrize("postcode", ["24001", "28224", None])
+def test_switch_default_delivery_once_and_verify_each_server_listing(postcode):
+    path = "/supermercado/frescos/"
+    second_path = f"{path}2/"
+    label = _shipping(postcode) if postcode else ""
+    transport = FakeElCorteInglesTransport(
+        {
+            path: (200, _shipping("24001") + _nav("2", count=2) + REAL_CARD),
+            second_path: (200, label + _nav("2", count=2) + _card("B2", "pan", "Pan", "1 €", "ud")),
+        },
+        (200, _shipping("28224") + _card("B999", "old", "Old price", "1 €", "ud")),
+        selectable=True,
+    )
+    adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
+    result = collect(adapter, "24001")
+    assert transport.navigations == 1
+    assert transport.selections == ["24001"]
+    assert transport.requested == [path, second_path]
+    assert result.raw[0] == transport.initial
+    assert result.complete == (postcode == "24001")
+    if result.complete:
+        assert [p.sku for p in result.products] == ["B001020617700313", "B2"]
+    else:
+        assert result.status == "failed"
+        assert not result.categories
+        assert not result.products
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_first_party_denial_during_page_setup_does_not_invent_a_section_response(status):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
+    browser._observe_status(
+        SimpleNamespace(
+            status=status,
+            url=f"{BASE_URL}/supermercado/",
+            request=SimpleNamespace(resource_type="fetch"),
+        )
+    )
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    assert result.status == "failed"
+    assert result.raw == (browser._initial,)
+    assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
+
+
+@pytest.mark.parametrize("safe", [True, False])
+def test_postcode_form_is_checked_before_entering_a_value(monkeypatch, safe):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
+    browser = PlaywrightElCorteInglesTransport()
+    page = browser._page = Mock(url=INITIAL_URL)
+    heading, toggle, form, field, submit = (Mock() for _ in range(5))
+    page.locator.side_effect = [heading, toggle, form]
+    heading.inner_text.return_value = "Envío a 28224"
+    for locator in (heading, toggle, field, submit, form.locator.return_value):
+        locator.count.return_value = 1
+    form.get_by_label.return_value.or_.return_value.or_.return_value = field
+    form.get_by_role.return_value = submit
+    form.evaluate.return_value = safe
+
+    assert browser.select_delivery("24001") is safe
+    toggle.click.assert_called_once()
+    if safe:
+        field.fill.assert_called_once()
+        assert field.fill.call_args.args == ("24001",)
+        submit.click.assert_called_once()
+        heading.filter.return_value.wait_for.assert_called_once()
+    else:
+        field.fill.assert_not_called()
+        submit.click.assert_not_called()
 
 
 @pytest.mark.parametrize("denied", ["/supermercado/frescos/2/", "/supermercado/lacteos/"])
@@ -184,6 +286,7 @@ def test_delivery_mismatch_aborts_and_withholds_even_previously_seen_products(mi
     assert not result.products
     assert not result.categories
     assert transport.requested == paths[:mismatch]
+    assert transport.selections == (["24001"] if mismatch == 0 else [])
     assert [r.url for r in result.raw] == [INITIAL_URL, *paths[:mismatch]]
     assert _shipping("28224").encode() in result.raw[-1].body
     assert result.errors == (
@@ -195,7 +298,7 @@ def test_delivery_label_matches_the_zone_despite_other_postcodes_in_json():
     bread = _card("B7001", "pan-de-barra", "pan de barra 250 g", "1,05 €", "ud")
     label = _shipping("24001") + '<script type="application/json">{"zip":"28224"}</script>'
     transport = FakeElCorteInglesTransport(
-        {"/supermercado/frescos/": (200, label + bread)}, (200, label)
+        {"/supermercado/frescos/": (200, label + _nav("1") + bread)}, (200, label)
     )
     adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
     result = collect(adapter, "24001")
@@ -203,6 +306,7 @@ def test_delivery_label_matches_the_zone_despite_other_postcodes_in_json():
     assert [p.sku for p in result.products] == ["B7001"]
     assert result.raw[0] == transport.initial
     assert transport.navigations == 1
+    assert not transport.selections
     assert transport.requested == ["/supermercado/frescos/"]
 
 
@@ -233,6 +337,47 @@ def test_parse_eci_categories_extracts_subcategories_and_ignores_page_numbers():
 def test_parse_eci_total_pages_reads_data_attribute():
     assert parse_eci_total_pages(_nav("149")) == 149
     assert parse_eci_total_pages("<div>no badge here</div>") == 1
+
+
+@pytest.mark.parametrize(
+    ("second", "reason"),
+    [
+        (_nav("2", count=3) + REAL_CARD, "Empty or repeated"),
+        (_nav("2", count=3), "Empty or repeated"),
+        ("", "Empty or repeated"),
+        (_nav("2", count=3) + _card("B2", "pan", "Pan", "1 €", "ud"), "Only 2 of 3"),
+        (_nav("3", count=3) + _card("B2", "pan", "Pan", "1 €", "ud"), "Missing or inconsistent"),
+        (_card("B2", "pan", "Pan", "1 €", "ud"), "Missing or inconsistent"),
+    ],
+)
+def test_incomplete_listing_never_retires_unseen_products(second, reason):
+    path = "/supermercado/frescos/"
+    transport = FakeElCorteInglesTransport(
+        {
+            path: (200, _shipping("24001") + _nav("2", count=3) + REAL_CARD),
+            f"{path}2/": (200, _shipping("24001") + second),
+        }
+    )
+    adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
+    result = collect(adapter, "24001")
+    assert result.status == "partial"
+    assert not result.complete
+    assert len(result.raw) == 3
+    assert result.errors[0].error.startswith(reason)
+
+
+def test_truncated_section_is_not_a_complete_catalog():
+    path = "/supermercado/frescos/"
+    transport = FakeElCorteInglesTransport(
+        {path: (200, _shipping("24001") + _nav("2") + REAL_CARD)}
+    )
+    adapter = ElCorteInglesAdapter(
+        transport=transport, max_pages=1, sections=(("frescos", "Fresh"),)
+    )
+    result = collect(adapter, "24001")
+    assert result.status == "partial"
+    assert not result.complete
+    assert result.errors == (CrawlError(path, "Page limit reached after 1 of 2"),)
 
 
 def test_parse_eci_products_extracts_sku_name_packaging_price_size_and_image():
@@ -278,11 +423,15 @@ def test_elcorteingles_adapter_crawls_sections_and_paginates():
         {
             "/supermercado/alimentacion-general/": (
                 200,
-                _shipping("24009") + _nav("2", ("aceites", "Aceites")) + milk,
+                _shipping("24009") + _nav("2", ("aceites", "Aceites"), count=2) + milk,
             ),
             # Page 2 repeats the milk card; only the yogurt is new.
-            "/supermercado/alimentacion-general/2/": (200, _shipping("24009") + milk + yogurt),
-        }
+            "/supermercado/alimentacion-general/2/": (
+                200,
+                _shipping("24009") + _nav("2", count=2) + milk + yogurt,
+            ),
+        },
+        (200, _shipping("24009")),
     )
     adapter = ElCorteInglesAdapter(
         transport=transport,
@@ -326,7 +475,7 @@ def test_elcorteingles_adapter_respects_max_categories_and_handles_http_errors()
     sections = (("frescos", "Frescos"), ("bebes", "Bebés"))
 
     # A bounded run crawls one section, one page: no pagination of a 3-page listing.
-    bounded_transport = FakeElCorteInglesTransport(pages)
+    bounded_transport = FakeElCorteInglesTransport(pages, (200, _shipping("24009")))
     bounded = ElCorteInglesAdapter(transport=bounded_transport, delay=0.0, sections=sections)
     bounded_result = collect(bounded, "24009", max_categories=1)
     assert bounded_transport.requested == ["/supermercado/frescos/"]
@@ -335,7 +484,11 @@ def test_elcorteingles_adapter_respects_max_categories_and_handles_http_errors()
 
     # A failing section is reported and the crawl keeps going with the next one.
     failing_transport = FakeElCorteInglesTransport(
-        {"/supermercado/frescos/": (500, ""), "/supermercado/bebes/": pages["/supermercado/bebes/"]}
+        {
+            "/supermercado/frescos/": (500, ""),
+            "/supermercado/bebes/": pages["/supermercado/bebes/"],
+        },
+        (200, _shipping("24009")),
     )
     failing = ElCorteInglesAdapter(transport=failing_transport, delay=0.0, sections=sections)
     result = collect(failing, "24009")
