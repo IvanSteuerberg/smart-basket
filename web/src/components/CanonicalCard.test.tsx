@@ -49,7 +49,8 @@ describe("CanonicalCard", () => {
         on_promo: true,
       }),
     });
-    expect(html).toContain("Zona de León sin confirmar");
+    expect(html).not.toContain("sin confirmar");
+    expect(html).not.toContain("<time");
     expect(html).not.toContain("desde");
     expect(html).not.toContain("Oferta");
     expect(html).toContain("Añadir");

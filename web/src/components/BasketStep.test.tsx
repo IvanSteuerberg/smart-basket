@@ -276,7 +276,7 @@ describe("incomplete plans", () => {
 });
 
 describe("shopping day", () => {
-  it("shows all weekly intervals and distinguishes an unknown schedule from a closure", () => {
+  it("does not turn a price calculation into a scheduled visit", () => {
     const html = render({ recommendation: sampleRecommendation({
       shopping_date: "2026-12-27",
       stores: [
@@ -284,14 +284,12 @@ describe("shopping day", () => {
         store({ store_id: 2, opening_status: "unknown", opening_hours: [] }),
       ],
     }) });
-    expect(html).toContain("domingo 27 de diciembre");
-    expect(html).toContain("Horario habitual · 09:00–14:00 y 16:00–20:00");
-    expect(html).toContain("Horario desconocido");
-    expect(html).toContain("pueden variar en festivos");
+    expect(html).not.toContain("domingo 27 de diciembre");
+    expect(html).not.toMatch(/horario|festivos|09:00–14:00/i);
     expect(render()).not.toContain("Horario habitual");
   });
 
-  it("distinguishes future price sources without advertising an expired discount", () => {
+  it("distinguishes announced offers from regular prices in legacy plans", () => {
     const html = render({ recommendation: sampleRecommendation({
       shopping_date: "2099-12-27",
       stores: [store({ lines: [
@@ -300,10 +298,10 @@ describe("shopping day", () => {
         line({ line_id: 2, price_basis: "regular", offer_kind: "promo_price" }),
       ] })],
     }) });
-    expect(html).toContain("El total es orientativo");
-    expect(html).toContain("Precio observado");
+    expect(html).not.toContain("El total es orientativo");
+    expect(html).not.toContain("fecha elegida");
     expect(html).toContain("Oferta anunciada");
-    expect(html).toContain("Precio previsto sin rebaja");
+    expect(html).toContain("Precio habitual sin rebaja");
     expect(html).not.toContain("Precio de oferta");
   });
 });
@@ -343,7 +341,7 @@ describe("BasketStep", () => {
     expect(isPriceStale(null, now)).toBe(false);
   });
 
-  it("names only the chain with an old price and dates both purchases", () => {
+  it("dates a historical ECI line once without adding a delivery or basket warning", () => {
     const old = "2026-12-23T12:00:00Z";
     const recent = "2026-12-26T08:00:00Z";
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T14:00:00Z"));
@@ -358,10 +356,8 @@ describe("BasketStep", () => {
       const html = render({
         recommendation: sampleRecommendation({ data_as_of: old, stores: [current, other] }),
       });
-      expect(html).toContain("Hay precios de El Corte Inglés que llevan más de 48 horas");
-      expect(html).toContain("sin confirmar la entrega en León");
-      expect(html.match(/Zona de León sin confirmar/g)).toHaveLength(1);
-      expect(html.match(/Sin actualizar/g)).toHaveLength(1);
+      expect(html).not.toMatch(/El total puede variar|sin confirmar|Sin actualizar/);
+      expect(html.match(/Precio de referencia/g)).toHaveLength(1);
       expect(html.match(/<time /g)).toHaveLength(2);
       expect(html).not.toContain("Precio más antiguo del plan");
       const fresh = sampleRecommendation({ data_as_of: recent, stores: [current] });
@@ -395,7 +391,7 @@ describe("BasketStep", () => {
     });
     const html = render({ recommendation: plan, onUseCheaper: vi.fn(), onUseCard: vi.fn() });
     expect(html).toContain("16,96 €");
-    expect(html).toContain("sin confirmar la entrega en León");
+    expect(html).not.toContain("sin confirmar");
     expect(html).not.toContain(plan.explanation);
     expect(html).not.toContain("con cualquier marca");
     expect(html).not.toContain("Con cualquier marca");

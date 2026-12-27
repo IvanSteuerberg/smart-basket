@@ -104,7 +104,7 @@ describe("ProductCard", () => {
     expect(render()).not.toContain("Oferta");
   });
 
-  it("keeps an old ECI shelf price with its warning and hides the cached offer", () => {
+  it("dates an old ECI reference price without a delivery warning or cached offer", () => {
     const html = render({
       product: product({
         chain: "El Corte Inglés",
@@ -113,7 +113,9 @@ describe("ProductCard", () => {
       }),
     });
     expect(html).toContain("0,89 €");
-    expect(html).toContain("Zona de León sin confirmar");
+    expect(html).toContain("Precio de referencia");
+    expect(html).toContain('dateTime="2026-12-23T00:58:50Z"');
+    expect(html).not.toMatch(/sin confirmar|Sin actualizar/);
     expect(html).not.toContain("Oferta");
   });
 

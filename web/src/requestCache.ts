@@ -36,13 +36,13 @@ export class RequestCache {
     this.load = load;
     this.now = now;
     this.maxEntries = maxEntries;
-    this.day = shoppingDay(undefined, now());
+    this.day = shoppingDay(now());
   }
 
   /** The stored answer, if it can still be shown. */
   peek<T>(path: string): T | undefined {
     const now = this.now();
-    const day = shoppingDay(undefined, now);
+    const day = shoppingDay(now);
     if (day !== this.day) {
       // The next offer period starts at midnight in León, regardless of the phone's clock.
       this.clear();
@@ -112,7 +112,7 @@ export class RequestCache {
     // Only answers are stored: a failed request is asked again the next time.
     flight.promise = flight.promise.then(
       (body) => {
-        if (requestedDay !== shoppingDay(undefined, this.now())) {
+        if (requestedDay !== shoppingDay(this.now())) {
           settle();
           return this.get(path);
         }

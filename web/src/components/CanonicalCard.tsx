@@ -90,7 +90,7 @@ export function CanonicalCard({
           <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
             {canonicalCountLabel(card)}
           </p>
-          <PriceDate seenAt={card.price_seen_at} chain={card.price_chain} />
+          {price && <PriceDate seenAt={card.price_seen_at} chain={card.price_chain} />}
         </div>
         <div className="mt-2">
           {card.exact_only ? (

@@ -2,6 +2,10 @@
 
 ## 2026-12-27
 
+* **Compare at any time** under [FR-26 and FR-36](/requirements/functional.md). Apply current offers in Europe/Madrid and respect the shopper's chain filters. Remove the shopping date input and opening-hour exclusions from recommendations and swaps. A trip already in progress can still record receipts across midnight.
+
+* **Confirm guest delivery** to 24001 in the [ECI storefront](/data/source-viability.md). The site offered delivery dates and kept the destination on the category page. The earlier HTTP 403 concerned the worker request. Show a dated reference for retained prices and link to matching flyer entries without duplicating the amount.
+
 * **Replay** [the next Lidl rotation](../docs/planes/i28-fiabilidad-catalogo.md) using the installed Docker worker and the I28 reader against the same ten corrected rows in isolated PostgreSQL. With no new sightings the installed worker advanced ten price timestamps and run IDs, I28 advanced zero. Both preserved the amounts, price intervals, history and the 21-day availability clock.
 
 * **Verify** [the corrected delivery and offer readers](../docs/planes/i28-fiabilidad-catalogo.md). At 13:22 the ECI guest delivery request carried the exact value 24001. Its HTTP 403 and a different delivery heading stopped the run before any prices were collected. The first support response did not establish the cause or coverage. Carrefour's offers hub returned 200 and its first listing returned 403. Stop at that listing and keep the independent catalog and 56 eligible flyer promotions.

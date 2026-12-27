@@ -15,16 +15,12 @@ import {
 
 describe("shoppingDay", () => {
   it("uses midnight in León in winter and summer", () => {
-    expect(shoppingDay(undefined, Date.parse("2026-12-26T23:00Z"))).toBe("2026-12-27");
-    expect(shoppingDay(undefined, Date.parse("2026-07-26T22:00Z"))).toBe("2026-07-27");
+    expect(shoppingDay(Date.parse("2026-12-26T23:00Z"))).toBe("2026-12-27");
+    expect(shoppingDay(Date.parse("2026-07-26T22:00Z"))).toBe("2026-07-27");
   });
 
-  it("keeps future dates and drops stale or malformed browser values", () => {
-    const now = Date.parse("2026-12-26T23:00Z");
-    expect(shoppingDay("2027-01-01", now)).toBe("2027-01-01");
-    for (const invalid of ["2026-12-26", "2027-02-29", "invalid"]) {
-      expect(shoppingDay(invalid, now)).toBe("2026-12-27");
-    }
+  it("uses the previous day's prices one second before midnight", () => {
+    expect(shoppingDay(Date.parse("2026-12-26T22:59:59Z"))).toBe("2026-12-26");
   });
 });
 

@@ -5,8 +5,8 @@ description: What the MVP covers and excludes, constraints and assumptions agree
 tags: [requirements, scope, mvp]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-6
-  at: 2026-12-24T20:30:00+01:00
+  by: codex/gpt-6
+  at: 2026-12-27T13:56:00+01:00
 ---
 # In scope
 
@@ -16,7 +16,7 @@ generated:
 | Chains | Every accessible chain that serves León: Mercadona, Gadis, Lupa, Alimerka, Froiz, Dia, El Corte Inglés / Supercor and Aldi (via its public Algolia product catalog `an_prd_es_es_pen_products2` and offers API), plus Lidl (`endpoints.leaflets.schwarz`) and E.Leclerc (`folletos.e-leclerc.es`) through their digital food flyers with controlled staple retention, and Alcampo and Carrefour through the **supervised unlock** with persistent browser profiles ([0006](/decisions/0006-data-collection-with-a-real-browser.md), [NFR-07](/requirements/non-functional.md), measured in `experiments/supervised-unlock/`). Eroski only if it opens a store in León capital. See the [data-source viability study](/data/source-viability.md). |
 | Platform | Responsive web app, mobile first. The MVP runs on the author's laptop ([0005](/decisions/0005-local-first-ai-models.md)). |
 | Users | Personal use by the author and people they share it with; the app is not published. No accounts and no authentication. Lists and personal history live in the user's browser. |
-| Travel | The user chooses walking or car and the shopping date for each request; at most 3 stores per trip. |
+| Travel | The user chooses walking or driving and up to three stores per trip. Store hours do not restrict comparison. |
 | Promotions | Discounted prices, multi-unit offers (NxM, second unit at X %), volume discounts, loyalty-card prices and public coupons, each with its validity period. Collected automatically: flyers (PDF or images) are only used if they can be downloaded without manual steps. |
 | List input | Free text interpreted by the agent, plus catalog search to pick specific products or categories. |
 | AI models | Local first ([0005](/decisions/0005-local-first-ai-models.md)): local embeddings and a small local LLM in Ollama, with Gemini Flash-Lite on the free API tier as fallback. Final models chosen with the [AI model benchmark](/evaluation/ai-model-benchmark.md). |

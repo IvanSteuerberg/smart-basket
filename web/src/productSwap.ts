@@ -1,17 +1,8 @@
-import type { ActiveChain, BasketLine, Decimal, Product, ProductsPage, RecommendationItemRequest } from "./api";
+import type { BasketLine, Decimal, Product, ProductsPage, RecommendationItemRequest } from "./api";
 import { MAX_QUANTITY } from "./cart";
 import { boughtAmount, parseDecimal, quantityChange } from "./format";
 
 type Requested = Pick<RecommendationItemRequest, "quantity" | "unit" | "product_id" | "private_label_ok">;
-
-/** Match the plan's shopping date, even if the device is in a different time zone. */
-export function closedChainsForDay(chains: ActiveChain[], day?: string | null): string[] {
-  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
-  const date = new Date(day);
-  if (!Number.isFinite(date.getTime()) || !date.toISOString().startsWith(day)) return [];
-  const weekday = date.getUTCDay() || 7;
-  return chains.filter((c) => c.closed_weekdays?.includes(weekday)).map((c) => c.code);
-}
 
 /** Divide decimal strings exactly. A floating-point quotient just over 3 would buy 4 packs. */
 function coveringPacks(quantity: string, pack: Decimal, smallUnit: boolean): number | null {

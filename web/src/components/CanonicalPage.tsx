@@ -99,7 +99,7 @@ export function CanonicalPage({
             <div className="min-w-0 text-[var(--ink-primary)]">
               <h1 className="text-[1.375rem] font-extrabold">{canonical.name}</h1>
               {price && <p className="mt-4 text-[1.375rem] font-bold tabular-nums">{price}</p>}
-              <PriceDate seenAt={canonical.price_seen_at} chain={canonical.price_chain} />
+              {price && <PriceDate seenAt={canonical.price_seen_at} chain={canonical.price_chain} />}
               <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
                 {canonicalCountLabel(canonical)}
               </p>

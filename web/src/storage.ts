@@ -30,7 +30,6 @@ export interface StoredOrigin {
 }
 
 export interface StoredRouteOptions {
-  shoppingDate?: string;
   mode: TravelMode;
   maxStores: number;
   priority: PriorityMode;

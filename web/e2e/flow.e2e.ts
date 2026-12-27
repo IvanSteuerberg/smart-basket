@@ -331,9 +331,9 @@ async function setPrestoredOrigin(page: Page) {
 }
 
 for (const width of [375, 1280]) {
-  test(`Sunday survives reload and a restarted chat at ${width}px`, async ({ page, guard }) => {
+  test(`Current prices ignore a saved shopping date after reload and a restarted chat at ${width}px`, async ({ page, guard }) => {
     await page.setViewportSize({ width, height: 812 });
-    await page.clock.setFixedTime(new Date("2026-12-25T23:15:00Z"));
+    await page.clock.setFixedTime(new Date("2026-12-26T23:15:00Z"));
     await setPrestoredOrigin(page);
     await mockJson(page, "**/api/interpret", {
       ...mockInterpretResolved,
@@ -366,11 +366,15 @@ for (const width of [375, 1280]) {
     await mockJson(page, "**/api/agent/runs/run-1/message", { detail: "Expired" }, 404);
     await page.goto("/#/lista");
     const day = page.getByLabel("Día de compra");
-    await expect(day).toHaveValue("2026-12-26");
-    await expect(day).toHaveAttribute("min", "2026-12-26");
-    await day.fill(sunday);
+    await expect(day).toHaveCount(0);
+    await page.evaluate(() => {
+      const key = "smart-basket.lists";
+      const state = JSON.parse(localStorage.getItem(key)!);
+      state.options.shoppingDate = "2099-01-01";
+      localStorage.setItem(key, JSON.stringify(state));
+    });
     await page.reload();
-    await expect(day).toHaveValue(sunday);
+    await expect(page.locator("input[type=date]")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await page.getByRole("textbox", { name: "Escribe tu lista" }).fill("2 l de leche\nyogur");
     const calculation = page.waitForRequest("**/api/recommendations");
@@ -380,9 +384,8 @@ for (const width of [375, 1280]) {
     expect((await review).postDataJSON().request.shopping_date).toBe(sunday);
     await expect(page.getByLabel("Pide un cambio")).toBeEnabled();
     await page.reload();
-    await expect(page.getByText("domingo 27 de diciembre")).toBeVisible();
-    await expect(page.getByText("Horario habitual · 09:00–14:00")).toBeVisible();
-    await expect(page.getByText("Horario desconocido")).toBeVisible();
+    await expect(page.getByText("domingo 27 de diciembre")).toHaveCount(0);
+    await expect(page.getByText(/Horario desconocido|Horario habitual|variar en festivos/)).toHaveCount(0);
     await expect(page.getByText("Oferta anunciada")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const restarted = page.waitForRequest("**/api/agent/runs");
@@ -394,9 +397,12 @@ for (const width of [375, 1280]) {
     await expect(page.getByLabel("Pide un cambio")).toBeEnabled();
     await page.clock.setFixedTime(new Date("2026-12-27T23:00:00Z"));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect(page.getByText(/Ya pasó el día de compra/)).toBeVisible();
+    await expect(page.getByText(/calcular el plan con los precios de hoy/)).toBeVisible();
     await page.getByRole("link", { name: "Ir a tu lista" }).click();
-    await expect(day).toHaveValue("2026-12-28");
+    await expect(day).toHaveCount(0);
+    const next = page.waitForRequest("**/api/recommendations");
+    await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+    expect((await next).postDataJSON().shopping_date).toBe("2026-12-28");
   });
 }
 
@@ -864,8 +870,8 @@ test("a size change needs an explicit choice on either tab, even without a neste
   await expectNoHorizontalOverflow(page);
 });
 
-test("a Sunday plan disables closed stores in both replacement tabs", async ({ page }) => {
-  await page.clock.setFixedTime(new Date("2026-12-26T14:00:00Z"));
+test("Sunday swaps include stores regardless of opening hours", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-26T23:45:00Z"));
   const sunday = { ...mockRecommendation, shopping_date: "2026-12-27" };
   await page.addInitScript((recommendation) => {
     sessionStorage.setItem("smart-basket.last-plan", JSON.stringify({ recommendation, agentRun: null }));
@@ -882,10 +888,11 @@ test("a Sunday plan disables closed stores in both replacement tabs", async ({ p
   });
   await page.goto("/#/cesta");
   await page.getByRole("button", { name: "Cambiar", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Leche Gadis/ })).toBeDisabled();
-  await expect(page.getByText(/Gadis no abre el día de tu compra/)).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("En tu plan actual")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Leche Gadis/ })).toBeEnabled();
+  await expect(page.getByText(/no abre el día de tu compra/)).toHaveCount(0);
   await page.getByRole("button", { name: "Otras opciones parecidas" }).click();
-  await expect(page.getByRole("button", { name: /Leche semidesnatada/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Leche semidesnatada/ })).toBeEnabled();
 });
 
 test("a failed swap leaves the previous plan, list and chat available", async ({ page, guard }) => {

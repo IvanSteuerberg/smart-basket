@@ -33,7 +33,7 @@ def _trial(world, items, **kwargs):
     return response.json()
 
 
-def test_sunday_filter_precedes_nearest_shop_and_candidate_limit(world):
+def test_sunday_closure_keeps_the_nearest_shop_within_the_candidate_limit(world):
     near = _store(world.connection, world.ids["chain"], world.ids["z1"], "Near", (42.599, -5.567))
     world.connection.execute(
         text("update store set opening_hours='Mo-Sa 09:00-21:30' where id=:id"), {"id": near}
@@ -49,14 +49,17 @@ def test_sunday_filter_precedes_nearest_shop_and_candidate_limit(world):
             Settings(candidate_stores=1),
             shopping_date=date.fromisoformat(SUNDAY),
         )
-    assert [s.name for s in stores] == ["Mercadona"]
+    assert [s.store_id for s in stores] == [near]
     plan = _trial(world, FIVE_ITEMS)
     assert plan["shopping_date"] == SUNDAY
-    assert plan["stores"][0]["opening_status"] == "open"
-    assert plan["stores"][0]["opening_hours"] == ["10:00–18:00"]
+    assert plan["stores"][0]["store_id"] == near
+    assert plan["stores"][0]["opening_status"] == "unknown"
+    assert plan["stores"][0]["opening_hours"] == []
     today = world.client.post("/api/recommendations", json=payload(FIVE_ITEMS)).json()
     assert today["shopping_date"] == "2026-11-13"
     assert today["stores"][0]["store_id"] == near
+    assert today["stores"][0]["opening_status"] == "open"
+    assert today["stores"][0]["opening_hours"] == ["09:00–21:30"]
 
 
 def test_unknown_hours_and_an_exclusion_only_affect_the_named_store(world):

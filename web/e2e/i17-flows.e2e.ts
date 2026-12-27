@@ -346,7 +346,7 @@ for (const width of [375, 1280]) {
 
   test(`Sunday shelf changes are previewed, persisted and reversible at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
-    await page.clock.setFixedTime(new Date("2026-12-25T23:15:00Z"));
+    await page.clock.setFixedTime(new Date("2026-12-26T23:15:00Z"));
     await seedStore(page, { draftItems: [
       lecheDraftItem(),
       { ...lecheDraftItem(), id: "line-2", text: "Pan", categoryKey: "pan", categoryName: "Pan", quantity: "1", unit: "ud" },
@@ -384,10 +384,10 @@ for (const width of [375, 1280]) {
       return route.fulfill({ json: body.excluded_products?.length ? changed : original });
     });
     await page.goto("/#/lista");
-    await page.getByLabel("Día de compra").fill("2026-12-27");
+    await expect(page.getByLabel("Día de compra")).toHaveCount(0);
     await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
-    await expect(page.getByText("Horario desconocido")).toBeVisible();
-    await expect(page.getByText("Horario habitual · 09:00–14:00")).toBeVisible();
+    await expect(page.getByText("domingo 27 de diciembre")).toHaveCount(0);
+    await expect(page.getByText(/Horario desconocido|Horario habitual|variar en festivos/)).toHaveCount(0);
     await expect(page.getByText(/Sin actualizar/)).toBeVisible();
     await expect(page.getByText(/Comprobado el/)).toBeVisible();
     const dialog = page.getByRole("dialog");
@@ -425,7 +425,7 @@ for (const width of [375, 1280]) {
     await page.reload();
     await expect(page.getByText("Leche entera Dia", { exact: true })).toBeVisible();
     await expect(page.getByText("Pan de pueblo", { exact: true })).toBeVisible();
-    await expect(page.getByText("domingo 27 de diciembre")).toBeVisible();
+    await expect(page.getByText("domingo 27 de diciembre")).toHaveCount(0);
     const chat = page.waitForRequest("**/api/agent/runs");
     await page.getByLabel("Pide un cambio").fill("¿Cuánto tardo?");
     await page.getByRole("button", { name: "Pedir", exact: true }).click();
@@ -458,7 +458,7 @@ test("a shopper can finish yesterday's trip after midnight without updating yest
   await page.getByRole("button", { name: "Ver plan", exact: true }).click();
   await page.clock.setFixedTime(new Date("2026-12-26T23:10:00Z"));
   await page.reload();
-  await expect(page.getByText(/Este plan es de un día anterior/)).toBeVisible();
+  await expect(page.getByText(/Este plan es de un día anterior/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "No lo encuentro" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ver plan", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Finalizar compra" }).click();
@@ -762,10 +762,10 @@ test("the ECI flyer stays separate from the unverified local price", async ({ pa
   await mockJson(page, "**/api/products/522", product);
   await page.goto("/#/producto/522");
   await expect(page.getByText("3,20 €", { exact: true })).toBeVisible();
-  await expect(page.getByText("Zona de León sin confirmar")).toBeVisible();
-  await expect(page.getByText(/Península y Baleares · 2,45 € por envase/)).toBeVisible();
-  await expect(page.getByText(/Disponibilidad y envío a León sin confirmar/)).toBeVisible();
-  const link = page.getByRole("link", { name: /Ver página 30 del folleto/ });
+  await expect(page.getByText(/Precio de referencia · 23\/12\/2026/)).toBeVisible();
+  await expect(page.getByText(/Folleto · 2,45 € por envase/)).toBeVisible();
+  await expect(page.getByText(/sin confirmar|Sin actualizar/)).toHaveCount(0);
+  const link = page.getByRole("link", { name: /Ver folleto · hasta el 31 de diciembre/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(link).toHaveAttribute("target", "_blank");
@@ -825,7 +825,8 @@ test("an unavailable exact reference stays missing until the shopper undoes the 
   expect((await recalculation).postDataJSON().excluded_products).toEqual([{ store_id: 11, product_id: 101 }]);
   await page.getByText("Productos que no encontraste (1)").click();
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
-  await expect(page.getByRole("dialog").getByText("Zona de León sin confirmar")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/sin confirmar/)).toHaveCount(0);
   await page.getByRole("button", { name: "Aplicar cambios" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("article").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();

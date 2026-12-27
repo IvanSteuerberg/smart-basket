@@ -5,8 +5,8 @@ description: Functional requirements of the MVP with MoSCoW priorities.
 tags: [requirements, functional, mvp]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-10-19T19:30:00+02:00
+  by: codex/gpt-6
+  at: 2026-12-27T13:56:00+01:00
 ---
 Priorities follow MoSCoW: **M** must, **S** should, **C** could. Scope is defined in [MVP scope](/requirements/scope.md).
 
@@ -32,7 +32,7 @@ Priorities follow MoSCoW: **M** must, **S** should, **C** could. Scope is define
 | FR-10 | S | The user excludes chains or specific stores. |
 | FR-11 | C | The user forces a store to be included in the route. |
 | FR-12 | S | The user states which loyalty cards they have, so only usable loyalty prices are applied. |
-| FR-36 | M | The user chooses the shopping date (today by default). Only prices and promotions valid on that date, and stores open then, are considered. |
+| FR-36 | M | Calculate prices and promotions for the current calendar day in León (Europe/Madrid). The shopper can compare a basket at any time without selecting a day or time. |
 
 # Recommendation
 
@@ -61,7 +61,7 @@ Priorities follow MoSCoW: **M** must, **S** should, **C** could. Scope is define
 | FR-24 | M | Price and promotion history is kept for every product. |
 | FR-37 | M | Each promotion is stored with its validity period (start and end dates) when the chain publishes it. |
 | FR-25 | M | Store locations in León are stored for every included chain. |
-| FR-26 | S | Store opening hours are stored and closed stores are excluded from the route. |
+| FR-26 | S | Keep weekly store hours as metadata. They do not restrict recommendations, routes or substitutions. Apply the shopper's chain choices. |
 | FR-27 | M | Each scraped product is assigned to a canonical product; low-confidence assignments go to a manual review queue. |
 | FR-28 | M | An admin view shows ingestion status per chain: last run, products updated, errors. |
 
