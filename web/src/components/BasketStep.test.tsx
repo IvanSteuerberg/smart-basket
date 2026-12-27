@@ -109,6 +109,47 @@ function render(overrides: Partial<BasketStepProps> = {}): string {
 }
 
 describe("shelf reports", () => {
+  it("shows each reference of a mixed line with its own photo, count and subtotal", () => {
+    const mixed = line({
+      product_ids: [101, 102], packs: 3, product_name: "Small + Large", cost: "4.58",
+      quantity_bought: "1", quantity_requested: "1", base_unit: "kg",
+      pack_details: [
+        { product_id: 101, product_name: "Large", image_url: "/large.webp",
+          packs: 1, quantity_bought: "0.4", cost: "1.80" },
+        { product_id: 102, product_name: "Small", image_url: "/small.webp",
+          packs: 2, quantity_bought: "0.6", cost: "2.78" },
+      ],
+    });
+    const plan = sampleRecommendation({ stores: [store({ lines: [mixed] })] });
+    const html = render({ recommendation: plan });
+    for (const label of ["1 × Large", "2 × Small", "/small.webp", "/large.webp",
+      "400 g · 1,80 €", "600 g · 2,78 €", "3 envases · 1 kg en total", "4,58 €"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).not.toContain("Small + Large");
+    const parts = mixed.pack_details!;
+    const changed = { ...mixed, pack_details: [
+      { ...parts[0], cost: "1.90" }, { ...parts[1], cost: "2.68" },
+    ] };
+    expect(sameShoppingPlan(plan, { ...plan, stores: [store({ lines: [changed] })] })).toBe(false);
+    const incomplete = { ...mixed, pack_details: [parts[0]] };
+    const legacy = render({ recommendation: { ...plan, stores: [store({ lines: [incomplete] })] } });
+    expect(legacy).toContain("Small + Large");
+    expect(legacy).not.toContain("1 × Large");
+  });
+
+  it("shows the amount a smaller replacement actually supplies instead of repeating the request", () => {
+    const changed = line({
+      text: "Crema de calabaza Alvalle 600 ml",
+      product_name: "Crema de calabaza Dia Al Punto 500 ml",
+      quantity_bought: "0.5", quantity_requested: "0.6", base_unit: "l",
+    });
+    const html = render({ recommendation: sampleRecommendation({ stores: [store({ lines: [changed] })] }) });
+    expect(html).toContain("500 ml en lugar de 600 ml");
+    expect(html).toContain("1 envase");
+    expect(html).not.toContain("Alvalle");
+  });
+
   const [report] = shelfReports(store(), line());
   const exact = {
     text: "Tinte", product_id: 902, quantity: "1", unit: "ud", accept: "exact",
@@ -181,9 +222,56 @@ describe("shelf reports", () => {
     expect(sameShoppingPlan(plan, { ...plan, total_cost: "31.99" })).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, stores: [store({ store_id: 99 })] })).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, stores: [store({ lines: [line({ packs: 2 })] })] })).toBe(false);
+    expect(sameShoppingPlan(plan, { ...plan, stores: [store({ lines: [
+      line({ base_unit: "kg", quantity_requested: "1.2" }),
+    ] })] })).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, missing: [
       { text: "pan", line_id: 1, reason: "not_available", stop: null },
     ] })).toBe(false);
+  });
+});
+
+describe("incomplete plans", () => {
+  const missing = [{ line_id: 1, text: "Albóndigas", reason: "not_available", stop: null }] as const;
+
+  it.each([
+    ["-0.01", "sin aumentar el tiempo estimado de trayecto"],
+    ["0", "sin aumentar el tiempo estimado de trayecto"],
+    ["0.23", "menos de 1 min más"],
+    ["2.7", "3 min más"],
+  ])("describes a separate stop with a %s minute detour", (extra, label) => {
+    const html = render({ recommendation: sampleRecommendation({
+      missing: [{
+        line_id: 1, text: "Pañales", reason: "separate_stop",
+        stop: { store_id: 9, name: "Alimerka", cost: "10.99",
+          extra_minutes: extra, exceeds_max_stores: true },
+      }],
+    }) });
+    expect(html).toContain(label);
+    expect(html).not.toContain("0 min más");
+  });
+
+  it("explains the amount and shows missing lines before the first shop", () => {
+    const html = render({ recommendation: sampleRecommendation({
+      total_cost: "1.99", missing: [...missing], explanation: "Una tienda.",
+    }) });
+    expect(html).toContain("Total para 1 de 2 productos");
+    expect(html).toContain("1,99 €");
+    expect(html).toContain("Albóndigas");
+    expect(html.indexOf("Albóndigas")).toBeLessThan(html.indexOf("<article"));
+    expect(html).not.toContain("Plan completo");
+  });
+
+  it("offers a return to the list without a zero quote or route for an empty plan", () => {
+    const html = render({ recommendation: sampleRecommendation({
+      stores: [], route: [], minutes: "0", total_cost: "0", data_as_of: null,
+      missing: [...missing], explanation: "No hemos encontrado el producto.",
+    }) });
+    expect(html).toContain("Sin productos disponibles con estas opciones");
+    expect(html).toContain("Volver a la lista");
+    expect(html).not.toContain("0,00 €");
+    expect(html).not.toContain("0 tiendas");
+    expect(html).not.toContain("data-map");
   });
 });
 
@@ -293,6 +381,35 @@ describe("BasketStep", () => {
     expect(html).not.toContain("Hay precios de Alimerka");
   });
 
+  it("keeps a restored ECI plan usable but hides every unverified comparison", () => {
+    const plan = sampleRecommendation({
+      stores: [store({ chain: "El Corte Inglés",
+        lines: [line({ price_seen_at: "2026-12-26T22:59:59Z" })] })],
+      explanation: "Ahorras con este plan",
+      reference_cost: "20", savings: "3.04",
+      flex_savings: { total: "1.25", lines: [{ line_id: 0, savings: "1.25" }] },
+      cheaper: { store_names: ["Dia"], total_cost: "15", minutes: "15",
+        savings: "1.96", extra_minutes: "3" },
+      card_savings: [{ chain: "dia", program: "Club Dia", savings: "1.20" }],
+      wait: { starts_on: "2026-12-28", total_cost: "12", savings: "4.96", items: [] },
+    });
+    const html = render({ recommendation: plan, onUseCheaper: vi.fn(), onUseCard: vi.fn() });
+    expect(html).toContain("16,96 €");
+    expect(html).toContain("sin confirmar la entrega en León");
+    expect(html).not.toContain(plan.explanation);
+    expect(html).not.toContain("con cualquier marca");
+    expect(html).not.toContain("Con cualquier marca");
+    const restored = render({ recommendation: plan, agentRun: sampleAgentRun({
+      buyer_summary: "Ahorras con esta compra",
+      alternatives_shown: [{ store_names: ["Dia"], cost_delta: "-1.50" }],
+    }) });
+    expect(restored).not.toContain("Ahorras con esta compra");
+    expect(restored).not.toContain("Alternativas comparadas");
+    for (const id of ["single-store-savings", "cheaper-plan", "card-saving", "wait-saving"]) {
+      expect(html).not.toContain(`data-testid="${id}"`);
+    }
+  });
+
   it("is titled «Tu plan de compra» with a big tabular total (M1)", () => {
     const html = render();
     expect(html).toContain("Tu plan de compra");
@@ -385,6 +502,50 @@ describe("BasketStep", () => {
     );
   });
 
+  it("shows which quantities change before unlocking brands, without promising savings", () => {
+    const html = render({
+      recommendation: sampleRecommendation({
+        stores: [store({ lines: [line(), line({ line_id: 1, text: "Leche" })] })],
+        flex_savings: {
+          total: "1.50", lines: [{ line_id: 0, savings: "1.50" }],
+          quantity_changes: [
+            { line_id: 0, current: "1", alternative: "0.9", base_unit: "kg" },
+            { line_id: 1, current: "1", alternative: "1.2", base_unit: "l" },
+          ],
+        },
+      }),
+    });
+    expect(html).toContain("Al cambiar de marca pagarías 1,50 € menos.");
+    expect(html).toContain("cambia la cantidad de 2 productos. Baja en 1.");
+    expect(html).toContain("900 g en lugar de 1000 g");
+    expect(html).toContain("1,2 l en lugar de 1 l");
+    expect(html).not.toContain("menos con cualquier marca");
+  });
+
+  it("keeps the quantities for one store, a different route, waiting and a card separate", () => {
+    const amounts = (alternative: string) => [
+      { line_id: 0, current: "1", alternative, base_unit: "kg" as const },
+    ];
+    const html = render({
+      recommendation: sampleRecommendation({
+        reference_cost: "20.46", savings: "3.50", reference_quantity_changes: amounts("1.2"),
+        cheaper: { store_names: ["Dia"], total_cost: "15", minutes: "15", savings: "1.96",
+          extra_minutes: "3", quantity_changes: amounts("0.8") },
+        wait: { starts_on: "2026-12-28", total_cost: "14", savings: "2.96", items: [],
+          quantity_changes: amounts("0.9") },
+        card_savings: [{ chain: "dia", program: "Club Dia", savings: "1.20",
+          quantity_changes: amounts("0.95") }],
+      }),
+      onUseCard: () => undefined, onUseCheaper: () => undefined,
+    });
+    expect(html).toContain("En una sola tienda llevarías <strong>1,2 kg en lugar de 1 kg");
+    expect(html).toContain("800 g en lugar de 1000 g");
+    expect(html).toContain("900 g en lugar de 1000 g");
+    expect(html).toContain("Con Club Dia pagarías 1,20 € menos.");
+    expect(html).toContain("950 g en lugar de 1000 g");
+    expect(html).not.toContain("Ahorras");
+  });
+
   it("offers the cheaper plan with what it saves and the minutes it adds", () => {
     const cheaper = {
       store_names: ["Dia", "Mercadona"],
@@ -423,6 +584,18 @@ describe("BasketStep", () => {
     expect(html).toContain("Tengo Club Dia");
     expect(cardSavingText(saving)).toBe("Con Club Dia ahorrarías 1,20 €.");
     expect(render({ onUseCard: () => undefined })).not.toContain('data-testid="card-saving"');
+  });
+
+  it("dates a card comparison when a price in the other shop is over 48 hours old", () => {
+    const price_seen_at = "2026-12-10T18:50:29Z";
+    const saving = { chain: "dia", program: "Club Dia", savings: "1.80", price_seen_at };
+    const boundary = Date.parse(price_seen_at) + 48 * 60 * 60 * 1000;
+    expect(cardSavingText(saving, boundary)).toBe("Con Club Dia ahorrarías 1,80 €.");
+    expect(cardSavingText(saving, boundary + 1)).toContain("el ahorro era de 1,80 €");
+    expect(cardSavingText(saving, boundary + 1)).toContain("Comprueba si la oferta sigue vigente");
+    const item = line({ offer_kind: "loyalty_price", offer: "Club Dia", price_seen_at });
+    expect(offerText(item, boundary)).toBe("Precio Club Dia");
+    expect(offerText(item, boundary + 1)).toBe("Última oferta vista · Club Dia");
   });
 
   it("names the offer a line's cost includes", () => {
@@ -531,6 +704,17 @@ describe("shouldShowBrand (B4)", () => {
 });
 
 describe("formatBoughtLine (B13)", () => {
+  it("states the current amount even when a name lacks a weight or still says the old one", () => {
+    expect(formatBoughtLine(line({ text: "Uva al peso", quantity_bought: "0.5008", base_unit: "kg" })))
+      .toBe("500,8 g");
+    expect(formatBoughtLine(line({ text: "1 litro de leche", quantity_bought: "0.75", base_unit: "l" })))
+      .toBe("750 ml");
+    expect(formatBoughtLine(line({ packs: 2, quantity_bought: "1.004", base_unit: "kg" })))
+      .toBe("2 envases · 1,004 kg en total");
+    expect(formatBoughtLine(line({ packs: 1, quantity_bought: "12", base_unit: "ud" })))
+      .toBe("1 envase · 12 ud en total");
+  });
+
   it("keeps the clean weight text for bulk fruit, without «envase»", () => {
     expect(formatBoughtLine({ text: "1 kg de plátanos", packs: 1, quantity_bought: "1.23" })).toBe(
       "1 kg de plátanos",

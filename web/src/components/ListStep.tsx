@@ -35,7 +35,8 @@ import {
 } from "./CartDrawer";
 import { OriginStep, type RouteOptions } from "./OriginStep";
 import { PriceDate } from "./PriceDate";
-import { ProductImage } from "./ProductImage";
+import { ProductImage, PurchaseThumbnail } from "./ProductImage";
+import { useOffline } from "../useOffline";
 import { SavedListsDialog } from "./SavedListsDialog";
 import { SearchBox } from "./SearchBox";
 
@@ -185,6 +186,7 @@ export function ListStep({
   const resolved = lines.filter(isLineResolved);
   const unresolved = lines.filter((line) => !isLineResolved(line));
   const busy = calculating || interpreting;
+  const offline = useOffline();
   const showUnresolvedAlert = notice?.kind === "unresolved" && unresolved.length > 0;
   const showOriginAlert = notice?.kind === "origin" && origin === null;
 
@@ -314,8 +316,9 @@ export function ListStep({
             <ul className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {resolved.map((line) => (
                 <li key={line.id} className="flex gap-3 py-3">
-                  <ProductImage
-                    src={line.imageUrl}
+                  <PurchaseThumbnail
+                    src={line.imageUrl ?? line.previousPack?.image_url ?? null}
+                    second={line.previousPack?.second_image_url}
                     alt={lineTitle(line)}
                     className="h-14 w-14 shrink-0 rounded-xl"
                   />
@@ -469,11 +472,16 @@ export function ListStep({
             onChange={(event) => onTextChange(event.target.value)}
             className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 font-sans text-[0.9375rem] text-[var(--ink-primary)] outline-none placeholder:text-[var(--ink-secondary)] focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)]"
           />
+          {offline && (
+            <p role="status" className="text-sm text-[var(--ink-secondary)]">
+              Sin conexión. Puedes editar la lista. Para añadir el texto o calcular con precios actuales, vuelve a conectarte.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onAddText}
-              disabled={busy || text.trim() === ""}
+              disabled={offline || busy || text.trim() === ""}
               className={BUTTON}
             >
               {interpreting ? "Interpretando…" : LIST_ADD_TEXT}
@@ -481,7 +489,7 @@ export function ListStep({
             <button
               type="button"
               onClick={onCalculate}
-              disabled={busy || (text.trim() === "" && lines.length === 0)}
+              disabled={offline || busy || (text.trim() === "" && lines.length === 0)}
               className={PRIMARY}
             >
               {calculating ? "Calculando…" : PLAN_CALCULATE}

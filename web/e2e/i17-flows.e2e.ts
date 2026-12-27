@@ -12,6 +12,7 @@ import type {
   Health,
   InterpretResponse,
   Product,
+  ProductDetail,
   Recommendation,
   SectionsResponse,
 } from "../src/api";
@@ -549,12 +550,236 @@ test("checkout without coverage keeps only purchased products, stores and habits
   await expect(dialog.getByText(/Dia/)).toHaveCount(0);
 });
 
+test("a mixed line shows both photos and repeats one request after checkout", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  const bottle = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
+  const carton = "/api/photos/cd/" + "cd".repeat(16) + ".webp";
+  await page.route("**/api/photos/*/*.webp", (route) =>
+    route.fulfill({ contentType: "image/png", body: TRANSPARENT_1X1_PNG }));
+  const shop = baseRecommendation.stores[0];
+  const mixed = {
+    ...shop.lines[0], product_name: "Botella + Brik", product_ids: [101, 202],
+    product_names: ["Botella", "Brik"], packs: 3, base_unit: "l" as const, quantity_requested: "2",
+    pack_details: [
+      { product_id: 101, product_name: "Botella", image_url: bottle,
+        packs: 1, quantity_bought: "1", cost: "0.90" },
+      { product_id: 202, product_name: "Brik", image_url: carton,
+        packs: 2, quantity_bought: "1", cost: "1.00" },
+    ],
+  };
+  await mockRecommendations(page, {
+    ...baseRecommendation, stores: [{ ...shop, store_id: 1, lines: [mixed] }],
+  });
+  await calculatePlan(page);
+  const details = page.getByRole("list", { name: "Envases de este producto" });
+  await expect(details).toContainText("1 × Botella");
+  await expect(details).toContainText("2 × Brik");
+  await expect(details.getByRole("img", { name: "Botella" })).toHaveAttribute("src", bottle);
+  await expect(details.getByRole("img", { name: "Brik" })).toHaveAttribute("src", carton);
+  await page.getByRole("button", { name: "Empezar compra" }).click();
+  await expect(page.getByRole("button", { name: /No encuentro .*ref\./ })).toHaveCount(2);
+  const check = page.getByRole("checkbox", { name: /En el carro · 1 × Botella \+ 2 × Brik/ });
+  await check.check();
+  await expectNoHorizontalOverflow(page);
+  await page.reload();
+  await expect(check).toBeChecked();
+  await expect(details).toContainText("1 l · 1,00 €");
+  await page.getByRole("button", { name: "Coincide con lo previsto" }).click();
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/Compra finalizada · 1,90/)).toBeVisible();
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("smart-basket.accepted-baskets")!).baskets[0]);
+  expect(saved.repeat_items).toHaveLength(1);
+  expect(saved.repeat_items[0]).toMatchObject({ text: "2 l de leche", quantity: "2", unit: "l" });
+  expect(saved.repeat_items[0]).not.toHaveProperty("pack_details");
+  expect(saved.repeat_packs).toEqual([{ product_id: 101, packs: 3, quantity_bought: 2,
+    base_unit: "l", image_url: bottle, second_image_url: carton }]);
+  await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+  const history = page.getByTestId("savings-history-dialog");
+  await history.getByText("Ver lista para repetir").click();
+  await expect(history.locator('table img[src^="/api/photos/"]')).toHaveCount(2);
+  await history.getByRole("button", { name: "Repetir lo comprado" }).click();
+  await history.getByRole("button", { name: "Sustituir lista" }).click();
+  await expect(history).not.toBeVisible();
+  await page.reload();
+  await expect(page.locator('main li img[src^="/api/photos/"]')).toHaveCount(2);
+  await expect(page.locator("main")).toContainText("Compra anterior · 3 envases · 2 l");
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: /Historial de ahorro/ }).click();
+  await history.getByRole("button", { name: /Eliminar la compra del/ }).click();
+  await history.getByRole("button", { name: "Cerrar" }).click();
+  await expect(page.locator('main li img[src^="/api/photos/"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("main")).toContainText("2 l de leche");
+  await expect(page.locator("main")).not.toContainText("Compra anterior");
+  await expect(page.locator('main li img[src^="/api/photos/"]')).toHaveCount(0);
+});
+
+test("repeat a partial purchase with fresh prices and only the requested quantities", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const bread = { ...lecheDraftItem(), id: "bread", text: "Pan", categoryKey: "pan",
+    categoryName: "Pan", quantity: "1", unit: "ud" };
+  await seedStore(page, { draftItems: [bread, lecheDraftItem()] });
+  const shop = baseRecommendation.stores[0];
+  const milk = shop.lines[0];
+  const old = {
+    ...baseRecommendation, total_cost: "2.90",
+    stores: [{ ...shop, store_id: 1, subtotal: "2.90", lines: [
+      { ...milk, product_name: "Pan de hogaza", text: "Pan", packs: 1, cost: "1.00", product_id: 990 },
+      { ...milk, line_id: 1, quantity_bought: "3" },
+    ] }],
+  };
+  const current = {
+    ...baseRecommendation, id: "rec-new", total_cost: "2.40",
+    stores: [{ ...shop, store_id: 1, subtotal: "2.40",
+      lines: [{ ...milk, product_name: "Leche de hoy", cost: "2.40" }] }],
+  };
+  const requests: { items: unknown[] }[] = [];
+  await page.route("**/api/recommendations", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: requests.length === 1 ? old : current });
+  });
+  await calculatePlan(page);
+  await page.getByRole("button", { name: "Empezar compra" }).click();
+  await page.getByRole("checkbox", { name: /En el carro · Leche/ }).check();
+  await page.getByRole("button", { name: "Comprar solo lo marcado" }).click();
+  await page.getByRole("textbox", { name: /ticket de Mercadona/ }).fill("1,97");
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/Compra finalizada · 1,97/)).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+  const history = page.getByTestId("savings-history-dialog");
+  const repeat = history.getByRole("button", { name: "Repetir lo comprado" });
+  await history.getByText("Ver lista para repetir").click();
+  const preview = history.getByRole("table").filter({ hasText: "Línea original" });
+  await expect(preview.getByRole("row")).toHaveCount(2);
+  await expect(preview.getByRole("cell", { name: "2 l", exact: true })).toBeVisible();
+  await expect(preview).not.toContainText("Pan");
+  await repeat.click();
+  await history.getByRole("button", { name: "Cancelar" }).click();
+  await expect(history.getByTestId("savings-kpi-paid")).toContainText("1,97");
+  await repeat.click();
+  await expectNoHorizontalOverflow(page);
+  await history.getByRole("button", { name: "Sustituir lista" }).click();
+  await expect(history).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "Calcular plan", exact: true })).toBeVisible();
+  await page.reload();
+  expect(requests).toHaveLength(1);
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  await expect(page.getByText(/Leche de hoy · Pascual/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tu plan de compra" })).toContainText("2,40 €");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].items).toEqual([requests[0].items[1]]);
+  expect(requests[1].items[0]).toMatchObject({ text: "2 l de leche", quantity: "2", unit: "l" });
+  await expectNoHorizontalOverflow(page);
+});
+
+test("the product photo distinguishes no source, a failed source and a working original", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const details: CanonicalDetail = {
+    id: 501, name: "Arroz", category_key: "arroz", category_name: "Arroz",
+    from_price: "1.20", from_unit_price: "1.20", base_unit: "kg", image_url: null,
+    product_count: 1, chains: ["mercadona"], exact_only: false, products: [],
+  };
+  await mockJson(page, "**/api/canonicals/501", details);
+  const broken = { ...details, image_url: "/api/photos/ab/unreadable.webp" };
+  await mockJson(page, "**/api/canonicals/502", { ...broken, id: 502 });
+  await mockJson(page, "**/api/canonicals/503", {
+    ...broken, id: 503, image_full_url: "/original.png", image_from_alternative: true,
+  });
+  await page.route("**/api/photos/ab/unreadable.webp", route =>
+    route.fulfill({ contentType: "image/webp", body: "invalid" }));
+  await page.route("**/original.png", route =>
+    route.fulfill({ contentType: "image/png", body: TRANSPARENT_1X1_PNG }));
+  await page.goto("/#/generico/501");
+  await expect(page.getByRole("img", { name: "Arroz · Sin foto" })).toHaveText("Sin foto");
+  await page.goto("/#/generico/502");
+  await expect(page.getByText("No se pudo cargar la foto")).toBeVisible();
+  await page.goto("/#/generico/503");
+  const original = page.getByRole("img", { name: "Arroz", exact: true });
+  await expect(original).toHaveAttribute("src", "/original.png");
+  await expect(original).toHaveCSS("opacity", "1");
+  await expect(page.getByText("Foto de otra opción")).toBeVisible();
+  await expect(page.getByText("No se pudo cargar la foto")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("the retailer page is optional when both individual photos fail", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const url = "https://www.alimerkaonline.es/10032768.html";
+  const product: ProductDetail = {
+    id: 518, name: "Vino rosado", brand: "Piccolo Napoli", private_label: false,
+    packaging: "75 cl", image_url: "/bad-copy.webp", image_full_url: "/bad-original.png",
+    chain: "Alimerka", price: "1.90", unit_price: "2.53", base_unit: "l", base_quantity: "0.75",
+    canonical: null, alternatives: [], retailer_url: url,
+  };
+  let visits = 0;
+  await page.route(url, route => { visits++; return route.abort(); });
+  await page.route("**/bad-*", route => route.fulfill({ status: 404 }));
+  await page.route("**/good.png", route =>
+    route.fulfill({ contentType: "image/png", body: TRANSPARENT_1X1_PNG }));
+  await mockJson(page, "**/api/products/518", product);
+  await mockJson(page, "**/api/products/519", { ...product, id: 519, image_full_url: "/good.png" });
+  await mockJson(page, "**/api/products/520", {
+    ...product, id: 520, image_url: null, image_full_url: null, chain: "Lupa",
+    retailer_url: "https://www.lupaonline.com/santander/atun-027023",
+  });
+  await mockJson(page, "**/api/products/521", {
+    ...product, id: 521, image_url: null, image_full_url: null, chain: "Lupa",
+  });
+  await page.goto("/#/producto/518");
+  const link = page.getByRole("link", { name: /Ver ficha en/ });
+  await expect(link).toHaveAttribute("href", url);
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(page.getByText("No se pudo cargar la foto")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.goto("/#/producto/519");
+  await expect(page.locator('img[src="/good.png"]')).toHaveCSS("opacity", "1");
+  await expect(link).toHaveCount(0);
+  await page.goto("/#/producto/520");
+  await expect(page.getByText(/tienda de Santander/)).toBeVisible();
+  await expect(link).toHaveAttribute("href", /lupaonline\.com\/santander\//);
+  await expectNoHorizontalOverflow(page);
+  await page.goto("/#/producto/521");
+  await expect(page.getByText("Sin foto", { exact: true })).toBeVisible();
+  await expect(link).toHaveCount(0);
+  expect(visits).toBe(0);
+});
+
+test("a flyer is an optional source link, never a product photo", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const url = "https://radarsuper.com/img/s/chain-leaflets/carrefour/8157/page-019.jpg?width=1200&quality=80";
+  const product: ProductDetail = {
+    id: 511, name: "Vino tinto", brand: "Bardesano", private_label: false,
+    packaging: "1 ud", image_url: null, chain: "carrefour", price: "2.25",
+    unit_price: "2.25", base_unit: "ud", base_quantity: "1", canonical: null,
+    alternatives: [], flyer_url: url, flyer_page: 19,
+  };
+  await mockJson(page, "**/api/products/511", product);
+  await mockJson(page, "**/api/products/512", {
+    ...product, id: 512, flyer_url: "https://radarsuper.com.invalid/folleto",
+  });
+  await page.goto("/#/producto/511");
+  const link = page.getByRole("link", { name: /Ver página 19 del folleto/ });
+  await expect(link).toHaveAttribute("href", url);
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(page.locator("img[src*='chain-leaflets']")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  await page.goto("/#/producto/512");
+  await expect(page.getByText("Sin foto", { exact: true })).toBeVisible();
+  await expect(link).toHaveCount(0);
+});
+
 test("an unavailable exact reference stays missing until the shopper undoes the report", async ({ page }) => {
   await seedStore(page, { draftItems: [lecheDraftItem()] });
   const store = baseRecommendation.stores[0];
   const original = {
     ...baseRecommendation,
-    stores: [{ ...store, store_id: 11, lines: [{ ...store.lines[0], exact_only: true }] }],
+    stores: [{ ...store, store_id: 11, chain: "El Corte Inglés",
+      lines: [{ ...store.lines[0], exact_only: true, price_seen_at: null }] }],
   };
   const missing: Recommendation = {
     ...baseRecommendation, id: "empty", total_cost: "0", minutes: "0", stores: [], route: [],
@@ -576,6 +801,7 @@ test("an unavailable exact reference stays missing until the shopper undoes the 
   expect((await recalculation).postDataJSON().excluded_products).toEqual([{ store_id: 11, product_id: 101 }]);
   await page.getByText("Productos que no encontraste (1)").click();
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("Zona de León sin confirmar")).toBeVisible();
   await page.getByRole("button", { name: "Aplicar cambios" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("article").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();

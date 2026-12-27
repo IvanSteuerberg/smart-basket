@@ -1,5 +1,6 @@
 import type { AgentRunResponse, BasketLine, BasketStore, ExcludedProduct, Recommendation, RecommendationRequest } from "./api";
 import { isId } from "./storage";
+import { packDetails } from "./packDetails";
 
 const KEY = "smart-basket.not-found";
 const MAX_REPORTS = 500;
@@ -137,7 +138,8 @@ export function sameShoppingPlan(a: Recommendation, b: Recommendation): boolean 
       store.store_id, store.position, store.subtotal,
       store.lines.map((line) => [
         line.line_id, line.product_id, line.product_ids, line.packs, line.quantity_bought, line.cost,
-        line.price_basis, line.lacks,
+        line.price_basis, line.lacks, line.quantity_requested, line.base_unit,
+        packDetails(line).map((part) => [part.product_id, part.packs, part.quantity_bought, part.cost]),
       ]),
     ]),
     plan.missing.map((item) => [item.line_id, item.reason]),

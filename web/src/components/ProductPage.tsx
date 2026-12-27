@@ -20,7 +20,7 @@ import {
 } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
-import { ChainLogoPlate } from "./ChainLogo";
+import { chainCode, ChainLogoPlate } from "./ChainLogo";
 import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale, PriceDate } from "./PriceDate";
 import { changeLineQuantity, findProductLine, lineQuantity, ProductCard } from "./ProductCard";
@@ -82,6 +82,57 @@ export function PriceNotes({
   );
 }
 
+const RETAILER_ITEMS = new Map([
+  ["alimerka", /^https:\/\/www\.alimerkaonline\.es\/[0-9]+\.html$/],
+  ["froiz", /^https:\/\/supermercado\.froiz\.com\/producto\/[0-9]+-[a-z0-9-]+$/],
+  ["lupa", /^https:\/\/www\.lupaonline\.com\/santander\/[a-z0-9-]+-[0-9]+$/],
+  ["gadis", /^https:\/\/www\.gadisline\.com\/[a-z0-9-]+$/],
+]);
+
+function ProductPicture({ product }: { product: ProductDetail }) {
+  const { flyer_url: flyer, flyer_page: page, retailer_url: item } = product;
+  const hasPhoto = Boolean(product.image_url || product.image_full_url);
+  const leaflet = !hasPhoto && flyer &&
+    /^https:\/\/(?:radarsuper\.com\/img\/s\/chain-leaflets\/|www\.lidl\.es\/l\/folletos\/|folletos\.e-leclerc\.es\/eleclerc-spain\/)/.test(flyer);
+  const retailer = item && RETAILER_ITEMS.get(chainCode(product.chain))?.test(item);
+  const url = leaflet ? flyer : retailer ? item : null;
+  const label = leaflet
+    ? (page ? `Ver página ${page} del folleto` : "Ver folleto")
+    : `Ver ficha en ${product.chain}`;
+  const source = url && (
+    <div className="grid content-center justify-items-center gap-1 rounded-3xl bg-[var(--surface-elevated)] p-5 text-center">
+      <p className="text-sm text-[var(--ink-secondary)]">
+        {hasPhoto ? "No se pudo cargar la foto" : "Sin foto individual"}
+      </p>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-semibold text-[var(--accent-primary)] underline underline-offset-4 ${FOCUS}`}
+      >
+        {label}
+        <span aria-hidden="true">↗</span>
+        <span className="sr-only"> (se abre en otra pestaña)</span>
+      </a>
+      {url.startsWith("https://www.lupaonline.com/santander/") && (
+        <p className="text-sm text-[var(--ink-secondary)]">
+          La web de Lupa muestra la tienda de Santander.
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <ProductImage
+      src={product.image_url}
+      full={product.image_full_url}
+      alt={product.name}
+      className="rounded-3xl"
+      fallback={source}
+      showStatus
+    />
+  );
+}
+
 export function ProductPage({
   id,
   backHref,
@@ -115,6 +166,7 @@ export function ProductPage({
     return () => controller.abort();
   }, [id]);
 
+  const verified = product && !hasUnverifiedZone(product.chain, product.price_seen_at);
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
       <a
@@ -133,12 +185,7 @@ export function ProductPage({
 
       {product && (
         <div className="mt-4 grid min-w-0 gap-6 md:grid-cols-2">
-          <ProductImage
-            src={product.image_url}
-            full={product.image_full_url}
-            alt={product.name}
-            className="rounded-3xl"
-          />
+          <ProductPicture product={product} />
 
           <div className="min-w-0 text-[var(--ink-primary)]">
             <div className="flex min-w-0 items-center gap-3">
@@ -158,7 +205,7 @@ export function ProductPage({
 
             <div className="mt-4 flex flex-wrap items-baseline gap-3">
               <p className="text-[1.375rem] font-bold tabular-nums">{formatEuro(product.price)}</p>
-              {product.on_promo === true && (
+              {product.on_promo === true && verified && (
                 <span className="rounded-md bg-[var(--savings-bg)] px-2 py-0.5 text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                   Oferta
                 </span>
@@ -169,8 +216,7 @@ export function ProductPage({
             </p>
             <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
 
-            {product.price_signal && !isPriceStale(product.price_seen_at) &&
-              !hasUnverifiedZone(product.chain, product.price_seen_at) && (
+            {product.price_signal && verified && !isPriceStale(product.price_seen_at) && (
               <PriceNotes
                 price={product.price}
                 chain={product.chain}

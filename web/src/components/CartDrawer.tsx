@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { MAX_QUANTITY, MIN_QUANTITY } from "../cart";
 import { unifiedLineCount, type UnifiedLine } from "../listStore";
+import { previousAmount } from "../repeatPurchase";
 import type { SavedList } from "../storage";
 import {
   anyBrandOf,
@@ -25,7 +26,8 @@ import {
   saysMore,
 } from "../texts";
 import { CHAINS, ChainLogoPlate } from "./ChainLogo";
-import { ProductImage } from "./ProductImage";
+import { PurchaseThumbnail } from "./ProductImage";
+import { useOffline } from "../useOffline";
 import { SavedListsDialog, useModalDialog } from "./SavedListsDialog";
 
 const FOCUS =
@@ -57,6 +59,12 @@ export function lineTitle(line: UnifiedLine): string {
 
 /** Second line of a row: brand and size of a pinned product, or the brand rule otherwise (B5). */
 export function lineSubline(line: UnifiedLine): string {
+  const description = brandDescription(line);
+  if (!line.previousPack) return description;
+  return [description, `Compra anterior · ${previousAmount(line.previousPack)}`].filter(Boolean).join(" · ");
+}
+
+function brandDescription(line: UnifiedLine): string {
   // A view line buys whatever the recommender finds cheapest per kilo.
   if (line.family !== null) return LIST_VIEW_ANY;
   if (line.productId !== null) {
@@ -228,6 +236,7 @@ export function CartDrawer({
   onEditList,
   onCalculate,
 }: CartDrawerProps) {
+  const offline = useOffline();
   const dialog = useModalDialog(open, onClose);
   const titleId = useId();
   const [listsOpen, setListsOpen] = useState(false);
@@ -323,7 +332,8 @@ export function CartDrawer({
                     return (
                       <li key={line.id} className="flex gap-3 py-3">
                         <span className="block h-16 w-16 shrink-0 overflow-hidden rounded-xl">
-                          <ProductImage src={line.imageUrl} alt={lineTitle(line)} />
+                          <PurchaseThumbnail src={line.imageUrl ?? line.previousPack?.image_url ?? null}
+                            second={line.previousPack?.second_image_url} alt={lineTitle(line)} />
                         </span>
                         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                           <p className="line-clamp-2 text-[0.9375rem] font-semibold">
@@ -371,6 +381,11 @@ export function CartDrawer({
             </div>
 
             <footer className="flex flex-col gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
+              {offline && (
+                <p role="status" className="text-sm text-[var(--ink-secondary)]">
+                  Sin conexión. Puedes editar y guardar la lista. Vuelve a conectarte para calcular.
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={onEditList} className={BUTTON}>
                   {LIST_EDIT}
@@ -378,7 +393,7 @@ export function CartDrawer({
                 <button
                   type="button"
                   onClick={onCalculate}
-                  disabled={lines.length === 0}
+                  disabled={offline || lines.length === 0}
                   className={PRIMARY}
                 >
                   {PLAN_CALCULATE}

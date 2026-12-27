@@ -39,6 +39,30 @@ describe("CanonicalCard", () => {
     expect(canonicalCountLabel(card({ chains: [] }))).toBe("12 productos");
   });
 
+  it.each([null, "0.89"])("keeps an unverified card without a minimum or offer (%s)", (amount) => {
+    const html = render({
+      card: card({
+        price_chain: "elcorteingles",
+        price_seen_at: "2026-12-23T05:10:00Z",
+        from_price: amount,
+        from_unit_price: amount,
+        on_promo: true,
+      }),
+    });
+    expect(html).toContain("Zona de León sin confirmar");
+    expect(html).not.toContain("desde");
+    expect(html).not.toContain("Oferta");
+    expect(html).toContain("Añadir");
+  });
+
+  it("uses a minimum checked for León after the reader changed", () => {
+    const html = render({
+      card: card({ price_chain: "elcorteingles", price_seen_at: "2026-12-26T23:00:00Z" }),
+    });
+    expect(html).toContain("desde 0,89");
+    expect(html).not.toContain("Zona de León sin confirmar");
+  });
+
   it("offers «Añadir» when it is not in the list", () => {
     expect(render()).toContain("Añadir");
   });

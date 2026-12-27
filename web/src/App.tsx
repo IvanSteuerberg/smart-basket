@@ -100,12 +100,15 @@ import { shoppingDay } from "./format";
 import { ProductPage } from "./components/ProductPage";
 import { SiteHeader } from "./components/SiteHeader";
 import { lazyScreen, whenIdle } from "./lazyScreen";
-import { exclusions, loadReports, saveReports, type ShelfChange } from "./notFound";
+import { effectiveRequest, exclusions, loadReports, saveReports, type ShelfChange } from "./notFound";
 import {
   loadTripDraft, rememberPurchase, saveTripDraft, SHOPPING_TRIP_KEY, type TripDraft,
 } from "./shoppingTrip";
 import { installPrefetch, savesData } from "./prefetch";
-import { syncTripPhotos } from "./tripPhotos";
+import { syncTripPhotos, type TripPhotoStatus } from "./tripPhotos";
+import { readRepeatItems, repeatDraft, withPurchasePreviews } from "./repeatPurchase";
+import { closedChainsForDay, swapPreview } from "./productSwap";
+import { useOffline } from "./useOffline";
 import {
   ACCEPTED_BASKETS_KEY,
   clearAcceptedBaskets,
@@ -325,8 +328,14 @@ function usualChoiceOf(profile: Profile, term: string): UsualChoice | null {
 function HealthFooter() {
   const [health, setHealth] = useState<Health | null>(null);
   const [failed, setFailed] = useState(false);
+  const offline = useOffline();
 
   useEffect(() => {
+    if (offline) {
+      setHealth(null);
+      setFailed(false);
+      return;
+    }
     const controller = new AbortController();
     getHealth(controller.signal)
       .then((value) => {
@@ -336,8 +345,9 @@ function HealthFooter() {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, []);
+  }, [offline]);
 
+  if (offline) return null;
   return (
     <footer className="py-4 text-center text-[0.8125rem] text-[var(--ink-secondary)]" aria-live="polite">
       {failed
@@ -377,6 +387,7 @@ export default function App() {
   // made while IndexedDB is still loading neither overwrites nor is overwritten by the load.
   const profileLoaded = useRef<Promise<void>>(Promise.resolve());
   const [catalogSections, setCatalogSections] = useState<CatalogSection[]>([]);
+  const [today, setToday] = useState(() => shoppingDay());
   const [catalogSectionsError, setCatalogSectionsError] = useState<string | null>(null);
   const [sectionsLoading, setSectionsLoading] = useState(true);
   const [activeChains, setActiveChains] = useState<ActiveChain[]>([]);
@@ -401,14 +412,26 @@ export default function App() {
   const [temporaryTrip, setTemporaryTrip] = useState(false);
 
   const tripPlan = tripDraft?.plan ?? null;
+  const [tripPhotos, setTripPhotos] = useState<{ plan: Recommendation; status: TripPhotoStatus } | null>(null);
   useEffect(() => {
-    const abort = new AbortController();
-    const sync = () => { void syncTripPhotos(tripPlan, abort.signal); };
+    let abort: AbortController | undefined;
+    function sync() {
+      abort?.abort();
+      abort = new AbortController();
+      if (!tripPlan) setTripPhotos(null);
+      // Only a controlling worker can serve the saved photos during an offline visit.
+      if (tripPlan && !navigator.serviceWorker?.controller) return;
+      void syncTripPhotos(tripPlan, abort.signal, (status) => {
+        if (tripPlan) setTripPhotos({ plan: tripPlan, status });
+      });
+    }
     sync();
     window.addEventListener("online", sync);
+    navigator.serviceWorker?.addEventListener("controllerchange", sync);
     return () => {
-      abort.abort();
+      abort?.abort();
       window.removeEventListener("online", sync);
+      navigator.serviceWorker?.removeEventListener("controllerchange", sync);
     };
   }, [tripPlan]);
 
@@ -477,7 +500,9 @@ export default function App() {
     const controller = new AbortController();
     getSections(controller.signal)
       .then((response) => {
-        if (!controller.signal.aborted) setCatalogSections(response.sections);
+        if (controller.signal.aborted) return;
+        setCatalogSectionsError(null);
+        setCatalogSections(response.sections);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setCatalogSectionsError(describeError(error));
@@ -496,7 +521,7 @@ export default function App() {
         if (!controller.signal.aborted) setChainsLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [today]);
 
   useEffect(() => {
     if (savesData()) return;
@@ -855,6 +880,16 @@ export default function App() {
   function handleLoadList(id: string) {
     const list = lists.find((candidate) => candidate.id === id);
     if (!list) return;
+    openList(list);
+  }
+
+  function handleRepeatPurchase(basket: AcceptedBasket) {
+    if (busyRef.current || tripDraft || !basket.completed_at || !basket.repeat_items) return;
+    handleOptionsChange({ shoppingDate: undefined });
+    openList({ text: "", items: repeatDraft(basket.repeat_items, basket.recommendation_id) });
+  }
+
+  function openList(list: Pick<SavedList, "text" | "items">) {
     dispatchList({ type: "replace", lines: migrateCartToUnified([], list.items) });
     setText(list.text);
     setDegraded(false);
@@ -945,13 +980,32 @@ export default function App() {
     targetOptions: RouteOptions,
     isDegraded: boolean = degraded,
   ) {
+    await submitRecommendation(targetLines, buildRequest(targetLines, targetOrigin, targetOptions, isDegraded));
+  }
+
+  async function submitRecommendation(
+    targetLines: UnifiedLine[],
+    requestPayload: RecommendationRequest,
+    swap?: { required: number[]; replaceDraft: boolean },
+  ) {
     busyRef.current = true;
     setCalculating(true);
     setCalcError(null);
-    cancelAgentRun();
+    if (!swap) cancelAgentRun();
     try {
-      const requestPayload = buildRequest(targetLines, targetOrigin, targetOptions, isDegraded);
-      const result = await requestRecommendation(requestPayload);
+      const result = await requestRecommendation(swap
+        ? { ...requestPayload, required_line_ids: swap.required }
+        : requestPayload);
+      if (swap) {
+        // An older API can return an incomplete plan instead of rejecting the change.
+        const covered = new Set(result.stores.flatMap((s) => s.lines.map((l) => l.line_id)));
+        if (swap.required.some((id) => !covered.has(id))) {
+          setCalcError("Con este cambio faltaría algún producto. Se conserva tu plan anterior.");
+          return;
+        }
+        cancelAgentRun();
+        if (swap.replaceDraft) dispatchList({ type: "replace", lines: targetLines });
+      }
       lastRecommendationRequestRef.current = requestPayload;
       baseRecommendationRef.current = result;
       setRecommendation(result);
@@ -960,7 +1014,7 @@ export default function App() {
       goTo(BASKET_HASH);
       void runAgentForPlan(requestPayload, result, withoutAgent);
     } catch (error) {
-      if (isChoiceRequired(error)) {
+      if (!swap && isChoiceRequired(error)) {
         const { line_id: lineId, code, message } = error.detail;
         const marked = targetLines.map((line, index) => {
           if (index !== lineId) return line;
@@ -1170,16 +1224,47 @@ export default function App() {
     goTo(BASKET_HASH);
   }
 
-  async function handleChangeProduct(lineId: number, productId: number) {
-    // A concrete line counts packs: the ones the plan bought, not the grams the shopper wrote.
-    const packs = (displayedRecommendation?.stores ?? [])
-      .flatMap((store) => store.lines)
-      .filter((line) => line.line_id === lineId)
-      .reduce((total, line) => total + line.packs, 0);
-    const nextLines = lines.map((line, index) =>
-      index === lineId ? withProduct(line, productId, packs) : line,
-    );
-    await recalculateWithLines(nextLines);
+  async function handleChangeProduct(lineId: number, product: Product, packs: number) {
+    if (busyRef.current) return;
+    const request = currentRequest();
+    const planLine = displayedRecommendation?.stores.flatMap((s) => s.lines)
+      .find((line) => line.line_id === lineId);
+    const stale = "El plan ha cambiado. Vuelve a calcularlo desde la lista.";
+    if (!request || !planLine || !displayedRecommendation) return setCalcError(stale);
+    // Chat edits compact line positions. Use the same items and constraints as the plan
+    // on screen, even after a reload or a change that removed an earlier line.
+    let active: RecommendationRequest;
+    try {
+      active = effectiveRequest(request, activeChains.map((chain) => chain.code), agentRun);
+    } catch (error) {
+      return setCalcError(describeError(error));
+    }
+    const items = readRepeatItems(active.items, active.items.length);
+    const item = items?.[lineId];
+    if (!items || !item) return setCalcError(stale);
+    const preview = swapPreview(item, planLine.packs, product, planLine);
+    if (preview.blocked || preview.packs !== packs) return setCalcError(preview.blocked ?? stale);
+    // Keep pictures and local choices on untouched lines. A newer draft may have
+    // diverged from this session's saved plan and must not be overwritten.
+    const saved = readRepeatItems(request.items, request.items.length);
+    const current = readRepeatItems(toDraftItems(lines).map(toRequestItem), lines.length);
+    const replaceDraft = !lines.length || (saved !== undefined && current !== undefined &&
+      JSON.stringify(saved) === JSON.stringify(current));
+    const next = migrateCartToUnified([], repeatDraft(items)).map((restored, index) => {
+      const source = agentRun?.plan_items?.[index]?.index ?? index;
+      return current?.[source] && JSON.stringify(current[source]) === JSON.stringify(items[index])
+        ? lines[source] : restored;
+    });
+    next[lineId] = withProduct(next[lineId], product, packs);
+    const selected = toRequestItem(toDraftItems([next[lineId]])[0]);
+    const { replacement: _replacement, expected_plan: _expected, ...base } = active;
+    await submitRecommendation(next, {
+      ...base,
+      items: active.items.map((entry, index) => index === lineId ? selected : entry),
+    }, {
+      required: displayedRecommendation.stores.flatMap((s) => s.lines.map((l) => l.line_id)),
+      replaceDraft,
+    });
   }
 
   /**
@@ -1320,7 +1405,6 @@ export default function App() {
   }
 
   // A tab may stay open past midnight. Never send yesterday's plan back to the chat.
-  const [today, setToday] = useState(() => shoppingDay());
   useEffect(() => {
     const refresh = () => setToday(shoppingDay());
     const timer = window.setInterval(refresh, 60_000);
@@ -1347,7 +1431,8 @@ export default function App() {
 
   function handleCompletePurchase(receipts: Record<string, number>, remember: boolean, purchase: Recommendation) {
     if (!displayedRecommendation) return;
-    const next = completePurchase(purchase, receipts);
+    const items = tripDraft?.trip.id === String(purchase.id) ? tripDraft.request?.items : undefined;
+    const next = completePurchase(purchase, receipts, undefined, items);
     setCalcError(null);
     setAcceptedBaskets(next);
     if (remember) {
@@ -1389,11 +1474,12 @@ export default function App() {
   // On the catalog the URL owns the query; on Home and other routes the search bar resets cleanly.
   const headerQuery = route.name === "catalog" ? route.filters.q : "";
 
+  const displayLines = withPurchasePreviews(lines, acceptedBaskets);
   const flow = (
     <main className="mx-auto grid min-w-0 max-w-xl gap-4 px-4 pt-4 pb-12 text-[var(--ink-primary)]">
       {route.name === "list" && (
         <ListStep
-          lines={lines}
+          lines={displayLines}
           anyBrand={anyBrand}
           onAnyBrandChange={handleAnyBrandChange}
           onRemoveLine={handleRemoveLine}
@@ -1453,6 +1539,8 @@ export default function App() {
       {route.name === "basket" && displayedRecommendation && (
         <BasketStep
           recommendation={displayedRecommendation}
+          previousLines={displayLines}
+          closedChains={closedChainsForDay(activeChains, planDay)}
           origin={origin}
           calculating={calculating}
           calcError={calcError}
@@ -1479,6 +1567,7 @@ export default function App() {
           onComplete={handleCompletePurchase}
           draft={tripDraft}
           temporary={temporaryTrip}
+          tripPhotos={tripPhotos?.plan === tripPlan ? tripPhotos.status : undefined}
           onTripChange={updateTrip}
           onResumeTrip={resumeTrip}
           expired={Boolean(expired)}
@@ -1527,6 +1616,7 @@ export default function App() {
         <ErrorBoundary key={route.name}>
           {route.name === "home" && (
             <HomePage
+              key={today}
               onResume={tripDraft ? resumeTrip : undefined}
               sections={catalogSections}
               sectionsError={catalogSectionsError}
@@ -1542,6 +1632,7 @@ export default function App() {
 
           {route.name === "catalog" && (
             <CatalogPage
+              key={today}
               section={route.section}
               family={route.family}
               nav={route.nav}
@@ -1566,6 +1657,7 @@ export default function App() {
 
           {route.name === "canonical" && (
             <CanonicalPage
+              key={today}
               id={route.id}
               backHref={lastCatalogHashRef.current ?? CATALOG_HASH}
               lines={lines}
@@ -1578,6 +1670,7 @@ export default function App() {
 
           {route.name === "product" && (
             <ProductPage
+              key={today}
               id={route.id}
               backHref={lastCatalogHashRef.current ?? CATALOG_HASH}
               lines={lines}
@@ -1618,6 +1711,10 @@ export default function App() {
             open={overlay === "history"}
             onClose={closeOverlay}
             baskets={acceptedBaskets}
+            onRepeat={handleRepeatPurchase}
+            hasDraft={lines.length > 0 || text.trim() !== ""}
+            hasTrip={tripDraft !== null}
+            busy={calculating || interpreting}
             onCorrectReceipts={(basket, cents) => setAcceptedBaskets(correctReceipts(basket, cents))}
             onRemove={handleRemoveAcceptedBasket}
             onClear={handleClearAcceptedBaskets}
@@ -1627,7 +1724,7 @@ export default function App() {
 
       <CartDrawer
         open={cartOpen}
-        lines={lines}
+        lines={displayLines}
         anyBrand={anyBrand}
         chainFilter={chainFilter}
         onClose={closeOverlay}

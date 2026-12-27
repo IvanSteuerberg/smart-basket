@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BasketLine, BasketStore, Recommendation } from "./api";
 import { emptyProfile } from "./profile";
 import {
   checkoutPlan, lineKey, newTrip, receiptCents, rememberPurchase, toggleLine, transferTrip, tripTotals,
 } from "./shoppingTrip";
-import { tripPhotoPaths } from "./tripPhotos";
+import { syncTripPhotos, tripPhotoPaths } from "./tripPhotos";
+import { packDetails } from "./packDetails";
 
 const milk: BasketLine = {
   line_id: 0, text: "Leche", product_id: 12, product_ids: [12, 14], canonical_id: 27,
@@ -22,12 +23,87 @@ const plan: Recommendation = {
 };
 
 describe("in-store checklist", () => {
+  it("caches both photos and rechecks a different mix even if the total and count match", () => {
+    const a = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
+    const b = "/api/photos/cd/" + "cd".repeat(16) + ".webp";
+    const parts = [
+      { product_id: 12, product_name: "A", image_url: a, packs: 1, quantity_bought: "1", cost: "1" },
+      { product_id: 14, product_name: "B", image_url: b, packs: 2, quantity_bought: "2", cost: "2" },
+    ];
+    const mixed = { ...milk, image_url: a, packs: 3, cost: "3", quantity_bought: "3", pack_details: parts };
+    const original = { ...plan, stores: [{ ...store, lines: [mixed] }] };
+    expect(tripPhotoPaths(original)).toEqual([a, b]);
+    const trip = { ...newTrip(original), checked: [lineKey(store, mixed)], receipts: { "1": "3" } };
+    expect(transferTrip(trip, original)).toEqual(trip);
+    const changed = { ...mixed, pack_details: [
+      { ...parts[0], packs: 2, quantity_bought: "2", cost: "2" },
+      { ...parts[1], packs: 1, quantity_bought: "1", cost: "1" },
+    ] };
+    expect(transferTrip(trip, { ...plan, stores: [{ ...store, lines: [changed] }] }))
+      .toMatchObject({ checked: [], receipts: {} });
+    expect(packDetails({ ...mixed, packs: 4 })).toEqual([]);
+    expect(packDetails({ ...mixed, cost: "3.01" })).toEqual([]);
+    expect(packDetails({ ...mixed, quantity_bought: "2" })).toEqual([]);
+    expect(packDetails({ ...mixed, product_ids: [14, 12] })).toEqual([]);
+  });
+
   it("only preloads distinct local product thumbnails, never external or non-photo addresses", () => {
     const own = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
     const urls = [own, own, null, "/api/health", "/api/photos/../settings", own + "?x=1", "https://shop.test" + own];
     expect(tripPhotoPaths({ ...plan, stores: [
       { ...store, lines: urls.map((image_url) => ({ ...milk, image_url })) },
     ] })).toEqual([own]);
+  });
+
+  it("reports only saved thumbnails after the last write and skips declined or failed copies", async () => {
+    const paths = ["ab", "cd", "ef", "01", "23"].map((id) => `/api/photos/${id}/${id.repeat(16)}.webp`);
+    const purchase = { ...plan, stores: [{ ...store, lines: paths.map((image_url) => ({ ...milk, image_url })) }] };
+    const report = vi.fn();
+    const cache = {
+      keys: async () => [new Request("https://test.invalid" + paths[0])],
+      put: vi.fn(async (path: string) => {
+        if (path === paths[4]) throw new Error("Quota exceeded");
+      }),
+    };
+    const fetchPhoto = vi.fn(async (path: string) => new Response("", {
+      status: path === paths[2] ? 404 : 200,
+      headers: { "content-type": path === paths[3] ? "text/html" : "image/webp" },
+    }));
+    const caches = { open: async () => cache };
+    try {
+      vi.stubGlobal("window", { caches });
+      vi.stubGlobal("navigator", { serviceWorker: {} });
+      vi.stubGlobal("caches", caches);
+      vi.stubGlobal("fetch", fetchPhoto);
+      await syncTripPhotos(purchase, new AbortController().signal, report);
+      expect(fetchPhoto).toHaveBeenCalledTimes(4);
+      expect(cache.put).toHaveBeenCalledTimes(2);
+      expect(cache.put.mock.invocationCallOrder[1]).toBeLessThan(report.mock.invocationCallOrder[1]);
+      expect(report.mock.calls).toEqual([
+        [{ saved: 1, total: 5, done: false }],
+        [{ saved: 2, total: 5, done: true }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not announce offline photos for an abandoned trip", async () => {
+    const image_url = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
+    const purchase = { ...plan, stores: [{ ...store, lines: [{ ...milk, image_url }] }] };
+    const abort = new AbortController();
+    const report = vi.fn();
+    const caches = { open: async () => ({ keys: async () => [], put: async () => abort.abort() }) };
+    try {
+      vi.stubGlobal("window", { caches });
+      vi.stubGlobal("navigator", { serviceWorker: {} });
+      vi.stubGlobal("caches", caches);
+      vi.stubGlobal("fetch", async () => new Response("", { headers: { "content-type": "image/webp" } }));
+      await syncTripPhotos(purchase, abort.signal, report);
+      expect(report.mock.calls).toEqual([[{ saved: 0, total: 1, done: false }]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("uses checked amounts only when requested, dropping the reference and empty stops", () => {

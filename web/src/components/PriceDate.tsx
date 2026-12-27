@@ -9,7 +9,10 @@ export function isPriceStale(seenAt?: string | null, now = Date.now()): boolean 
 }
 
 export function PriceDate({ seenAt, now, chain }: { seenAt?: string | null; now?: number; chain?: string }) {
-  if (!seenAt || !Number.isFinite(Date.parse(seenAt))) return null;
+  const warning = hasUnverifiedZone(chain, seenAt) && (
+    <span className="block font-semibold text-[var(--alert-fg)]">Zona de León sin confirmar</span>
+  );
+  if (!seenAt || !Number.isFinite(Date.parse(seenAt))) return warning || null;
   const stale = isPriceStale(seenAt, now);
   return (
     <span
@@ -19,9 +22,7 @@ export function PriceDate({ seenAt, now, chain }: { seenAt?: string | null; now?
     >
       {stale ? "Sin actualizar · " : "Comprobado el "}
       <time dateTime={seenAt}>{formatDateTime(seenAt)}</time>
-      {hasUnverifiedZone(chain, seenAt) && (
-        <span className="block font-semibold text-[var(--alert-fg)]">Zona de León sin confirmar</span>
-      )}
+      {warning}
     </span>
   );
 }

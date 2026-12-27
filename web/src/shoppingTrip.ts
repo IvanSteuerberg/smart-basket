@@ -1,5 +1,6 @@
 import type { BasketLine, BasketStore, Recommendation, RecommendationRequest } from "./api";
 import { parseDecimal } from "./format";
+import { packDetails } from "./packDetails";
 import { appendEvent, type Profile } from "./profile";
 
 export const SHOPPING_TRIP_KEY = "smart-basket.shopping-trip";
@@ -19,9 +20,12 @@ export function newTrip(plan: Recommendation): ShoppingTrip {
 }
 
 export function lineKey(store: BasketStore, line: BasketLine): string {
+  const parts = packDetails(line);
   return JSON.stringify([
     String(store.store_id), line.line_id, line.product_ids?.length ? line.product_ids : [line.product_id],
     line.packs, parseDecimal(line.quantity_bought),
+    // Keep old keys readable. A different distribution requires a fresh check.
+    ...parts.map((part) => [part.packs, parseDecimal(part.quantity_bought)]),
   ]);
 }
 

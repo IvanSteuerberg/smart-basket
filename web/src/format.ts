@@ -1,6 +1,6 @@
 // Spanish formatting of the values the API returns.
 
-import type { Decimal, OfferEnds } from "./api";
+import type { BaseUnit, BasketLine, Decimal, OfferEnds } from "./api";
 
 /** Nullable values come straight from the API; none of the helpers below ever throws on them. */
 type MaybeDecimal = Decimal | null | undefined;
@@ -13,13 +13,13 @@ export function parseDecimal(value: MaybeDecimal): number {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
-function formatNumber(value: MaybeDecimal, digits: number): string {
+function formatNumber(value: MaybeDecimal, digits: number, maxDigits = digits): string {
   if (value === null || value === undefined) return "";
   const parsed = parseDecimal(value);
   if (!Number.isFinite(parsed)) return String(value);
   return new Intl.NumberFormat("es-ES", {
     minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
+    maximumFractionDigits: maxDigits,
   }).format(parsed);
 }
 
@@ -35,8 +35,11 @@ export function formatUnitPrice(
   baseUnit: string | null | undefined,
 ): string {
   if (!baseUnit) return "";
-  const euro = formatEuro(unitPrice);
-  return euro === "" ? "" : `${euro}/${baseUnit}`;
+  // Rounding to cents can hide over 10% of the price of a single piece, even all of it.
+  const price = parseDecimal(unitPrice);
+  if (price > 0 && price < 0.0001) return `<0,0001 €/${baseUnit}`;
+  const amount = formatNumber(unitPrice, 2, price > 0 && price < 0.05 ? 4 : 2);
+  return amount === "" ? "" : `${amount} €/${baseUnit}`;
 }
 
 /** Amount without unit, for sentences that already carry one. */
@@ -49,6 +52,34 @@ export function formatQuantity(value: MaybeDecimal): string {
   return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 3 }).format(
     parseDecimal(value) || 0,
   );
+}
+
+/** The current content of a purchase, even when the original text names an old size. */
+export function boughtAmount(quantity: Decimal, unit?: BaseUnit | null): string {
+  const amount = parseDecimal(quantity);
+  if (!unit || !(amount > 0) || !Number.isFinite(amount)) return "";
+  if (unit !== "ud" && amount < 1) {
+    return `${formatNumber(amount * 1000, 0, 4)} ${unit === "kg" ? "g" : "ml"}`;
+  }
+  return `${formatNumber(amount, 0, 4)} ${unit}`;
+}
+
+/** Compare the contents of all packs, keeping both amounts in the same unit. */
+export function quantityChange(
+  line: Pick<BasketLine, "quantity_bought" | "quantity_requested" | "base_unit">,
+): { smaller: boolean; label: string } | null {
+  const unit = line.base_unit;
+  if (!unit || line.quantity_requested == null) return null;
+  const bought = parseDecimal(line.quantity_bought);
+  const requested = parseDecimal(line.quantity_requested);
+  if (!(bought > 0 && requested > 0) || bought === requested) return null;
+  const small = unit !== "ud" && Math.max(bought, requested) <= 1;
+  const suffix = small ? (unit === "kg" ? "g" : "ml") : unit;
+  const show = (value: number) => `${formatNumber(small ? value * 1000 : value, 0, 4)} ${suffix}`;
+  const actual = show(bought);
+  const target = show(requested);
+  if (actual === target) return null;
+  return { smaller: bought < requested, label: `${actual} en lugar de ${target}` };
 }
 
 /** A travel time in whole minutes; the raw value if it is not a number. */
