@@ -18,6 +18,7 @@ from smart_basket.recommender.catalog import (
     _in_carafes,
     _in_containers,
     _most_packs,
+    _respect_shelf_choice,
     _RowIndex,
     _saying_the_most,
     _telling,
@@ -52,6 +53,28 @@ def test_each_shop_sells_the_best_it_has() -> None:
         (1, 10): None,
         (3, 20): None,
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "good", "wrong"),
+    [
+        ("leche desn", "leche", "Leche desnatada", "Leche entera"),
+        ("plátano de freír", "platano", "Plátano macho", "Plátano de Canarias"),
+        ("pañales talla 4+", "panales", "Pañales T4+", "Pañales T4"),
+    ],
+)
+def test_a_stored_ranking_cannot_replace_the_verified_type(text, key, good, wrong):
+    line = Item(text=text, category_key=key)
+    allowed = row(1, 10, name=good)
+    other = row(2, 10, name=wrong)
+    ignored = row(1, 20, name=good)
+    marks = Marks(1, text, by_product={2: EXPECTED, 1: VERSION})
+    ranked = _as_read(text, marks, _RowIndex([allowed, other]), [allowed])
+    assert ranked == [other]
+    assert _respect_shelf_choice(line, ranked, [allowed]) == [allowed]
+    assert _respect_shelf_choice(line, [other, ignored, allowed], [allowed]) == [allowed]
+    assert _respect_shelf_choice(line, ranked, []) == []
+    assert _respect_shelf_choice(line, [], [allowed]) == []
 
 
 def test_the_closest_thing_says_what_it_lacks() -> None:

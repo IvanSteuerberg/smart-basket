@@ -69,6 +69,45 @@ function render(overrides: Partial<SavingsHistoryDialogProps> = {}): string {
   );
 }
 
+describe("repeating a purchase", () => {
+  const paid = basket({ items_count: 1, paid_total: 10, completed_at: "2026-12-27T09:00:00Z",
+    stores: [{ chain: "Dia", name: "Dia", subtotal: 10, paid: 10 }] });
+  const purchase = { ...paid, repeat_items: [{
+    text: "Pan", category_key: "pan", quantity: "1", unit: "ud" as const,
+    brand: null, private_label_ok: true,
+  }] };
+
+  it("offers a fresh calculation only for receipts with line details", () => {
+    const onRepeat = vi.fn();
+    expect(render({ onRepeat, baskets: [basket(), paid] })).not.toContain("Repetir lo comprado");
+    const html = render({ onRepeat, baskets: [purchase] });
+    expect(html).toContain("Repetir lo comprado");
+    expect(html).toContain("precios actuales");
+    expect(html).not.toContain("Sustituir lista");
+  });
+
+  it("blocks a repeat while another trip is unfinished", () => {
+    const html = render({ hasTrip: true, onRepeat: vi.fn(), baskets: [purchase] });
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Repetir lo comprado/);
+    expect(html).toContain("Termina o descarta la compra en curso");
+  });
+
+  it("does not round the original quantity when previewing what a repeat will request", () => {
+    const item = { ...purchase.repeat_items[0], text: "Café", quantity: "0.0625", unit: "kg" as const };
+    const html = render({ onRepeat: vi.fn(), baskets: [{ ...paid, repeat_items: [item] }] });
+    expect(html).toContain("0,0625 kg");
+  });
+
+  it("previews the requested amounts before replacing a draft", () => {
+    const item = { ...purchase.repeat_items[0], text: "Pan integral", quantity: "0.5", unit: "kg" as const };
+    const html = render({ onRepeat: vi.fn(), baskets: [{ ...paid, repeat_items: [item] }] });
+    expect(html).toContain("Ver lista para repetir");
+    expect(html).toContain("Pan integral");
+    expect(html).toContain("0,5 kg");
+    expect(render({ onRepeat: vi.fn(), baskets: [paid] })).not.toContain("Ver lista para repetir");
+  });
+});
+
 describe("ClearHistoryActions", () => {
   function renderActions(confirming: boolean): string {
     return renderToStaticMarkup(
@@ -181,6 +220,21 @@ describe("SavingsHistoryDialog", () => {
     const html = render({ baskets: [basket({ reference_cost: null, savings: 8.25 })] });
     expect(html).toContain("Sin referencia para comparar");
     expect(html).not.toContain("8,25 €");
+  });
+
+  it("keeps ECI tickets and estimates without comparing prices from an unknown zone", () => {
+    const store = { chain: "El Corte Inglés", name: "Centro", subtotal: 10 };
+    const legacy = basket({ accepted_at: "2027-01-03T10:00:00Z", stores: [store] });
+    const paid = basket({ recommendation_id: "paid", paid_total: 9,
+      completed_at: legacy.accepted_at, stores: [{ ...store, paid: 9 }],
+      paid_reference_difference: 3 });
+    const html = render({ baskets: [legacy, paid] });
+    expect(html).toContain("Sin referencia para comparar");
+    expect(html).toContain("Ticket 9,00 €");
+    expect(html).toContain("Previsto 10,00 €");
+    expect(html).not.toContain("Ahorro estimado 2,00 €");
+    expect(html).not.toContain("Referencia estimada 12,00 €");
+    expect(html).not.toContain("Has pagado 3,00 € menos");
   });
 
   it("offers correction for paid purchases only and preloads every receipt in euros", () => {

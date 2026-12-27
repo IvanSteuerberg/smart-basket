@@ -1,16 +1,20 @@
-"""`smart-basket-photos`: copy the photos the web shows before anybody asks for them."""
+"""`smart-basket-photos`: copy photos or check the visible catalog without fetching them."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_engine
-from smart_basket.photos import COPIED_SQL, PhotoStore, warm
+from smart_basket.photos import COPIED_SQL, PhotoStore, copied, photo_key, warm
 
 #: The photos of the products on sale the app copies. The one the card of each article shows goes
 #: before the rest, and the articles most products are of go first: they open every listing.
@@ -41,16 +45,82 @@ def shown_photos(session: Session) -> list[str]:
     return list(session.execute(_PHOTOS).scalars())
 
 
+def _status(store: PhotoStore, url: str | None, decode: bool) -> str:
+    if not url:
+        return "no_url"
+    if not copied(url):
+        return "external"
+    path = store.file(photo_key(url))
+    if not path.is_file():
+        return "missing_copy"
+    if decode:
+        try:
+            with Image.open(path) as image:
+                if image.format != "WEBP":
+                    return "damaged"
+                image.load()
+        except OSError, ValueError, SyntaxError, Image.DecompressionBombError:
+            return "damaged"
+    return "local"
+
+
+def audit(store: PhotoStore, rows: Iterable[tuple[str, int, str | None]], *, decode: bool) -> dict:
+    """Count products, decoding a shared photo at most once. Never open a remote URL."""
+    cache: dict[str | None, str] = {}
+    chains: dict[str, Counter[str]] = defaultdict(Counter)
+    failures: dict[str, list[int]] = defaultdict(list)
+    totals: Counter[str] = Counter()
+    for chain, product_id, url in rows:
+        if url not in cache:
+            cache[url] = _status(store, url, decode)
+        status = cache[url]
+        chains[chain][status] += 1
+        totals[status] += 1
+        if status in {"missing_copy", "damaged"}:
+            failures[status].append(product_id)
+    return {
+        "decoded": decode,
+        "products": totals.total(),
+        "totals": totals,
+        "chains": chains,
+        "failed_product_ids": failures,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, help="only the first N photos")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--audit",
+        nargs="?",
+        const="files",
+        choices=["files", "decode"],
+        help="report photo coverage by chain without downloads, optionally decode local WebP files",
+    )
+    mode.add_argument("--limit", type=int, help="only the first N photos")
     parser.add_argument("--delay", type=float, default=0.3, help="seconds between two of a server")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    store = PhotoStore(get_settings().photos_dir)
+    if args.audit:
+        from smart_basket.api.products import _PRODUCT_FROM
+        from smart_basket.api.zones import _CHAIN_ZONE
+
+        statement = text(
+            _CHAIN_ZONE
+            + "select ch.code, cp.id, cp.image_url "
+            + _PRODUCT_FROM
+            + "where cp.is_active order by cp.id"
+        )
+        with Session(get_engine()) as session:
+            rows = session.execute(statement).all()
+        report = audit(store, rows, decode=args.audit == "decode")
+        print(json.dumps(report, sort_keys=True))
+        return
     with Session(get_engine()) as session:
         urls = shown_photos(session)
-    done = warm(PhotoStore(get_settings().photos_dir), urls[: args.limit], delay=args.delay)
+    done = warm(store, urls[: args.limit], delay=args.delay)
     for host, (made, failed) in sorted(done.items()):
         print(f"{host}: {made} copied, {failed} failed")
 

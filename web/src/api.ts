@@ -134,6 +134,10 @@ export interface Product {
   unit_price: Decimal | null;
   base_unit: BaseUnit | null;
   base_quantity: Decimal | null;
+  /** Full content in base units, including every piece of a multipack. Older replies omit it. */
+  pack_quantity?: Decimal | null;
+  /** Count inside a pack, including labelled multipacks sold by weight or volume. */
+  pack_pieces?: number | null;
   canonical: CanonicalProduct | null;
   /** Dietary claims the supermarket makes in the product name (e.g. "sin_gluten"). */
   dietary_tags?: string[];
@@ -143,6 +147,11 @@ export interface Product {
 export interface ProductDetail extends Product {
   /** The photo as its chain publishes it, for the page of the product. */
   image_full_url?: string | null;
+  /** Public item page, offered on demand if neither photo loads. */
+  retailer_url?: string | null;
+  /** Source of an offer without an individual photo. Never use as an image. */
+  flyer_url?: string | null;
+  flyer_page?: number | null;
   /** Other products of the same canonical, cheapest per unit first. */
   alternatives: Product[];
   /** What the recorded prices say of it today; absent in an answer of an older server. */
@@ -253,10 +262,12 @@ export interface CanonicalCard {
   name: string;
   category_key: string;
   category_name: string;
-  /** Photo of its cheapest product per unit. */
+  /** Photo of one of the products that pass the current filters. */
   image_url: string | null;
-  from_price: Decimal;
-  from_unit_price: Decimal;
+  image_from_alternative?: boolean;
+  /** Null when the selected products have no price confirmed for León. */
+  from_price: Decimal | null;
+  from_unit_price: Decimal | null;
   /** Observation of the product behind the unit price, which can differ from the cheapest pack. */
   price_seen_at?: string | null;
   price_chain?: string;
@@ -424,11 +435,23 @@ export interface RecommendationRequest {
   };
 }
 
+export interface PackDetail {
+  product_id: number;
+  product_name: string;
+  image_url: string | null;
+  packs: number;
+  /** Total content and price of these packs together. */
+  quantity_bought: Decimal;
+  cost: Decimal;
+}
+
 export interface BasketLine {
   /** Shared catalog category of the packs. Older plans have no breakdown. */
   category_name?: string | null;
   product_ids?: number[];
   product_names?: string[];
+  /** Only present for mixed lines in recent plans. */
+  pack_details?: PackDetail[];
   price_basis?: "observed" | "announced" | "regular";
   /** Index of the line in the request `items`. */
   line_id: number;
@@ -442,6 +465,9 @@ export interface BasketLine {
   image_url: string | null;
   packs: number;
   quantity_bought: Decimal;
+  /** Comparable package content. Older plans and inferred amounts lack a target. */
+  quantity_requested?: Decimal | null;
+  base_unit?: BaseUnit | null;
   cost: Decimal;
   /** Oldest check of the packs used, absent in plans saved before I25. */
   price_seen_at?: string | null;
@@ -482,6 +508,15 @@ export interface MissingItem {
   stop: MissingStop | null;
 }
 
+/** Contents for the same line in the displayed plan and in one specific alternative. */
+export interface QuantityChange {
+  line_id: number;
+  current: Decimal;
+  alternative: Decimal;
+  base_unit: BaseUnit;
+  alternative_unit?: BaseUnit;
+}
+
 export interface Recommendation {
   preview_key?: string | null;
   shopping_date?: string | null;
@@ -500,6 +535,7 @@ export interface Recommendation {
   flex_savings: FlexSavings | null;
   /** Cost of the cheapest single-store basket for the same list (FR-17/FR-29); null when absent. */
   reference_cost?: Decimal | null;
+  reference_quantity_changes?: QuantityChange[];
   /** Amount saved against that single-store basket (FR-17/FR-29); null when absent. */
   savings?: Decimal | null;
   /** A cheaper plan with more minutes (the «ahorro» priority), for the shopper to choose. */
@@ -512,6 +548,7 @@ export interface Recommendation {
 
 /** The plan from the day some announced offers start (FR-44). */
 export interface WaitSaving {
+  quantity_changes?: QuantityChange[];
   starts_on: string;
   total_cost: Decimal;
   savings: Decimal;
@@ -527,13 +564,17 @@ export interface WaitSaving {
 
 /** What the plan would save with a chain's card or app. */
 export interface CardSaving {
+  quantity_changes?: QuantityChange[];
   chain: string;
   program: string;
   savings: Decimal;
+  /** Oldest price in either plan, including shops outside the current route. */
+  price_seen_at?: string | null;
 }
 
 /** Asking again with the «ahorro» priority gives this plan. */
 export interface CheaperPlan {
+  quantity_changes?: QuantityChange[];
   store_names: string[];
   total_cost: Decimal;
   minutes: Decimal;
@@ -542,6 +583,7 @@ export interface CheaperPlan {
 }
 
 export interface FlexSavings {
+  quantity_changes?: QuantityChange[];
   total: Decimal;
   lines: { line_id: number; savings: Decimal }[];
 }
@@ -641,6 +683,8 @@ export interface ActiveChain {
   store_count: number;
   product_count: number;
   last_price_at: string | null;
+  /** ISO weekdays when every known branch is normally closed. */
+  closed_weekdays?: number[];
   /** The chain's card or app whose member prices apply once marked; null without one. */
   loyalty_program?: string | null;
 }
@@ -984,7 +1028,7 @@ export function getPriceAlerts(
 }
 
 export function requestRecommendation(
-  body: RecommendationRequest,
+  body: RecommendationRequest & { required_line_ids?: number[] },
   signal?: AbortSignal,
   trial = false,
 ): Promise<Recommendation> {

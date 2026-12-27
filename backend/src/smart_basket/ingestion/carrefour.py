@@ -29,6 +29,7 @@ from smart_basket.ingestion.base import (
     Observation,
     ProductObservation,
     RawResponse,
+    SkippedProduct,
 )
 from smart_basket.ingestion.carrefour_offers import (
     CarrefourOffers,
@@ -36,6 +37,13 @@ from smart_basket.ingestion.carrefour_offers import (
     PlaywrightCarrefourTransport,
 )
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.sizes import (
+    fraction_instead_of_denominator,
+    has_weight_range,
+    parse_size,
+    piece_range_endpoint,
+    single_label_quantity,
+)
 
 BASE_URL = "https://radarsuper.com"
 INDEX_URL = f"{BASE_URL}/carrefour"
@@ -176,11 +184,34 @@ def parse_radarsuper_card_items(html: str, chain_slug: str) -> list[dict[str, An
     return items
 
 
+def _card_paths(html: str, chain_slug: str) -> set[str]:
+    """Include linked cards with no usable price. A hidden price must not replace a dash."""
+    prefix = f"/{chain_slug}/p/"
+    return {
+        key.rstrip("/")
+        for link in _CARD_LINK_RE.finditer(html)
+        if (key := html_lib.unescape(link.group(1)).strip()).startswith(prefix)
+    }
+
+
+def _item_path(item: Mapping[str, Any]) -> str:
+    return str(item.get("key") or item.get("url") or "").strip().removeprefix(BASE_URL).rstrip("/")
+
+
 def parse_radarsuper_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
-    """The products of a category page: its RSC items, or its product cards."""
-    return parse_radarsuper_rsc_items(html, chain_slug) or parse_radarsuper_card_items(
-        html, chain_slug
-    )
+    """Prefer visible cards, retaining products available only in the RSC payload."""
+    cards = parse_radarsuper_card_items(html, chain_slug)
+    structured = parse_radarsuper_rsc_items(html, chain_slug)
+    if not structured:
+        return cards
+    # Some pages render both formats. Only the visible card tells us when the price
+    # is historical and what the store prints per kilo or litre. Never splice prices
+    # or sizes across versions of a listing.
+    linked = _card_paths(html, chain_slug)
+    for item in structured:
+        if _item_path(item) not in linked:
+            cards.append(item)
+    return cards
 
 
 def parse_carrefour_rsc_items(html: str) -> list[dict[str, Any]]:
@@ -188,10 +219,14 @@ def parse_carrefour_rsc_items(html: str) -> list[dict[str, Any]]:
     return parse_radarsuper_rsc_items(html, "carrefour")
 
 
+def _product_sku(key: str, chain_slug: str) -> str:
+    return key.removeprefix(f"/{chain_slug}/p/").strip("/")[:200]
+
+
 def has_next_page(html: str, category_path: str, current_page: int) -> bool:
     """Whether the HTML contains a pagination link to `current_page + 1`."""
     target = f"{category_path}/pagina/{current_page + 1}"
-    return target in html
+    return re.search(re.escape(target) + r"(?!\d)", html) is not None
 
 
 def _normalize_size(
@@ -209,7 +244,7 @@ def _normalize_size(
     if raw_size is not None and str(raw_size).strip():
         with contextlib.suppress(InvalidOperation):
             val = Decimal(str(raw_size).replace(",", "."))
-            if val > 0:
+            if val.is_finite() and val > 0:
                 size_dec = val
     if size_dec is not None and unit_text:
         if unit_text in ("kg", "kilo", "kilos", "kilogramo", "kilogramos"):
@@ -233,6 +268,16 @@ def _normalize_size(
             unit, qty = "ud", size_dec.quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
         else:
             unit, qty = name_unit, name_qty
+        # A baby's weight bracket is not the weight of the package. RadarSuper
+        # sometimes copies either endpoint as the structured size of the diapers.
+        if (
+            unit == "kg"
+            and re.search(r"\b(?:pañal(?:es)?|dodot|drynites)\b", name, re.I)
+            and has_weight_range(name)
+        ):
+            count, base, times = parse_size(name)
+            if base == "ud" and count and count > 1:
+                return base, count, times
         if name_pack > 1 and name_qty is not None and name_unit in ("kg", "l"):
             return name_unit, name_qty, name_pack
         # `"pack 3 unidades 129 g"` arrives as 3 `ud`: the weight in the name is comparable.
@@ -246,11 +291,11 @@ def parse_radarsuper_product(
     raw: Mapping[str, Any], *, category_code: str, chain_slug: str
 ) -> ProductObservation | None:
     """Parse one RadarSuper product item into a `ProductObservation`."""
-    key = str(raw.get("key") or raw.get("url") or "").strip()
+    key = _item_path(raw)
     name = " ".join(str(raw.get("name") or "").split()).strip()
     if not key or not name:
         return None
-    sku = key.removeprefix(f"/{chain_slug}/p/").strip("/")
+    sku = _product_sku(key, chain_slug)
     if not sku:
         return None
     raw_price = raw.get("price")
@@ -262,18 +307,50 @@ def parse_radarsuper_product(
         )
     except InvalidOperation:
         return None
-    if price <= 0:
+    if not price.is_finite() or price <= 0:
         return None
 
     base_unit, unit_qty, pack_count = _normalize_size(raw.get("size"), raw.get("unit"), name)
-    weighed = _weighed_size(raw, price)
-    if weighed is not None and raw.get("size") is None:
-        # No size on the card, so the name's guess («al peso» as 1 kg) gives way to the weight
-        # the printed price per kilo or litre implies, unless they agree.
-        unit, quantity = weighed
-        stated = unit_qty * pack_count if unit_qty is not None else None
-        if base_unit != unit or stated is None or abs(stated - quantity) > quantity * WEIGHED_SLACK:
-            base_unit, unit_qty, pack_count = unit, quantity, 1
+    copied_endpoint = (
+        base_unit == "ud"
+        and pack_count == 1
+        and unit_qty is not None
+        and piece_range_endpoint(name, unit_qty)
+        and parse_dia_size(name)[0] is None
+    )
+    if copied_endpoint:
+        # The card gives a tray of "6–8 uds", not a guarantee of eight pieces.
+        unit_qty = Decimal(1)
+    if unit_qty and base_unit in ("kg", "l") and pack_count == 1 and "/" in name:
+        # A structured denominator is not a second, independent weight.
+        unit_qty = fraction_instead_of_denominator(name, base_unit, unit_qty) or unit_qty
+    printed = _printed_rate(raw)
+    if printed is not None:
+        unit, rate = printed
+        if raw.get("size") is None or copied_endpoint:
+            # A placeholder such as «al peso» stands for a kilo unless the price says otherwise.
+            quantity = (price / rate).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
+            stated = unit_qty * pack_count if unit_qty is not None else None
+            if quantity > 0 and (
+                base_unit != unit
+                or stated is None
+                or abs(stated - quantity) > quantity * WEIGHED_SLACK
+            ):
+                base_unit, unit_qty, pack_count = unit, quantity, 1
+        elif (
+            base_unit == unit == "kg"
+            and pack_count == 1
+            and price == rate
+            and unit_qty != 1
+            and re.search(r"\blote\b", name, re.IGNORECASE)
+            and has_weight_range(name)
+            and parse_dia_size(name)[0] is None
+        ):
+            # The card copied an endpoint of a range and labels the whole lot's price
+            # as a kilo price. Neither gives the exact weight of what the shopper buys.
+            base_unit, unit_qty, pack_count = "ud", Decimal(1), 1
+        elif base_unit == unit and pack_count == 1 and unit_qty:
+            unit_qty = _confirmed_label_quantity(name, unit, unit_qty, price, rate)
     unit_price: Decimal | None = None
     if unit_qty is not None and unit_qty * pack_count > 0:
         unit_price = (price / (unit_qty * pack_count)).quantize(
@@ -286,7 +363,7 @@ def parse_radarsuper_product(
     source_url = f"{BASE_URL}{url_val}" if url_val.startswith("/") else url_val
 
     return ProductObservation(
-        sku=sku[:200],
+        sku=sku,
         name=name,
         packaging=None,
         url=source_url,
@@ -305,8 +382,8 @@ def parse_radarsuper_product(
 WEIGHED_SLACK = Decimal("0.05")
 
 
-def _weighed_size(raw: Mapping[str, Any], price: Decimal) -> tuple[str, Decimal] | None:
-    """`(unit, quantity)` that the card's price per kilo or litre implies for `price`."""
+def _printed_rate(raw: Mapping[str, Any]) -> tuple[str, Decimal] | None:
+    """The card's printed price per kilo or litre, when present."""
     per, unit = raw.get("unit_price"), raw.get("unit_price_unit")
     if per is None or unit not in ("kg", "l"):
         return None
@@ -314,10 +391,27 @@ def _weighed_size(raw: Mapping[str, Any], price: Decimal) -> tuple[str, Decimal]
         per_unit = Decimal(str(per))
     except InvalidOperation:
         return None
-    if per_unit <= 0:
+    if not per_unit.is_finite() or per_unit <= 0:
         return None
-    quantity = (price / per_unit).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
-    return (str(unit), quantity) if quantity > 0 else None
+    return str(unit), per_unit
+
+
+def _confirmed_label_quantity(
+    name: str, unit: str, quantity: Decimal, price: Decimal, rate: Decimal
+) -> Decimal:
+    """Resolve stale size fields only when the name and the printed rate agree to the cent."""
+    if (price / quantity).quantize(PRICE_STEP, rounding=ROUND_HALF_UP) == rate:
+        return quantity
+    named = single_label_quantity(name, unit)
+    # Counts may refer to a single bar of a pack. A tenfold jump may be a unit typo
+    # in the name itself, copied into the published rate (e.g. 2.8 g of cat food).
+    if (
+        named
+        and quantity / 10 < named < quantity * 10
+        and (price / named).quantize(PRICE_STEP, rounding=ROUND_HALF_UP) == rate
+    ):
+        return named
+    return quantity
 
 
 def parse_carrefour_product(
@@ -325,6 +419,21 @@ def parse_carrefour_product(
 ) -> ProductObservation | None:
     """Parse one RadarSuper Carrefour product item into a `ProductObservation`."""
     return parse_radarsuper_product(raw, category_code=category_code, chain_slug="carrefour")
+
+
+def _read_listing(
+    html: str, chain_slug: str, category_code: str
+) -> tuple[dict[str, ProductObservation], set[str]]:
+    """Keep distinct products and identify linked cards missing a readable name or price."""
+    listed = {_product_sku(path, chain_slug) for path in _card_paths(html, chain_slug)}
+    products: dict[str, ProductObservation] = {}
+    for item in parse_radarsuper_items(html, chain_slug):
+        obs = parse_radarsuper_product(item, category_code=category_code, chain_slug=chain_slug)
+        if obs is None:
+            listed.add(_product_sku(_item_path(item), chain_slug))
+        else:
+            products.setdefault(obs.sku, obs)
+    return products, listed - products.keys()
 
 
 class RadarSuperAdapter:
@@ -402,6 +511,9 @@ class RadarSuperAdapter:
         yield RawResponse(url=index_url, status_code=status, body=index_html.encode("utf-8"))
 
         categories = parse_radarsuper_category_links(index_html, self.chain_slug)
+        if not categories:
+            yield CrawlError(url=index_url, error="index has no readable category links")
+            return
         if max_categories is not None:
             categories = categories[:max_categories]
 
@@ -409,7 +521,7 @@ class RadarSuperAdapter:
         for cat_idx, (cat_code, cat_path) in enumerate(categories):
             if cat_idx > 0 and self._delay_seconds > 0:
                 time.sleep(self._delay_seconds)
-            cat_emitted = False
+            seen_pages: set[frozenset[str]] = set()
             for page in range(1, MAX_PAGES_PER_CATEGORY + 1):
                 url = (
                     f"{BASE_URL}{cat_path}" if page == 1 else f"{BASE_URL}{cat_path}/pagina/{page}"
@@ -426,28 +538,45 @@ class RadarSuperAdapter:
                     if p_status in (401, 403, 429):
                         return
                     break
+                # Keep the source of every price and size, including a partial last page.
+                yield RawResponse(url=url, status_code=p_status, body=html.encode("utf-8"))
                 if page == 1:
-                    yield RawResponse(url=url, status_code=p_status, body=html.encode("utf-8"))
-                if not cat_emitted:
                     cat_name = parse_category_title(html, cat_code)
                     yield CategoryObservation(code=cat_code, name=cat_name, parent_code=None)
-                    cat_emitted = True
-                raw_items = parse_radarsuper_items(html, self.chain_slug)
-                if not raw_items:
-                    # Later pages are requested only after an explicit next-page link.
-                    # An empty reply cannot confirm withdrawals from that part of the list.
-                    if page > 1:
+                products, skipped = _read_listing(html, self.chain_slug, cat_code)
+                more = has_next_page(html, cat_path, page)
+                if not products:
+                    # A titled, empty category is legitimate. A broken listing cannot
+                    # confirm withdrawals, even when other categories are readable.
+                    if (
+                        page > 1
+                        or more
+                        or skipped
+                        or _CARD_RE.search(html)
+                        or f"/{self.chain_slug}/p/" in html
+                        or not _H1_RE.search(html)
+                        or cat_name.casefold() != _humanize_slug(cat_code).casefold()
+                    ):
                         yield CrawlError(url=url, error="advertised page has no readable items")
                     break
-                for raw_item in raw_items:
-                    obs = parse_radarsuper_product(
-                        raw_item, category_code=cat_code, chain_slug=self.chain_slug
+                # Categories may share products. Only detect loops within a category.
+                fingerprint = frozenset(products)
+                if fingerprint in seen_pages:
+                    yield CrawlError(url=url, error="repeated category page")
+                    break
+                seen_pages.add(fingerprint)
+                for sku, obs in products.items():
+                    if sku not in seen_skus:
+                        seen_skus.add(sku)
+                        yield obs
+                for sku in sorted(skipped - seen_skus):
+                    yield SkippedProduct(
+                        url=url, error=f"product {sku} skipped: invalid name or price"
                     )
-                    if obs is None or obs.sku in seen_skus:
-                        continue
-                    seen_skus.add(obs.sku)
-                    yield obs
-                if not has_next_page(html, cat_path, page):
+                if not more:
+                    break
+                if page == MAX_PAGES_PER_CATEGORY:
+                    yield CrawlError(url=url, error="category exceeds the page limit")
                     break
 
 

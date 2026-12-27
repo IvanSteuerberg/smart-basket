@@ -2,12 +2,16 @@
 // (specific or generic) and lines interpreted from text live in the same shape. A single brand
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
-import type { InterpretOption, Unit } from "./api";
-import { MAX_QUANTITY, MIN_QUANTITY, sameName, sameValues, type CartLine } from "./cart";
+import type { InterpretOption, Product, Unit } from "./api";
+import { MAX_QUANTITY, MIN_QUANTITY, sameName, sameValues, specificLine, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
+import type { PurchasedPack } from "./repeatPurchase";
 
 export interface UnifiedLine {
   id: string;
+  repeatSource?: DraftItem["repeatSource"];
+  /** Filled at render time only, never persisted in a draft or sent to the server. */
+  previousPack?: PurchasedPack;
   /** What the user wrote, or the catalog name when picked there. */
   text: string;
   categoryKey: string | null;
@@ -22,6 +26,7 @@ export interface UnifiedLine {
   quantity: string;
   unit: Unit;
   privateLabelOk: boolean;
+  variants?: string[];
   /** The user wants exactly this product (brand included); false accepts any of its category. */
   pinBrand: boolean;
   /** The category only sells concrete products (shades): the line is always pinned. */
@@ -75,6 +80,8 @@ function pinned(line: Pick<UnifiedLine, "pinBrand" | "exactOnly">): boolean {
 
 function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
   if (a.unit !== b.unit) return false;
+  if ((a.variants === undefined) !== (b.variants === undefined) ||
+      !sameValues(a.variants ?? [], b.variants ?? [])) return false;
   if (a.productId !== null || b.productId !== null) return a.productId === b.productId;
   // Two view lines are the same only when they name the same view; a view line and a canonical
   // line of its family are not, even though both share the category.
@@ -93,18 +100,15 @@ function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
   return a.categoryKey !== null && a.categoryKey === b.categoryKey && sameName(a.text, b.text);
 }
 
-/** The line on one concrete product. It then counts packs: `packs` of them, unless it already did. */
-export function withProduct(line: UnifiedLine, productId: number, packs: number): UnifiedLine {
+/** Pin the chosen product with the count shown in the preview. Its identity replaces
+ * the previous brand, photo and category, including when the shopper repeats the trip. */
+export function withProduct(line: UnifiedLine, product: Product, packs: number): UnifiedLine {
   return {
-    ...line,
-    productId,
+    ...fromCartLine(specificLine(product)),
+    id: line.id,
+    privateLabelOk: line.privateLabelOk,
     pinBrand: true,
-    quantity: line.productId !== null ? line.quantity : normalizeQuantity(String(packs), "ud"),
-    unit: "ud",
-    canonicalId: null,
-    family: null,
-    nav: null,
-    values: [],
+    quantity: String(packs),
   };
 }
 
@@ -179,6 +183,7 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
   const concrete = item.productId !== null;
   return {
     id: item.id,
+    ...(item.repeatSource ? { repeatSource: item.repeatSource } : {}),
     text: item.text,
     categoryKey: item.categoryKey,
     categoryName: item.categoryName,
@@ -189,6 +194,7 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     quantity: item.quantity,
     unit: item.unit,
     privateLabelOk: item.privateLabelOk,
+    ...(item.variants ? { variants: item.variants } : {}),
     pinBrand: concrete && (item.locked || item.accept === "exact"),
     exactOnly: item.exactOnly,
     options: item.options,
@@ -217,6 +223,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
     const exact = line.productId !== null && pinned(line);
     return {
       id: line.id || newId(),
+      ...(line.repeatSource ? { repeatSource: line.repeatSource } : {}),
       text: line.text,
       categoryKey: line.categoryKey,
       categoryName: line.categoryName,
@@ -224,6 +231,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       unit: line.productId !== null ? "ud" : line.unit,
       brand: line.brand,
       privateLabelOk: line.privateLabelOk,
+      ...(line.variants ? { variants: line.variants } : {}),
       ...GENERIC_DEFAULTS,
       productId: line.productId,
       accept: exact ? "exact" : "equivalent",

@@ -1,6 +1,8 @@
 // In-memory cache of the catalog GETs, so going back or to a visited section needs no request.
 // Lives as long as the page; nothing is written to disk.
 
+import { shoppingDay } from "./format";
+
 /** Younger than this, an answer is used as it is. */
 export const FRESH_MS = 5 * 60_000;
 /** Older than FRESH_MS but younger than this, it is shown while a new one is requested. */
@@ -28,18 +30,27 @@ export class RequestCache {
   private readonly load: Loader;
   private readonly now: () => number;
   private readonly maxEntries: number;
+  private day: string;
 
   constructor(load: Loader, now: () => number = Date.now, maxEntries = MAX_ENTRIES) {
     this.load = load;
     this.now = now;
     this.maxEntries = maxEntries;
+    this.day = shoppingDay(undefined, now());
   }
 
   /** The stored answer, if it can still be shown. */
   peek<T>(path: string): T | undefined {
+    const now = this.now();
+    const day = shoppingDay(undefined, now);
+    if (day !== this.day) {
+      // The next offer period starts at midnight in León, regardless of the phone's clock.
+      this.clear();
+      this.day = day;
+    }
     const entry = this.entries.get(path);
     if (entry === undefined) return undefined;
-    if (this.now() - entry.at >= STALE_MS) {
+    if (now - entry.at >= STALE_MS) {
       this.entries.delete(path);
       return undefined;
     }
@@ -89,6 +100,7 @@ export class RequestCache {
   }
 
   private start(path: string): Flight {
+    const requestedDay = this.day;
     const controller = new AbortController();
     const flight: Flight = { promise: this.load(path, controller.signal), controller, waiting: 0 };
     this.flights.set(path, flight);
@@ -100,6 +112,10 @@ export class RequestCache {
     // Only answers are stored: a failed request is asked again the next time.
     flight.promise = flight.promise.then(
       (body) => {
+        if (requestedDay !== shoppingDay(undefined, this.now())) {
+          settle();
+          return this.get(path);
+        }
         if (settle()) this.store(path, body);
         return body;
       },

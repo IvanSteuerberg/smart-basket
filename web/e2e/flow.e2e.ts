@@ -708,7 +708,7 @@ test("basket line with canonical_id can be swapped for an alternative product", 
   await expect.poll(agentRunsDone).toBe(2);
 });
 
-test("swapping the product of a line in grams asks for packs, not for its grams", async ({ page }) => {
+test("swapping 1500 ml for one-litre bottles requests two packs", async ({ page }) => {
   await setPrestoredOrigin(page);
   await mockJson(page, "**/api/interpret", {
     ...mockInterpretResolved,
@@ -725,9 +725,200 @@ test("swapping the product of a line in grams asks for packs, not for its grams"
   await page.getByRole("button", { name: /Leche entera Hacendado 1L/ }).click();
 
   const [line] = (await swapped).postDataJSON().items;
-  // The two packs the plan had, instead of 1500.
+  // An older catalog response with no pack content keeps the original two packs.
   expect(line).toMatchObject({ product_id: 999, quantity: "2", unit: "ud" });
   await expect.poll(agentRunsDone).toBe(2);
+});
+
+test("a swap after a chat removal covers the live quantity with whole multipacks", async ({ page }) => {
+  await setPrestoredOrigin(page);
+  const milk = {
+    text: "2 l de leche", category_key: "leche-entera", quantity: "2", unit: "l",
+    accept: "equivalent", brand: null, private_label_ok: true,
+  };
+  const request = {
+    items: [{ ...milk, category_key: "pan", text: "Pan" }, { ...milk, quantity: "1" }],
+    origin: { lat: 42.5987, lon: -5.5671 }, mode: "walk", max_stores: 2,
+    priority_mode: "balanced", return_to_origin: true, degraded: false,
+  };
+  const agentRun = {
+    ...mockAgentRunDone, recommendation: mockRecommendation, mode: "car", max_stores: 1,
+    plan_items: [{ index: 1, ...milk }], allowed_chains: ["mercadona"],
+  };
+  await page.addInitScript((snapshot) => {
+    sessionStorage.setItem("smart-basket.last-plan", JSON.stringify(snapshot));
+  }, { request, recommendation: mockRecommendation, agentRun });
+  const replacement = {
+    ...mockCanonicalDetail.products[1], name: "Leche entera 3 x 250 ml", base_quantity: "0.25",
+    pack_quantity: "0.75", packaging: "3 x 250 ml",
+  };
+  await mockJson(page, "**/api/canonicals/201", {
+    ...mockCanonicalDetail,
+    products: [mockCanonicalDetail.products[0], replacement,
+      { ...replacement, id: 501, name: "Otra leche", chain: "Dia" }],
+  });
+  await mockJson(page, "**/api/recommendations", mockRecommendation);
+  const done = countAgentRunResponses(page);
+  await page.goto("/#/cesta");
+  await page.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const option = page.getByRole("button", { name: /Leche entera 3 x 250 ml/ });
+  await expect(option).toContainText("3 envases · 2,25 l");
+  await expect(option).toContainText("3,15 € en total");
+  await expect(page.getByText("Otra leche")).toHaveCount(0);
+  const swapped = page.waitForRequest("**/api/recommendations");
+  await option.click();
+  const payload = (await swapped).postDataJSON();
+  expect(payload).toMatchObject({ mode: "car", max_stores: 1, chains: ["mercadona"] });
+  expect(payload.required_line_ids).toEqual([0]);
+  expect(payload.items).toEqual([{
+    text: replacement.name, product_id: 999, accept: "exact", quantity: "3", unit: "ud",
+    brand: null, private_label_ok: true,
+  }]);
+  await expect.poll(done).toBe(1);
+});
+
+test("changing a dozen eggs to boxes of six orders two boxes", async ({ page }) => {
+  const eggs = {
+    text: "12 huevos", quantity: "12", unit: "ud", category_key: "huevos", brand: null,
+    accept: "equivalent", private_label_ok: true,
+  };
+  const request = {
+    items: [eggs], origin: { lat: 42.5987, lon: -5.5671 }, mode: "car", max_stores: 1,
+    priority_mode: "balanced", return_to_origin: true, degraded: false,
+  };
+  const store = mockRecommendation.stores[0];
+  const line = {
+    ...store.lines[0], text: eggs.text, product_name: "Huevos grandes 12 ud", packs: 1,
+    quantity_bought: "12", quantity_requested: "12", base_unit: "ud",
+  };
+  const recommendation = { ...mockRecommendation, stores: [{ ...store, lines: [line] }] };
+  await page.addInitScript((snapshot) => {
+    sessionStorage.setItem("smart-basket.last-plan", JSON.stringify(snapshot));
+  }, { request, recommendation, agentRun: null });
+  await mockJson(page, "**/api/canonicals/201", {
+    ...mockCanonicalDetail, name: "Huevos", category_key: "huevos",
+    products: [{
+      ...mockCanonicalDetail.products[1], name: "Huevos grandes 6 ud", packaging: "Media docena",
+      price: "1.90", unit_price: "0.3167", base_unit: "ud", base_quantity: "6", pack_quantity: "6",
+    }],
+  });
+  await mockJson(page, "**/api/recommendations", recommendation);
+  const done = countAgentRunResponses(page);
+  await page.goto("/#/cesta");
+  await page.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const six = page.getByRole("button", { name: /Huevos grandes 6 ud/ });
+  await expect(six).toContainText("2 envases · 12 ud");
+  await expect(six).toContainText("3,80 € en total");
+  const swapped = page.waitForRequest("**/api/recommendations");
+  await six.click();
+  expect((await swapped).postDataJSON().items[0]).toMatchObject({
+    quantity: "2", unit: "ud", product_id: 999, accept: "exact",
+  });
+  await expect.poll(done).toBe(1);
+});
+
+test("a size change needs an explicit choice on either tab, even without a nested category", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 812 });
+  const store = mockRecommendation.stores[0];
+  const line = {
+    ...store.lines[0], text: "Pañales talla 4+", product_name: "Pañales T4+ 48 ud",
+    quantity_bought: "48", packs: 1, base_unit: "ud",
+  };
+  const recommendation = { ...mockRecommendation, stores: [{ ...store, lines: [line] }] };
+  await page.addInitScript((snapshot) => {
+    sessionStorage.setItem("smart-basket.last-plan", JSON.stringify(snapshot));
+  }, { recommendation, agentRun: null });
+  const pack = {
+    ...mockCanonicalDetail.products[0], name: line.product_name, packaging: "48 ud",
+    canonical: null, base_unit: "ud", base_quantity: "48", pack_quantity: "48",
+  };
+  await mockJson(page, "**/api/canonicals/201", {
+    ...mockCanonicalDetail, category_key: "panales", name: "Pañal talla 4+",
+    products: [pack, { ...pack, id: 501, name: "Pañales sin talla" }],
+  });
+  const pages: number[] = [];
+  await page.route("**/api/products?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const number = Number(query.get("page") ?? 1);
+    pages.push(number);
+    const items = number === 1
+      ? Array.from({ length: 60 }, (_, i) => ({ ...pack, id: 600 + i, name: "Modelo " + i + " T4" }))
+      : [{ ...pack, id: 720, name: "Otra marca talla 4+" }];
+    await route.fulfill({ json: { items, total: 61, page: number, size: 60 } });
+  });
+  await page.goto("/#/cesta");
+  await page.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const group = dialog.locator("summary");
+  await expect(dialog.getByText(line.product_name)).toBeVisible();
+  await expect(dialog.getByText("Pañales sin talla")).toBeHidden();
+  await group.click();
+  await expect(dialog.getByText("La etiqueta no confirma la talla 4+.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Otras opciones parecidas" }).click();
+  await expect(dialog.getByText("Otra marca talla 4+")).toBeVisible();
+  expect(pages).toEqual([1, 2]);
+  await expect(dialog.getByText("Modelo 0 T4")).toBeHidden();
+  await expect(group).toContainText("(23)");
+  await group.click();
+  await expect(dialog.getByText("Cambiarás de la talla 4+ a la 4.").first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("a Sunday plan disables closed stores in both replacement tabs", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-26T14:00:00Z"));
+  const sunday = { ...mockRecommendation, shopping_date: "2026-12-27" };
+  await page.addInitScript((recommendation) => {
+    sessionStorage.setItem("smart-basket.last-plan", JSON.stringify({ recommendation, agentRun: null }));
+  }, sunday);
+  const gadis = { ...mockCanonicalDetail.products[1], chain: "Gadis", name: "Leche Gadis" };
+  await mockJson(page, "**/api/chains", { chains: [
+    { code: "gadis", name: "Gadis", store_count: 1, product_count: 3, last_price_at: null, closed_weekdays: [7] },
+  ] } satisfies ChainsResponse);
+  await mockJson(page, "**/api/canonicals/201", {
+    ...mockCanonicalDetail, products: [mockCanonicalDetail.products[0], gadis],
+  });
+  await mockJson(page, "**/api/products?*", {
+    items: [{ ...gadis, id: 511, name: "Leche semidesnatada", canonical: null }], total: 1, page: 1, size: 24,
+  });
+  await page.goto("/#/cesta");
+  await page.getByRole("button", { name: "Cambiar", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Leche Gadis/ })).toBeDisabled();
+  await expect(page.getByText(/Gadis no abre el día de tu compra/)).toBeVisible();
+  await page.getByRole("button", { name: "Otras opciones parecidas" }).click();
+  await expect(page.getByRole("button", { name: /Leche semidesnatada/ })).toBeDisabled();
+});
+
+test("a failed swap leaves the previous plan, list and chat available", async ({ page, guard }) => {
+  guard.allowHttpError(/\/api\/recommendations$/);
+  await setPrestoredOrigin(page);
+  await mockJson(page, "**/api/interpret", mockInterpretResolved);
+  await page.route("**/api/recommendations", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.required_line_ids) {
+      await route.fulfill({ status: 409, json: { detail: "Se conserva tu plan anterior." } });
+      return;
+    }
+    await route.fulfill({ json: mockRecommendation });
+  });
+  const done = countAgentRunResponses(page);
+  await page.goto("/#/lista");
+  await page.getByRole("textbox", { name: "Escribe tu lista" }).fill("2 l de leche");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  await expect.poll(done).toBe(1);
+  const change = page.getByRole("button", { name: "Cambiar", exact: true });
+  await expect(change).toBeEnabled();
+  const saved = () => page.evaluate(() => ({
+    plan: sessionStorage.getItem("smart-basket.last-plan"),
+    draft: JSON.parse(localStorage.getItem("smart-basket.lists")!).draftItems,
+  }));
+  const before = await saved();
+  await change.click();
+  await page.getByRole("button", { name: /Leche entera Hacendado 1L/ }).click();
+  await expect(page.getByText("Se conserva tu plan anterior.")).toBeVisible();
+  await expect(page.getByText("Leche entera Pascual 1L")).toBeVisible();
+  expect(await saved()).toEqual(before);
+  await expect(change).toBeEnabled();
+  expect(done()).toBe(1);
 });
 
 test("a basket line of a product with shades offers no Cambiar", async ({ page }) => {

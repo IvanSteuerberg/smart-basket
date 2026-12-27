@@ -2,13 +2,15 @@ import { useState } from "react";
 import type { BasketStore, Recommendation } from "../api";
 import { formatEuro, parseDecimal } from "../format";
 import { storeLabel } from "../notFound";
+import type { TripPhotoStatus } from "../tripPhotos";
 import { checkoutPlan, lineKey, receiptCents, tripTotals, type ShoppingTrip } from "../shoppingTrip";
 
 const ACTION = "min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-semibold";
 
-export function TripProgress({ trip, stores, onPause }: {
+export function TripProgress({ trip, stores, photos, onPause }: {
   trip: ShoppingTrip;
   stores: BasketStore[];
+  photos?: TripPhotoStatus;
   onPause?: () => void;
 }) {
   const { picked, total, estimatedCents, paidCents, receipts } = tripTotals(trip, stores);
@@ -29,6 +31,13 @@ export function TripProgress({ trip, stores, onPause }: {
           ? "Compra parcial. Solo se incluirán los productos marcados. Revisa los tickets de esas tiendas."
           : "Marca lo que llevas y apunta el total del ticket al salir de cada tienda."}
       </p>
+      {photos && (
+        <p role="status" className="text-sm text-[var(--ink-secondary)]">
+          {photos.done
+            ? `Fotos guardadas para usar sin conexión · ${photos.saved} de ${photos.total}`
+            : "Guardando fotos para usar sin conexión…"}
+        </p>
+      )}
     </section>
   );
 }

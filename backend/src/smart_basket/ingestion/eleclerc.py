@@ -21,13 +21,16 @@ else.
 
 from __future__ import annotations
 
+import hashlib
+import html
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -37,13 +40,11 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
-    OfferObservation,
     ProductObservation,
     RawResponse,
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.http import Fetcher, FetchError
-from smart_basket.loyalty import LOYALTY_PROGRAMS
 
 FOLLETOS_LEON_URL = "https://www.e-leclerc.es/leon/folletos"
 
@@ -52,6 +53,16 @@ PER_UNIT_STEP = Decimal("0.0001")
 
 _FLYER_URL_RE = re.compile(r"https://folletos\.e-leclerc\.es/eleclerc-spain/[^\"'\s>]+")
 _STATIC_SETTINGS_RE = re.compile(r"window\.staticSettings\s*=\s*")
+_INDEX_LINK = re.compile(r"""<a\b[^>]*?\shref\s*=\s*["']([^"']+)["'][^>]*>""", re.IGNORECASE)
+_INDEX_URL = re.compile(
+    r"https://folletos\.e-leclerc\.es/eleclerc-spain/[\w-]+(?:/[\w-]+)*/?(?:\?page=1)?",
+    re.ASCII,
+)
+_INDEX_CARD = re.compile(
+    r"Cat[aá]logo (?:Nacional|Le[oó]n) (.+?) V[aá]lido hasta:\s*"
+    r"([0-9]{2})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})",
+    re.IGNORECASE,
+)
 
 # A price whose integer part floats apart from its cents: `2 € ... ,99 LA UNIDAD`.
 _STANDALONE_INT_EUR_RE = re.compile(r"(?<![\d,])(\d+)\s*€")
@@ -96,7 +107,16 @@ _SECOND_ALTERNATIVE_RE = re.compile(r"\(\s*2\s*\)")
 _MAX_NAME_LENGTH = 160
 _MARKER_RE = re.compile(r"\(\s*\d\s*\)")
 _UNIT_LABELS_RE = re.compile(r"\b(?:LA UNIDAD|LA PIEZA|EL PACK|EL KILO|EL LITRO)\b")
-_PRICE_TERMINAL_RE = re.compile(r",\s*(\d{2})\s*(LA UNIDAD|LA PIEZA|EL PACK|EL KILO|EL LITRO)")
+_PRICE_TERMINAL_RE = re.compile(
+    r",\s*(\d{2})\s*(LA UNIDAD|LA PIEZA|EL PACK|EL KILO|EL LITRO|(?i:el kg)\b(?!\s+a\b))"
+)
+# A second filling may be printed as just «O SABOR NATA». It shares the product name,
+# but not the weight or the numbered price per kg of the first alternative.
+_FILLING_SPLIT = re.compile(r"\(\s*1\s*\)\s+O\s+(?=SABOR\s)")
+_FILLING_BASE = re.compile(r"(.+\bRELLEN[OA]S?)\s+DE\s+[^\d]+?\s+\d")
+_NUMBERED_PRICE = re.compile(
+    rf"\(\s*([12])\s*\)\s*\(\s*({_UNIT_PRICE_RE.pattern})\s*\)", re.IGNORECASE
+)
 # A label that states the price per kilo or per litre: on a 1 kg or 1 l pack it is the price.
 _LABEL_UNIT = {"EL KILO": "kg", "EL LITRO": "l"}
 # The second-unit refund printed right after a price: `Comprando 2 unidades 0 € ACUMULA ,22
@@ -107,7 +127,6 @@ _REFUND_RE = re.compile(
     re.IGNORECASE,
 )
 _REFUND_WINDOW = 160
-LOYALTY_PROGRAM = LOYALTY_PROGRAMS["eleclerc"]
 TIMEZONE = "Europe/Madrid"
 _MONTHS = {
     "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
@@ -116,8 +135,8 @@ _MONTHS = {
 # The span a flyer is valid: «del 25 de nov al 8 de dic de 2026», «desde el 12 de noviembre
 # hasta el 24 de diciembre de 2026», «del 1 de diciembre de 2026 al 6 de enero 2027».
 _FLYER_RANGE_RE = re.compile(
-    r"\b(?:del|desde\s+el)\s+(\d{1,2})(?:\s+de\s+([a-zé]+)\.?(?:\s+(?:de\s+)?(\d{4}))?)?"
-    r"\s+(?:al|hasta\s+el)\s+(\d{1,2})\s+de\s+([a-zé]+)\.?(?:\s+(?:de\s+)?(\d{4}))?",
+    r"\b(?:del|desde\s+el)\s+(\d{1,2})(?:\s+de\s+([a-zé]+)\.?(?:\s+(?:del?\s+)?(\d{4}))?)?"
+    r"\s+(?:al|hasta\s+el)\s+(\d{1,2})\s+de\s+([a-zé]+)\.?(?:\s+(?:del?\s+)?(\d{4}))?",
     re.IGNORECASE,
 )
 _URL_YEAR_RE = re.compile(r"/(20\d{2})/")
@@ -129,6 +148,77 @@ _B_PAIR_INTS_RE = re.compile(r"(?<![\d,])(\d+)\s+(\d+)\s*€\s*ANTES", re.IGNORE
 _B_BEFORE_RE = re.compile(r"(?<![\d,])(\d+)\s*€?\s*ANTES", re.IGNORECASE)
 _B_NOW_RE = re.compile(r"(?<![\d,])(\d+)\s*€?\s*AHORA", re.IGNORECASE)
 _B_LABELS_RE = re.compile(r"ANTES\s*:|AHORA\s*:", re.IGNORECASE)
+
+
+def _index_dates(index_html: str) -> dict[tuple[str, str], set[date]]:
+    """Local deadlines per (public URL, normalized title) on the León index.
+
+    The cover and button of each card link to the same URL. Keep both anchors
+    until the card between them is read: two different cards may share a URL.
+    """
+    dates: dict[tuple[str, str], set[date]] = {}
+    for cover, button in pairwise(_INDEX_LINK.finditer(index_html)):
+        url = cover[1]
+        if url != button[1] or not _INDEX_URL.fullmatch(url):
+            continue
+        block = re.sub(r"<[^>]*>", " ", index_html[cover.end() : button.start()])
+        card = _INDEX_CARD.fullmatch(" ".join(html.unescape(block).split()))
+        if not card or not (title := _title_key(card[1])):
+            continue
+        day, month, year, hour, minute = map(int, card.groups()[1:])
+        try:
+            # The index prints DD-MM-YY HH:MM in local time, not a UTC instant.
+            end = datetime(2000 + year, month, day, hour, minute, tzinfo=ZoneInfo(TIMEZONE))
+        except ValueError:
+            continue
+        dates.setdefault((url, title), set()).add(end.date())
+    return dates
+
+
+def index_expiries(index_html: str) -> dict[tuple[str, str], date]:
+    """Only unambiguous deadlines may become historical evidence."""
+    return {key: min(days) for key, days in _index_dates(index_html).items() if len(days) == 1}
+
+
+def _issue_dates(index: Mapping[tuple[str, str], set[date]], url: str, title: str) -> set[date]:
+    """A local viewer may append León to the national title on the León index.
+
+    Only accept that spelling when the full title also names the URL's last
+    component. Conflicting dates for the two spellings are still ambiguous.
+    """
+    days = index.get((url, title), set())
+    slug = url.partition("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    if title.endswith("-leon") and _title_key(slug) == title:
+        days = days | index.get((url, title.removesuffix("-leon")), set())
+    return days
+
+
+def _readable_pages(settings: Mapping[str, Any] | None) -> bool:
+    pages = settings.get("pageTexts") if settings else None
+    return (
+        isinstance(pages, list)
+        and all(isinstance(page, str) for page in pages)
+        and any(page.strip() for page in pages)
+    )
+
+
+def flyer_identity(document_html: str) -> tuple[str, str] | None:
+    """Identify a viewer revision by its title, paper ID and ordered OCR pages."""
+    settings = _static_settings(document_html)
+    if not settings:
+        return None
+    title = settings.get("name")
+    paper = str(settings.get("paperId"))
+    pages = settings.get("pageTexts")
+    if (
+        not isinstance(title, str)
+        or not (key := _title_key(html.unescape(title)))
+        or not re.fullmatch(r"[1-9][0-9]*", paper)
+        or not _readable_pages(settings)
+    ):
+        return None
+    revision = json.dumps([paper, pages], separators=(",", ":")).encode()
+    return key, hashlib.sha256(revision).hexdigest()
 
 
 def parse_eleclerc_flyer_urls(html_text: str) -> list[str]:
@@ -154,7 +244,7 @@ def parse_eleclerc_ipaper_html(
     settings = _static_settings(html_text)
     if settings is None:
         return [], []
-    flyer_name = str(settings.get("name") or "Folleto E.Leclerc León").strip()
+    flyer_name = html.unescape(str(settings.get("name") or "Folleto E.Leclerc León")).strip()
     if not flyer_name:
         flyer_name = "Folleto E.Leclerc León"
     category_code = f"folletos/{_slug(flyer_name)}"
@@ -228,16 +318,9 @@ def flyer_span(texts: list[str], *, flyer_url: str = "") -> tuple[date, date] | 
     return None
 
 
-def _dated(product: ProductObservation, start: date, end: date) -> ProductObservation:
-    first, last = start.isoformat(), end.isoformat()
-    return replace(
-        product,
-        valid_from=first,
-        valid_until=last,
-        offers=tuple(
-            replace(offer, valid_from=first, valid_until=last) for offer in product.offers
-        ),
-    )
+def _dated(product: ProductObservation, start: date | None, end: date) -> ProductObservation:
+    first, last = start.isoformat() if start else None, end.isoformat()
+    return replace(product, valid_from=first, valid_until=last)
 
 
 def parse_eleclerc_page_text(
@@ -277,6 +360,19 @@ class ELeclercAdapter:
         )
         self._owns_fetcher = fetcher is None
         self._today = today or datetime.now(ZoneInfo(TIMEZONE)).date()
+        self._previous: dict[tuple[str, str, str], date] = {}
+
+    def read_archive(self, runs: Iterable[Mapping[str, str]]) -> None:
+        """Read oldest first: a later explicit extension or correction replaces the old date."""
+        self._previous.clear()
+        for documents in runs:
+            index = _index_dates(documents.get(FOLLETOS_LEON_URL, ""))
+            for url in dict.fromkeys(url for url, _ in index):
+                identity = flyer_identity(documents.get(url, ""))
+                if identity:
+                    days = _issue_dates(index, url, identity[0])
+                    if len(days) == 1:
+                        self._previous[url, *identity] = min(days)
 
     def close(self) -> None:
         if self._owns_fetcher:
@@ -294,6 +390,7 @@ class ELeclercAdapter:
             return
 
         urls = parse_eleclerc_flyer_urls(response.text)
+        ends = _index_dates(response.text)
         if not urls:
             yield CrawlError(url=FOLLETOS_LEON_URL, error="no flyer links found")
             return
@@ -311,10 +408,29 @@ class ELeclercAdapter:
             if flyer_response.status_code != 200:
                 yield CrawlError(url=flyer_url, error=f"HTTP {flyer_response.status_code}")
                 continue
+            # A 200 response may be an empty viewer. Its absence cannot justify
+            # retiring unseen products and offers from the preceding rotation.
+            if not _readable_pages(_static_settings(flyer_response.text)):
+                yield CrawlError(url=flyer_url, error="missing or unreadable flyer pages")
+                continue
             categories, products = parse_eleclerc_ipaper_html(
                 flyer_response.text, flyer_url=flyer_url, today=self._today
             )
             yield from categories
+            # An unrelated advert can reuse the public link to an unchanged, expired
+            # document. Printed dates win. Never infer the start from the index.
+            if products and products[0].valid_until is None:
+                identity = flyer_identity(flyer_response.text)
+                if identity:
+                    days = _issue_dates(ends, flyer_url, identity[0])
+                    if len(days) > 1:
+                        yield CrawlError(url=flyer_url, error="conflicting flyer deadlines")
+                        continue
+                    end = min(days) if days else self._previous.get((flyer_url, *identity))
+                    if end is not None:
+                        if end < self._today:
+                            continue
+                        products = [_dated(product, None, end) for product in products]
             for product in products:
                 if product.sku not in seen_skus:
                     seen_skus.add(product.sku)
@@ -361,38 +477,62 @@ def _parse_unit_price(
             continue
         cents = Decimal(terminal.group(1)) / Decimal(100)
         price = (Decimal(integers[0].group(1)) + cents).quantize(PRICE_STEP)
-        name = _single_product_name(body, needs_size=True)
-        if name is None:
-            continue
-        base_quantity, base_unit, pack_count = parse_dia_size(name)
-        unit_price = _confirmed_unit_price(body, price, base_quantity, base_unit, pack_count)
-        if unit_price is None and _confirmed_one_unit_pack(
-            body,
-            price,
-            label=terminal.group(2),
-            after=text[terminal.end() : terminal.end() + _REFUND_WINDOW],
-            size=(base_quantity, base_unit, pack_count),
-        ):
-            unit_price = price
-        if unit_price is None:
-            continue
-        refund = _refund_offer(text[terminal.end() : terminal.end() + _REFUND_WINDOW], price)
-        out.append(
-            _eleclerc_observation(
-                name,
-                price=price,
-                regular_price=None,
-                offers=(refund,) if refund is not None else (),
-                price_per_unit=unit_price,
-                base_quantity=base_quantity,
-                base_unit=base_unit,
-                pack_count=pack_count,
-                category_code=category_code,
-                flyer_url=flyer_url,
-                image_url=image_url,
+        for name, evidence in _unit_price_items(body):
+            size = parse_dia_size(name)
+            unit_price = _confirmed_unit_price(evidence, price, *size)
+            if unit_price is None and _confirmed_one_unit_pack(
+                evidence,
+                price,
+                label=terminal.group(2),
+                after=text[terminal.end() : terminal.end() + _REFUND_WINDOW],
+                size=size,
+            ):
+                unit_price = price
+            if unit_price is None:
+                continue
+            # A refund confirms the printed price above, but is credited to the card
+            # for another purchase. It never reduces this transaction (ADR 0033).
+            out.append(
+                _eleclerc_observation(
+                    name,
+                    price=price,
+                    regular_price=None,
+                    price_per_unit=unit_price,
+                    base_quantity=size[0],
+                    base_unit=size[1],
+                    pack_count=size[2],
+                    category_code=category_code,
+                    flyer_url=flyer_url,
+                    image_url=image_url,
+                )
             )
-        )
     return out
+
+
+def _unit_price_items(body: str) -> list[tuple[str, str]]:
+    """Keep each product paired with the printed evidence for its own price."""
+    parts = _FILLING_SPLIT.split(body)
+    if len(parts) == 1:
+        name = _single_product_name(body, needs_size=True)
+        if not name or name.startswith("SABOR "):
+            return []
+        return [(name, body)]
+    if len(parts) != 2:
+        return []
+    first = _single_product_name(parts[0], needs_size=True)
+    base = _FILLING_BASE.match(first or "")
+    second_parts = _SECOND_ALTERNATIVE_RE.split(parts[1], maxsplit=1)
+    if not first or not base or len(second_parts) != 2:
+        return []
+    filling, prices = second_parts
+    refs = list(_NUMBERED_PRICE.finditer(prices))
+    if [m[1] for m in refs] != ["1", "2"] or len(_UNIT_PRICE_RE.findall(body)) != 2:
+        return []
+    filling = re.sub(r"\.\*+(?=\s)", "", filling)
+    second = _single_product_name(f"{base[1]} {filling}", needs_size=True)
+    if not second:
+        return []
+    return [(first, refs[0][2]), (second, refs[1][2])]
 
 
 def _parse_antes_ahora(
@@ -529,34 +669,11 @@ def _confirmed_one_unit_pack(
     if _LABEL_UNIT.get(label) == base_unit:
         return True
     refund = _REFUND_RE.match(after)
-    if refund is None:
+    if refund is None or not 0 < int(refund.group(3)) <= 100:
         return False
     amount = Decimal(refund.group(1)) + Decimal(refund.group(2)) / Decimal(100)
     expected = price * Decimal(refund.group(3)) / Decimal(100)
-    return abs(expected - amount) <= PRICE_STEP
-
-
-def _refund_offer(after: str, price: Decimal) -> OfferObservation | None:
-    """The second-unit refund printed right after a price, as an offer with the card.
-
-    `Comprando 2 unidades 2 € ACUMULA ,65 En tu tarjeta E.Leclerc 50 % La 2 nda REEMBOLSADA*`
-    gives back 50 % of the second unit on the E.Leclerc card. It counts only when the amount
-    it accumulates is that percent of the price, which ties it to this product.
-    """
-    refund = _REFUND_RE.match(after)
-    if refund is None:
-        return None
-    amount = Decimal(refund.group(1)) + Decimal(refund.group(2)) / Decimal(100)
-    percent = Decimal(refund.group(3))
-    if not 0 < percent <= 100 or abs(price * percent / Decimal(100) - amount) > PRICE_STEP:
-        return None
-    return OfferObservation(
-        kind="second_unit",
-        source="flyer",
-        percent=percent,
-        requires_loyalty=True,
-        label=f"2ª unidad: {percent} % a tu tarjeta E.Leclerc",
-    )
+    return 0 < amount <= price and abs(expected - amount) <= PRICE_STEP
 
 
 def _confirmed_unit_price(
@@ -613,7 +730,6 @@ def _eleclerc_observation(
     category_code: str,
     flyer_url: str,
     image_url: str | None = None,
-    offers: tuple[OfferObservation, ...] = (),
 ) -> ProductObservation:
     return ProductObservation(
         sku=f"eleclerc-{_slug(name)}",
@@ -631,15 +747,18 @@ def _eleclerc_observation(
         is_temporary=False,
         valid_from=None,
         valid_until=None,
-        offers=offers,
     )
 
 
 def _slug(text: str) -> str:
     """Deterministic ascii slug of a Spanish product name (accents folded, dashes joined)."""
+    return _title_key(text) or "item"
+
+
+def _title_key(text: str) -> str:
     normalized = unicodedata.normalize("NFD", text.casefold())
     ascii_text = "".join(char for char in normalized if not unicodedata.combining(char))
-    return re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-") or "item"
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
 
 
 def _decimal(value: object, step: Decimal) -> Decimal | None:

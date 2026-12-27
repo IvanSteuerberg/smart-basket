@@ -104,6 +104,19 @@ describe("ProductCard", () => {
     expect(render()).not.toContain("Oferta");
   });
 
+  it("keeps an old ECI shelf price with its warning and hides the cached offer", () => {
+    const html = render({
+      product: product({
+        chain: "El Corte Inglés",
+        price_seen_at: "2026-12-23T00:58:50Z",
+        on_promo: true,
+      }),
+    });
+    expect(html).toContain("0,89 €");
+    expect(html).toContain("Zona de León sin confirmar");
+    expect(html).not.toContain("Oferta");
+  });
+
   it("uses semantic tokens only", () => {
     const html = render({ product: product({ on_promo: true }) });
     expect(html).not.toMatch(/bg-white|bg-stone-|text-slate-|text-red-700|#2f6f4e|transition-all/);

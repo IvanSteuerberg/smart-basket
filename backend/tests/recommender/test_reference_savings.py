@@ -172,6 +172,52 @@ def test_multichain_reports_the_cheapest_single_store_as_reference(
     assert stored["savings"] == Decimal("2.00")
 
 
+def test_reference_reports_a_larger_pack_without_changing_checkout_totals(multichain_world):
+    world = multichain_world
+    world.connection.execute(
+        text("update chain_product set base_quantity = 1.1 where chain_sku = 'D-leche'")
+    )
+    response = world.client.post("/api/recommendations", json=multichain_payload()).json()
+    assert response["total_cost"] == "8.90"
+    assert response["reference_cost"] == "10.90"
+    assert response["reference_quantity_changes"] == [
+        {"line_id": 0, "current": "1", "alternative": "1.1", "base_unit": "l"}
+    ]
+
+
+def test_hidden_single_store_reference_checks_only_the_packs_it_uses(multichain_world):
+    world = multichain_world
+    connection = world.connection
+    # ECI supplies eggs and oil in the split, both verified. Its milk is only in the
+    # single-store reference. Make the other single-store basket strictly more expensive.
+    connection.execute(
+        text("update chain set code = 'elcorteingles' where id = :id"), {"id": world.ids["dia"]}
+    )
+    connection.execute(
+        text("update price_current set price = 6.10 where chain_product_id = :id"),
+        {"id": _product_row(world, "M-aceite")["id"]},
+    )
+    connection.execute(
+        text("update price_current set last_seen_at = '2026-12-26 23:00:00+00' where zone_id = :z"),
+        {"z": world.ids["z_dia"]},
+    )
+    verified = world.client.post("/api/recommendations", json=multichain_payload()).json()
+    assert verified["reference_cost"] == "10.90"
+    assert verified["savings"] == "2.00"
+    connection.execute(
+        text(
+            "update price_current set last_seen_at = '2026-12-26 22:59:59+00' "
+            "where chain_product_id = :id"
+        ),
+        {"id": _product_row(world, "D-leche")["id"]},
+    )
+    hidden = world.client.post("/api/recommendations", json=multichain_payload()).json()
+    assert hidden["stores"] == verified["stores"]
+    assert hidden["total_cost"] == "8.90"
+    assert hidden["reference_cost"] is hidden["savings"] is None
+    assert _stored(world, hidden["id"]) == {"reference_cost": None, "savings": None}
+
+
 def test_single_store_basket_has_no_savings(world: World) -> None:
     response = world.client.post("/api/recommendations", json=five_payload(FIVE_ITEMS))
     assert response.status_code == 200

@@ -329,11 +329,12 @@ def add_option_product(
     session.flush()
 
 
-def test_an_interpreted_line_carries_the_photo_of_its_cheapest_product(client, session):
+def test_an_interpreted_line_carries_the_photo_of_its_cheapest_matching_product(client, session):
     add_option_product(
         session,
         "leche",
         sku="LECHE1",
+        name="Leche entera",
         base_quantity="1",
         base_unit="l",
         price="0.95",
@@ -347,6 +348,117 @@ def test_an_interpreted_line_carries_the_photo_of_its_cheapest_product(client, s
     (item,) = body["items"]
     assert item["category_key"] == "leche"
     assert item["image_url"] == "https://example.test/leche.jpg"
+
+
+def test_draft_photos_follow_each_line_without_changing_the_shared_category(client, session):
+    for sku, name, amount, photo in (
+        ("LOW", "Leche desnatada", "0.60", "skim"),
+        ("WHOLE", "Leche entera", "0.80", "whole"),
+        ("BRAND", "Leche entera Pascual", "0.99", "brand"),
+        ("FREE", "Leche sin lactosa", "1.20", "free"),
+        ("SEMI", "Leche semidesnatada", "0.90", None),
+    ):
+        add_option_product(
+            session,
+            "leche",
+            sku=sku,
+            name=name,
+            base_quantity="1",
+            base_unit="l",
+            price=amount,
+            image_url=f"https://example.test/{photo}.jpg" if photo else None,
+        )
+    session.commit()
+    with_provider(client, None)
+    lines = [
+        "leche entera",
+        "leche entera Pascual",
+        "leche sin lactosa",
+        "leche semidesnatada",
+        "leche desnatada",
+    ]
+    expected = ["whole", "brand", "free", None, "skim"]
+    for order in (slice(None), slice(None, None, -1)):
+        body = client.post("/api/interpret", json={"text": "\n".join(lines[order])}).json()
+        assert [row["image_url"] for row in body["items"]] == [
+            f"https://example.test/{name}.jpg" if name else None for name in expected[order]
+        ]
+
+
+def test_draft_photo_requires_both_the_count_and_size_of_a_requested_pack(client, session):
+    for sku, quantity, count, price in (
+        ("BOTTLE", "8", 1, "1.00"),
+        ("SMALL", "1", 6, "1.50"),
+        ("LARGE", "1.5", 6, "3.00"),
+    ):
+        add_option_product(
+            session,
+            "leche",
+            sku=sku,
+            name="Leche entera",
+            base_quantity=quantity,
+            base_unit="l",
+            pack_count=count,
+            price=price,
+            image_url=f"https://example.test/{sku}.jpg",
+        )
+    session.commit()
+    with_provider(client, None)
+    lines = [
+        "2 packs de 6 briks de leche entera de 1 l",
+        "2 packs de 6 briks de leche entera de 1,5 l",
+        "2 packs de 8 briks de leche entera de 1 l",
+    ]
+    body = client.post("/api/interpret", json={"text": "\n".join(lines)}).json()
+    assert [row["image_url"] for row in body["items"]] == [
+        "https://example.test/SMALL.jpg",
+        "https://example.test/LARGE.jpg",
+        None,
+    ]
+
+
+def test_an_option_photo_uses_the_minimum_before_rounding_the_unit_price(client, session):
+    # Both round to 0.0038. The 200-piece box is slightly cheaper per piece.
+    for sku, quantity, price in (("LARGE", "300", "1.15"), ("SMALL", "200", "0.76")):
+        add_option_product(
+            session,
+            "bastoncillos",
+            sku=sku,
+            base_quantity=quantity,
+            base_unit="ud",
+            price=price,
+            image_url=f"https://example.test/{sku}.jpg",
+        )
+    session.commit()
+    with_provider(client, None)
+    body = client.post("/api/interpret", json={"text": "bastoncillos de algodón"}).json()
+    (item,) = body["items"]
+    assert item["image_url"] == "https://example.test/SMALL.jpg"
+
+
+def test_an_option_with_an_equal_price_uses_the_recent_photo(client, session):
+    for sku in ("OLD", "RECENT"):
+        add_option_product(
+            session,
+            "bastoncillos",
+            sku=sku,
+            base_quantity="200",
+            base_unit="ud",
+            price="0.76",
+            image_url=f"https://example.test/{sku}.jpg",
+        )
+    session.execute(
+        text(
+            "update price_current pc set last_seen_at = case when cp.chain_sku = 'OLD' "
+            "then now() - interval '49 hours' else now() end "
+            "from chain_product cp where cp.id = pc.chain_product_id"
+        )
+    )
+    session.commit()
+    with_provider(client, None)
+    body = client.post("/api/interpret", json={"text": "bastoncillos de algodón"}).json()
+    (item,) = body["items"]
+    assert item["image_url"] == "https://example.test/RECENT.jpg"
 
 
 def test_a_vague_category_offers_its_option_leaves_with_the_cheapest_price(client, session):
@@ -390,6 +502,32 @@ def test_a_vague_category_offers_its_option_leaves_with_the_cheapest_price(clien
         ("pollo_entero", "Pollo entero y troceado", "3", "kg"),
     ]
     assert item["options"][0]["image_url"] == "https://example.test/pechuga.jpg"
+
+
+def test_vague_options_keep_the_choice_without_comparing_unconfirmed_eci_prices(client, session):
+    for key, chain, sku, price in (
+        ("pollo_pechuga", "elcorteingles", "OLD", "1.00"),
+        ("pollo_pechuga", "mercadona", "OTHER", "5.00"),
+        ("pollo_alitas", "elcorteingles", "ONLY", "2.00"),
+        ("pollo_entero", "elcorteingles", "CHECKED", "4.00"),
+    ):
+        add_option_product(
+            session, key, sku=sku, chain=chain, base_quantity="1", base_unit="kg", price=price
+        )
+    session.execute(
+        text(
+            "update price_current set last_seen_at = '2026-12-26 23:00:00+00' "
+            "where chain_product_id in (select id from chain_product where chain_sku = 'CHECKED')"
+        )
+    )
+    session.commit()
+    with_provider(client, FakeProvider())
+    (item,) = client.post("/api/interpret", json={"text": "pollo"}).json()["items"]
+    options = {choice["category_key"]: choice for choice in item["options"]}
+    assert options["pollo_pechuga"]["from_unit_price"] == "5"
+    assert options["pollo_alitas"]["from_unit_price"] is None
+    assert options["pollo_alitas"]["price_seen_at"] is None
+    assert options["pollo_entero"]["from_unit_price"] == "4"
 
 
 def test_an_option_price_keeps_to_the_measure_most_chains_sell(client, session):

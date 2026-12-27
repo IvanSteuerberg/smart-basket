@@ -11,6 +11,7 @@ from smart_basket.optimizer import BaseUnit, Product, Unit
 from smart_basket.recommender.catalog import (
     CategoryInfo,
     Item,
+    PhotoCandidate,
     _apart_from_nuances,
     _called_as_the_line,
     _content_words,
@@ -31,6 +32,7 @@ from smart_basket.recommender.catalog import (
     _without_meat,
     _without_offcuts,
     _without_the_tiny,
+    draft_photo,
 )
 
 
@@ -239,6 +241,76 @@ def test_a_shop_that_does_not_say_the_nuance_offers_its_closest() -> None:
         ("Fideo fino", None),
         ("Fideo cabellín", "finos"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("short", "full"),
+    [("semi", "semidesnatada"), ("semidesn", "semidesnatada"), ("DESN", "desnatada")],
+)
+def test_short_milk_requests_use_the_same_type_for_the_photo_and_purchase(short, full):
+    shelf = CategoryInfo(1, None, "Leche de vaca", None, "l", False)
+    names = [
+        f"Leche {kind} {brand}"
+        for brand in ("Pascual", "Central Lechera Asturiana")
+        for kind in ("entera", "desnatada", "semidesnatada")
+    ]
+    sold = _shelf(*[(1, label) for label in names])
+    photos = [PhotoCandidate(name, name, 1, "l", Decimal(1)) for name in names]
+    wanted = f"Leche {full} Central Lechera Asturiana"
+    for label in (
+        f"Leche {short} Asturiana",
+        f"Leche Asturiana {short}",
+        f"Leche {full} Asturiana",
+    ):
+        line = Item(text=label, category_key="leche")
+        assert named(_generic_rows(line, shelf, sold, BRANDS, {})) == [wanted]
+        assert draft_photo(line, shelf.name, BRANDS, photos, "default") == wanted
+        assert line.text == label
+        assert line.brand is None
+
+
+@pytest.mark.parametrize(
+    ("text", "wanted"),
+    [
+        ("2 kg de plátanos", [3, 4]),
+        ("Plátano de Canarias", [3, 4]),
+        ("Plátano canario", [3, 4]),
+        ("Bananas", [0, 5]),
+        ("Plátano macho", [1, 2, 6]),
+        ("Plátanos para cocinar", [1, 2, 6]),
+        ("Plátano de freír", [1, 2, 6]),
+    ],
+)
+def test_plantains_do_not_replace_dessert_fruit_on_the_combined_shelf(text, wanted):
+    shelf = CategoryInfo(1, None, "Plátano", None, "kg", False)
+    labels = [
+        "Banana el kilo",
+        "Plátano macho el kilo",
+        "Plátano cocinar Dole",
+        "Plátano de Canarias",
+        "Plátano canario IGP",
+        "Plátano americano",
+        "Plátano para freír",
+    ]
+    sold = _shelf(*[(i + 1, name) for i, name in enumerate(labels)])
+    photos = [PhotoCandidate(name, name, 1, "kg", Decimal(1)) for name in labels]
+    line = Item(text=text, category_key="platano")
+    assert named(_generic_rows(line, shelf, sold, BRANDS, {})) == [labels[i] for i in wanted]
+    assert draft_photo(line, shelf.name, BRANDS, photos, "default") == labels[wanted[0]]
+
+
+@pytest.mark.parametrize("size", ["0", "4", "4+", "5", "5+", "9"])
+def test_diaper_labels_apply_to_each_shop_and_photo_even_when_the_size_is_missing(size):
+    shelf = CategoryInfo(1, None, "Pañales", None, "ud", False)
+    names = [f"Pañales T{value} 48 ud" for value in ("0", "4", "4+", "5", "5+")]
+    sold = _shelf(*[(1, label) for label in names], (2, "Pañales talla 6, 14 + kilos"))
+    photos = [PhotoCandidate(name, name, 48, "ud", Decimal(48)) for name in names]
+    wanted = [] if size == "9" else [f"Pañales T{size} 48 ud"]
+    for prefix in ("talla ", "T"):
+        line = Item(text=f"Pañales {prefix}{size}", category_key="panales")
+        assert named(_generic_rows(line, shelf, sold, BRANDS, {})) == wanted
+        image = draft_photo(line, shelf.name, BRANDS, photos, "default")
+        assert image == (wanted[0] if wanted else None)
 
 
 def test_a_shop_that_does_not_say_a_need_sells_nothing_for_it() -> None:

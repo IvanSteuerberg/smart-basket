@@ -1,15 +1,17 @@
-"""Reconstruct Dia coverage from a complete baseline followed by partial catalog runs.
+"""Reconstruct Dia coverage across partial runs and the next complete catalog.
 
 PowerShell with the local archives and the backend environment:
 Get-Content -Raw scripts/check_dia_coverage.py | docker compose exec -T worker python -B - `
-    --since 130 --run 266
+    --since 130 --run 279
 
-The starting run must represent the full zone. Report what would happen if the last
-run alone were accepted as complete. No requests, writes, product IDs or prices.
+The starting run must represent the full zone. The last run may be the first full
+recovery or a partial run treated as complete for a comparison. No store requests,
+writes, product IDs or prices.
 """
 
 import argparse
 import gzip
+import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -47,9 +49,11 @@ class Archive:
     declared: set[str] = field(default_factory=set)
     unavailable: set[str] = field(default_factory=set)
 
-    def read(self, category: str, path: Path) -> None:
+    def read(self, category: str, path: Path, digest: str) -> None:
         with gzip.open(path) as source:
             body = source.read()
+        if hashlib.sha256(body).hexdigest() != digest:
+            raise SystemExit("Unexpected Dia archive content")
         payload = _payload(body) or _embedded_listing(body)
         if not payload:
             return
@@ -75,7 +79,7 @@ class Archive:
 def load(since: int, run: int) -> dict[int, Archive]:
     # Do not silently add an HTML page that the historical adapter explicitly rejected.
     sql = text("""
-        select r.id, r.status, r.products_seen, b.fetched_at, b.url, b.path
+        select r.id, r.status, r.products_seen, b.fetched_at, b.url, b.path, b.sha256
         from ingest_run r join chain c on c.id = r.chain_id
         join raw_response b on b.run_id = r.id
         where c.code = 'dia' and r.kind = 'catalog' and r.id between :since and :run
@@ -100,20 +104,37 @@ def load(since: int, run: int) -> dict[int, Archive]:
         if row.id not in archives:
             archives[row.id] = Archive(row.fetched_at, row.products_seen, row.status)
         category = parse_qs(urlsplit(row.url).query)["navigation"][0]
-        archives[row.id].read(category, path)
+        archives[row.id].read(category, path, row.sha256)
+    validate(archives, since, run)
+    return archives
+
+
+def validate(archives: dict[int, Archive], since: int, run: int) -> None:
     if since not in archives or run not in archives or since >= run:
         raise SystemExit("Choose two archived Dia runs for the same zone in chronological order")
+    if archives[since].status != "succeeded":
+        raise SystemExit("Choose a complete baseline")
     for number, archive in archives.items():
-        if archive.status != ("succeeded" if number == since else "partial"):
-            raise SystemExit("Choose a complete baseline followed only by partial runs")
+        if since < number < run and archive.status != "partial":
+            raise SystemExit(f"Run {number} resets the baseline. Start there or end earlier")
         if len(archive.products) != archive.expected:
             raise SystemExit(f"Run {number}: reconstructed and recorded product counts differ")
-    return archives
 
 
 def report(archives: dict[int, Archive]) -> None:
     last_seen: dict[str, Archive] = {}
-    for number, archive in archives.items():
+    current = archives[max(archives)]
+    previous = archives[sorted(archives)[-2]]
+    for number, archive in sorted(archives.items()):
+        if archive is current:
+            # Equal page totals can conceal entirely different shelf changes.
+            then = previous.products.keys()
+            now = current.products.keys()
+            print(
+                f"previous_only={len(then - now)} current_only={len(now - then)} "
+                f"new_in_window={len(now - last_seen.keys())} "
+                f"returned={len((now - then) & last_seen.keys())}"
+            )
         last_seen.update(dict.fromkeys(archive.products, archive))
         print(
             f"run={number} recorded={archive.status} products={len(archive.products)} "
@@ -122,7 +143,6 @@ def report(archives: dict[int, Archive]) -> None:
             f"stock_availability_present={len(archive.declared)} "
             f"explicitly_unavailable={len(archive.unavailable)}"
         )
-    current = archives[max(archives)]
     print(
         f"min_catalog_share={MIN_SEEN_SHARE} min_category_size={MIN_CATEGORY_SIZE} "
         f"min_category_share={MIN_CATEGORY_SEEN_SHARE} hold_days={CATEGORY_HOLD.days}"

@@ -8,7 +8,7 @@ export const DIETARY_RULES = ["sin_gluten", "sin_lactosa"] as const;
 export const PREFERENCES_DIETARY_NOTICE =
   "Comprueba siempre la etiqueta del fabricante. El filtro se basa en el nombre publicado por el supermercado.";
 export const CARDS_NOTICE =
-  "Con una tarjeta marcada, el plan usa sus precios para socios. Sin marcar, el precio para todos.";
+  "Marca tus tarjetas para aplicar los precios de socio en caja. El total no descuenta el saldo que acumulas para otra compra.";
 export const IMPORT_OK = "Preferencias importadas.";
 export const IMPORT_ERROR = "No se ha podido importar: el archivo no es válido.";
 export const EXPORT_OK = "Preferencias exportadas.";

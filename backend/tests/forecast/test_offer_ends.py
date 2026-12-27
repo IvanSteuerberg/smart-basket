@@ -237,6 +237,32 @@ def test_the_past_counts_only_ends_the_chain_published(chain: Chain) -> None:
     assert chain.outcomes() == {"published": ("2026-11-17", "rose", "1.30")}
 
 
+def test_eci_campaigns_never_mix_the_previous_postcode_with_leon(chain: Chain) -> None:
+    # Other test modules may have seeded the directory in this disposable database.
+    chain.run("update chain set code = 'previous_eci' where code = 'elcorteingles'")
+    chain.run("update chain set code = 'elcorteingles' where id = :id", id=chain.id)
+    product = chain.product("old", "1.00", "2026-12-26")
+    chain.offer(product, "2026-12-28", "2026-12-26")
+    assert record(chain.session, date(2026, 12, 26)) == 0
+    assert backfill(chain.session, date(2026, 12, 29)) == 0
+    chain.now(product, "1.00", "2026-12-27")
+    assert record(chain.session, date(2026, 12, 27)) == 1
+    # Even a successful check in the new zone cannot validate an old starting price.
+    chain.run(
+        "insert into offer_end_forecast (chain_product_id, zone_id, ends_on, made_on, "
+        "price, checked_on, later_price, outcome) select :p, :z, date '2026-12-28' + n, "
+        "'2026-12-26', 1, date '2026-12-29' + n, 1.50, 'rose' from generate_series(1,50) n",
+        p=product,
+        z=chain.zone,
+    )
+    assert chain.id not in chain_records(chain.session, date(2027, 3, 1))
+    chain.run(
+        "update offer_end_forecast set made_on = '2026-12-27' where chain_product_id = :p",
+        p=product,
+    )
+    assert chain_records(chain.session, date(2027, 3, 1))[chain.id].cases == 50
+
+
 def test_a_chain_needs_every_big_campaign_to_agree(chain: Chain) -> None:
     product = chain.product("p", "1.00", "2026-11-13")
 

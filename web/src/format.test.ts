@@ -9,6 +9,7 @@ import {
   formatUnitPrice,
   haversineDistanceMeters,
   parseDecimal,
+  quantityChange,
   shoppingDay,
 } from "./format";
 
@@ -59,12 +60,39 @@ describe("unit price formatting", () => {
     expect(formatUnitPrice(2, "ud")).toBe("2,00 €/ud");
   });
 
+  it("keeps fractions of a cent for cheap pieces without changing shelf prices", () => {
+    expect(formatUnitPrice("0.0039", "ud")).toBe("0,0039 €/ud");
+    expect(formatUnitPrice("0,0050", "ud")).toBe("0,005 €/ud");
+    expect(formatUnitPrice(0.01, "ud")).toBe("0,01 €/ud");
+    expect(formatUnitPrice(0.045, "ud")).toBe("0,045 €/ud");
+    expect(formatUnitPrice(0.00001, "ud")).toBe("<0,0001 €/ud");
+    expect(formatUnitPrice(0.055, "ud")).toBe("0,06 €/ud");
+    expect(formatEuro("0.045")).toBe("0,05 €");
+  });
+
   it("keeps the raw value when it cannot be parsed", () => {
     expect(formatUnitPrice("n/d", "kg")).toBe("n/d €/kg");
   });
 });
 
 describe("quantity formatting", () => {
+  it("shows a replacement's total content alongside the original quantity", () => {
+    expect(quantityChange({ base_unit: "l", quantity_bought: "0.5", quantity_requested: "0.6" }))
+      .toEqual({ smaller: true, label: "500 ml en lugar de 600 ml" });
+    expect(quantityChange({ base_unit: "ud", quantity_bought: "20", quantity_requested: "25" }))
+      .toEqual({ smaller: true, label: "20 ud en lugar de 25 ud" });
+    expect(quantityChange({ base_unit: "kg", quantity_bought: "0.08", quantity_requested: "0.0625" }))
+      .toEqual({ smaller: false, label: "80 g en lugar de 62,5 g" });
+    expect(quantityChange({ base_unit: "kg", quantity_bought: "1.5", quantity_requested: "1" }))
+      .toEqual({ smaller: false, label: "1,5 kg en lugar de 1 kg" });
+  });
+
+  it("does not claim a difference for equal, missing or inferred quantities", () => {
+    expect(quantityChange({ quantity_bought: "1" })).toBeNull();
+    expect(quantityChange({ base_unit: "l", quantity_bought: "1", quantity_requested: "1.00" })).toBeNull();
+    expect(quantityChange({ base_unit: "kg", quantity_bought: "0.63", quantity_requested: null })).toBeNull();
+  });
+
   it("drops trailing zeros", () => {
     expect(formatQuantity(2)).toBe("2");
     expect(formatQuantity("2.5")).toBe("2,5");

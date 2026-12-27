@@ -239,6 +239,19 @@ class EntryItem:
             return None
         return self.price / (self.quantity * max(self.pack_count, 1))
 
+    @property
+    def is_bebe_spread(self) -> bool:
+        """Bebé is the brand on the 230 g fruit spreads sold by several chains."""
+        if self.unit != "kg" or self.quantity != Decimal("0.23"):
+            return False
+        name = _folded(self.name)
+        return bool(
+            re.search(r"\bbebe\b", name)
+            and re.search(r"\b(?:mermeladas?|untables?|para untar)\b", name)
+            and re.search(r"\b(?:0\s*%|sin azucar anadido\b)", name)
+            and not re.search(r"\b(?:para (?:el )?bebe|de bebe|infantil|meses)\b", name)
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class Member:
@@ -476,6 +489,10 @@ class CatalogIndex:
         pool: set[int] = set()
         for word in query:
             pool |= self._by_text.get(word, set())
+        if item.is_bebe_spread:
+            pool = {
+                cid for cid in pool if self.category_key(self.cards[cid].category_id) == "mermelada"
+            }
         if not pool:
             return []
         scored: list[tuple[float, float, int]] = []
@@ -514,6 +531,8 @@ class CatalogIndex:
 
     def leaves_for(self, item: EntryItem, offered: Sequence[int]) -> list[int]:
         """The leaves of the offered canonicals, then those whose name the item's holds."""
+        if item.is_bebe_spread:
+            return [leaf for leaf in self.leaf_ids if self.category_key(leaf) == "mermelada"]
         leaves: list[int] = []
         for cid in offered:
             category = self.cards[cid].category_id
@@ -562,6 +581,10 @@ def _product(item: EntryItem) -> dict[str, str]:
     }
     if item.section:
         product["sección de la cadena"] = item.section
+    if item.is_bebe_spread:
+        product["marca"] = "Bebé"
+        if "variedades" in _folded(item.name):
+            product["sabor"] = "sin especificar"
     if item.flyer_ref:
         product["origen"] = "folleto (la cadena no lo vende online)"
     return product
@@ -809,6 +832,20 @@ def fits(item: EntryItem, card: Card) -> str | None:
     return None
 
 
+def _spread_problem(item: EntryItem, index: CatalogIndex, leaf: int, name: str) -> str | None:
+    """Recheck extra candidates and new names, including on escalation."""
+    if not item.is_bebe_spread:
+        return None
+    title = _folded(name)
+    if index.category_key(leaf) != "mermelada" or re.search(r"\b(?:bebe|infantil)\b", title):
+        return "Bebé is the brand of the spread"
+    if "variedades" in _folded(item.name) and not re.fullmatch(
+        r"mermeladas? 0\s*%(?:\W+(?:(?:distintas|varias) )?variedades\W*)?", title
+    ):
+        return "the 0% jam offer does not specify a variety"
+    return None
+
+
 def check(
     item: EntryItem,
     answer: Answer,
@@ -823,12 +860,15 @@ def check(
     if answer.decision == "ficha":
         if answer.canonical_id not in offered:
             return f"canonical {answer.canonical_id} was not offered"
-        return fits(item, index.cards[answer.canonical_id])
+        chosen = index.cards[answer.canonical_id]
+        return _spread_problem(item, index, chosen.category_id, chosen.name) or fits(item, chosen)
     if answer.decision == "nueva":
         if answer.leaf_id not in leaves:
             return f"leaf {answer.leaf_id} was not offered"
         if not answer.name or not name_words(answer.name):
             return "no name for the new canonical"
+        if problem := _spread_problem(item, index, answer.leaf_id, answer.name):
+            return problem
         if not agreed:
             words = set(name_words(item.name))
             numbers = _numbers(item.name)

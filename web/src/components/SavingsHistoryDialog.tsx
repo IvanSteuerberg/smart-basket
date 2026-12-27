@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { formatDateTime, formatEuro } from "../format";
 import {
+  hasComparableReference,
   summarizeSavingsHistory,
   type AcceptedBasket,
   type SavingsHistorySummary,
 } from "../savingsHistory";
 import { receiptCents } from "../shoppingTrip";
+import { previousAmount } from "../repeatPurchase";
+import { PurchaseThumbnail } from "./ProductImage";
 import { useModalDialog } from "./SavedListsDialog";
 
 const BUTTON =
@@ -168,6 +171,10 @@ export interface SavingsHistoryDialogProps {
   onRemove: (recommendationId: string) => void;
   onClear: () => void;
   onCorrectReceipts?: (basket: AcceptedBasket, centsByStore: number[]) => void;
+  onRepeat?: (basket: AcceptedBasket) => void;
+  hasDraft?: boolean;
+  hasTrip?: boolean;
+  busy?: boolean;
 }
 
 export function ReceiptEditor({
@@ -252,11 +259,28 @@ export function SavingsHistoryDialog({
   onRemove,
   onClear,
   onCorrectReceipts,
+  onRepeat,
+  hasDraft,
+  hasTrip,
+  busy,
 }: SavingsHistoryDialogProps) {
   const dialog = useModalDialog(open, onClose);
   const titleId = useId();
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [editing, setEditing] = useState<AcceptedBasket | null>(null);
+  const [repeating, setRepeating] = useState<AcceptedBasket | null>(null);
+  const cancelRepeat = useRef<HTMLButtonElement>(null);
+  const repeatTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (repeating && (!open || hasTrip || !baskets.includes(repeating))) {
+      setRepeating(null);
+    } else if (repeating) {
+      cancelRepeat.current?.focus();
+    } else if (repeatTrigger.current) {
+      if (open) repeatTrigger.current.focus();
+      repeatTrigger.current = null;
+    }
+  }, [open, hasTrip, repeating, baskets]);
   const [updated, setUpdated] = useState<string | null>(null);
   const [deleteFailure, setDeleteFailure] = useState<{ id?: string } | null>(null);
   const editTrigger = useRef<HTMLButtonElement | null>(null);
@@ -368,7 +392,7 @@ export function SavingsHistoryDialog({
             <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[0.9375rem] font-bold">Compras guardadas</h3>
-                {!editing && <ClearHistoryActions
+                {!editing && !repeating && <ClearHistoryActions
                   confirming={confirmingClear}
                   onAsk={() => {
                     setDeleteFailure(null);
@@ -417,7 +441,7 @@ export function SavingsHistoryDialog({
                             setDeleteFailure({ id: basket.recommendation_id });
                           }
                         }}
-                        disabled={editing !== null || confirmingClear}
+                        disabled={editing !== null || confirmingClear || !!repeating}
                         aria-label={`Eliminar la compra del ${formatDateTime(basket.completed_at ?? basket.accepted_at)}`}
                         className={`${BUTTON} shrink-0 px-3 text-[0.8125rem]`}
                       >
@@ -438,7 +462,7 @@ export function SavingsHistoryDialog({
                     {basket.paid_total === undefined ? (
                       <p className="text-sm tabular-nums">
                         Previsto {formatEuro(basket.total_cost)} ·{" "}
-                        {(basket.reference_cost ?? 0) > 0
+                        {hasComparableReference(basket)
                           ? `Ahorro estimado ${formatEuro(basket.savings)}`
                           : "Sin referencia para comparar"}
                       </p>
@@ -452,7 +476,7 @@ export function SavingsHistoryDialog({
                             {store.name || store.chain} · Ticket {formatEuro(store.paid)} · Previsto {formatEuro(store.subtotal)}
                           </p>
                         ))}
-                        {basket.paid_reference_difference !== undefined && (
+                        {hasComparableReference(basket) && basket.paid_reference_difference !== undefined && (
                           <p>
                             Referencia estimada {formatEuro(basket.reference_cost)} ·{" "}
                             {basket.paid_reference_difference === 0
@@ -460,12 +484,81 @@ export function SavingsHistoryDialog({
                               : `Has pagado ${formatEuro(Math.abs(basket.paid_reference_difference))} ${basket.paid_reference_difference > 0 ? "menos" : "más"}`}
                           </p>
                         )}
+                        {onRepeat && basket.repeat_items && (
+                          <>
+                            <details>
+                              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[var(--accent-primary)]">
+                                Ver lista para repetir
+                              </summary>
+                              <table className="mb-2 w-full table-fixed text-left">
+                                <thead className="text-[var(--ink-secondary)]">
+                                  <tr>
+                                    <th scope="col">Línea original</th>
+                                    <th scope="col" className="w-24 text-right">Cantidad</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {basket.repeat_items.map((item, index) => {
+                                    const pack = basket.repeat_packs?.[index];
+                                    return (
+                                      <tr key={index} className="border-t border-[var(--border-subtle)] align-top">
+                                        <td className="py-2">
+                                          <div className="flex items-start gap-2">
+                                            {(pack?.image_url || pack?.second_image_url) && (
+                                              <PurchaseThumbnail src={pack.image_url} second={pack.second_image_url} alt="" thumb
+                                                className="h-10 w-10 shrink-0 rounded-lg" />
+                                            )}
+                                            <span className="min-w-0 [overflow-wrap:anywhere]">{item.text}</span>
+                                          </div>
+                                          {pack && <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                                            Compra anterior · {previousAmount(pack)}
+                                          </p>}
+                                        </td>
+                                        <td className="py-2 text-right">{item.quantity.replace(".", ",")} {item.unit}</td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </details>
+                            <button
+                              className={`${BUTTON} justify-self-start disabled:opacity-50`}
+                              type="button"
+                              disabled={busy || hasTrip || !!editing || confirmingClear || !!repeating}
+                              onClick={(event) => {
+                                if (!hasDraft) return onRepeat(basket);
+                                repeatTrigger.current = event.currentTarget;
+                                setRepeating(basket);
+                              }}
+                            >
+                              Repetir lo comprado
+                            </button>
+                            {hasTrip ? (
+                              <p>Termina o descarta la compra en curso antes de repetir otra.</p>
+                            ) : (
+                              <p className="text-[var(--ink-secondary)]">
+                                Se copiarán las cantidades pedidas de lo comprado. Al calcular se usarán los precios actuales.
+                              </p>
+                            )}
+                            {repeating === basket && !hasTrip && (
+                              <div className="grid gap-2" role="group" aria-label="Sustituir la lista actual">
+                                <p>¿Sustituir la lista actual y el texto pendiente por lo comprado?</p>
+                                <div className="flex flex-wrap gap-2">
+                                  <button type="button" className={BUTTON} ref={cancelRepeat}
+                                    onClick={() => setRepeating(null)}>Cancelar</button>
+                                  <button type="button" className={BUTTON} disabled={busy}
+                                    onClick={() => onRepeat(basket)}>Sustituir lista</button>
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        )}
                         {onCorrectReceipts && (
                           <>
                             <button
                               className={`${BUTTON} justify-self-start disabled:opacity-50`}
                               type="button"
-                              disabled={editing !== null || confirmingClear}
+                              disabled={editing !== null || confirmingClear || !!repeating}
                               onClick={(event) => {
                                 editTrigger.current = event.currentTarget;
                                 setDeleteFailure(null);

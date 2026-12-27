@@ -69,6 +69,22 @@ def test_the_items_keep_the_order_and_the_amounts_of_the_lines(interpret):
     assert all(item["resolved"] for item in body["items"])
 
 
+@pytest.mark.parametrize(
+    ("line", "pieces", "expected"),
+    [
+        ("2 paquetes de 6 espaguetis", 12, ("2", "ud")),
+        ("pack de 6 espaguetis", 6, ("6", "ud")),
+        ("2 cajas de 6 botellas de agua de 1,5 l", 12, ("18", "l")),
+    ],
+)
+def test_the_reader_and_the_rules_agree_on_explicit_packs(interpret, line, pieces, expected):
+    body, _ = interpret(
+        line, (Article(0, line, "", (), Decimal(pieces), "ud", Decimal(0)), "espaguetis")
+    )
+    (item,) = body["items"]
+    assert (item["quantity"], item["unit"]) == expected
+
+
 def test_the_shelf_of_the_reader_wins_over_a_word_the_rules_misread(interpret):
     body, _ = interpret(
         "rodillo quitapelos",

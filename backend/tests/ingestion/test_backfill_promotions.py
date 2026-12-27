@@ -275,7 +275,7 @@ def alimerka_body(sku: str, *, price: str, struck: str) -> bytes:
 
 def eci_body(rows: tuple[tuple[str, str, str | None], ...]) -> bytes:
     """An El Corte Inglés listing with one card per `(sku, price, original)` row."""
-    cards = []
+    cards = ["<span>Envío a</span><span>24001</span>"]
     for sku, price, original in rows:
         url = f"/supermercado/{sku}-producto/"
         original_div = (
@@ -798,6 +798,46 @@ def test_a_second_html_backfill_changes_nothing(
     first = second_run_changes_nothing(db, tmp_path, chain)
 
     assert len(first) == 1
+
+
+@pytest.mark.parametrize("postcode", [b"28224", b""])
+def test_eci_replay_discards_the_whole_run_after_a_delivery_mismatch(db, tmp_path, postcode):
+    shop_ = shop(db, "elcorteingles")
+    product_row(db, shop_, "B9001")
+    first = eci_body((("B9001", "2.99", "3.35"),))
+    last = eci_body((("B9002", "1.50", None),)).replace(b"24001", postcode)
+    archive(
+        db,
+        tmp_path,
+        shop=shop_,
+        day=date(2026, 11, 20),
+        responses=((ECI_URL, first), (f"{ECI_URL}2/", last)),
+    )
+    summary = backfill_promotions("elcorteingles", data_dir=tmp_path, database_url=db.url)
+    assert (summary.unreadable, summary.inserted, summary.closed) == (1, 0, 0)
+    assert not web_windows(db)
+
+
+def test_eci_replay_checks_http_status_even_for_a_duplicate_archive_path(db, tmp_path):
+    shop_ = shop(db, "elcorteingles")
+    product_row(db, shop_, "B9001")
+    first = eci_body((("B9001", "2.99", "3.35"),))
+    run_id = archive(
+        db,
+        tmp_path,
+        shop=shop_,
+        day=date(2026, 11, 20),
+        status="partial",
+        responses=((ECI_URL, first), (f"{ECI_URL}2/", first)),
+    )
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("update raw_response set status_code = 429 where run_id = :run and url = :url"),
+            {"run": run_id, "url": f"{ECI_URL}2/"},
+        )
+    summary = backfill_promotions("elcorteingles", data_dir=tmp_path, database_url=db.url)
+    assert (summary.files, summary.unreadable, summary.inserted) == (1, 1, 0)
+    assert not web_windows(db)
 
 
 def test_an_eci_card_without_the_original_price_writes_no_window(db, tmp_path):

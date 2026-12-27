@@ -3,6 +3,7 @@
 import logging
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from threading import Barrier, Lock, get_ident
 from types import SimpleNamespace
 
 import pytest
@@ -34,6 +35,7 @@ def _patch_ingestion(
     failing: tuple[str, ...] = (),
     refusing: tuple[str, ...] = (),
     match_after_ingest: bool = True,
+    parallel_sources: int = 1,
 ) -> list[str]:
     """Point the job at fake chains and zones and return the zones it tried, in order."""
     settings = Settings(
@@ -41,6 +43,7 @@ def _patch_ingestion(
         mercadona_warehouses=warehouses,
         dia_zones=dia_zones,
         ingest_delay_seconds=0,
+        ingest_parallel_sources=parallel_sources,
         match_after_ingest=match_after_ingest,
     )
     monkeypatch.setattr(jobs, "get_settings", lambda: settings)
@@ -72,6 +75,7 @@ def _patch_ingestion(
 
 
 def test_ingestion_settings_defaults(monkeypatch):
+    monkeypatch.delenv("INGEST_PARALLEL_SOURCES", raising=False)
     for variable in ("DATA_DIR", "MERCADONA_WAREHOUSES", "DIA_ZONES", "INGEST_DELAY_SECONDS"):
         monkeypatch.delenv(variable, raising=False)
     settings = Settings(_env_file=None)
@@ -79,6 +83,55 @@ def test_ingestion_settings_defaults(monkeypatch):
     assert settings.mercadona_warehouses == "3683"
     assert settings.dia_zones == "24001"
     assert settings.ingest_delay_seconds == 1.5
+    assert settings.ingest_parallel_sources == 3
+
+
+@pytest.mark.parametrize("workers", [0, 4])
+def test_source_parallelism_is_bounded(workers):
+    with pytest.raises(ValueError, match="ingest_parallel_sources"):
+        Settings(_env_file=None, ingest_parallel_sources=workers)
+
+
+def test_independent_sources_overlap_but_the_same_host_stays_serial(monkeypatch):
+    settings = Settings(_env_file=None, ingest_parallel_sources=2)
+    rendezvous = Barrier(2, timeout=10)
+    owners = {}
+
+    def visit(settings, chain, zone, *, refused):
+        if chain in {"carrefour", "dia"} and zone == "first":
+            rendezvous.wait()
+        owners[chain, zone] = get_ident()
+        if chain == "alcampo":
+            refused.add("radarsuper")
+            return None
+        return chain != "carrefour"
+
+    monkeypatch.setattr(jobs, "_ingest_zone", visit)
+    zones = [("carrefour", "first"), ("dia", "first"), ("alcampo", "all"), ("dia", "other")]
+    results, refused = jobs._read_sources(settings, zones)
+    assert owners["carrefour", "first"] != owners["dia", "first"]
+    assert owners["carrefour", "first"] == owners["alcampo", "all"]
+    assert owners["dia", "first"] == owners["dia", "other"]
+    assert dict(results) == dict(zip(zones, [False, True, None, True], strict=True))
+    assert refused == {"radarsuper"}
+
+
+def test_retries_and_matching_wait_for_the_whole_parallel_pass(monkeypatch):
+    _patch_ingestion(monkeypatch, chains=("mercadona", "dia"), parallel_sources=2)
+    events = []
+    lock = Lock()
+
+    def visit(settings, chain, zone, *, refused):
+        with lock:
+            events.append(zone)
+            return zone != "W1" or events.count(zone) > 1
+
+    monkeypatch.setattr(jobs, "_ingest_zone", visit)
+    monkeypatch.setattr(jobs, "match_products", lambda: events.append("match"))
+    monkeypatch.setattr(jobs, "_run_catalog_agent_step", lambda _: events.append("agent"))
+    jobs.ingest_catalogs()
+    assert sorted(events[:3]) == ["24001", "W1", "W2"]
+    assert events[3:] == ["W1", "match", "agent"]
 
 
 def test_warehouse_codes_are_split_and_stripped():
@@ -101,13 +154,16 @@ def test_ingest_catalogs_swallows_a_failing_zone(monkeypatch):
     assert calls == ["W1", "W2", "W1"]
 
 
-def test_a_site_that_refuses_the_crawl_is_not_asked_again(monkeypatch):
-    calls = _patch_ingestion(monkeypatch, refusing=("W1",))
+@pytest.mark.parametrize("workers", [1, 3])
+def test_a_denied_host_skips_its_other_zones_but_independent_readers_continue(monkeypatch, workers):
+    calls = _patch_ingestion(
+        monkeypatch, chains=("mercadona", "dia"), refusing=("W1",), parallel_sources=workers
+    )
     monkeypatch.setattr(jobs, "match_products", lambda: None)
 
     jobs.ingest_catalogs()
 
-    assert calls == ["W1", "W2"]
+    assert sorted(calls) == ["24001", "W1"]
 
 
 def _failed_catalogs(monkeypatch, errors_by_chain):
@@ -193,6 +249,19 @@ def test_a_later_denial_cancels_an_earlier_retry_on_the_same_catalog_host(monkey
     )
 
     assert calls == [("carrefour", False), ("alcampo", False)]
+
+
+@pytest.mark.parametrize("reason", ["HTTP 401", "HTTP 403", "HTTP 429"])
+def test_denial_stops_other_chains_on_the_same_host_during_the_first_pass(monkeypatch, reason):
+    calls = _failed_catalogs(
+        monkeypatch,
+        {
+            "carrefour": [("https://radarsuper.com/carrefour", reason)],
+            "alcampo": [],
+            "dia": [("/", "HTTP 500")],
+        },
+    )
+    assert calls == [("carrefour", False), ("dia", False), ("dia", False)]
 
 
 @pytest.mark.parametrize(
@@ -349,6 +418,23 @@ def test_the_daily_pipeline_runs_its_steps_in_order(monkeypatch, tmp_path):
     jobs.daily_pipeline()
 
     assert calls == ["stores", "ingest", "views", "offers", "watch", "bi", "photos"]
+
+
+def test_photo_failures_are_visible_by_host_without_product_urls(monkeypatch, caplog, tmp_path):
+    results = {"www.alimerkaonline.es": (2, 4), "froiz.com": (5, 0)}
+    monkeypatch.setattr(jobs, "session_scope", nullcontext)
+    monkeypatch.setattr(jobs, "shown_photos", lambda _: ["https://froiz.com/some-product.jpg"])
+    monkeypatch.setattr(jobs, "get_settings", lambda: SimpleNamespace(photos_dir=tmp_path))
+    monkeypatch.setattr(jobs, "warm", lambda store, urls: results)
+
+    with caplog.at_level(logging.INFO, logger=jobs.log.name):
+        jobs.copy_photos()
+
+    assert caplog.messages == [
+        "copy_photos: www.alimerkaonline.es: 2 copied, 4 failed",
+        "copy_photos: 7 copied, 4 failed",
+    ]
+    assert caplog.records[0].levelno == logging.WARNING
 
 
 def test_a_failed_ingestion_is_still_watched_and_refreshed(monkeypatch, caplog, tmp_path):

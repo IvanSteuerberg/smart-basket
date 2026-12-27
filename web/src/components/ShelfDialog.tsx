@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { describeError, requestRecommendation, type Recommendation } from "../api";
-import { formatEuro, formatMinutes } from "../format";
+import { boughtAmount, formatEuro, formatMinutes, quantityChange } from "../format";
+import { packDetails } from "../packDetails";
+import { PackBreakdown } from "./PackBreakdown";
 import { sameShoppingPlan, storeLabel, type ShelfActions, type ShelfChange } from "../notFound";
+import { hasUnverifiedZone } from "../priceQuality";
 import { PriceDate } from "./PriceDate";
 import { useModalDialog } from "./SavedListsDialog";
 
@@ -24,15 +27,27 @@ function PlanSummary({ plan, lineId }: { plan: Recommendation; lineId?: number }
       {stores.map((store) => (
         <div key={store.store_id}>
           <p className="font-semibold">{storeLabel(store)} · {formatEuro(store.subtotal)}</p>
-          {store.lines.map((line) => (
-            <div key={line.line_id} className={line.line_id === lineId ? "font-bold text-[var(--accent-primary)]" : "text-[var(--ink-secondary)]"}>
-              {line.packs} × {line.product_name} · {formatEuro(line.cost)}
-              {line.price_basis === "announced" && " · Oferta anunciada"}
-              {line.price_basis === "regular" && " · Precio sin rebaja"}
-              {line.lacks && <p>No indica «{line.lacks}».</p>}
-              {line.line_id === lineId && <PriceDate seenAt={line.price_seen_at} chain={store.chain} />}
-            </div>
-          ))}
+          {store.lines.map((line) => {
+            const parts = packDetails(line);
+            const amount = boughtAmount(line.quantity_bought, line.base_unit);
+            return (
+              <div key={line.line_id} className={line.line_id === lineId ? "font-bold text-[var(--accent-primary)]" : "text-[var(--ink-secondary)]"}>
+                {parts.length ? (
+                  <PackBreakdown parts={parts} unit={line.base_unit} />
+                ) : (
+                  <>{line.packs} × {line.product_name} · </>
+                )}
+                {amount && `${amount} · `}{formatEuro(line.cost)}
+                {line.price_basis === "announced" && " · Oferta anunciada"}
+                {line.price_basis === "regular" && " · Precio sin rebaja"}
+                <span className="block">{quantityChange(line)?.label}</span>
+                {line.lacks && <p>No indica «{line.lacks}».</p>}
+                {(line.line_id === lineId || hasUnverifiedZone(store.chain, line.price_seen_at)) && (
+                  <PriceDate seenAt={line.price_seen_at} chain={store.chain} />
+                )}
+              </div>
+            );
+          })}
         </div>
       ))}
       {plan.missing.length > 0 && (

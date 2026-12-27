@@ -69,6 +69,15 @@ def test_parse_lupa_products_extracts_sku_price_and_size():
     assert p.image_url == "https://www.lupaonline.com/media/101220.jpg"
 
 
+def test_price_per_egg_when_the_dozen_is_cut_short():
+    page = SAMPLE_PLP.replace(
+        "Aceite Abril De Oliva Virgen 1 l", "Huevo Marca Gallinas Criadas En Suelo Cl.l/Xl Docen"
+    ).replace("3.95", "4.30")
+    (eggs,) = parse_lupa_products(page, category_code="huevos")
+    assert (eggs.base_quantity, eggs.base_unit, eggs.pack_count) == (12, "ud", 1)
+    assert (eggs.price, eggs.price_per_unit) == (Decimal("4.30"), Decimal("0.3583"))
+
+
 SALE_PLP = """
 <ul>
   <li class="item product product-item">

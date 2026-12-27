@@ -17,6 +17,8 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from smart_basket.price_quality import ECI_ZONE_CHECK_START
+
 #: A price that moves less than this did not really change.
 CHANGE = Decimal("0.05")
 #: An offer is compared with a price read within these days of its end, or not at all.
@@ -46,8 +48,10 @@ from (
     group by pt.chain_product_id
 ) offer
 join chain_product cp on cp.id = offer.chain_product_id and cp.is_active
+join chain c on c.id = cp.chain_id
 join price_current pc on pc.chain_product_id = cp.id and pc.price > 0
 where offer.last_day <= cast(:today as date) + :horizon
+  and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
   and (pc.last_seen_at at time zone 'Europe/Madrid')::date = :today
 on conflict (chain_product_id, zone_id, ends_on) do nothing
 """
@@ -127,6 +131,7 @@ select distinct on (cp.id, pc.zone_id, upper(p.valid) - 1)
 from promotion p
 join promotion_target pt on pt.promotion_id = p.id
 join chain_product cp on cp.id = pt.chain_product_id
+join chain c on c.id = cp.chain_id
 join price_current pc on pc.chain_product_id = cp.id
 left join lateral (
     select ph.price, ph.price_per_unit from price_history ph
@@ -137,6 +142,7 @@ left join lateral (
     limit 1
 ) h on true
 where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
+  and (c.code <> 'elcorteingles' or p.created_at >= :eci_start)
   and upper(p.valid) <= :today
   and (p.created_at at time zone 'Europe/Madrid')::date <= upper(p.valid) - 1
   and (h.price is not null or pc.valid_from <= p.created_at + interval '1 hour')
@@ -156,7 +162,10 @@ select cp.chain_id, f.ends_on, count(*) as cases,
        sum(f.later_price / f.price - 1) as change
 from offer_end_forecast f
 join chain_product cp on cp.id = f.chain_product_id
+join chain c on c.id = cp.chain_id
 where f.outcome in ('rose', 'same', 'fell') and f.checked_on <= :today
+  and (c.code <> 'elcorteingles' or
+       f.made_on >= (cast(:eci_start as timestamptz) at time zone 'Europe/Madrid')::date)
 group by cp.chain_id, f.ends_on
 """
 
@@ -181,7 +190,8 @@ class ChainRecord:
 def chain_records(session: Session, today: date) -> dict[int, ChainRecord]:
     """The record of each chain by `chain_id`, only when it is enough to speak of it."""
     campaigns: dict[int, list[tuple[int, int, Decimal]]] = defaultdict(list)
-    for row in session.execute(text(_CASES_SQL), {"today": today}):
+    params = {"today": today, "eci_start": ECI_ZONE_CHECK_START}
+    for row in session.execute(text(_CASES_SQL), params):
         campaigns[row.chain_id].append((row.cases, row.rose, row.change))
     records: dict[int, ChainRecord] = {}
     for chain_id, ends in campaigns.items():
@@ -221,14 +231,21 @@ def record(session: Session, today: date) -> int:
     """Write down the offers that are on, read today and with a published last day."""
     shares = {str(k): float(round(v.share, 3)) for k, v in chain_records(session, today).items()}
     result = session.execute(
-        text(_OPEN_SQL), {"today": today, "horizon": HORIZON_DAYS, "shares": json.dumps(shares)}
+        text(_OPEN_SQL),
+        {
+            "today": today,
+            "horizon": HORIZON_DAYS,
+            "shares": json.dumps(shares),
+            "eci_start": ECI_ZONE_CHECK_START,
+        },
     )
     return int(result.rowcount or 0)
 
 
 def backfill(session: Session, today: date) -> int:
     """Add the offers that ended before the table existed, and compare them."""
-    result = session.execute(text(_BACKFILL_SQL), {"today": today})
+    params = {"today": today, "eci_start": ECI_ZONE_CHECK_START}
+    result = session.execute(text(_BACKFILL_SQL), params)
     check(session, today)
     return int(result.rowcount or 0)
 

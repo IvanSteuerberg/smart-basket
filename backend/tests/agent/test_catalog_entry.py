@@ -32,6 +32,7 @@ from smart_basket.agent.catalog_entry import (
     fits,
     load_index,
     load_products,
+    render,
     undo_entry,
 )
 from smart_basket.db.migrate import alembic_config
@@ -94,6 +95,70 @@ class FakeClient:
 
 def test_the_rule_matcher_never_moves_what_the_entry_agent_placed() -> None:
     assert "entry" in PROTECTED_METHODS
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Mermelada Bebe 0% Fresa",
+        "Melocotón para untar Bebé sin azúcar añadido",
+        "BEBE Untable 0 % fresa",
+    ],
+)
+def test_spread_brand_is_separate_from_the_target_age(label: str) -> None:
+    product = item(label, quantity="0.23")
+    assert product.is_bebe_spread
+    assert '"marca": "Bebé"' in render(product, catalog(), [], [])
+    assert not item(label, quantity="0.4").is_bebe_spread
+    assert not item(label, quantity="0.23", unit="l").is_bebe_spread
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Mermelada 0% para bebé",
+        "Mermelada infantil Bebé 0%",
+        "Mermelada bebé 0% desde 6 meses",
+        "Untable de bebé 0%",
+        "Aceite bebé 0%",
+        "Mermelada Bebé de fresa",
+        "Mermelada 0% de fresa",
+    ],
+)
+def test_other_products_and_explicit_age_claims_keep_normal_search(label: str) -> None:
+    assert not item(label, quantity="0.23").is_bebe_spread
+
+
+def test_assorted_jam_cannot_acquire_a_flavour_or_an_infant_label_on_escalation() -> None:
+    leaves = {10: "Mermelada y confitura", 11: "Mermelada infantil"}
+    index = CatalogIndex(
+        [Card(100, "Mermelada de fresa", 10, "kg"), Card(101, "Mermelada infantil", 11, "kg")],
+        leaves,
+        leaves,
+        keys={10: "mermelada", 11: "mermelada_infantil"},
+    )
+    product = item("MERMELADAS 0% “BEBE”. Distintas variedades.** 230 g", "1.85", "0.23")
+    assert index.candidates(product) == [100]
+    assert index.leaves_for(product, [100, 101]) == [10]
+    assert '"sabor": "sin especificar"' in render(product, index, [100], [10])
+    for bad in [
+        Answer("ficha", 101, 0, "", ""),
+        Answer("ficha", 100, 0, "", ""),
+        Answer("nueva", 0, 11, "Mermelada 0%", ""),
+        Answer("nueva", 0, 10, "Mermelada infantil", ""),
+        Answer("nueva", 0, 10, "Mermelada de naranja", ""),
+    ]:
+        assert check(product, bad, index, [100, 101], [10, 11], agreed=True)
+    valid = Answer("nueva", 0, 10, "Mermelada 0 % (varias variedades)", "")
+    assert check(product, valid, index, [100], [10], agreed=True) is None
+    client = FakeClient(haiku=[answer("ficha", 101)], opus=[answer("ficha", 100)])
+    placement = decide(
+        client, product, index, model="haiku", escalation_model="opus", effort="high", also=[101]
+    )
+    assert placement.answer is None
+    assert placement.leaves == (10,)
+    assert "Bebé is the brand" in placement.note
+    assert "does not specify a variety" in placement.note
 
 
 def test_candidates_come_by_their_names_and_by_their_products_names() -> None:

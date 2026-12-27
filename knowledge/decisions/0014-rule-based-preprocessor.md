@@ -5,8 +5,8 @@ description: Pipeline, output and resolution criteria of the rule-based list pre
 tags: [decision, recommender, llm, preprocessor, implementation]
 status: stable
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-11-03T02:30:00+01:00
+  by: codex/gpt-6
+  at: 2026-12-27T09:07:00+01:00
 ---
 # Context
 
@@ -29,6 +29,8 @@ Decision [0005](/decisions/0005-local-first-ai-models.md) (point 3) makes a rule
 * The segmentation and typo correction depend on the lexicon's vocabulary: a richer lexicon corrects more but also risks wrong corrections, so both have thresholds and every correction is reported.
 
 * **Numbers inside names and alternatives** (fixed on 2026-11-09 after a second real list). A number without unit or multiplier counts units only at the start of the line ("3 yogures") or at the end, alone or before filler ("huevos 12"); it stays in the name when followed by "%" ("leche 0%"), glued to a word ("carpetas A3"), followed by another word ("pan 7 cereales", so "leche 2 sin lactosa" is 1 unit), or inside a lexicon form that contains a number ("omega 3"). A number after a word the lexicon does not know still counts units ("bolis 3"). "3x yogures" is a count. A slash between words and a standalone "o" mark alternatives ("pasta/espaguetis", "pasta o espaguetis"; "1/2 kg" stays half a kilo): the line stays one item, the item text joins them with " o ", the match uses the first specific (non-vague) alternative found in the lexicon, and the others are reported in `alternatives`, outside the benchmark item shape. A line with alternatives is also tried split on "y" ("pan y leche o zumo").
+
+* **Nested pack quantities** (I27). Both list readers use explicit outer counts, inner counts and unambiguous per-piece measures before interpreting a single size. “2 cajas de 6 botellas de agua de 1,5 l” requests 18 litres in six-bottle packs of nine litres. A bare “pack de 6 huevos” requests six eggs in that format. “2 cajas de 6 huevos” counts boxes and retains the six-piece constraint. Egg grades and ambiguous package weights do not multiply the requested mass. The [optimizer](/decisions/0013-basket-optimizer-rules.md) checks the declared format against the shelf.
 
 # Revisit when
 

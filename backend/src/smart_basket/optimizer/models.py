@@ -291,6 +291,8 @@ class Line:
     #: The line counts packs of a product sold by the unit («2 paquetes de pañales»): what a usual
     #: one brings. None when it counts the units.
     pack_units: Decimal | None = None
+    #: An explicit box or multipack count. Preserve the contents for display.
+    retail_packs: bool = False
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:

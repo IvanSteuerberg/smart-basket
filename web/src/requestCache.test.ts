@@ -12,6 +12,31 @@ function setup(maxEntries?: number) {
 }
 
 describe("RequestCache", () => {
+  it.each(["2026-12-27T23:00:00Z", "2026-07-26T22:00:00Z"])(
+    "drops even fresh listings at León midnight (%s)", async (midnight) => {
+      const { cache, clock } = setup();
+      clock.now = Date.parse(midnight) - 1000;
+      expect(await cache.get("/a")).toBe("/a#1");
+      clock.now += 1000;
+      expect(cache.peek("/a")).toBeUndefined();
+      expect(await cache.get("/a")).toBe("/a#2");
+    },
+  );
+
+  it("does not restore yesterday's response when it finishes after today's one", async () => {
+    const { cache, clock, load } = setup();
+    let finish!: (body: string) => void;
+    load.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    clock.now = Date.parse("2026-12-27T22:59:59Z");
+    const previous = cache.get("/a");
+    clock.now += 2000;
+    expect(await cache.get("/a")).toBe("/a#1");
+    finish("old offer");
+    expect(await previous).toBe("/a#1");
+    expect(cache.peek("/a")).toBe("/a#1");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("answers from memory while fresh", async () => {
     const { cache, load } = setup();
     expect(cache.peek("/a")).toBeUndefined();

@@ -224,6 +224,31 @@ def test_quantity_forms(one, text, qty, unit):
     assert item.resolved
 
 
+@pytest.mark.parametrize(
+    ("text", "quantity", "unit"),
+    [
+        ("2 cajas de 6 botellas de agua de 1,5 l", "18", "l"),
+        ("dos cajas de seis botellas de agua de 1.5 litros", "18", "l"),
+        ("2 packs de 6 latas de cerveza de 33 cl", "3960", "ml"),
+        ("2 paquetes de 4 yogures naturales de 125 g", "1000", "g"),
+        ("2 packs de 6 briks de leche entera de 1 l", "12", "l"),
+        ("3 paquetes de 4 flanes de huevo de 100 g", "1200", "g"),
+        ("2 packs de 4 latas de atún de 80 g", "640", "g"),
+        ("2 packs de 6 x 330 ml de cerveza", "3960", "ml"),
+        ("2 cajas de 6 botellas de agua de 1 l cada una", "12", "l"),
+        ("2 paquetes de 6 salchichas 250 g", "500", "g"),
+        ("2 paquetes de 500 g de café molido", "1000", "g"),
+        ("2 packs de 6 huevos de 63 g", "2", "ud"),
+        ("pack de 6 huevos", "6", "ud"),
+        ("caja de 12 huevos", "1", "ud"),
+        ("2 cajas de media docena de huevos", "2", "ud"),
+    ],
+)
+def test_pack_measure_counts_each_piece_only_when_stated(one, text, quantity, unit):
+    line = one(text)
+    assert (line.quantity, line.unit) == (D(quantity), unit), line
+
+
 def test_container_word_that_is_part_of_the_product(one):
     item = one("2 bolsas de basura")
     assert (item.item, item.quantity, item.unit) == ("bolsas de basura", D(2), "ud")

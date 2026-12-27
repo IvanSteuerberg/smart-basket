@@ -8,7 +8,7 @@ which is what happens to Carrefour before its OpenStreetMap stores are loaded.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -20,6 +20,7 @@ from smart_basket.api.products import _CHAIN_ZONE, SECTIONS_TTL_SECONDS
 from smart_basket.db.engine import get_session
 from smart_basket.loyalty import LOYALTY_PROGRAMS
 from smart_basket.navigation.service import KeyedCache
+from smart_basket.stores.hours import weekly_hours
 
 router = APIRouter(tags=["catalog"])
 
@@ -33,6 +34,8 @@ _ACTIVE_CHAINS_SQL = (
 select
     ch.code,
     ch.name,
+    array(select distinct b.opening_hours from store b
+          where b.chain_id = ch.id and b.is_active) as schedules,
     count(distinct s.id) as store_count,
     count(distinct cp.id) filter (
         where cpz.chain_product_id is not null and pc.chain_product_id is not null
@@ -44,7 +47,7 @@ join chosen cz on cz.chain_id = ch.id
 left join chain_product cp on cp.chain_id = ch.id and cp.is_active
 left join chain_product_zone cpz
     on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
-left join price_current pc
+left join shelf_prices pc
     on cpz.chain_product_id is not null
     and pc.chain_product_id = cp.id
     and pc.zone_id = cz.zone_id
@@ -60,6 +63,8 @@ class ChainSummary(BaseModel):
     store_count: int
     product_count: int
     last_price_at: datetime | None
+    #: ISO weekdays when every active store is normally closed. Unknown hours stay eligible.
+    closed_weekdays: list[int]
     #: The chain's card or app whose member prices the plan applies once marked; None without.
     loyalty_program: str | None = None
 
@@ -78,6 +83,20 @@ def chains(session: SessionDep) -> ChainsResponse:
     return default_chains.cached(0, lambda: _load_chains(session))
 
 
+def _closed_weekdays(schedules: list[str | None]) -> list[int]:
+    if not schedules or None in schedules:
+        return []
+    monday = date(2026, 1, 5)
+    return [
+        offset + 1
+        for offset in range(7)
+        if all(
+            weekly_hours(hours, monday + timedelta(days=offset))[0] == "closed"
+            for hours in schedules
+        )
+    ]
+
+
 def _load_chains(session: Session) -> ChainsResponse:
     rows = session.execute(text(_ACTIVE_CHAINS_SQL)).mappings().all()
     return ChainsResponse(
@@ -88,6 +107,7 @@ def _load_chains(session: Session) -> ChainsResponse:
                 store_count=row["store_count"],
                 product_count=row["product_count"],
                 last_price_at=row["last_price_at"],
+                closed_weekdays=_closed_weekdays(row["schedules"]),
                 loyalty_program=LOYALTY_PROGRAMS.get(row["code"]),
             )
             for row in rows

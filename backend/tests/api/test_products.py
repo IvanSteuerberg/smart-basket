@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from itertools import pairwise
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from smart_basket.api.recommendations import get_today
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -417,13 +419,47 @@ def test_product_fields(client, catalog):
     assert pan["price"] == "2"
     assert pan["unit_price"] == "4.4444"
     assert pan["base_quantity"] == "0.45"
+    assert pan["pack_quantity"] == "0.45"
     assert pan["packaging"] == "bolsa"
     assert pan["canonical"] is None
 
     loose = items["Yogur griego"]
     assert loose["base_quantity"] is None
+    assert loose["pack_quantity"] is None
     assert loose["base_unit"] is None
     assert loose["unit_price"] is None
+
+
+def test_swapping_uses_the_whole_pack_in_catalog_detail_and_alternatives(client, session, catalog):
+    pid = catalog.products["platano-1"]
+    session.execute(
+        text("update chain_product set base_quantity=0.1000, pack_count=3 where id=:pid"),
+        {"pid": pid},
+    )
+    detail = client.get(f"/api/products/{pid}").json()
+    canonical = client.get(f"/api/canonicals/{detail['canonical']['id']}").json()
+    for row in (
+        detail,
+        next(p for p in _items(client) if p["id"] == pid),
+        next(p for p in canonical["products"] if p["id"] == pid),
+    ):
+        assert row["base_quantity"] == "0.1"
+        assert row["pack_quantity"] == "0.3"
+        assert row["pack_pieces"] == 3
+        assert row["unit_price"] == "5"
+
+
+def test_pack_pieces_use_the_stated_count_only_when_consistent(client, session, catalog):
+    pid = catalog.products["platano-1"]
+    for packs, expected in [(1, 4), (4, 4), (2, None)]:
+        session.execute(
+            text(
+                "update chain_product set pack_count=:packs, measures=jsonb_build_object('ud',4)"
+                " where id=:pid"
+            ),
+            {"pid": pid, "packs": packs},
+        )
+        assert client.get(f"/api/products/{pid}").json()["pack_pieces"] == expected
 
 
 def test_price_date_is_the_last_observation_even_if_the_price_did_not_change(
@@ -493,6 +529,10 @@ def test_product_detail_lists_the_cheapest_alternatives(client, catalog):
         "Plátano de Canarias",
     ]
     assert all(item["id"] != catalog.products["platano-2"] for item in detail["alternatives"])
+    assert all(
+        "flyer_url" not in item and "flyer_page" not in item for item in detail["alternatives"]
+    )
+    assert all("flyer_url" not in item and "flyer_page" not in item for item in _items(client))
 
     loose = client.get(f"/api/products/{catalog.products['yogur-2']}").json()
     assert loose["canonical"] is None
@@ -516,6 +556,137 @@ def test_the_page_of_a_product_gets_the_original_photo_beside_the_copy(client, s
     assert details[0]["image_full_url"] == chain_photo
     assert "width=360&" in details[1]["image_url"]
     assert "width=1024&" in details[1]["image_full_url"]
+
+
+def _flyer_product(session, chain):
+    chain_id, zone_id = session.execute(
+        text(
+            "select c.id, z.id from chain c join zone z on z.chain_id = c.id "
+            "where c.code = :chain and z.kind = 'chain'"
+        ),
+        {"chain": chain},
+    ).one()
+    session.execute(
+        text(
+            "insert into store (chain_id, zone_id, name, geom) values "
+            "(:chain, :zone, 'Test', st_setsrid(st_makepoint(-5.57, 42.6), 4326)::geography)"
+        ),
+        {"chain": chain_id, "zone": zone_id},
+    )
+    product = _product(
+        session,
+        chain_id=chain_id,
+        zone_id=zone_id,
+        chain_category_id=_chain_category(session, chain_id, "test-flyer", "platano"),
+        sku="test-flyer",
+        name="Plátano de prueba",
+        price="1.50",
+    )
+    return product, chain_id, zone_id
+
+
+@pytest.mark.parametrize("chain", ["alcampo", "carrefour"])
+def test_flyer_page_requires_a_current_product_on_the_same_chain(client, session, chain):
+    product, chain_id, _ = _flyer_product(session, chain)
+    path = f"/api/products/{product}"
+    url = f"https://radarsuper.com/img/s/chain-leaflets/{chain}/123/page-004.jpg"
+    flyer_id = _scalar(
+        session,
+        "insert into flyer (chain_id, source, slug, title, valid, pages, applies) "
+        "values (:chain, 'radarsuper', 'test', 'Test', '[2026-12-01,2027-01-01)', 5, true) "
+        "returning id",
+        chain=chain_id,
+    )
+    session.execute(
+        text(
+            "insert into flyer_page (flyer_id, page, image_url, image_sha256, model, reading) "
+            "values (:flyer, 4, :url, 'test', 'test', '{}')"
+        ),
+        {"flyer": flyer_id, "url": url},
+    )
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 12)
+    assert client.get(path).json()["flyer_url"] is None
+    session.execute(
+        text(
+            "insert into flyer_product "
+            "(chain_product_id, flyer_id, page, position, valid, store_ids) "
+            "values (:product, :flyer, 4, 0, '[2026-12-11,2026-12-13)', '{}')"
+        ),
+        {"product": product, "flyer": flyer_id},
+    )
+    detail = client.get(path).json()
+    assert (detail["flyer_url"], detail["flyer_page"]) == (url, 4)
+    # The availability flag from yesterday has not been updated by the morning worker.
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 13)
+    assert client.get(path).status_code == 404
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 10)
+    assert client.get(path).status_code == 404
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 12)
+    session.execute(
+        text(
+            "update flyer set chain_id = (select id from chain where code = 'lidl') where id = :id"
+        ),
+        {"id": flyer_id},
+    )
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("chain", "url"),
+    [
+        ("lidl", "https://www.lidl.es/l/folletos/alimentacion-21-12"),
+        ("eleclerc", "https://folletos.e-leclerc.es/eleclerc-spain/leon/2026/navidad/"),
+    ],
+)
+def test_public_flyer_is_bound_to_the_observed_offer_not_the_retained_sku(
+    client, session, chain, url
+):
+    product, chain_id, zone = _flyer_product(session, chain)
+    path = f"/api/products/{product}"
+    run = _scalar(
+        session,
+        "insert into ingest_run (chain_id, zone_id) values (:chain, :zone) returning id",
+        chain=chain_id,
+        zone=zone,
+    )
+    session.execute(
+        text("update chain_product set url = :url where id = :id"), {"url": url, "id": product}
+    )
+    session.execute(
+        text("update price_current set last_seen_run = :run where chain_product_id = :id"),
+        {"run": run, "id": product},
+    )
+    promo = _scalar(
+        session,
+        "insert into promotion (chain_id, kind, promo_price, valid, source, source_ref, run_id) "
+        "values (:chain, 'promo_price', 1.50, '[2026-12-11,2026-12-13)', 'flyer', "
+        "'test-flyer', :run) returning id",
+        chain=chain_id,
+        run=run,
+    )
+    session.execute(
+        text("insert into promotion_zone (promotion_id, zone_id) values (:promo, :zone)"),
+        {"promo": promo, "zone": zone},
+    )
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 11)
+    assert client.get(path).json()["flyer_url"] is None
+    session.execute(
+        text(
+            "insert into promotion_target (promotion_id, chain_product_id) "
+            "values (:promo, :product)"
+        ),
+        {"promo": promo, "product": product},
+    )
+    detail = client.get(path).json()
+    assert (detail["flyer_url"], detail["flyer_page"]) == (url, None)
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 13)
+    assert client.get(path).json()["flyer_url"] is None
+    client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 11)
+    session.execute(
+        text("update chain_product set image_url = :url where id = :id"),
+        {"url": IMAGE_ONE, "id": product},
+    )
+    assert client.get(path).json()["flyer_url"] is None
 
 
 def test_unknown_or_unavailable_products_are_404(client, catalog):

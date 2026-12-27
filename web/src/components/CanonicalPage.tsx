@@ -6,10 +6,9 @@ import {
   type CanonicalDetail,
   type Product,
 } from "../api";
-import { formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX } from "../texts";
-import { canonicalCountLabel } from "./CanonicalCard";
+import { canonicalCountLabel, canonicalPriceLabel } from "./CanonicalCard";
 import {
   changeLineQuantity,
   findProductLine,
@@ -50,6 +49,7 @@ export function CanonicalPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [visible, setVisible] = useState(PRODUCTS_PAGE_SIZE);
+  const price = canonical && canonicalPriceLabel(canonical);
 
   // A layout effect, so what is already in memory is painted at once.
   useLayoutEffect(() => {
@@ -91,13 +91,14 @@ export function CanonicalPage({
       {canonical && (
         <>
           <div className="mt-4 grid min-w-0 gap-6 md:grid-cols-2">
-            <ProductImage src={canonical.image_url} full={canonical.image_full_url} alt={canonical.name} className="rounded-3xl" />
+            <ProductImage
+              src={canonical.image_url} full={canonical.image_full_url} alt={canonical.name}
+              className="rounded-3xl" alternative={canonical.image_from_alternative} showStatus
+            />
 
             <div className="min-w-0 text-[var(--ink-primary)]">
               <h1 className="text-[1.375rem] font-extrabold">{canonical.name}</h1>
-              <p className="mt-4 text-[1.375rem] font-bold tabular-nums">
-                desde {formatUnitPrice(canonical.from_unit_price, canonical.base_unit)}
-              </p>
+              {price && <p className="mt-4 text-[1.375rem] font-bold tabular-nums">{price}</p>}
               <PriceDate seenAt={canonical.price_seen_at} chain={canonical.price_chain} />
               <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
                 {canonicalCountLabel(canonical)}

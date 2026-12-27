@@ -1,6 +1,9 @@
 // Local history of accepted baskets (FR-30, browser storage; data model `accepted_basket`).
 
-import type { Recommendation } from "./api";
+import type { Recommendation, RecommendationItemRequest } from "./api";
+import {
+  purchasedItems, readPurchasedPacks, readRepeatItems, type PurchasedPack, type RepeatItem,
+} from "./repeatPurchase";
 import { parseDecimal } from "./format";
 import { hasUnverifiedZone } from "./priceQuality";
 
@@ -12,6 +15,8 @@ export interface AcceptedBasketStoreSummary {
   name: string;
   subtotal: number;
   paid?: number;
+  /** Absent in older summaries or when any line lacks an observation time. */
+  oldest_price_seen_at?: string;
 }
 
 type CategoryBudget = { name: string | null; cents: number };
@@ -31,6 +36,10 @@ export interface AcceptedBasket {
   /** Planned line costs only. A receipt provides no per-category amounts. */
   category_budgets?: CategoryBudget[];
   completed_at?: string;
+  /** Only the requested lines checked out. Older receipts have no line detail. */
+  repeat_items?: RepeatItem[];
+  /** Previous display information in the same order, independent of the next quote. */
+  repeat_packs?: (PurchasedPack | null)[];
   paid_total?: number;
   /** Estimated single-store reference minus receipts, only for a fully covered list. */
   paid_reference_difference?: number;
@@ -159,6 +168,12 @@ function readBaskets(storage: Storage | null, strict = false): AcceptedBasket[] 
     // A damaged optional breakdown should never hide the original plan or its receipts.
     for (const basket of baskets) {
       if (!validBudget(basket.category_budgets, basket.total_cost)) delete basket.category_budgets;
+      const items = basket.completed_at && readRepeatItems(basket.repeat_items, basket.items_count);
+      const packs = items && readPurchasedPacks(basket.repeat_packs, items);
+      if (packs) basket.repeat_packs = packs;
+      else delete basket.repeat_packs;
+      if (items) basket.repeat_items = items;
+      else delete basket.repeat_items;
     }
     return baskets;
   } catch (error) {
@@ -238,12 +253,30 @@ function categoryBudgets(recommendation: Recommendation): CategoryBudget[] | und
   return validBudget(costs, parseDecimal(recommendation.total_cost)) ? groupBudgets(costs) : undefined;
 }
 
+function oldestObservation(store: Recommendation["stores"][number]): string | undefined {
+  let oldest: string | undefined;
+  for (const { price_seen_at: seen } of store.lines) {
+    if (!seen || !Number.isFinite(Date.parse(seen))) return undefined;
+    if (!oldest || Date.parse(seen) < Date.parse(oldest)) oldest = seen;
+  }
+  return oldest;
+}
+
+/** Saving or editing a receipt later cannot confirm the zone of an old observation. */
+export function hasComparableReference(basket: AcceptedBasket): boolean {
+  return (basket.reference_cost ?? 0) > 0 && !basket.stores.some((store) =>
+    hasUnverifiedZone(store.chain, typeof store.oldest_price_seen_at === "string"
+      ? store.oldest_price_seen_at : null));
+}
+
 function estimatedBasket(recommendation: Recommendation): AcceptedBasket {
   const totalCost = finiteOr(recommendation.total_cost, 0);
   const referenceParsed = parseDecimal(recommendation.reference_cost);
   const unverified = recommendation.stores.some((store) =>
     store.lines.some((line) => hasUnverifiedZone(store.chain, line.price_seen_at)));
-  const referenceCost = !unverified && Number.isSafeInteger(toCents(referenceParsed)) && referenceParsed > 0
+  // History aggregates savings without a package breakdown. Only use equal quantities.
+  const comparable = !unverified && !recommendation.reference_quantity_changes?.length;
+  const referenceCost = comparable && Number.isSafeInteger(toCents(referenceParsed)) && referenceParsed > 0
     ? referenceParsed : null;
   const savedParsed = parseDecimal(recommendation.savings);
   // Keep savings consistent with the single-store callout: without a reference store, savings is 0.
@@ -267,6 +300,7 @@ function estimatedBasket(recommendation: Recommendation): AcceptedBasket {
       chain: store.chain,
       name: store.name,
       subtotal: roundMoney(Math.max(0, finiteOr(store.subtotal, 0))),
+      oldest_price_seen_at: oldestObservation(store),
     })),
   };
 }
@@ -304,6 +338,7 @@ export function completePurchase(
   recommendation: Recommendation & { planned_items?: number },
   paidCents: Record<string, number>,
   storage: Storage | null = defaultStorage(),
+  requestItems?: RecommendationItemRequest[],
 ): AcceptedBasket[] {
   const keys = recommendation.stores.map((store) => String(store.store_id));
   if (
@@ -328,6 +363,13 @@ export function completePurchase(
   const existing = current.find((entry) => entry.recommendation_id === basket.recommendation_id);
   if (existing?.completed_at) throw new Error("Purchase already completed");
   basket.completed_at = basket.accepted_at;
+  const items = purchasedItems(recommendation, requestItems);
+  if (items) {
+    basket.repeat_items = items;
+    const lines = recommendation.stores.flatMap((s) => s.lines).sort((a, b) => a.line_id - b.line_id);
+    const packs = readPurchasedPacks(lines, items);
+    if (packs) basket.repeat_packs = packs;
+  }
   basket.accepted_at = existing?.accepted_at ?? basket.accepted_at;
   const next = [
     basket,
@@ -409,7 +451,7 @@ export function summarizeSavingsHistory(baskets: AcceptedBasket[]): SavingsHisto
     count: plans.length,
     totalSpent: plans.reduce((sum, plan) => sum + toCents(plan.total_cost), 0) / 100,
     totalSaved: plans.reduce(
-      (sum, plan) => sum + ((plan.reference_cost ?? 0) > 0 ? toCents(plan.savings) : 0),
+      (sum, plan) => sum + (hasComparableReference(plan) ? toCents(plan.savings) : 0),
       0,
     ) / 100,
     byChain: spendByChain(plans),

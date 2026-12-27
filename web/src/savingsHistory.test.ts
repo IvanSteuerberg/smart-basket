@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { BasketLine, BasketStore, Recommendation } from "./api";
+import type { BasketLine, BasketStore, Recommendation, RecommendationItemRequest } from "./api";
+import { toRequestItem } from "./draft";
+import { migrateCartToUnified, toDraftItems } from "./listStore";
+import {
+  changedPack, purchasedItems, readPurchasedPacks, repeatDraft, withPurchasePreviews,
+} from "./repeatPurchase";
+import { checkoutPlan, newTrip, toggleLine } from "./shoppingTrip";
+import { loadDraft, saveDraft } from "./storage";
 import {
   ACCEPTED_BASKETS_KEY,
   ACCEPTED_BASKETS_SCHEMA_VERSION,
@@ -104,6 +111,165 @@ function basket(overrides: Partial<AcceptedBasket> = {}): AcceptedBasket {
     ...overrides,
   };
 }
+
+describe("repeating a completed purchase", () => {
+  const milk: RecommendationItemRequest = {
+    text: "Leche", category_key: "leche", quantity: "750", unit: "ml",
+    accept: "equivalent", brand: "Marca", private_label_ok: false, variants: ["sin_lactosa"],
+  };
+  const bread: RecommendationItemRequest = {
+    text: "Pan", category_key: "pan", quantity: "1", unit: "ud", accept: "any",
+    brand: null, private_label_ok: true,
+  };
+
+  const photo = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
+  const coffee: RecommendationItemRequest = {
+    text: "Café", product_id: 101, quantity: "1", unit: "ud", accept: "exact",
+    brand: null, private_label_ok: true,
+  };
+  const capsules = line({ line_id: 0, text: coffee.text, base_unit: "ud", image_url: photo,
+    quantity_bought: "16" });
+
+  it("keeps historical photos and pack amounts out of editable lines and current requests", () => {
+    const storage = memoryStorage();
+    const plan = recommendation({ stores: [store({ lines: [capsules] })] });
+    completePurchase(plan, { 1: 195 }, storage, [coffee]);
+    const history = loadAcceptedBaskets(storage);
+    const draft = repeatDraft(history[0].repeat_items!, history[0].recommendation_id);
+    saveDraft({ draftItems: draft, draftText: "" }, storage);
+    const lines = migrateCartToUnified([], loadDraft(storage).draftItems);
+    const preview = withPurchasePreviews(lines, history);
+    expect(preview[0].previousPack).toEqual({ product_id: 101, packs: 1, image_url: photo,
+      quantity_bought: 16, base_unit: "ud" });
+    expect(JSON.stringify(toDraftItems(preview))).not.toContain(photo);
+    expect(toDraftItems(preview).map(toRequestItem)).toEqual([coffee]);
+    expect(withPurchasePreviews([{ ...lines[0], productId: 102 }], history)[0].previousPack).toBeUndefined();
+    clearAcceptedBaskets(storage);
+    expect(withPurchasePreviews(lines, loadAcceptedBaskets(storage))[0].previousPack).toBeUndefined();
+  });
+
+  it("warns about a change per pack of the same pinned product, even at the same price", () => {
+    const plan = recommendation({ stores: [store({ lines: [capsules] })] });
+    const [receipt] = completePurchase(plan, { 1: 195 }, memoryStorage(), [coffee]);
+    const draft = repeatDraft(receipt.repeat_items!, receipt.recommendation_id);
+    const [preview] = withPurchasePreviews(migrateCartToUnified([], draft), [receipt]);
+    const bigger = { ...capsules, quantity_bought: "48" };
+    expect(changedPack(bigger, preview)).toContain("de 16 ud a 48 ud");
+    expect(changedPack({ ...bigger, packs: 3 }, preview)).toBeNull();
+    expect(changedPack({ ...bigger, quantity_bought: "1" }, preview)).toContain("no especifica");
+    expect(changedPack({ ...bigger, product_id: 202 }, preview)).toBeNull();
+    expect(changedPack(bigger, { ...preview, pinBrand: false })).toBeNull();
+    expect(changedPack(bigger, { ...preview, pinBrand: false, exactOnly: true })).toContain("48 ud");
+  });
+
+  it("ignores external URLs, mismatched identities and damaged previews without losing receipts", () => {
+    const storage = memoryStorage();
+    const plan = recommendation({ stores: [store({ lines: [capsules] })] });
+    const [receipt] = completePurchase(plan, { 1: 195 }, storage, [coffee]);
+    expect(readPurchasedPacks([{ ...capsules, image_url: "https://example.org/a" }], [coffee])?.[0]
+      ?.image_url).toBeNull();
+    expect(readPurchasedPacks([{ ...capsules, product_id: 102 }], [coffee])).toBeUndefined();
+    expect(readPurchasedPacks([{ ...capsules, product_ids: [101, 102] }], [milk])).toBeUndefined();
+    const corrupt = { ...receipt, repeat_packs: [{ ...capsules, quantity_bought: {} }] };
+    storage.setItem(ACCEPTED_BASKETS_KEY, JSON.stringify({
+      schema_version: ACCEPTED_BASKETS_SCHEMA_VERSION, baskets: [corrupt],
+    }));
+    const [saved] = loadAcceptedBaskets(storage);
+    expect(saved.repeat_packs).toBeUndefined();
+    expect(saved.repeat_items).toEqual([coffee]);
+    expect(saved.paid_total).toBe(1.95);
+  });
+
+  it("uses only the checked effective request positions, preserving quantities through correction", () => {
+    const storage = memoryStorage();
+    const bought = line({ line_id: 2, text: milk.text, quantity_bought: "1", packs: 2,
+      product_ids: [101, 102], product_names: ["A", "B"] });
+    const first = store({ lines: [line({ line_id: 0, text: bread.text }), bought] });
+    const plan = recommendation({ stores: [first], missing: [
+      { line_id: 1, text: "Huevos", reason: "not_available", stop: null },
+    ] });
+    const trip = toggleLine(newTrip(plan), first, bought);
+    const purchase = checkoutPlan({ ...trip, partial: true }, plan);
+    const effective = [bread, { ...bread, text: "Huevos" }, {
+      ...milk, origin: { lat: 1, lon: 2 }, route: ["old"], habits: ["old"], cost: 9,
+      messages: ["old"], index: 8, receipts: { "1": "999" },
+    }];
+    saveAcceptedBasket(plan, storage);
+    expect(loadAcceptedBaskets(storage)[0].repeat_items).toBeUndefined();
+    completePurchase(purchase, { 1: 195 }, storage, effective);
+    const [saved] = loadAcceptedBaskets(storage);
+    expect(saved).toMatchObject({ items_count: 1, planned_items: 2, paid_total: 1.95 });
+    expect(saved.repeat_items).toStrictEqual([milk]);
+    correctReceipts(saved, [205], storage);
+    const [corrected] = loadAcceptedBaskets(storage);
+    expect(corrected.repeat_items).toStrictEqual([milk]);
+    expect(corrected.paid_total).toBe(2.05);
+    expect(repeatDraft(corrected.repeat_items!)[0].quantity).toBe("750");
+  });
+
+  it("preserves order, distinct requests, exact locks, views, variants and generic choices", () => {
+    const items: RecommendationItemRequest[] = [
+      bread, milk, { ...milk, quantity: "0.25", unit: "l", variants: [], canonical_id: 6 },
+      { ...bread, family: "pan", nav: "integral", values: ["forma:barra"], accept: "equivalent" },
+      { text: "Tinte", product_id: 301, accept: "exact", quantity: "2", unit: "ud",
+        brand: null, private_label_ok: true },
+    ];
+    const lines = items.map((item, line_id) => line({ line_id, text: item.text,
+      product_id: item.product_id ?? 101, exact_only: item.product_id === 301 }));
+    const plan = recommendation({ stores: [store({ lines: lines.reverse() })] });
+    const snapshot = purchasedItems(plan, items)!;
+    const draft = repeatDraft(snapshot);
+    expect(draft[4]).toMatchObject({ exactOnly: true, locked: true });
+    expect(draft.every((item) => !item.usual)).toBe(true);
+    expect(repeatDraft(snapshot)[0].id).not.toBe(draft[0].id);
+    const storage = memoryStorage();
+    saveDraft({ draftItems: toDraftItems(migrateCartToUnified([], draft)), draftText: "" }, storage);
+    const roundTrip = loadDraft(storage).draftItems.map(toRequestItem);
+    expect(roundTrip).toEqual(items);
+  });
+
+  it("repeats a measured line typed with a leading decimal separator", () => {
+    const plan = recommendation({ stores: [store({ lines: [line({ line_id: 0, text: milk.text })] })] });
+    const typed = { ...milk, unit: "l" as const, quantity: ".5" };
+    const [saved] = completePurchase(plan, { 1: 195 }, memoryStorage(), [typed]);
+    expect(saved.repeat_items?.[0].quantity).toBe("0.5");
+  });
+
+  it("rejects contradictory pack identities for an exact product without losing the receipt", () => {
+    const item: RecommendationItemRequest = {
+      text: "Tinte", product_id: 301, accept: "exact", quantity: "2", unit: "ud",
+      brand: null, private_label_ok: true,
+    };
+    const mixed = line({ line_id: 0, product_id: 301, product_ids: [301, 302], text: item.text });
+    const plan = recommendation({ stores: [store({ lines: [mixed] })] });
+    const [saved] = completePurchase(plan, { 1: 155 }, memoryStorage(), [item]);
+    expect(saved.paid_total).toBe(1.55);
+    expect(saved.repeat_items).toBeUndefined();
+  });
+
+  it("keeps receipts without replay data when a request is missing, mismatched or unsafe", () => {
+    const plan = recommendation({ stores: [store({ lines: [line({ line_id: 0, text: milk.text })] })] });
+    expect(purchasedItems(plan, [bread])).toBeUndefined();
+    expect(purchasedItems(plan, [])).toBeUndefined();
+    expect(purchasedItems(plan, [{ ...milk, quantity: "-1" }])).toBeUndefined();
+    expect(purchasedItems(plan, [{ ...milk, product_id: 1 }])).toBeUndefined();
+    const repeated = line({ line_id: 0, text: milk.text });
+    expect(purchasedItems(recommendation({ stores: [store({ lines: [repeated, repeated] })] }),
+      [milk])).toBeUndefined();
+    const storage = memoryStorage();
+    const [legacy] = completePurchase(plan, { 1: 155 }, storage);
+    expect(legacy.repeat_items).toBeUndefined();
+    for (const repeat_items of [
+      [], [milk, bread], [null], [{ ...milk, variants: [1] }], [{ ...milk, accept: null }],
+      [{ ...bread, quantity: "1.000000000000000001" }],
+    ]) {
+      storage.setItem(ACCEPTED_BASKETS_KEY, JSON.stringify({
+        schema_version: ACCEPTED_BASKETS_SCHEMA_VERSION, baskets: [{ ...legacy, repeat_items }],
+      }));
+      expect(loadAcceptedBaskets(storage)).toEqual([legacy]);
+    }
+  });
+});
 
 describe("loadAcceptedBaskets", () => {
   it("returns an empty history without storage, without a key or with corrupt JSON", () => {
@@ -221,6 +387,40 @@ describe("saveAcceptedBasket", () => {
 });
 
 describe("completePurchase", () => {
+  it("checks observation times, never the date a plan was accepted, without rewriting v1", () => {
+    const storage = memoryStorage();
+    const legacy = basket({ accepted_at: "2027-01-03T10:00:00Z",
+      stores: [{ chain: "El Corte Inglés", name: "Centro", subtotal: 10 }] });
+    const raw = JSON.stringify({ schema_version: 1, baskets: [legacy] });
+    storage.setItem(ACCEPTED_BASKETS_KEY, raw);
+    expect(summarizeSavingsHistory(loadAcceptedBaskets(storage))).toMatchObject({
+      totalSpent: 10, totalSaved: 0,
+    });
+    expect(storage.getItem(ACCEPTED_BASKETS_KEY)).toBe(raw);
+    const boundary = "2026-12-26T23:00:00Z";
+    saveAcceptedBasket(recommendation({ stores: [store({ chain: "elcorteingles", lines: [
+      line({ price_seen_at: "2026-12-27T02:00:00+01:00" }),
+      line({ line_id: 2, price_seen_at: boundary }),
+    ] })] }), storage);
+    const saved = loadAcceptedBaskets(storage);
+    expect(saved[0].stores[0].oldest_price_seen_at).toBe(boundary);
+    expect(saved[1]).toEqual(legacy);
+    expect(summarizeSavingsHistory(saved).totalSaved).toBe(3.50);
+  });
+
+  it("does not aggregate a difference in pack contents as savings or a receipt gain", () => {
+    const storage = memoryStorage();
+    const plan = recommendation({ reference_quantity_changes: [
+      { line_id: 1, current: "1", alternative: "1.1", base_unit: "kg" },
+    ] });
+    const plans = saveAcceptedBasket(plan, storage);
+    expect(summarizeSavingsHistory(plans)).toMatchObject({ totalSpent: 15.45, totalSaved: 0 });
+    const [saved] = completePurchase(plan, { 1: 1025, 2: 520 }, storage);
+    expect(saved.paid_total).toBe(15.45);
+    expect(saved.reference_cost).toBeNull();
+    expect(saved.paid_reference_difference).toBeUndefined();
+  });
+
   it("does not claim savings on a plan whose ECI delivery zone was not confirmed", () => {
     const plan = recommendation({ stores: [store({ chain: "El Corte Inglés",
       lines: [line({ price_seen_at: "2026-12-23T01:00:00Z" })] })] });

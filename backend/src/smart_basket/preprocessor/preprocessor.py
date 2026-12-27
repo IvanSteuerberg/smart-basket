@@ -16,6 +16,7 @@ from typing import Any
 from rapidfuzz.distance import DamerauLevenshtein
 
 from smart_basket.preprocessor import rules_es as R
+from smart_basket.preprocessor.diapers import diaper_size, requested_diaper_size
 from smart_basket.preprocessor.lexicon import (
     BrandTerm,
     GenericTerm,
@@ -23,6 +24,7 @@ from smart_basket.preprocessor.lexicon import (
     UnitTerm,
     VariantTerm,
 )
+from smart_basket.preprocessor.retail import retail_format
 from smart_basket.preprocessor.text import Token, fold, join, same_word, tokenize, words
 
 UNITS = ("ud", "kg", "g", "l", "ml")
@@ -138,6 +140,11 @@ class Preprocessor:
         self.units: dict[str, UnitTerm] = {fold(u.form): u for u in lexicon.units()}
         self.generic = list(lexicon.generic_terms())
         self.generic_by_key = {g.key: g for g in self.generic}
+        self.diaper_sizes = {
+            size: term
+            for term in self.generic
+            if term.key.startswith("panales_talla_") and (size := diaper_size(term.name))
+        }
 
         # Forms as content-word tuples (connectors removed), longest first.
         self.generic_forms: list[tuple[tuple[str, ...], int, GenericTerm]] = []
@@ -339,6 +346,15 @@ class Preprocessor:
             pick = next((k for k, m in enumerate(matches) if m[0]), 0)
         seq = groups[pick]
         generic, span, rest_after = matches[pick]
+        # On fresh fruit, Canarias describes the origin even if a brand has that name.
+        if generic and generic.key == "platano" and brand and brand.name == "Canarias":
+            brand = None
+        # Older aliases include 'talla 0' under size 3 and 'talla 5+' under 4.
+        # Prefer the size printed in a category's own name over those aliases.
+        if generic and (generic.key == "panales" or generic.key.startswith("panales_talla_")):
+            size = requested_diaper_size(generic.key, raw)
+            if size:
+                generic = self.diaper_sizes.get(size, self.generic_by_key.get("panales", generic))
         if generic is None and brand is not None and brand.implies in self.generic_by_key:
             # "6 latas de coca-cola": the brand names the product, not the container word.
             generic = self.generic_by_key[brand.implies]
@@ -566,6 +582,9 @@ class Preprocessor:
         return self.units.get(tokens[i].key) if i < len(tokens) else None
 
     def _extract_quantity(self, tokens: list[Token]) -> tuple[_Quantity, list[Token]]:
+        pack = retail_format(tuple(t.key for t in tokens))
+        if pack is not None:
+            return _Quantity(pack.quantity, pack.unit, True), [tokens[k] for k in pack.product]
         for i in range(len(tokens)):
             found = self._quantity_at(tokens, i)
             if found is None:
@@ -817,6 +836,18 @@ class Preprocessor:
         if not found:
             return None, [], tokens
         _rank, start, end, term = min(found, key=lambda match: match[0])
+        # A regional adjective can interrupt a specific milk form. Keep it
+        # for the shelf check without treating "asturiana" as a global brand
+        # (fabada, panceta). Bare milk still needs the shopper's choice.
+        if (
+            term.key == "leche_sin_especificar"
+            and end < len(tokens)
+            and tokens[end].key == "asturiana"
+        ):
+            rest = tokens[:end] + tokens[end + 1 :]
+            for _, first, last, milk in sorted(self._walk_generic(rest), key=lambda hit: hit[0]):
+                if milk.key == "leche" and first == start and last > end:
+                    return milk, rest[first:last], [*rest[:first], tokens[end], *rest[last:]]
         return term, tokens[start:end], tokens[:start] + tokens[end:]
 
     def find_variants(

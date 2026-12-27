@@ -312,7 +312,7 @@ def test_resumed_run_strips_the_query_once_it_completes(world):
     [
         ("option_index", []),  # the only option is "Dejar sin comprar": the line is skipped
         ("canonical_id", ["Pollo entero"]),
-        ("choice_label", ["Pollo entero + Pechugas enteras de pollo"]),
+        ("choice_label", ["Pollo entero"]),  # equal packs and prices need only one label
     ],
 )
 def test_answering_a_paused_run_with_a_structured_choice(world, kind, bought_after):

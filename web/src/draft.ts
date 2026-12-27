@@ -14,6 +14,8 @@ export const UNITS: Unit[] = ["ud", "kg", "g", "l", "ml"];
 
 export interface DraftItem {
   id: string;
+  /** Local link only. The history owns the thumbnail and the old package size. */
+  repeatSource?: { receiptId: string; position: number };
   /** Original text the user wrote, or the catalog name when picked there. */
   text: string;
   categoryKey: string | null;
@@ -22,6 +24,8 @@ export interface DraftItem {
   unit: Unit;
   brand: string;
   privateLabelOk: boolean;
+  /** Explicit selections after a chat edit. Absent means derive from the text. */
+  variants?: string[];
   /** Concrete product the line was added from; null for a generic line ("Cualquier X"). */
   productId: number | null;
   /** Only meaningful with `productId`: "exact" buys that product, "equivalent" any of its canonical. */
@@ -302,6 +306,7 @@ export function toRequestItem(item: DraftItem): RecommendationItemRequest {
     ...target,
     ...view,
     quantity: normalizeQuantity(item.quantity),
+    ...(item.variants ? { variants: item.variants } : {}),
     // A concrete line names its product; its brand is not a filter.
     brand: item.productId !== null || brand === "" ? null : brand,
     private_label_ok: item.privateLabelOk,

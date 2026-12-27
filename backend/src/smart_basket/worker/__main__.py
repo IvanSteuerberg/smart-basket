@@ -1,10 +1,13 @@
 """`smart-basket-worker`: APScheduler process of the `worker` service (decision 0008)."""
 
 import logging
+import os
 import signal
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from apscheduler.events import EVENT_SCHEDULER_STARTED
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -53,6 +56,23 @@ def build_scheduler(*, catch_up: bool = False) -> BlockingScheduler:
     return scheduler
 
 
+def run_scheduler(scheduler: BlockingScheduler, ready_file: Path | None) -> None:
+    """Report readiness only after APScheduler starts, independently of daily job success."""
+    if ready_file is None:
+        scheduler.start()
+        return
+    ready_file.unlink(missing_ok=True)
+
+    def started(_event: object) -> None:
+        ready_file.write_text(str(os.getpid()), encoding="ascii")
+
+    scheduler.add_listener(started, EVENT_SCHEDULER_STARTED)
+    try:
+        scheduler.start()
+    finally:
+        ready_file.unlink(missing_ok=True)
+
+
 def main() -> None:
     install_db_usage_sink()
     logging.basicConfig(
@@ -75,7 +95,8 @@ def main() -> None:
         log.exception("could not check price_history partitions; will retry on schedule")
     for job in scheduler.get_jobs():
         log.info("scheduled %s: %s", job.id, job.trigger)
-    scheduler.start()
+    marker = os.environ.get("WORKER_READY_FILE")
+    run_scheduler(scheduler, Path(marker) if marker else None)
 
 
 if __name__ == "__main__":

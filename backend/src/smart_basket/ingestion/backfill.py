@@ -33,7 +33,7 @@ from smart_basket.ingestion.alimerka import GRID_URL, parse_alimerka_grid
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.elcorteingles import STORE_PREFIX as ECI_STORE_PREFIX
-from smart_basket.ingestion.elcorteingles import parse_eci_products
+from smart_basket.ingestion.elcorteingles import eci_delivery_postcode, parse_eci_products
 from smart_basket.ingestion.froiz import (
     BASE_WEB_URL,
     PRODUCTS_API_URL,
@@ -666,7 +666,12 @@ def _backfill_promotion_run(
     """Replay one archived run in its own transaction and report what it wrote."""
     with session_scope(database_url) as session:
         replay = _observations_from_archive(
-            session, run_id=run.id, parser=parser, root=root, chain_code=chain_code
+            session,
+            run_id=run.id,
+            parser=parser,
+            root=root,
+            chain_code=chain_code,
+            zone_code=run.zone_code,
         )
         unknown = 0
         known = dict(
@@ -740,6 +745,7 @@ def _observations_from_archive(
     parser: Callable[[str, bytes], list[ProductObservation]],
     root: Path,
     chain_code: str,
+    zone_code: str,
 ) -> _ReplayedArchive:
     """Parse the archived responses of one run, first sighting of a SKU winning as in a crawl.
 
@@ -749,19 +755,23 @@ def _observations_from_archive(
     """
     rows = session.execute(
         text(
-            "select r.url, r.path, r.fetched_at from raw_response r "
+            "select r.url, r.path, r.fetched_at, r.status_code from raw_response r "
             "where r.run_id = :run order by r.id"
         ),
         {"run": run_id},
     ).all()
     observations: dict[str, ProductObservation] = {}
-    files = missing = outside = unreadable = 0
+    missing = outside = unreadable = 0
     seen: set[str] = set()
     for row in rows:
+        if chain_code == "elcorteingles" and row.status_code in (401, 403, 429):
+            log.warning("skipping ECI run %s: HTTP %s", run_id, row.status_code)
+            observations.clear()
+            unreadable += 1
+            break
         if row.path in seen:
             continue
         seen.add(row.path)
-        files += 1
         file = (root / row.path).resolve()
         if not file.is_relative_to(root):
             outside += 1
@@ -777,6 +787,16 @@ def _observations_from_archive(
             unreadable += 1
             log.warning("skipping unreadable raw response %s", row.path)
             continue
+        if (
+            chain_code == "elcorteingles"
+            and _ECI_LISTING_RE.match(row.url)
+            and eci_delivery_postcode(_html_body(body)) != zone_code
+        ):
+            # A late mismatch invalidates the run, including offers on earlier pages.
+            log.warning("skipping ECI run %s: unverified delivery zone %s", run_id, zone_code)
+            observations.clear()
+            unreadable += 1
+            break
         try:
             products = parser(row.url, body)
         except Exception as error:  # an odd body must not abort the rest of the run
@@ -795,7 +815,7 @@ def _observations_from_archive(
         # The run is observed when its last response arrived, as a live run is when its crawl
         # ends; its day is that one in UTC, the day `_record_web_price_window` would derive.
         day=max(row.fetched_at for row in rows).astimezone(UTC).date(),
-        files=files,
+        files=len({row.path for row in rows}),
         missing=missing,
         outside=outside,
         unreadable=unreadable,

@@ -100,6 +100,8 @@ function isDraftItem(value: unknown): value is StoredDraftItem {
     isUnit(value.unit) &&
     typeof value.brand === "string" &&
     typeof value.privateLabelOk === "boolean" &&
+    (value.variants === undefined ||
+      (Array.isArray(value.variants) && value.variants.every((item) => typeof item === "string"))) &&
     (value.productId === undefined || value.productId === null || isId(value.productId)) &&
     (value.accept === undefined || value.accept === "exact" || value.accept === "equivalent") &&
     (value.locked === undefined || typeof value.locked === "boolean") &&

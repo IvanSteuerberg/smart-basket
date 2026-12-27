@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toRequestItem, GENERIC_DEFAULTS, type DraftItem } from "./draft";
 import type { CartLine } from "./cart";
+import type { Product } from "./api";
 import {
   listReducer,
   migrateCartToUnified,
@@ -160,14 +161,33 @@ describe("listReducer", () => {
 });
 
 describe("withProduct", () => {
-  it("counts the packs of the plan on a line written by weight", () => {
+  const replacement: Product = {
+    id: 99, name: "Arroz en bolsas", brand: "Marca", packaging: "250 g", image_url: "/rice.webp",
+    private_label: false, chain: "Dia", price: "1.25", unit_price: "5", base_quantity: "0.25",
+    pack_quantity: "0.25", base_unit: "kg", canonical: null,
+  };
+
+  it("pins the pack count shown for a line written by weight", () => {
     const rice = line({ productId: null, quantity: "500", unit: "g", canonicalId: 7 });
-    const swapped = withProduct(rice, 99, 2);
+    const swapped = withProduct(rice, replacement, 2);
     expect(swapped).toMatchObject({ productId: 99, quantity: "2", unit: "ud", canonicalId: null });
+    expect(toRequestItem(toDraftItems([swapped])[0])).toEqual({
+      product_id: 99, quantity: "2", unit: "ud", text: replacement.name, accept: "exact",
+      private_label_ok: true, brand: null,
+    });
   });
 
-  it("keeps the packs of a line that already names a product", () => {
-    expect(withProduct(line({ productId: 1, quantity: "3", unit: "ud" }), 99, 1).quantity).toBe("3");
+  it("replaces the old brand, picture and filters while keeping the shopper's restrictions", () => {
+    const previous = line({
+      productId: 1, quantity: "3", unit: "ud", privateLabelOk: false, variants: ["sin_lactosa"],
+      brand: "Old", family: "milk", nav: "whole", values: ["animal:cow"], imageUrl: "/milk.webp",
+    });
+    const swapped = withProduct(previous, replacement, 3);
+    expect(swapped).toMatchObject({
+      id: previous.id, quantity: "3", brand: "Marca", imageUrl: "/rice.webp", privateLabelOk: false,
+      categoryKey: null, family: null, nav: null, values: [], pinBrand: true,
+    });
+    expect(swapped.variants).toBeUndefined();
   });
 });
 

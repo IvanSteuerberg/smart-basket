@@ -89,6 +89,7 @@ describe("PreferencesDialog", () => {
     expect(html).toContain("Mis tarjetas");
     expect(html).toContain("Club Dia (Dia)");
     expect(html).toContain(CARDS_NOTICE);
+    expect(html).toContain("El total no descuenta el saldo");
     const boxes = html.match(/<input type="checkbox"[^>]*>/g) ?? [];
     // Two dietary rules, then Club Dia unticked and Lidl Plus ticked.
     expect(boxes.slice(2).map((box) => box.includes("checked"))).toEqual([false, true]);

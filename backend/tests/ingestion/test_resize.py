@@ -438,6 +438,95 @@ def test_resize_ranges_reads_again_a_size_that_came_from_a_grade_or_a_fraction(d
 
 @pytest.mark.db
 @needs_db
+def test_resize_counts_a_variable_tray_once_and_keeps_independent_counts(db):
+    for sku, name, count in [
+        ("tray", "Alas de pollo 14-18 uds", "18"),
+        ("filetes", "Filetes 4/6 piezas", "6"),
+        ("battery", "Pilas 23A 2 unidades", "2"),
+        ("other", "Estuche 6 a 8 piezas", "3"),
+    ]:
+        add_product(db, sku, name, price="5.34", quantity=count, unit="ud")
+    assert resize_weight_ranges(db.url, dry_run=True).filled == {"lupa": 2}
+    assert stored(db, "tray")[0] == 18
+    assert resize_weight_ranges(db.url).filled == {"lupa": 2}
+    for sku in ("tray", "filetes"):
+        assert stored(db, sku) == (1, "ud", 1, D("5.34"), D("5.34"))
+    assert stored(db, "battery")[0] == 2
+    assert stored(db, "other")[0] == 3
+    assert not resize_weight_ranges(db.url).filled
+    assert history_count(db) == 0
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_preserves_added_weight_and_independent_radar_sizes(db):
+    with db.engine.begin() as conn:
+        conn.execute(text("update chain set code = 'alcampo' where id = :i"), {"i": db.chain_id})
+    for sku, name, size in [
+        ("potato", "Patata malla 3 kg+1 kg gratis", "4"),
+        ("bag", "Patata lavada 5 kg + 1 kg", "6"),
+        ("octopus", "Pulpo congelado 2 a 3 kg", "3"),
+    ]:
+        add_product(db, sku, name, price="5.39", quantity=size, unit="kg")
+    assert not resize_weight_ranges(db.url).filled
+    assert [stored(db, sku)[0] for sku in ("potato", "bag", "octopus")] == [4, 6, 3]
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_only_reweighs_a_mixed_gift_with_a_confirmed_count(db):
+    for sku, count in (("gift", 3), ("other", 4)):
+        add_product(
+            db,
+            sku,
+            "Bombones 2 x 198 gr + 1 gratis 187 g.",
+            price="13.48",
+            quantity="0.198",
+            unit="kg",
+            pack_count=count,
+        )
+    assert resize_packs(db.url).filled == {"lupa": 1}
+    assert stored(db, "gift") == (D("0.583"), "kg", 1, D("13.48"), D("23.1218"))
+    assert stored(db, "other")[2] == 4
+    assert not resize_packs(db.url).filled
+
+
+@pytest.mark.db
+@needs_db
+def test_resize_only_replaces_a_multiplier_when_the_label_confirms_it(db):
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("update chain set code = 'elcorteingles' where id = :i"), {"i": db.chain_id}
+        )
+    for sku, name, grams, packs, packaging in [
+        ("snack", "Snack para gatos 20 x 14 g", 14, 23, "envase | 280 g"),
+        ("unclear", "Snack para gatos 20 x 14 g", 14, 23, "envase | 310 g"),
+        ("near", "Snack para gatos 20 x 14 g", 14, 23, "envase | 285 g"),
+        ("gift", "Snack para gatos 20 x 14 g + 3 gratis", 14, 23, "envase | 280 g"),
+        ("cakes", "Magdalenas 8 unidades envasadas en pack de 2", 336, 2, "envase | 336 g"),
+        ("corn", "Tortitas 60 Grs Pack 4 x 2 Unds", 60, 4, None),
+    ]:
+        pid = add_product(
+            db, sku, name, price="14.99", quantity=str(D(grams) / 1000), unit="kg", pack_count=packs
+        )
+        with db.engine.begin() as conn:
+            conn.execute(
+                text("update chain_product set packaging = :packaging where id = :id"),
+                {"packaging": packaging, "id": pid},
+            )
+    assert resize_packs(db.url, dry_run=True).filled == {"elcorteingles": 3}
+    assert stored(db, "snack")[2] == 23
+    assert resize_packs(db.url).filled == {"elcorteingles": 3}
+    assert stored(db, "snack") == (D("0.014"), "kg", 20, D("14.99"), D("53.5357"))
+    assert stored(db, "unclear")[2] == stored(db, "gift")[2] == 23
+    assert stored(db, "near")[2] == 23
+    assert stored(db, "cakes")[2] == stored(db, "corn")[2] == 1
+    assert not resize_packs(db.url).filled
+    assert history_count(db) == 0
+
+
+@pytest.mark.db
+@needs_db
 def test_resize_packs_reads_a_single_unit_as_the_pack_it_is(db):
     add_product(
         db,

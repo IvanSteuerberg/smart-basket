@@ -5,14 +5,16 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from smart_basket.api.http_cache import CACHE_CONTROL
+from smart_basket.api import http_cache
+from smart_basket.navigation.freshness import catalog_time
 
 
 @pytest.mark.parametrize("path", ["/api/sections", "/api/categories", "/api/canonicals?q=leche"])
-def test_catalog_reads_are_revalidated(client: TestClient, path: str) -> None:
+def test_catalog_reads_are_revalidated(client: TestClient, path: str, monkeypatch) -> None:
+    monkeypatch.setattr(http_cache, "catalog_time", lambda: catalog_time().replace(hour=12))
     first = client.get(path)
     assert first.status_code == 200
-    assert first.headers["cache-control"] == CACHE_CONTROL
+    assert first.headers["cache-control"] == http_cache.CACHE_CONTROL
     etag = first.headers["etag"]
     assert etag.startswith('W/"')
 

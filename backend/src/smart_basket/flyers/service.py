@@ -160,6 +160,8 @@ class StoredFlyer:
     card_accumulates: bool = False
     #: The model and prompt version that decided the scope.
     scoped_by: str | None = None
+    #: An unread page may contain a card's deferred-credit conditions.
+    pages_complete: bool = True
 
 
 def stores_for(flyer: StoredFlyer, stores: Sequence[ShopStore]) -> tuple[int, ...]:
@@ -272,7 +274,8 @@ def _upsert_flyer(session: Session, scope: ChainScope, ref: FlyerRef) -> StoredF
             "insert into flyer (chain_id, source, slug, title, valid, pages) "
             "values (:chain, :source, :slug, :title, daterange(:v_from, :v_until, '[]'), :pages) "
             "on conflict (chain_id, source, slug) do update set title = excluded.title, "
-            "valid = excluded.valid, pages = excluded.pages "
+            "applies = case when flyer.valid = excluded.valid and flyer.pages = excluded.pages "
+            "then flyer.applies end, valid = excluded.valid, pages = excluded.pages "
             "returning id, applies, store_formats, centers, centers_rule, card_accumulates, "
             "scoped_by, "
             "lower(valid) as v_from, upper(valid) - 1 as v_until"
@@ -311,15 +314,58 @@ def _iso(value: Any) -> date | None:
         return None
 
 
-def page_validity(reading: Mapping[str, Any], flyer: StoredFlyer) -> tuple[date, date]:
-    """The page's printed dates clipped to the flyer's, or the flyer's when none fit."""
+_COUPON_REDEMPTION = re.compile(r"\bcup[oó]n\b.{0,60}(?:canje|pr[oó]xima compra)", re.I)
+
+
+def _align_cover_year(readings: dict[int, dict[str, Any]], flyer: StoredFlyer, pages: int) -> None:
+    """Resolve the inferred year on a New Year cover only with an exact dated back page."""
+    if pages < 2 or flyer.valid_from.year == flyer.valid_until.year:
+        return
+    front, back = readings.get(1), readings.get(pages)
+    if not front or not back:
+        return
+    for key, expected in (("valid_from", flyer.valid_from), ("valid_until", flyer.valid_until)):
+        cover = _iso(front.get(key))
+        if _iso(back.get(key)) != expected or cover is None:
+            return
+        bound = expected.year, expected.month, expected.day
+        if (cover.year + 1, cover.month, cover.day) != bound:
+            return
+    # Keep the original reading in storage for later checks.
+    readings[1] = {**front, "valid_from": back["valid_from"], "valid_until": back["valid_until"]}
+
+
+def page_validity(reading: Mapping[str, Any], flyer: StoredFlyer) -> tuple[date, date] | None:
+    """Missing dates inherit the flyer's bounds. A disjoint printed window never applies."""
     start = _iso(reading.get("valid_from")) or flyer.valid_from
     end = _iso(reading.get("valid_until")) or flyer.valid_until
+    if start == flyer.valid_until + timedelta(days=1) and end >= start:
+        # A coupon earned during this campaign can be redeemed only after it ends.
+        texts = [reading.get("notes")]
+        texts.extend(offer.get("label") for offer in reading.get("offers") or ())
+        if any(_COUPON_REDEMPTION.search(label or "") for label in texts):
+            return flyer.valid_from, flyer.valid_until
     start = max(start, flyer.valid_from)
     end = min(end, flyer.valid_until)
     if end < start:
-        return flyer.valid_from, flyer.valid_until
+        return None
     return start, end
+
+
+def _current_offer(
+    row: Any, readings: Mapping[int, Mapping[str, Any]], flyer: StoredFlyer, today: date
+) -> tuple[date, date] | None:
+    """A stored choice belongs to the exact offer read at this position, not its successor."""
+    reading = readings.get(int(row.page))
+    if reading is None:
+        return None
+    offers = reading.get("offers") or ()
+    if not 0 <= row.position < len(offers) or offers[row.position] != row.offer:
+        return None
+    if not flyer.pages_complete and row.offer.get("requires_card"):
+        return None
+    valid = page_validity(reading, flyer)
+    return valid if valid is not None and valid[1] >= today else None
 
 
 def offer_label(terms: Terms, offer: FlyerOffer) -> str:
@@ -423,14 +469,16 @@ def flyer_product_name(offer: FlyerOffer, index: int, variety_name: str = "") ->
     return " ".join(part.strip() for part in parts if part and part.strip())
 
 
-def _item_key(offer: FlyerOffer, choice: Mapping[str, Any]) -> tuple[Any, ...] | None:
+def _item_key(
+    offer: FlyerOffer, choice: Mapping[str, Any], *, deferred: bool
+) -> tuple[Any, ...] | None:
     """What makes two twin choices of one flyer the same product: the canonical, the size and
     the price (a cover and its section name one item in other words)."""
     index = int(choice.get("option") or 0)
     if not 0 <= index < len(offer.options):
         return None
     option = offer.options[index]
-    price = offer.single_price(option)
+    price = offer.flyer_price(option, deferred=deferred)
     measure = offer_measure(offer, option)
     if price is None or measure is None:
         return None
@@ -550,12 +598,13 @@ class FlyerRefresher:
         if not store_ids:
             return
         self.summary.applying += 1
-        self._read_pages(pool, scope, ref, flyer, pictures)
+        readings = self._read_pages(pool, scope, ref, flyer, pictures)
+        flyer = replace(flyer, pages_complete=len(readings) == ref.pages)
         with self._sessions() as session:
             mend_choices(session, flyer.id)
-        self._match_offers(pool, scope, flyer, products)
-        self._enter_offers(scope, flyer)
-        self._promote(scope, flyer, products)
+        self._match_offers(pool, scope, flyer, products, readings)
+        self._enter_offers(scope, flyer, readings)
+        self._promote(scope, flyer, products, readings)
 
     def _entry_agent(self) -> EntryAgent:
         if self._entry is None:
@@ -572,7 +621,20 @@ class FlyerRefresher:
             )
         return self._entry
 
-    def _enter_offers(self, scope: ChainScope, flyer: StoredFlyer) -> None:
+    def _card_accumulates(
+        self, scope: ChainScope, flyer: StoredFlyer, readings: Mapping[int, Mapping[str, Any]]
+    ) -> bool:
+        # A legal note on any page may cover the whole flyer or the chain's card scheme.
+        return (
+            not flyer.pages_complete
+            or scope.code in chains_setting(self._settings.flyer_card_balance_chains)
+            or flyer.card_accumulates
+            or any(bool(reading.get("card_accumulates")) for reading in readings.values())
+        )
+
+    def _enter_offers(
+        self, scope: ChainScope, flyer: StoredFlyer, readings: Mapping[int, Mapping[str, Any]]
+    ) -> None:
         """Offers whose item no chain sells online, placed in the catalog by the entry agent
         (decision 0034): in the canonical of the same item, or in a new one. Each offer is
         tried once per agent version; the product is then made like a twin's."""
@@ -580,13 +642,6 @@ class FlyerRefresher:
             return
         marker = f"entry v{ENTRY_VERSION}:"
         with self._sessions() as session:
-            readings = {
-                int(row.page): row.reading
-                for row in session.execute(
-                    text("select page, reading from flyer_page where flyer_id = :id"),
-                    {"id": flyer.id},
-                )
-            }
             rows = session.execute(
                 text(
                     "select page, position, offer, note from flyer_offer where flyer_id = :id "
@@ -594,15 +649,20 @@ class FlyerRefresher:
                 ),
                 {"id": flyer.id},
             ).all()
+        accumulates = self._card_accumulates(scope, flyer, readings)
         items: list[EntryItem] = []
         for row in rows:
             if marker in (row.note or ""):
                 continue
-            if page_validity(readings.get(int(row.page)) or {}, flyer)[1] < self._today:
+            if _current_offer(row, readings, flyer, self._today) is None:
                 continue
+            reading = readings[int(row.page)]
             offer = FlyerOffer.from_reading(row.offer)
+            deferred = (accumulates and offer.requires_card) or saved_for_later(
+                offer, reading.get("notes")
+            )
             for index, option in enumerate(offer.options):
-                price = offer.single_price(option)
+                price = offer.flyer_price(option, deferred=deferred)
                 measure = offer_measure(offer, option)
                 if price is None or measure is None:
                     continue
@@ -766,12 +826,17 @@ class FlyerRefresher:
         ref: FlyerRef,
         flyer: StoredFlyer,
         pictures: dict[int, tuple[str, bytes]],
-    ) -> None:
+    ) -> dict[int, dict[str, Any]]:
+        """Only pages confirmed by a current picture may feed matching and publication."""
+        readings: dict[int, dict[str, Any]] = {}
         with self._sessions() as session:
             known = {
-                int(row.page): (row.image_sha256, row.model)
+                int(row.page): row
                 for row in session.execute(
-                    text("select page, image_sha256, model from flyer_page where flyer_id = :id"),
+                    text(
+                        "select page, image_sha256, image_url, model, reading "
+                        "from flyer_page where flyer_id = :id"
+                    ),
                     {"id": flyer.id},
                 )
             }
@@ -782,7 +847,18 @@ class FlyerRefresher:
                 continue
             url, picture = found
             sha = _sha(picture)
-            if known.get(number) == (sha, self._reader):
+            cached = known.get(number)
+            if cached and cached.image_sha256 == sha and cached.model == self._reader:
+                readings[number] = cached.reading
+                if cached.image_url != url:
+                    with self._sessions() as session:
+                        session.execute(
+                            text(
+                                "update flyer_page set image_url = :url "
+                                "where flyer_id = :id and page = :page"
+                            ),
+                            {"url": url, "id": flyer.id, "page": number},
+                        )
                 self.summary.pages_kept += 1
                 continue
             future = pool.submit(
@@ -821,7 +897,10 @@ class FlyerRefresher:
                         "reading": json.dumps(reading, ensure_ascii=False),
                     },
                 )
+            readings[number] = reading
             self.summary.pages_read += 1
+        _align_cover_year(readings, flyer, ref.pages)
+        return dict(sorted(readings.items()))
 
     def _match_offers(
         self,
@@ -829,12 +908,9 @@ class FlyerRefresher:
         scope: ChainScope,
         flyer: StoredFlyer,
         products: Sequence[ShopProduct],
+        readings: Mapping[int, Mapping[str, Any]],
     ) -> None:
         with self._sessions() as session:
-            pages = session.execute(
-                text("select page, reading from flyer_page where flyer_id = :id order by page"),
-                {"id": flyer.id},
-            ).all()
             decided = {
                 (int(row.page), int(row.position)): (row.offer, row.matcher)
                 for row in session.execute(
@@ -847,10 +923,11 @@ class FlyerRefresher:
             }
         pending: list[tuple[int, int, dict[str, Any], Future[Any] | None, str, str]] = []
         current: set[tuple[int, int]] = set()
-        for page in pages:
-            expired = page_validity(page.reading, flyer)[1] < self._today
-            for position, raw in enumerate(page.reading.get("offers") or ()):
-                key = (int(page.page), position)
+        for page, reading in readings.items():
+            valid = page_validity(reading, flyer)
+            expired = valid is None or valid[1] < self._today
+            for position, raw in enumerate(reading.get("offers") or ()):
+                key = (page, position)
                 current.add(key)
                 if expired or (not self._rematch and decided.get(key) == (raw, self._matcher)):
                     # A page whose dates are over makes nothing, so it is not matched again.
@@ -859,7 +936,9 @@ class FlyerRefresher:
                 offer = FlyerOffer.from_reading(raw)
                 status, note, future = self._submit(pool, scope, offer, products)
                 pending.append((key[0], position, raw, future, status, note))
-        stale = set(decided) - current
+        # A failed read is not proof that the page lost its decisions. They can be
+        # reused if a later capture confirms the exact same offer.
+        stale = {key for key in decided if key[0] in readings} - current
         resolved: list[tuple[int, int, dict[str, Any], str, str, list[dict[str, int]]]] = []
         for page_number, position, raw, future, status, note in pending:
             choices: list[Choice] = []
@@ -1012,25 +1091,16 @@ class FlyerRefresher:
         return "unmatched", "", future
 
     def _promote(
-        self, scope: ChainScope, flyer: StoredFlyer, products: Sequence[ShopProduct]
+        self,
+        scope: ChainScope,
+        flyer: StoredFlyer,
+        products: Sequence[ShopProduct],
+        readings: Mapping[int, Mapping[str, Any]],
     ) -> None:
         by_id = {product.id: product for product in products}
         with self._sessions() as session:
             session.execute(text("delete from promotion where flyer_id = :id"), {"id": flyer.id})
-            readings = {
-                int(row.page): row.reading
-                for row in session.execute(
-                    text("select page, reading from flyer_page where flyer_id = :id"),
-                    {"id": flyer.id},
-                )
-            }
-            # The legal note that card discounts are saved as balance may be on any page, or
-            # hold for the chain's whole card scheme.
-            accumulates = (
-                scope.code in chains_setting(self._settings.flyer_card_balance_chains)
-                or flyer.card_accumulates
-                or any(bool(reading.get("card_accumulates")) for reading in readings.values())
-            )
+            accumulates = self._card_accumulates(scope, flyer, readings)
             rows = session.execute(
                 text(
                     "select page, position, offer, choices from flyer_offer "
@@ -1043,13 +1113,21 @@ class FlyerRefresher:
             # The variety's own name wins over the printed list of them.
             spans: dict[tuple[Any, ...], tuple[date, date]] = {}
             chosen: dict[tuple[Any, ...], tuple[tuple[int, int, int], bool]] = {}
+            active = []
             for row in rows:
-                offer = FlyerOffer.from_reading(row.offer)
-                v_from, v_until = page_validity(readings.get(int(row.page)) or {}, flyer)
-                if v_until < self._today:
+                valid = _current_offer(row, readings, flyer, self._today)
+                if valid is None:
                     continue
+                v_from, v_until = valid
+                reading = readings[int(row.page)]
+                offer = FlyerOffer.from_reading(row.offer)
+                saved = saved_for_later(offer, reading.get("notes"))
+                deferred = (accumulates and offer.requires_card) or saved
+                active.append((row, offer, v_from, v_until, saved, deferred))
                 for choice in row.choices:
-                    if "canonical_id" in choice and (key := _item_key(offer, choice)):
+                    if "canonical_id" in choice and (
+                        key := _item_key(offer, choice, deferred=deferred)
+                    ):
                         start, end = spans.get(key, (v_from, v_until))
                         spans[key] = (min(start, v_from), max(end, v_until))
                         at = (int(row.page), int(row.position), int(choice["canonical_id"]))
@@ -1058,19 +1136,13 @@ class FlyerRefresher:
                             chosen[key] = (at, has_name)
             made: set[int] = set()
             done: set[tuple[Any, ...]] = set()
-            for row in rows:
-                offer = FlyerOffer.from_reading(row.offer)
-                reading = readings.get(int(row.page)) or {}
-                notes = str(reading.get("notes") or "")
-                v_from, v_until = page_validity(reading, flyer)
-                if v_until < self._today:
-                    continue
+            for row, offer, v_from, v_until, saved, deferred in active:
                 for choice in row.choices:
                     index = int(choice.get("option") or 0)
                     if not 0 <= index < len(offer.options):
                         continue
                     if "canonical_id" in choice:
-                        key = _item_key(offer, choice)
+                        key = _item_key(offer, choice, deferred=deferred)
                         if key is None or key in done:
                             continue
                         at = (int(row.page), int(row.position), int(choice["canonical_id"]))
@@ -1086,7 +1158,7 @@ class FlyerRefresher:
                             choice,
                             spans[key],
                             accumulates,
-                            notes,
+                            saved,
                         )
                         if made_id is not None:
                             made.add(made_id)
@@ -1100,7 +1172,7 @@ class FlyerRefresher:
                         shelf_price=product.price,
                         measure_quantity=product.measure_quantity(),
                         card_accumulates=accumulates,
-                        saved_later=saved_for_later(offer, notes),
+                        saved_later=saved,
                     ):
                         self._insert_promotion(
                             session, scope, flyer, row.page, product, offer, terms, v_from, v_until
@@ -1117,7 +1189,7 @@ class FlyerRefresher:
         choice: Mapping[str, Any],
         valid: tuple[date, date],
         accumulates: bool,
-        notes: str,
+        saved: bool,
     ) -> int | None:
         """The chain's product made from an offer whose item other chains sell (decision
         0033): priced as printed, on sale only in the flyer's stores and on its page's dates,
@@ -1125,7 +1197,7 @@ class FlyerRefresher:
         canonical_id = int(choice["canonical_id"])
         index = int(choice.get("option") or 0)
         option = offer.options[index]
-        price = offer.single_price(option)
+        price = offer.flyer_price(option, deferred=saved or (accumulates and offer.requires_card))
         measure = offer_measure(offer, option)
         zones = sorted({s.zone_id for s in scope.stores if s.id in flyer.store_ids})
         if price is None or measure is None or not zones:
@@ -1240,7 +1312,7 @@ class FlyerRefresher:
             shelf_price=price,
             measure_quantity=None if measure.unit == "ud" else measure.total,
             card_accumulates=accumulates,
-            saved_later=saved_for_later(offer, notes),
+            saved_later=saved,
         ):
             self._insert_promotion(
                 session, scope, flyer, row.page, shop, offer, terms, v_from, v_until

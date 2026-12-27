@@ -40,6 +40,7 @@ MAX_BYTES = 12 * 1024 * 1024
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 #: How long a photo that failed is left alone.
 RETRY_AFTER = 6 * 3600.0
+_DENIED = {401, 403, 429}
 #: Photos copied at once on request, and how many may wait: a slow photo server must not take the
 #: threads that answer the rest of the API.
 COPYING = 4
@@ -130,6 +131,14 @@ def shrink(content: bytes) -> bytes:
     return out.getvalue()
 
 
+class PhotoRefused(ValueError):
+    """The host refused access or rate-limited the browser."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"photo refused: HTTP {status}")
+        self.status = status
+
+
 class PhotoStore:
     """The copies on disk, one file per photo address."""
 
@@ -139,6 +148,7 @@ class PhotoStore:
         self._lock = threading.Lock()
         self._making: set[str] = set()
         self._failed: dict[str, float] = {}
+        self._refused: dict[str, float] = {}
         self._pool: ThreadPoolExecutor | None = None
         self._asked: set[str] = set()
 
@@ -161,12 +171,18 @@ class PhotoStore:
                 )
             return self._client
 
+    def refused(self, host: str) -> bool:
+        """Avoid opening another connection to a host that just refused this store."""
+        with self._lock:
+            return time.monotonic() - self._refused.get(host, float("-inf")) < RETRY_AFTER
+
     def ask(self, url: str) -> None:
         """Copy a photo in the background, unless it is already waiting or too many are.
 
         One that needs a browser waits for the nightly copy: the API has none.
         """
-        if urlsplit(url).hostname in BROWSER_HOSTS:
+        host = urlsplit(url).hostname or ""
+        if host in BROWSER_HOSTS or self.refused(host):
             return
         with self._lock:
             if url in self._asked or len(self._asked) >= WAITING:
@@ -191,6 +207,9 @@ class PhotoStore:
         target = self.file(key)
         if target.exists():
             return True
+        host = urlsplit(url).hostname or ""
+        if self.refused(host):
+            return False
         with self._lock:
             recent = time.monotonic() - self._failed.get(key, float("-inf")) < RETRY_AFTER
             if key in self._making or recent:
@@ -199,11 +218,19 @@ class PhotoStore:
         try:
             self._write(target, shrink((fetch or self._fetch)(url)))
         except Exception as error:
-            # Whatever a server sends, one bad photo never stops the next ones: Pillow alone
-            # answers a damaged file with half a dozen kinds of error.
+            # A missing or corrupt image is local to the item. An access refusal
+            # stops automatic requests to the whole host, including queued copies.
             log.info("photo %s not copied: %s", key, type(error).__name__)
+            status = None
+            if isinstance(error, httpx.HTTPStatusError):
+                status = error.response.status_code
+            elif isinstance(error, PhotoRefused):
+                status = error.status
             with self._lock:
                 self._failed[key] = time.monotonic()
+                if status in _DENIED:
+                    self._refused[host] = self._failed[key]
+                    log.warning("photos of %s: HTTP %s, stopping automatic copies", host, status)
             return False
         finally:
             with self._lock:
@@ -261,8 +288,7 @@ _FETCH_PHOTO_JS = """async (url) => {
 class BrowserPhotos:
     """Reads the photos of one site from a page of that site, open in Chromium.
 
-    Nothing is done about a refusal: it counts as a failure, and the server is left for another
-    day after a few. To be used from one thread.
+    Stop on an access refusal, including on the landing page. Use from one thread.
     """
 
     def __init__(self, host: str) -> None:
@@ -280,19 +306,26 @@ class BrowserPhotos:
             headed = bool(os.environ.get("DISPLAY")) or sys.platform == "win32"
             self._browser = self._playwright.chromium.launch(headless=not headed)
             page = self._browser.new_context(locale="es-ES").new_page()
-            page.goto(self._home, wait_until="domcontentloaded", timeout=60_000)
+            landing = page.goto(self._home, wait_until="domcontentloaded", timeout=60_000)
+            if landing and landing.status in _DENIED:
+                raise PhotoRefused(landing.status)
             self._page = page
         return self._page
 
     def fetch(self, url: str) -> bytes:
         try:
             status, content = self._open().evaluate(_FETCH_PHOTO_JS, url)
+        except PhotoRefused:
+            self.close()
+            raise
         except Exception as error:
             # The next photo starts from a new browser.
             self.close()
             raise ValueError("the browser could not read the photo") from error
+        if status in _DENIED:
+            raise PhotoRefused(status)
         if status != 200:
-            raise ValueError(f"photo refused: HTTP {status}")
+            raise ValueError(f"photo failed: HTTP {status}")
         if len(content) > MAX_BYTES * 4 // 3:
             raise ValueError("photo too large")
         return base64.b64decode(content)
@@ -316,7 +349,7 @@ def warm(
 ) -> dict[str, tuple[int, int]]:
     """Copy the photos that are missing, one at a time per server; (made, failed) of each.
 
-    A server that fails `give_up_after` times in a row is left for another day. The servers of
+    An access refusal or `give_up_after` other failures in a row end the batch. The servers of
     `BROWSER_HOSTS` are read with a `browser` of their own.
     """
     by_host: dict[str, list[str]] = defaultdict(list)
@@ -339,6 +372,8 @@ def warm(
                 made, in_a_row = made + 1, 0
             else:
                 failed, in_a_row = failed + 1, in_a_row + 1
+                if store.refused(host):
+                    break
                 if in_a_row >= give_up_after:
                     log.warning("photos of %s: stopped after %d failures in a row", host, in_a_row)
                     break

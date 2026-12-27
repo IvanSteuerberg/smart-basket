@@ -3,6 +3,7 @@ import type { CanonicalCard, Product } from "../api";
 import { sameName } from "../cart";
 import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
+import { hasUnverifiedZone } from "../priceQuality";
 import { productHash } from "../router";
 import { ChainLogoPlate } from "./ChainLogo";
 import { PriceDate } from "./PriceDate";
@@ -133,8 +134,8 @@ export function ProductCard({
 
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] transition-shadow hover:shadow-md">
-      <a href={productHash(product.id)} aria-label={product.name}>
-        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" priority={priority} />
+      <a href={productHash(product.id)}>
+        <ProductImage src={product.image_url} alt={product.name} className="rounded-none border-0" priority={priority} showStatus />
       </a>
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -158,7 +159,7 @@ export function ProductCard({
           <p className="text-[1.375rem] font-bold tabular-nums text-[var(--ink-primary)]">
             {formatEuro(product.price)}
           </p>
-          {product.on_promo === true && (
+          {product.on_promo === true && !hasUnverifiedZone(product.chain, product.price_seen_at) && (
             <span className="rounded-md bg-[var(--savings-bg)] px-2 py-0.5 text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
               Oferta
             </span>

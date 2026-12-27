@@ -901,6 +901,11 @@ def _count(value: Decimal) -> str:
     return f"{value.to_integral_value(rounding=ROUND_HALF_UP)}"
 
 
+_UNVERIFIED_ZONE = (
+    "No puedo comparar los importes porque falta confirmar la zona de precios de El Corte Inglés."
+)
+
+
 def explain_plan(state: AgentState, chain_label: Callable[[str], str] = str.title) -> str:
     """Spanish explanation built only from `state.plan` and `state.lines` (no model, no I/O)."""
     plan = state.plan
@@ -935,9 +940,13 @@ def explain_plan(state: AgentState, chain_label: Callable[[str], str] = str.titl
             f"({_money(alternative.total_cost)} €, {_count(alternative.travel_minutes)} min)"
             + (f": {alternative.reason.rstrip('.')}." if alternative.reason else ".")
         )
-    paid = next((turn["paid"] for turn in reversed(state.history) if turn.get("paid")), None)
-    if paid is not None and plan.store_names:
-        cost, minutes = Decimal(paid[0]), Decimal(paid[1])
+    previous = next((turn for turn in reversed(state.history) if turn.get("paid")), None)
+    if not plan.price_zones_verified or (
+        previous and previous.get("price_zones_verified") is False
+    ):
+        sentences.append(_UNVERIFIED_ZONE)
+    elif previous and previous.get("price_zones_verified") is True and plan.store_names:
+        cost, minutes = Decimal(previous["paid"][0]), Decimal(previous["paid"][1])
         more = plan.total_cost - cost
         change = f"{_money(abs(more))} € {'más' if more > 0 else 'menos'}" if more else "lo mismo"
         sentences.append(
@@ -996,6 +1005,12 @@ def _what_if_sentence(
     stores = " + ".join(dict.fromkeys(shown.get("store_names") or ()))
     if not stores:
         return f"{head} no saldría ningún plan. No he cambiado nada."
+    if shown.get("price_zones_verified") is False:
+        duration = _count(Decimal(shown["travel_minutes"]))
+        return (
+            f"{head} comprarías en {stores} y tardarías {duration} min. "
+            f"{_UNVERIFIED_ZONE} No he cambiado nada."
+        )
     cost, minutes = Decimal(shown["cost_delta"]), Decimal(shown["minutes_delta"])
 
     def delta(value: Decimal, text_value: str) -> str:
@@ -1704,6 +1719,15 @@ class _RecommenderEngine:
         response, basket = recommend_with_basket(
             self.session, query, self.routing, self.today, self.settings, persist=False
         )
+        if not (state.plan.price_zones_verified and response.price_zones_verified):
+            return state, {
+                "mode": mode,
+                "store_names": [store.name for store in response.stores],
+                "travel_minutes": str(basket.minutes),
+                "minutes_delta": str(basket.minutes - state.plan.travel_minutes),
+                "price_zones_verified": False,
+                "reason": _UNVERIFIED_ZONE,
+            }
         shown = {
             "mode": mode,
             "store_names": [store.name for store in response.stores],

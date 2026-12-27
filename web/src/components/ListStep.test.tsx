@@ -7,7 +7,10 @@ import { anyChoiceLabel, ListStep, optionPatch, wholeQuantity, type ListStepProp
 // Leaflet needs a browser; the list screen only embeds the origin bar.
 vi.mock("./LazyMap", () => ({ MapView: () => <div data-map="" /> }));
 // ProductImage is restyled in another delivery; keep its markup out of the design checks here.
-vi.mock("./ProductImage", () => ({ ProductImage: () => <span data-image="" /> }));
+vi.mock("./ProductImage", () => ({
+  ProductImage: () => <span data-image="" />,
+  PurchaseThumbnail: () => <span data-image="" />,
+}));
 
 const ORIGIN = { lat: 42.6, lon: -5.57, label: "Av. de Ordoño II" };
 

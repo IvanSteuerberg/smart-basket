@@ -25,6 +25,7 @@ from smart_basket.recommender.catalog import Item, UnknownProduct, variant_keys
 from smart_basket.recommender.service import (
     BasketCalculationError,
     ChoiceRequired,
+    CoverageLost,
     RecommendationResponse,
     recommend_with_basket,
 )
@@ -148,9 +149,13 @@ class RecommendationRequest(BaseModel):
     excluded_products: list[ShelfExclusion] = Field(default_factory=list, max_length=500)
     replacement: ReplacementRequest | None = None
     expected_plan: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    #: A one-off check when changing products, never a constraint for later plans.
+    required_line_ids: list[int] = Field(default_factory=list, exclude=True)
 
     @model_validator(mode="after")
     def _check_replacement(self) -> RecommendationRequest:
+        if any(index < 0 or index >= len(self.items) for index in self.required_line_ids):
+            raise ValueError("Las líneas que se conservan deben pertenecer a la lista.")
         change = self.replacement
         if change is None:
             return self
@@ -247,7 +252,16 @@ def create_recommendation(
             get_settings(),
             persist=not trial,
             expected_plan=request.expected_plan,
+            required_line_ids=frozenset(request.required_line_ids),
         )[0]
+    except CoverageLost:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Con este cambio faltaría algún producto para la fecha y las tiendas elegidas. "
+                "Se conserva tu plan anterior."
+            ),
+        ) from None
     except ChoiceRequired as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

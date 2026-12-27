@@ -12,12 +12,16 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal as D
+from functools import partial
 from pathlib import Path
+from threading import Barrier
 
+import httpx
 import pytest
 from alembic import command
 from sqlalchemy import Engine, create_engine, text
 
+from smart_basket.config import Settings
 from smart_basket.db.migrate import alembic_config
 from smart_basket.ingestion import (
     CategoryObservation,
@@ -29,9 +33,12 @@ from smart_basket.ingestion import (
     ingest_catalog,
     store,
 )
+from smart_basket.ingestion.__main__ import ChainEntry
+from smart_basket.ingestion.alcampo import AlcampoAdapter
 from smart_basket.ingestion.base import OfferObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.gadis import parse_gadis_products
+from smart_basket.worker import jobs
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -261,6 +268,48 @@ def run(db: Db, observations: tuple, now: datetime, data_dir: Path, **kwargs):
     )
 
 
+def test_parallel_catalogs_isolate_identical_skus_zones_and_files(db, tmp_path, monkeypatch):
+    """All three runs must open before any adapter can start returning products."""
+    prices = {"mercadona": "1.25", "dia": "1.55", "gadis": "2.00"}
+    for chain in ("dia", "gadis"):
+        seed_zone(db, chain=chain, kind="warehouse", code="W1")
+    ready = Barrier(len(prices), timeout=15)
+
+    class ConcurrentAdapter(FakeAdapter):
+        def crawl(self, zone_code, *, max_categories=None):
+            ready.wait()
+            yield from CATEGORIES
+            yield product("100", prices[self.chain_code])
+            yield RawResponse("https://example.test/items", 200, b"same content")
+
+        def close(self):
+            pass
+
+    def entry(chain):
+        return ChainEntry(lambda *, delay: ConcurrentAdapter(chain_code=chain), lambda _: ["W1"])
+
+    settings = Settings(_env_file=None, data_dir=tmp_path, ingest_parallel_sources=3)
+    monkeypatch.setattr(jobs, "ADAPTERS", {chain: entry(chain) for chain in prices})
+    monkeypatch.setattr(jobs, "ingest_catalog", partial(ingest_catalog, database_url=db.url))
+    zones = [(chain, "W1") for chain in prices]
+    results, denied = jobs._read_sources(settings, zones)
+    assert results == [(zone, True) for zone in zones]
+    assert not denied
+    records = rows(
+        db,
+        "select c.code, pc.price, raw.path from ingest_run r "
+        "join chain c on c.id = r.chain_id join raw_response raw on raw.run_id = r.id "
+        "join price_current pc on pc.zone_id = r.zone_id "
+        "join chain_product p on p.id = pc.chain_product_id and p.chain_id = c.id "
+        "where r.status = 'succeeded' and p.chain_sku = '100'",
+    )
+    assert len(records) == len(prices)
+    assert {r.code: r.price for r in records} == {c: D(price) for c, price in prices.items()}
+    for record in records:
+        assert record.path.startswith(f"raw/{record.code}/")
+        assert gzip.decompress((tmp_path / record.path).read_bytes()) == b"same content"
+
+
 def test_same_price_twice_keeps_one_current_row_and_no_history(db, tmp_path):
     observations = (*CATEGORIES, product("100", "1.00"))
     first = run(db, observations, T1, tmp_path)
@@ -407,6 +456,96 @@ def test_raw_responses_are_gzipped_and_recorded(db, tmp_path):
     )
     with gzip.open(tmp_path / expected, "rb") as archived:
         assert archived.read() == body
+
+
+def test_repeated_alcampo_page_preserves_the_last_price_and_both_captures(db, tmp_path):
+    seed_zone(db, chain="alcampo", kind="postal_code", code="24003")
+    category = "/alcampo/c/fruta-27"
+    next_page = f"{category}/pagina/2"
+    card = (
+        '<article class="rs-tp"><a class="rs-tp-enl" href="/alcampo/p/{0}">{0} 1 kg</a>'
+        '<span class="rs-precio">{1} €</span></article>'
+    )
+    pear = card.format("pera", "2,50")
+    pages = {
+        "/alcampo": f'<a href="{category}">Fruta</a>',
+        category: card.format("manzana", "1,00") + f'<a href="{next_page}">2</a>',
+        next_page: pear,
+    }
+
+    def handler(request):
+        return httpx.Response(200, text=pages[request.url.path])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        adapter = AlcampoAdapter(delay=0, client=client)
+        first = ingest_catalog(adapter, "24003", data_dir=tmp_path, now=T1, database_url=db.url)
+        pages[next_page] = pages[category]
+        second = ingest_catalog(adapter, "24003", data_dir=tmp_path, now=T2, database_url=db.url)
+
+    assert first.complete
+    assert second.status == "partial"
+    assert rows(
+        db,
+        "select pc.price, pc.last_seen_at, z.is_available, p.is_active from chain_product p "
+        "join price_current pc on pc.chain_product_id = p.id "
+        "join chain_product_zone z on z.chain_product_id = p.id where p.chain_sku = 'pera'",
+    ) == [(D("2.50"), T1, True, True)]
+    captures = rows(
+        db,
+        "select path from raw_response where url = :url order by run_id",
+        url=f"https://radarsuper.com{next_page}",
+    )
+    assert [gzip.decompress((tmp_path / row.path).read_bytes()) for row in captures] == [
+        pear.encode(),
+        pages[category].encode(),
+    ]
+
+
+def test_adapter_history_only_pairs_intact_responses_from_the_same_run(db, tmp_path):
+    seen = []
+
+    class Reader(FakeAdapter):
+        def read_archive(self, runs):
+            seen.extend(runs)
+
+    url = "https://example.test/leaflet"
+    for instant, body in [(T1, b"old"), (T2, b"new")]:
+        run(db, (*CATEGORIES, product("a", "1"), RawResponse(url, 200, body)), instant, tmp_path)
+    path = scalar(db, "select path from raw_response order by run_id limit 1")
+    with gzip.open(tmp_path / path, "wb") as stream:
+        stream.write(b"different document")
+    adapter = Reader((*CATEGORIES, product("a", "1"), RawResponse(url, 200, b"current")))
+    ingest_catalog(adapter, "W1", data_dir=tmp_path, now=T3, database_url=db.url)
+    assert seen == [{url: "new"}]
+
+
+def test_adapter_history_keeps_valid_pairs_from_partial_runs_in_observation_order(db, tmp_path):
+    seen = []
+
+    class Reader(FakeAdapter):
+        def read_archive(self, runs):
+            seen.extend(runs)
+
+    index = "https://example.test/index"
+    viewer = "https://example.test/leaflet"
+    failed = "https://example.test/other"
+    # Replay an older observation after a newer one. A run ID is not a capture date.
+    for instant, body in [(T2, b"extended"), (T1, b"first")]:
+        observations = (
+            *CATEGORIES,
+            product("a", "1"),
+            RawResponse(index, 200, body),
+            RawResponse(viewer, 200, b"issue"),
+            RawResponse(failed, 503, b"unavailable"),
+            CrawlError(failed, "HTTP 503"),
+        )
+        assert run(db, observations, instant, tmp_path).status == "partial"
+    adapter = Reader((*CATEGORIES, product("a", "1")))
+    ingest_catalog(adapter, "W1", data_dir=tmp_path, now=T3, database_url=db.url)
+    assert seen == [
+        {index: "first", viewer: "issue"},
+        {index: "extended", viewer: "issue"},
+    ]
 
 
 def test_categories_are_upserted_without_overwriting_category_id(db, tmp_path):
@@ -692,6 +831,23 @@ def test_a_product_off_sale_takes_the_price_per_unit_of_its_size_read_again(db, 
     assert (price, unit_price, quantity) == (D("3.98"), D("7.95"), D("0.5006"))
 
 
+def test_a_double_pack_prices_all_the_washes_once(db, tmp_path):
+    gel = replace(
+        product("312", "21.20", price_per_unit="0.424", base_quantity="50", base_unit="ud"),
+        name="Gel lavavajillas pack de 2 unidades de 50 lavados",
+    )
+    run(db, (*CATEGORIES, gel), T1, tmp_path)
+    with db.engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select p.base_quantity, p.pack_count, c.price, c.price_per_unit "
+                "from price_current c join chain_product p on p.id = c.chain_product_id "
+                "where p.chain_sku = '312'"
+            )
+        ).one()
+    assert tuple(row) == (D("50"), 2, D("21.20"), D("0.212"))
+
+
 def test_a_pack_with_free_units_is_stored_whole(db, tmp_path):
     tablets = replace(
         product("310", "10.75", price_per_unit="0.3583", base_quantity="30", base_unit="ud"),
@@ -903,6 +1059,31 @@ def test_adapter_without_zone_kind_looks_the_zone_up_as_a_warehouse(db, tmp_path
         ingest_catalog(adapter, "24001", data_dir=tmp_path, now=T1, database_url=db.url)
 
 
+def test_only_a_complete_flyer_rotation_retires_undated_extras(db, tmp_path):
+    class FlyerAdapter(FakeAdapter):
+        retention_policy = "controlled_staples"
+
+    def fly(instant, *observations):
+        return ingest_catalog(
+            FlyerAdapter((*CATEGORIES, *observations)),
+            "W1",
+            data_dir=tmp_path,
+            now=instant,
+            database_url=db.url,
+        )
+
+    extra = OfferObservation(kind="second_unit", source="flyer", percent=D("30"))
+    dated = replace(extra, valid_until="2026-01-10")
+    first = replace(product("a", "1.20"), offers=(extra, dated))
+    second = replace(product("b", "1.50"), offers=(extra,))
+    sql = "select source_ref, upper_inf(valid) from promotion order by 1, 2"
+    assert fly(T1, first).complete
+    assert not fly(T2, second, CrawlError("https://example.test", "timeout")).complete
+    assert rows(db, sql) == [("a", False), ("a", True), ("b", True)]
+    assert fly(T3, second).complete
+    assert rows(db, sql) == [("a", False), ("b", True)]
+
+
 def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_path):
     # Option B of decision 0006: a flyer staple not seen again keeps selling at its recorded
     # reference price while the 21-day TTL holds; a temporary item drops out immediately.
@@ -997,6 +1178,67 @@ def _size(db: Db):
     )[0]
 
 
+def test_measures_follow_each_observation_even_without_a_matching_pass(db, tmp_path):
+    tray = replace(
+        product("100", "3.00", base_unit="kg", base_quantity="1"), name="Uva blanca al peso"
+    )
+    run(db, (*CATEGORIES, tray), T1, tmp_path)
+    assert scalar(db, "select measures from chain_product") == {"kg": "1.0000"}
+
+    smaller = replace(tray, base_quantity=D("0.5008"), price_per_unit=D("5.9904"))
+    run(db, (*CATEGORIES, smaller), T2, tmp_path)
+    assert scalar(db, "select measures from chain_product") == {"kg": "0.5008"}
+    assert tuple(_size(db)) == (D("0.5008"), "kg", None, None, D("5.9904"))
+
+
+def test_returning_item_uses_live_unit_before_recording_a_price_change(db, tmp_path):
+    from sqlalchemy.orm import Session
+
+    from smart_basket.agent.catalog_merge import follow_merges
+
+    sweets = replace(
+        product("100", "5.75", base_unit="kg", base_quantity="0.105", price_per_unit="54.7619"),
+        name="Caramelos sin azúcar 150 uds. 105 g.",
+    )
+    run(db, (*CATEGORIES, sweets), T1, tmp_path)
+    with db.engine.begin() as conn:
+        category = conn.scalar(
+            text(
+                "insert into category (key, name, level, base_unit) "
+                "values ('sweets_return', 'Caramelos', 1, 'kg') "
+                "on conflict (key) do update set name = excluded.name returning id"
+            )
+        )
+        parent = None
+        for name, unit in [("Caramelos", "kg"), ("Menta", "ud"), ("Menta dulce", "ud")]:
+            parent = conn.scalar(
+                text(
+                    "insert into canonical_product "
+                    "(category_id, name, variant_key, base_unit, merged_into) "
+                    "values (:category, :name, '', :unit, :parent) "
+                    "on conflict (category_id, name, variant_key) do update "
+                    "set merged_into = excluded.merged_into returning id"
+                ),
+                {"category": category, "name": name, "unit": unit, "parent": parent},
+            )
+        conn.execute(
+            text(
+                "update chain_product set canonical_id = :old, match_method = 'rule', "
+                "is_active = false"
+            ),
+            {"old": parent},
+        )
+        conn.execute(text("update chain_product_zone set is_available = false"))
+
+    second = run(db, (*CATEGORIES, sweets), T2, tmp_path)
+    assert second.prices_changed == 0
+    with Session(db.engine) as session, session.begin():
+        assert follow_merges(session) == 1
+    assert scalar(db, "select count(*) from price_history") == 0
+    assert tuple(_size(db)) == (D("0.1050"), "kg", None, None, D("54.7619"))
+    assert scalar(db, "select measures from chain_product") == {"ud": "150.0000", "kg": "0.1050"}
+
+
 def test_a_product_compared_in_another_measure_keeps_it_across_runs(db, tmp_path):
     from dataclasses import replace
 
@@ -1066,6 +1308,10 @@ def test_a_product_compared_in_another_measure_keeps_it_across_runs(db, tmp_path
 
     assert third.prices_changed == 1
     assert tuple(_size(db)) == (D("0.4000"), "kg", D("0.4200"), "l", D("5.3750"))
+    assert scalar(db, "select measures from chain_product where chain_sku = '100'") == {
+        "kg": "0.4000",
+        "l": "0.4200",
+    }
 
     # It no longer states its weight: back to the size the chain states.
     plain = replace(smaller, name="Mayonesa 420 ml")

@@ -97,6 +97,7 @@ def test_mixing_two_formats():
     option = cover(Line("w", 10, D("1.5"), Unit.L), [big, small])
     assert option.quantity_bought == D("1.5")
     assert option.cost == D("1.20")
+    assert packs(option) == [(1, 1), (2, 1)]
     single = OptimizerConfig(max_distinct_products=1)
     assert len(cover(Line("w", 10, D("1.5"), Unit.L), [big, small], config=single).packs) == 1
 
@@ -223,6 +224,40 @@ def test_exact_format():
     assert option.rule is CoverRule.EXACT
 
 
+def test_exact_repeats_keep_the_pack_count_at_catalog_precision():
+    for size, count in [("0.8504", 2), ("0.5013", 2), ("0.0025", 6), ("0.0003", 4)]:
+        prefs = LinePreferences(pack_quantity=D(size))
+        line = Line("fruit", 10, D(count), Unit.UD, prefs, default_quantity=D(size))
+        option = cover(line, [product(1, 10, "2.00", size)])
+        assert option.rule is CoverRule.EXACT
+        assert packs(option) == [(1, count)]
+        assert option.quantity_bought == option.quantity_requested == D(size) * count
+        assert option.cost == D("2.00") * count
+
+
+def test_fractional_grams_are_preserved_when_covering_or_falling_back():
+    small = product(1, 10, "5.95", "0.5998")
+    large = product(2, 10, "5.95", "0.6000")
+    line = Line("sausage", 10, D(1200), Unit.G)
+    assert packs(cover(line, [small, large])) == [(2, 2)]
+    strict = OptimizerConfig(band_min=D(1), band_max=D(1))
+    option = cover(line, [small], config=strict)
+    assert option.rule is CoverRule.FALLBACK
+    assert packs(option) == [(1, 3)]
+
+
+def test_demand_finer_than_a_tenth_of_a_gram_is_not_rounded_down():
+    box = product(1, 10, "1.00", "0.0015")
+    line = Line("spice", 10, D("1.51"), Unit.G)
+    exact = replace(line, preferences=LinePreferences(pack_quantity=box.net_quantity))
+    assert packs(cover(exact, [box])) == [(1, 2)]
+    assert packs(cover(line, [box], config=OptimizerConfig(band_min=D(1)))) == [(1, 2)]
+    # In the regular band one box is a valid shortfall, priced for the full request.
+    option = cover(line, [box])
+    assert packs(option) == [(1, 1)]
+    assert option.comparable_cost == D("1.0067")
+
+
 def test_private_label_refused():
     pl = product(1, 10, "0.50", "1", is_private_label=True)
     brand = product(2, 10, "1.50", "1", brand_id=9)
@@ -243,6 +278,19 @@ def test_a_near_product_is_compared_as_dearer_and_paid_the_same():
     assert near.comparable_cost == exact.comparable_cost + CFG.near_penalty
 
 
+def test_explicit_boxes_keep_their_contents_and_qualify_for_a_second_pack_discount():
+    line = Line("eggs", 10, D(2), Unit.UD, retail_packs=True)
+    boxes = [product(1, 10, "2", "6", "ud"), product(2, 10, "1.80", "6", "ud")]
+    discount = promo(1, PromotionKind.SECOND_UNIT, 1, percent=D(50))
+    both = cover(line, boxes, [discount])
+    assert packs(both) == [(1, 2)]
+    assert both.rule is CoverRule.PACK_COUNT
+    assert both.cost == D("3.00")
+    assert both.quantity_requested is None
+    assert both.quantity_bought == 12
+    assert packs(cover(replace(line, retail_packs=False), boxes, [discount])) == [(2, 1)]
+
+
 def test_a_line_that_counts_packs_never_adds_up_small_ones():
     # «levadura»: five boxes of 16 g do not stand for the usual 80 g.
     line = Line("l", 10, D(1), Unit.UD, default_quantity=D("0.08"), one_pack_each=True)
@@ -257,3 +305,33 @@ def test_at_the_same_price_the_fewest_packs_are_bought():
     carton = product(1, 10, "0.83", "1")
     six = product(2, 10, "4.98", "6")
     assert packs(cover(Line("m", 10, D(18), Unit.KG), [carton, six])) == [(2, 3)]
+
+
+def test_an_exact_tie_does_not_send_the_shopper_to_two_labels():
+    line = Line("sugar", 10, D(3), Unit.KG)
+    a = product(1, 10, "0.85", "1")
+    b = product(2, 10, "0.85", "1")
+    for products in ([a, b], [b, a]):
+        option = cover(line, products)
+        assert packs(option) == [(1, 3)]
+        assert option.cost == option.comparable_cost == D("2.55")
+
+
+def test_one_reference_beats_an_exactly_tied_mix_even_if_its_id_is_higher():
+    line = Line("flour", 10, D(2), Unit.KG)
+    options = [
+        product(1, 10, "0.50", "0.5"),
+        product(2, 10, "1.50", "1.5"),
+        product(3, 10, "1.00", "1"),
+    ]
+    assert packs(cover(line, options)) == [(3, 2)]
+
+
+def test_a_second_unit_discount_can_still_make_a_mix_cheaper():
+    line = Line("water", 10, D(3), Unit.L)
+    plain = product(1, 10, "1.00", "1", BaseUnit.L)
+    other = product(2, 10, "1.05", "1", BaseUnit.L)
+    discount = promo(1, PromotionKind.SECOND_UNIT, 2, percent=D(25))
+    option = cover(line, [plain, other], [discount])
+    assert packs(option) == [(1, 1), (2, 2)]
+    assert option.cost == D("2.84")

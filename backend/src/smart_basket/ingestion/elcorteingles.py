@@ -57,13 +57,20 @@ async (u) => {
 }
 """
 
-_TOTAL_PAGES_RE = re.compile(r'data-lr-plp-total-pages="(\d+)"')
+_TOTAL_PAGES_RE = re.compile(
+    r'data-lr-plp-total-pages="(\d+)"(?:[^>]*>\s*<p[^>]*>\s*\(\s*([\d.]+)\s*\))?'
+)
 _DELIVERY_RE = re.compile(
     # Shipping markup in a comment or client template is not a displayed selection.
-    r"<!--.*?(?:-->|\Z)|<(?P<block>script|style|template)\b.*?(?:</(?P=block)\s*>|\Z)"
+    r"<!--.*?(?:-->|\Z)|<(?P<block>script|style|template|noscript)\b.*?(?:</(?P=block)\s*>|\Z)"
     r"|<span\b[^>]*>\s*Envío\s+a\s*</span>\s*<span\b[^>]*>\s*(?P<zip>[0-9]{5})\s*</span>",
     re.IGNORECASE | re.DOTALL,
 )
+_POSTCODE_LABEL = re.compile(r"^(?:tu )?c[oó]digo postal(?: de entrega)?\s*[:*]?$", re.I)
+_APPLY_POSTCODE = re.compile(
+    r"^(?:comprobar|aplicar|cambiar c[oó]digo postal|confirmar c[oó]digo postal)$", re.I
+)
+_DELIVERY_TIMEOUT = 4_000
 _ITEM_SPLIT_RE = re.compile(
     r'(?=<div[^>]*class="[^"]*\bfood-product-preview-responsive__image_block\b)', re.IGNORECASE
 )
@@ -127,6 +134,8 @@ class ElCorteInglesTransport(Protocol):
 
     def open_listing(self) -> RawResponse: ...
 
+    def select_delivery(self, zone_code: str) -> bool: ...
+
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]: ...
 
     def close(self) -> None: ...
@@ -143,6 +152,7 @@ class PlaywrightElCorteInglesTransport:
         self._page: Any = None
         self._initial: RawResponse | None = None
         self._requests = 0
+        self._denied: int | None = None
 
     def _headless_flag(self) -> bool:
         if self._headless is not None:
@@ -159,6 +169,7 @@ class PlaywrightElCorteInglesTransport:
             self._browser = self._playwright.chromium.launch(headless=self._headless_flag())
             context = self._browser.new_context(locale="es-ES")
             self._page = context.new_page()
+            self._page.on("response", self._observe_status)
             response = self._page.goto(
                 INITIAL_URL,
                 wait_until="domcontentloaded",
@@ -174,6 +185,81 @@ class PlaywrightElCorteInglesTransport:
             self.close()
             raise
 
+    def _observe_status(self, response: Any) -> None:
+        if (
+            response.status in (401, 403, 429)
+            and response.request.resource_type in ("document", "xhr", "fetch")
+            and response.url.startswith(f"{BASE_URL}/")
+        ):
+            self._denied = response.status
+
+    def _check_denial(self) -> None:
+        # A first-party denial may come from the page itself, before we request a section.
+        # Keep the error for the scheduler without inventing a raw section response.
+        if self._denied is not None:
+            raise RuntimeError(f"HTTP {self._denied}")
+
+    def select_delivery(self, zone_code: str) -> bool:
+        """Use only the public postcode form in this fresh supermarket tab, at most once."""
+        from playwright.sync_api import Error
+
+        page = self._page
+
+        def ready() -> bool:
+            self._check_denial()
+            return page.url == INITIAL_URL
+
+        if not re.fullmatch(r"[0-9]{5}", zone_code) or not ready():
+            return False
+        try:
+            heading = page.locator(".food-delivery__header__wrapper__title:visible")
+            expected = re.compile(rf"^Envío\s+a\s*{zone_code}$", re.I)
+            if heading.count() != 1:
+                return False
+            current = heading.inner_text(timeout=_DELIVERY_TIMEOUT).strip()
+            if expected.fullmatch(current):
+                return ready()
+            if not re.fullmatch(r"Envío\s+a\s*[0-9]{5}", current, re.I):
+                return False
+            toggle = page.locator("button.food-delivery__header__change__toggle:visible")
+            if toggle.count() != 1 or not ready():
+                return False
+            toggle.click(timeout=_DELIVERY_TIMEOUT)
+            form = page.locator(
+                '.food-delivery form:visible, :is(dialog, [role="dialog"])'
+                ':has-text("entrega") form:visible'
+            )
+            form.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+            fields = form.locator("input:visible, select:visible, textarea:visible")
+            if not ready() or fields.count() != 1:
+                return False
+            field = (
+                form.get_by_label(_POSTCODE_LABEL)
+                .or_(form.get_by_placeholder(_POSTCODE_LABEL))
+                .or_(form.locator('input[autocomplete="postal-code"]'))
+            )
+            submit = form.get_by_role("button", name=_APPLY_POSTCODE)
+            if field.count() != 1 or submit.count() != 1 or not field.is_visible():
+                return False
+            # Never submit a sign-in, an address, a consent choice or a checkout form.
+            if not form.evaluate(
+                """form => new URL(form.action).origin === location.origin && !form.target
+                  && !form.querySelector('input[type=password], [formaction], [formtarget]')"""
+            ):
+                return False
+            if not ready():
+                return False
+            field.fill(zone_code, timeout=_DELIVERY_TIMEOUT)
+            if not ready():
+                return False
+            submit.click(timeout=_DELIVERY_TIMEOUT)
+            heading.filter(has_text=expected).wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+            return heading.count() == 1 and ready()
+        except Error:
+            # Missing/ambiguous controls, blocked dialogs and timeouts leave prices unchanged.
+            self._check_denial()
+            return False
+
     def _pause(self) -> None:
         if self._requests and self._delay_seconds:
             time.sleep(self._delay_seconds)
@@ -182,6 +268,7 @@ class PlaywrightElCorteInglesTransport:
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]:
         if self._initial is None or self._initial.status_code != 200:
             raise RuntimeError("Section requested without a successful initial navigation")
+        self._check_denial()
         self._pause()
         url = (
             path_and_query
@@ -195,6 +282,7 @@ class PlaywrightElCorteInglesTransport:
         page, browser, playwright = self._page, self._browser, self._playwright
         self._page = self._browser = self._playwright = None
         self._initial = None
+        self._denied = None
         if page is not None:
             with contextlib.suppress(Exception):
                 page.context.close()
@@ -242,6 +330,14 @@ def parse_eci_total_pages(page_html: str) -> int:
     """Read the listing's page-count badge; a page without it counts as a single page."""
     match = _TOTAL_PAGES_RE.search(page_html)
     return int(match.group(1)) if match else 1
+
+
+def _section_totals(page_html: str) -> tuple[int, int] | None:
+    """A missing page count cannot prove completeness, even on a short listing."""
+    badge = _TOTAL_PAGES_RE.search(page_html)
+    if not badge or not int(badge[1]):
+        return None
+    return int(badge[1]), int((badge[2] or "").replace(".", "") or 0)
 
 
 def parse_eci_products(page_html: str, *, category_code: str) -> list[ProductObservation]:
@@ -436,20 +532,28 @@ def _absolute_url(value: str) -> str | None:
     return None
 
 
-def _delivery_error(page: str, url: str, zone_code: str) -> CrawlError | None:
-    """Verify every product listing against the displayed delivery postcode."""
-    confirmed = False
-    for match in _DELIVERY_RE.finditer(page):
-        postcode = match["zip"]
-        if postcode is None:
-            continue
-        if postcode != zone_code:
-            return CrawlError(url, f"Delivery postcode {postcode} differs from zone {zone_code}")
-        confirmed = True
-    # The initial navigation contains no products we persist. Some landing pages have
-    # no shipping header yet, but every subsequent listing must identify its zone.
-    if not confirmed and url != INITIAL_URL:
+def eci_delivery_postcode(page: str) -> str | None:
+    """Return a single delivery area shared by all shipping labels on a listing."""
+    codes = {match["zip"] for match in _DELIVERY_RE.finditer(page) if match["zip"]}
+    return codes.pop() if len(codes) == 1 else None
+
+
+def _delivery_error(
+    page: str,
+    url: str,
+    zone_code: str,
+    *,
+    initial_transport: ElCorteInglesTransport | None = None,
+) -> CrawlError | None:
+    """Verify every product listing against one unambiguous delivery postcode."""
+    postcode = eci_delivery_postcode(page)
+    if postcode is None:
         return CrawlError(url, f"Unverified delivery postcode for zone {zone_code}")
+    if postcode != zone_code:
+        # Only the landing page may offer a different default. Its products are discarded.
+        if initial_transport is not None and initial_transport.select_delivery(zone_code):
+            return None
+        return CrawlError(url, f"Delivery postcode {postcode} differs from zone {zone_code}")
     return None
 
 
@@ -490,7 +594,9 @@ class ElCorteInglesAdapter:
             yield CrawlError(initial.url, f"Initial navigation HTTP {initial.status_code}")
             return
         initial_html = initial.body.decode("utf-8", errors="replace")
-        if error := _delivery_error(initial_html, initial.url, zone_code):
+        if error := _delivery_error(
+            initial_html, initial.url, zone_code, initial_transport=self._transport
+        ):
             yield error
             return
 
@@ -499,23 +605,10 @@ class ElCorteInglesAdapter:
         seen_skus: set[str] = set()
         for l1_slug, l1_name in sections:
             path = f"{STORE_PREFIX}/{l1_slug}/"
-            status, body = self._transport.fetch_html(path)
-            yield RawResponse(path, status, body)
-            if status != 200:
-                yield CrawlError(url=path, error=f"HTTP {status}")
-                if status in (401, 403, 429):
-                    return
-                continue
-            html1 = body.decode("utf-8", errors="replace")
-            if error := _delivery_error(html1, path, zone_code):
-                yield error
-                return
-            pending.extend(parse_eci_categories(html1, l1_code=l1_slug, l1_name=l1_name))
-            default_cat_code = f"{l1_slug}/general"
-            pending.extend(_fresh_products(html1, default_cat_code, seen_skus))
-            total_pages = min(parse_eci_total_pages(html1), max_pages)
-            for page_num in range(2, total_pages + 1):
-                page_path = f"{STORE_PREFIX}/{l1_slug}/{page_num}/"
+            section_skus: set[str] = set()
+            totals = None
+            for page_num in range(1, max_pages + 1):
+                page_path = path if page_num == 1 else f"{path}{page_num}/"
                 status, body = self._transport.fetch_html(page_path)
                 yield RawResponse(page_path, status, body)
                 if status != 200:
@@ -527,24 +620,35 @@ class ElCorteInglesAdapter:
                 if error := _delivery_error(page_html, page_path, zone_code):
                     yield error
                     return
-                fresh = _fresh_products(page_html, default_cat_code, seen_skus)
-                pending.extend(fresh)
-                if not fresh:
+                counts = _section_totals(page_html)
+                if page_num == 1:
+                    totals = counts
+                    pending.extend(
+                        parse_eci_categories(page_html, l1_code=l1_slug, l1_name=l1_name)
+                    )
+                products = parse_eci_products(page_html, category_code=f"{l1_slug}/general")
+                skus = {product.sku for product in products}
+                if not skus - section_skus:
+                    yield CrawlError(page_path, "Empty or repeated listing page")
+                    break
+                pending.extend(product for product in products if product.sku not in seen_skus)
+                seen_skus.update(skus)
+                section_skus.update(skus)
+                if not totals or totals != counts:
+                    yield CrawlError(page_path, "Missing or inconsistent listing totals")
+                    break
+                pages, advertised = totals
+                if page_num == pages:
+                    # The site sometimes adds featured cards. A surplus is not a missing item.
+                    if len(section_skus) < advertised:
+                        yield CrawlError(
+                            path, f"Only {len(section_skus)} of {advertised} products found"
+                        )
+                    break
+                if page_num == max_pages and max_categories is None:
+                    yield CrawlError(page_path, f"Page limit reached after {max_pages} of {pages}")
                     break
         yield from pending
-
-
-def _fresh_products(
-    page_html: str, category_code: str, seen_skus: set[str]
-) -> list[ProductObservation]:
-    """Products of one page whose SKUs the crawl has not yielded yet."""
-    fresh = [
-        product
-        for product in parse_eci_products(page_html, category_code=category_code)
-        if product.sku not in seen_skus
-    ]
-    seen_skus.update(product.sku for product in fresh)
-    return fresh
 
 
 def _clean_text(value: str) -> str:

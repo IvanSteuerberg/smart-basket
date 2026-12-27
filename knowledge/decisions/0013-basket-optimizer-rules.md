@@ -5,8 +5,8 @@ description: How the MVP optimizer compares stores, covers quantities, applies p
 tags: [decision, optimizer, pricing, routing, implementation]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-5
-  at: 2026-12-10T23:00:00+01:00
+  by: codex/gpt-6
+  at: 2026-12-27T08:53:00+01:00
 ---
 # Context
 
@@ -23,9 +23,11 @@ Decisions [0002](/decisions/0002-routing-in-three-layers.md), [0007](/decisions/
 
 3. **Base units:** g and ml convert to kg and l. A line counting units ("ud") of a product sold by weight or volume uses the canonical's `default_quantity` ([0012](/decisions/0012-schema-implementation-details.md)): "6 bricks de leche" with 1 l per unit asks for 6 l. Without a default quantity it buys that many packs of the product with the lowest total cost (`pack_count`).
 4. **Mixing formats:** a combination may mix up to **2 distinct products** (configurable), such as a 1 kg and a 500 g pack; each product is priced with its own promotions. Promotions are counted per product, not across products ("3x2 mixing flavours" is not modelled yet).
-5. **Ties of the 0010 rule** that remain after least excess (or least shortfall) go to the lower cost, then the lowest product ids. Price per base unit is compared exactly (integer cents and thousandths of the base unit).
+5. **Ties of the 0010 rule** that remain after least excess (or least shortfall) go to the lower cost, then fewer packs, then fewer distinct products, then the lowest product ids and counts. Price per base unit is compared using integer cents and all four decimal places of catalog quantities. Keep the requested quantity through unit conversion and round only the band limits or the final count of packs. Rounding each pack to whole grams could turn a request for two 850.4 g packs into three.
 6. **No combination in the band** (only a 3 kg sack for a 1 kg request): the store buys the single product with the lowest cost that reaches the quantity (`fallback`).
 7. **Exact brand or format** (FR-04, 0010 point 5): only matching products, each with the fewest packs that reach the quantity; the cheapest wins (`exact`). A refused private label removes those products.
+
+An explicit count of retail boxes on a shelf sold by the piece uses the pack-count rule. Two boxes of eggs require two retail packs. A requested inner count such as twelve eggs per box must match the declared content before the usual size or an inferred count can apply. A line requesting individual pieces still uses the piece count. Report the purchased contents independently from the number of packs.
 
 ## Effective price
 
@@ -43,7 +45,7 @@ Decisions [0002](/decisions/0002-routing-in-three-layers.md), [0007](/decisions/
 14. **Missing lines** (FR-21) are listed with a reason: `not_available` (no candidate store sells a product satisfying the line), `separate_stop` (left out by point 11, with the stop details) or `unreachable` (some store sells it, but none can be added to today's route because the travel matrix marks a leg unreachable). They are excluded from the totals and never dropped silently.
 15. **Lambda:** an explicit value in €/min, or the preset of the priority mode: savings 0.05, balanced 0.15, time 0.40 (FR-09).
     * **The cheaper plan is offered, not imposed** (the author's choice, 2026-12-10). Under the balanced or time priority, a plan that visits two stores a walk away can lose to one nearby store that costs a euro more. The recommendation then also carries the plan of the savings priority (`cheaper`: its stores, total, minutes, what it saves and the minutes it adds) when it saves at least 0.50 € and buys every line the shown plan buys; nothing is offered under the savings priority or when the shopper required chains. The app shows it with a button that asks again with the savings priority and keeps that priority for the list until a new list or a change of options. The presets stay as they are.
-16. **Determinism and version:** inputs are sorted by id before the search, money is `Decimal` and every tie has a rule, so the same request gives byte-identical JSON. The result carries `engine_version` (`basket-engine/1.1.0` since the separate-stop rule, `1.2.0` since a short fallback compares per base unit, 2026-12-10), to be bumped whenever the same input could give a different basket.
+16. **Determinism and version.** Inputs are sorted by id before the search, money is `Decimal` and every tie has a rule, so the same request gives byte-identical JSON. Bump `engine_version` whenever the same input could give a different basket. The separate-stop rule introduced `basket-engine/1.1.0`, a short fallback compared per base unit introduced `1.2.0`, shopping dates and shelf replacements introduced `1.3.0`, and the pack precision and tie rules in point 5 introduce `1.4.0`.
 
 ## Store count and lambda
 

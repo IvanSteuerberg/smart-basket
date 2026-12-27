@@ -67,6 +67,26 @@ def _snapshot(session):
     ).all()
 
 
+def test_unassigned_includes_deferred_products_without_a_pending_review(batch):
+    batch.execute(
+        text("update chain_product set canonical_id = null, match_method = null where id <= 3")
+    )
+    batch.execute(text("update catalog_entry set canonical_id = null where chain_product_id <= 3"))
+    batch.execute(text("delete from match_review where chain_product_id = 2"))
+    batch.execute(
+        text("update chain_product_zone set is_available = false where chain_product_id = 3")
+    )
+    report = review_report(batch)
+    assert {item["product_id"]: item["queue"] for item in report.unassigned} == {
+        1: "pending",
+        2: "outside queue",
+    }
+    assert all(item["comparison"] == "deferred" for item in report.unassigned)
+    assert all(item["entry_at"] for item in report.unassigned)
+    assert not report.manual
+    assert report.ids == (4, 5, 6, 7, 8, 9)
+
+
 def test_report_close_and_undo_are_idempotent_and_preserve_evidence(batch, tmp_path):
     before = _snapshot(batch)
     report = review_report(batch)

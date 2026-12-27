@@ -182,6 +182,14 @@ _COUNTED = re.compile(
     rf"(?<![\d.,+])(?<!\+\s)(?P<count>\d{{1,4}})\s*{_COUNT_WORDS}\b(?!\s*\+)",
     re.IGNORECASE,
 )
+# «3 x 16 ud 297 g» states a total weight and two levels of pieces. Keep the
+# multiplier when the canonical or the shopper asks for the number of pieces.
+_COUNT_MULTIPLIER = re.compile(r"(?<![\d.,])([1-9]\d?)\s*x\s*$", re.IGNORECASE)
+# A count inside another count describes the arrangement of an already weighed package.
+_PACK_OF_COUNTS = re.compile(
+    r"\bpack\s+(?:de\s+)?\d{1,2}\s*x\s*\d{1,3}\s*(?:uds?|unds?|unidades)\b", re.I
+)
+_WRAPPED_IN_GROUPS = re.compile(r"\b\d+\s+unidades\s+envasad[ao]s\s+en\s+pack\s+de\s+\d+\b", re.I)
 # The last spellings tried, only on names nothing else reads: `"1,5 Lt."`, `"1.Lt"`,
 # `"Lata 33.Cl."`, `"70 centilitros"`, `"1,5 Kgs Aprox"`, `"400 mg."`.
 _LATE_SIZE = re.compile(
@@ -216,7 +224,9 @@ _FREE_EXTRA = re.compile(
     rf"(?<!\d)(?<!\d\s)\+\s*\d+\s*{_ANY_WEIGHT_UNIT}\s+(?:gratis|de regalo)\b", re.IGNORECASE
 )
 _PIECES_CALIBRE = re.compile(
-    r"(?<![\d/.,])\d+\s*/\s*\d+\s*(?:uds?|unidades|piezas|pzas|frutos)\b\.?", re.IGNORECASE
+    r"(?<![\d/.,])(\d+)(?:\s*[/–—-]\s*|\s+a\s+)(\d+)\s*"
+    r"(?:uds?|unds?|unidades|piezas|pzas|pzs|frutos|sobres)\b(?!\s*/\s*(?:kg|kilos?)\b)\.?",
+    re.IGNORECASE,
 )
 _WASHES_SUM = re.compile(r"(?<!\d)(\d{1,3})\s*\+\s*(\d{1,3})\s*(?:lav|lv|ds)\b", re.I)
 _WASHES = re.compile(r"(?<=\d)\s*(?:lav|lv|ds)\b\.?", re.IGNORECASE)
@@ -408,7 +418,7 @@ def parse_size(
         if match is not None:
             per_unit, weight_unit = _normalized_new_size(match.group("qty"), match.group("unit"))
             if per_unit is not None:
-                return (per_unit, weight_unit, pack_count)
+                return (per_unit, weight_unit, 1 if _PACK_OF_COUNTS.search(text) else pack_count)
     if quantity is not None:
         apart = _count_and_size_apart(text, quantity, pack_count)
         return apart if apart is not None else (quantity, unit, pack_count)
@@ -452,6 +462,8 @@ _BOTTLE_MILLILITRES = re.compile(r"(\bvino\b.*\bbotella\W+75)\s*ml\b", re.IGNORE
 #: `"huevos L (63-73 g) 12 unidades"`: the class of an egg, not what the carton weighs.
 _EGG = re.compile(r"\bhuevos?\b", re.IGNORECASE)
 _EGG_CLASS = re.compile(r"\(?\b\d{2}\s*(?:-|/|a)\s*\d{2}\s*(?:grs?|g)\b\.?\)?", re.IGNORECASE)
+# Lupa's long egg labels can end one letter short of "docena".
+_CLIPPED_DOZEN = re.compile(r"\bdocen\.?\s*$", re.IGNORECASE)
 
 
 #: `"Kiwi Hayward (52-95 g) cesta 1 kg"`, `"Lubina kg (300-600 g)"`: what a piece weighs, when
@@ -462,11 +474,37 @@ _OTHER_SIZE = re.compile(
 )
 
 
+# The outer count in "5 x 2x23 g) 230 g" survives a missing opening parenthesis
+# because the printed total confirms it. Without a total require "pack 3 x (2x25 g)".
+_NESTED_GRAMS = re.compile(
+    r"(?<![\w.,])(?P<label>pack\s+)?(?P<outer>[1-9]\d?)\s*x\s*(?P<open>\()?\s*"
+    r"(?P<inner>[1-9]\d?)\s*x\s*(?P<grams>[1-9]\d{0,3})\s*g\.?\s*(?P<close>\))?"
+    r"(?:\s*(?P<total>\d{1,5})\s*g\.?)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _nested_grams(match: re.Match[str]) -> str:
+    count = int(match["outer"]) * int(match["inner"])
+    grams = int(match["grams"])
+    if match["total"]:
+        if int(match["total"]) != count * grams:
+            return match[0]
+    elif not (match["label"] and match["open"] and match["close"]):
+        return match[0]
+    if count > 999 or count * grams > _PACK_TOTAL_LIMIT * 1000:
+        return match[0]
+    return f"{count} x {grams} g"
+
+
 def _tidied(name: str) -> str:
     """The name with its size written the way the rules expect."""
     name = _UNITS_TYPO.sub("uds", name.replace("×", "x"))
+    if name.lower().count("x") >= 2 and "+" not in name:
+        name = _NESTED_GRAMS.sub(_nested_grams, name)
     if _EGG.search(name):
         name = _EGG_CLASS.sub(" ", name)
+        name = _CLIPPED_DOZEN.sub("docena", name)
     without_range = _PIECE_RANGE.sub(" ; ", name).strip(" ;")
     if _OTHER_SIZE.search(without_range):
         name = without_range
@@ -615,6 +653,13 @@ def _checked(
         return size
     if quantity >= _PACKAGE_LIMIT or ratio >= 900:
         return printed
+    outer = _OUTER_TOTAL.search(label)
+    if pack_count > 1 and outer and _outer_matches(outer.group(), quantity * pack_count, unit):
+        # Both the printed multipack and the outer weight agree (20 x 14 g, 280 g).
+        return size
+    if outer and _WRAPPED_IN_GROUPS.search(label) and _outer_matches(outer.group(), quantity, unit):
+        return size
+    label = _PIECES_CALIBRE.sub(" ", label)
     several = _SEVERAL.search(label) is not None
     units = total / quantity
     if pack_count == 1 and ratio > 1 and _states(label, total, unit):
@@ -628,13 +673,17 @@ def _checked(
         if several and packs <= 60 and abs(units / packs - 1) <= slack:
             return (quantity, unit, int(packs))
     if pack_count > 1 and abs(units - 1) <= slack:
-        outer = _OUTER_TOTAL.search(label)
         return printed if outer is not None and _states(outer.group(), total, unit) else size
     if ratio < Decimal("0.5"):
         return size
     if several or _DRAINED.search(label):
         return printed if ratio <= 60 else size
     return printed if ratio <= Decimal("1.9") else size
+
+
+def _outer_matches(outer: str, total: Decimal, unit: str) -> bool:
+    measure = _MEASURE.search(outer)
+    return bool(measure and _normalized_new_size(*measure.groups()) == (total, unit))
 
 
 def _states(label: str, total: Decimal, unit: str) -> bool:
@@ -693,6 +742,11 @@ def sold_by_the_kilo(name: str, packaging: str | None = None) -> bool:
     return tail is not None and not _DIGIT.search(text[: tail.start()])
 
 
+def piece_range_endpoint(name: str, count: Decimal) -> bool:
+    """Whether a structured count could be a copied endpoint of a printed range."""
+    return any(count in (int(m[1]), int(m[2])) for m in _PIECES_CALIBRE.finditer(name))
+
+
 def has_weight_range(name: str) -> bool:
     """Whether the name carries a weight range that `parse_size` no longer reads as a size."""
     if not isinstance(name, str):
@@ -703,6 +757,38 @@ def has_weight_range(name: str) -> bool:
         return True
     unbounded = _WEIGHT_BOUND.sub(" ", name)
     return unbounded != name and parse_size(unbounded)[0] is not None
+
+
+def fraction_instead_of_denominator(name: str, unit: str, quantity: Decimal) -> Decimal | None:
+    """Some structured sizes repeat the 2 in «1/2 kg». Only accept a single fraction."""
+    match = _FRACTION.search(name)
+    if not match or (match["num"], match["den"]) not in _FRACTIONS:
+        return None
+    if (
+        quantity != int(match["den"])
+        or re.search(r"\d\s*[x×]\s*$", name[: match.start()], re.I)
+        or re.match(r"\.?\s*[x×]\s*\d", name[match.end() :], re.I)
+    ):
+        return None
+    return single_label_quantity(name, unit)
+
+
+def single_label_quantity(name: str, unit: str) -> Decimal | None:
+    """Return one explicit weight or volume suitable for checking a conflicting size.
+
+    Unlike a search for a comparable measure, picking between two package sizes
+    cannot rely on the first weight of a label with both net and drained weights.
+    """
+    if (
+        unit not in ("kg", "l")
+        or "+" in name
+        or _DRAINED.search(name)
+        or re.search(r"\bpacks?\b", name, re.IGNORECASE)
+        or len(_MEASURED.findall(name)) != 1
+    ):
+        return None
+    measures = parse_measures(name)
+    return measures.get(unit) if len(measures) == 1 else None
 
 
 def parse_measures(name: str) -> dict[str, Decimal]:
@@ -727,6 +813,12 @@ def parse_measures(name: str) -> dict[str, Decimal]:
         text = rest if kind in parse_measures(rest) else _FRACTION.sub(_fraction_as_decimal, text)
     if not _WHOLE_PIECE.search(text):
         text = _WEIGHT_BOUND.sub(" ", _WEIGHT_RANGE.sub(" ", text))
+    counted = _COUNTED.search(text)
+    if counted and "+" not in text and not _COUNTED.search(text, counted.end()):
+        outer = _COUNT_MULTIPLIER.search(text, 0, counted.start())
+        if outer and 1 < (total := int(outer[1]) * int(counted["count"])) <= 999:
+            text = f"{text[: outer.start()]}{total}{text[counted.end('count') :]}"
+            counted = _COUNTED.search(text)
     measures: dict[str, Decimal] = {}
     packs = 1
     for match in _MEASURED.finditer(text):
@@ -738,7 +830,6 @@ def parse_measures(name: str) -> dict[str, Decimal]:
             continue
         measures[unit] = (quantity * pack).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
         packs = max(packs, pack)
-    counted = _COUNTED.search(text)
     if counted is not None and int(counted.group("count")) >= 1:
         measures["ud"] = Decimal(int(counted.group("count"))).quantize(SIZE_STEP)
     elif packs > 1:
@@ -746,6 +837,40 @@ def parse_measures(name: str) -> dict[str, Decimal]:
     elif _SINGLE_UNIT.search(text):
         measures["ud"] = Decimal(1).quantize(SIZE_STEP)
     return measures
+
+
+def pieces_in_pack(
+    quantity: Decimal | None, unit: str | None, pack_count: int | None, stated: Decimal | None
+) -> int | None:
+    """A retail pack's declared piece count, also for products priced by kg or litre.
+
+    Two different counts may refer to inner bags and their contents. Neither
+    proves the requested format in that case.
+    """
+    packs = max(pack_count or 1, 1)
+    if unit == "ud":
+        count = quantity * packs if quantity else None
+    elif unit in ("kg", "l"):
+        if packs > 1 and stated is not None and stated != packs:
+            return None
+        count = stated if stated is not None else Decimal(packs) if packs > 1 else None
+    else:
+        return None
+    return int(count) if count and count > 0 and count == int(count) else None
+
+
+_SACHET_FLAVOUR = re.compile(r"\bcon\s+[^0-9+|]+?\s+([1-9]\d?)\b", re.IGNORECASE)
+
+
+def _assorted_sachets(text: str, packaging: str, quantity: Decimal, packs: int) -> bool:
+    """A count per flavour is not the whole box of individually weighed sachets."""
+    sized = _PACKAGING_SIZE.match(packaging)
+    if not sized or sized["container"].strip().lower() != "sobres":
+        return False
+    if _normalized_new_size(sized["qty"], sized["unit"]) != (quantity, "kg"):
+        return False
+    counts = _SACHET_FLAVOUR.findall(text)
+    return len(counts) > 1 and sum(map(int, counts)) == packs
 
 
 def product_measures(
@@ -770,8 +895,19 @@ def product_measures(
     measures = parse_measures(text)
     packs = max(pack_count or 1, 1)
     measures[unit] = (quantity * packs).quantize(SIZE_STEP, rounding=ROUND_HALF_UP)
+    if unit in ("kg", "l") and "+" in text:
+        gift = _multipack_with_gift(unicodedata.normalize("NFKC", text.lower()))
+        if gift and gift[0] == (quantity, unit, packs):
+            measures["ud"] = Decimal(gift[1]).quantize(SIZE_STEP)
     if unit != "ud" and packs > 1:
         measures.setdefault("ud", Decimal(packs).quantize(SIZE_STEP))
+        if (
+            unit == "kg"
+            and packaging
+            and measures["ud"] != packs
+            and _assorted_sachets(text, packaging, quantity, packs)
+        ):
+            measures["ud"] = Decimal(packs).quantize(SIZE_STEP)
     if packaging and _PIECE_PACKAGING.search(packaging):
         measures.setdefault("ud", Decimal(1).quantize(SIZE_STEP))
     return measures
@@ -827,6 +963,8 @@ def _pack_of_packaging_size(name: str, packaging: str | None) -> tuple[Decimal, 
     if sized is None or sized.group("container").strip().lower() in _OUTER_PACKAGING:
         return None
     text = unicodedata.normalize("NFC", name).replace("×", "x")
+    if _WRAPPED_IN_GROUPS.search(text):
+        return None
     if _WEIGHT_ANYWHERE.search(_GRADE.sub(" ", text)) or _LOT_TAIL.search(text):
         return None
     packs = list(_NAMED_PACK.finditer(text))
@@ -845,6 +983,25 @@ def has_sized_pack(chain_code: str, name: str, packaging: str | None) -> bool:
     text = _GRADE.sub(" ", size_text(chain_code, name, packaging))
     text = unicodedata.normalize("NFC", text).replace("×", "x")
     return _pack_of_sized_units(text, unit_then_pack=False) is not None
+
+
+def confirmed_pack_count(
+    name: str, packaging: str | None, quantity: Decimal, unit: str, count: int
+) -> bool:
+    """Evidence strong enough to replace an existing multipack count, keeping its size."""
+    if "+" in name or count < 1:
+        return False
+    title = name.replace("×", "x")
+    if count == 1 and _PACK_OF_COUNTS.search(title):
+        return parse_measures(title).get(unit) == quantity
+    outer = _OUTER_TOTAL.fullmatch((packaging or "").strip())
+    if not outer or not _outer_matches(outer.group(), quantity * count, unit):
+        return False
+    if count == 1:
+        return _WRAPPED_IN_GROUPS.search(title) is not None
+    # A packaging field alone cannot overturn the stored count. Require a second
+    # declaration of the same total, including the individual size, in the name.
+    return parse_size(title) == (quantity, unit, count)
 
 
 def grade_numbers(name: str) -> frozenset[int]:
@@ -1049,6 +1206,39 @@ _PROMO_MULTIPACK = re.compile(
     rf"\b(\d+)\s*x\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*(\d+)\s*"
     rf"(?:{_PROMO_COUNT_NOUN}\b\.?\s*)?gratis\b"
 )
+_GIFT_SIZE = re.compile(rf"\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\b")
+
+
+def _multipack_with_gift(text: str) -> tuple[tuple[Decimal, str, int], int] | None:
+    """Keep the piece count even when the free item has a different weight."""
+    match = _PROMO_MULTIPACK.search(text)
+    if not match:
+        return None
+    count, each, each_unit, extra = match.groups()
+    amount, unit = _normalized_size(each, each_unit)
+    if not amount or not unit or not int(count) or not int(extra):
+        return None
+    pieces = int(count) + int(extra)
+    if gift := _GIFT_SIZE.match(text, match.end()):
+        bonus, bonus_unit = _normalized_size(*gift.groups())
+        if not bonus or bonus_unit != unit:
+            return None
+        if bonus != amount:
+            total = amount * int(count) + bonus * int(extra)
+            return (total, unit, 1), pieces
+    return (amount, unit, pieces), pieces
+
+
+def differing_gift_weight(
+    name: str, unit: str, stored_pieces: int
+) -> tuple[Decimal, str, int] | None:
+    """Reweigh a pack only when it already counted all the pieces, including the gift."""
+    gift = _multipack_with_gift(unicodedata.normalize("NFKC", name.lower()))
+    if gift and gift[1] == stored_pieces and gift[0][1:] == (unit, 1):
+        return gift[0]
+    return None
+
+
 #: «30 uds + 30 uds gratis», «15+3 pastillas», «pack 18 + 6 latas gratis», «4+2 Rollos»: a
 #: count after the second number (or «gratis») says what is counted.
 _PROMO_COUNT = re.compile(
@@ -1072,6 +1262,33 @@ def _same_count(first: str | None, second: str | None) -> bool:
     return bool(units.match(first) and units.match(second)) or first[:4] == second[:4]
 
 
+_COUNTED_PACK = re.compile(
+    r"(?<![\w.,])(?P<outer>\d{1,2})\s+(?:paquetes|unidades|uds\.?)\s+de\s+"
+    r"(?P<inner>\d{1,3})\s*(?:unidades|uds?|lavados|dosis|toallitas|pastillas|cápsulas)\b",
+    re.IGNORECASE,
+)
+
+
+def counted_pack_size(
+    name: str, size: tuple[Decimal | None, str | None, int]
+) -> tuple[Decimal, str, int] | None:
+    """Recover both counts in «2 paquetes de 50 ud» when the source kept only one."""
+    quantity, unit, pack = size
+    if unit != "ud" or pack != 1 or not name or "+" in name:
+        return None
+    match = _COUNTED_PACK.search(name)
+    if not match or _MEASURED.search(name):
+        return None
+    # Do not combine different sizes or count a total that is already explicit.
+    rest = name[: match.start()] + " " + name[match.end() :]
+    if _COUNTED.search(rest) or _COUNTED_PACK.search(rest):
+        return None
+    outer, inner = int(match["outer"]), int(match["inner"])
+    if min(outer, inner) < 2 or quantity not in (outer, inner):
+        return None
+    return Decimal(inner), "ud", outer
+
+
 def promo_pack_size(
     name: str, size: tuple[Decimal | None, str | None, int]
 ) -> tuple[Decimal, str, int] | None:
@@ -1088,11 +1305,8 @@ def promo_pack_size(
         return None
     quantity, unit, _pack = size
     text = unicodedata.normalize("NFKC", name.lower())
-    if match := _PROMO_MULTIPACK.search(text):
-        count, each, each_unit, extra = match.groups()
-        amount, normalized = _normalized_size(each, each_unit)
-        if amount is not None and normalized is not None:
-            return (amount, normalized, int(count) + int(extra))
+    if gift := _multipack_with_gift(text):
+        return gift[0]
     if match := _PROMO_PERCENT.search(text):
         groups = match.groups()
         amount_text, amount_unit, percent = (

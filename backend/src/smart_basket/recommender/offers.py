@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from smart_basket.optimizer import Product, Promotion, PromotionKind, Target, TargetKind
 from smart_basket.optimizer.models import LinePurchase
 from smart_basket.optimizer.pricing import round_money
+from smart_basket.price_quality import CHECKOUT_OFFER_SQL, FLYER_REGULAR_PRICE_SQL
 
 PriceBasis = Literal["observed", "announced", "regular"]
 _KINDS = ("promo_price", "percent_off", "nxm", "second_unit", "loyalty_price")
@@ -43,11 +44,18 @@ class Offers:
     expired: Mapping[tuple[int, int], Decimal | None] = field(default_factory=dict)
     announced: frozenset[tuple[int, int]] = frozenset()
     future: bool = False
+    # A flyer-only item has no shelf presence outside its page, even at a new price.
+    off_sale: frozenset[tuple[int, int]] = frozenset()
+    # An announced web price already stored on the shelf needs no optimizer discount.
+    included: Mapping[tuple[int, int], int] = field(default_factory=dict)
+    # An ongoing discount with no end date has not been promised for a future trip.
+    open_ended: frozenset[int] = frozenset()
 
     def basis(self, zone_id: int, line: LinePurchase) -> PriceBasis:
         """A mixed line identifies any announced offer, then any restored shelf price."""
         if self.future and any(
-            pack.promotion_id is not None or (zone_id, pack.product_id) in self.announced
+            (pack.promotion_id is not None and pack.promotion_id not in self.open_ended)
+            or (zone_id, pack.product_id) in self.announced
             for pack in line.packs
         ):
             return "announced"
@@ -60,6 +68,8 @@ class Offers:
     ) -> Product | None:
         """Keep measured quantities, even for a cut sized to the shopper's order."""
         key = (zone_id, product.product_id)
+        if key in self.off_sale:
+            return None
         if key not in self.expired:
             return product
         price = self.expired[key]
@@ -115,6 +125,8 @@ class Offers:
         for zone, product in self.expired.keys() | later.expired.keys():
             if self.expired.get((zone, product), ...) != later.expired.get((zone, product), ...):
                 changed.setdefault(zone, set()).add(product)
+        for zone, product in self.off_sale ^ later.off_sale:
+            changed.setdefault(zone, set()).add(product)
         return changed
 
     def _in_store(self, promotion_id: int, store_id: int | None) -> bool:
@@ -165,6 +177,7 @@ def load_offers(
             "join promotion_target pt on pt.promotion_id = p.id "
             "join promotion_zone pz on pz.promotion_id = p.id "
             "where not p.applied_in_price and p.kind in :kinds and p.valid @> :day "
+            f"and {CHECKOUT_OFFER_SQL.format(alias='p')} "
             "and pt.chain_product_id = any(cast(:products as bigint[])) and pz.zone_id in :zones "
             "order by p.id"
         ).bindparams(
@@ -177,6 +190,7 @@ def load_offers(
     labels: dict[int, str] = {}
     store_ids: dict[int, frozenset[int]] = {}
     card_chains: dict[int, str] = {}
+    open_ended: set[int] = set()
     for row in rows:
         promotion = Promotion(
             promotion_id=row["id"],
@@ -193,6 +207,8 @@ def load_offers(
             zone_ids=frozenset({row["zone_id"]}),
         )
         by_zone.setdefault(row["zone_id"], []).append(promotion)
+        if row["valid_to"] is None and row["valid_from"] <= today:
+            open_ended.add(row["id"])
         if row["raw_text"]:
             labels[row["id"]] = row["raw_text"]
         if row["store_ids"] is not None:
@@ -201,14 +217,16 @@ def load_offers(
             card_chains[row["chain_id"]] = row["chain_code"]
     expired: dict[tuple[int, int], Decimal | None] = {}
     announced: set[tuple[int, int]] = set()
+    included: dict[tuple[int, int], int] = {}
     # Match the actual observation, as in ingestion.expire_offers. An old window must
     # never undo a fresh sighting of the same price after the end of that offer.
     windows = session.execute(
         text(
-            """
+            f"""
             select distinct on (pz.zone_id, pt.chain_product_id)
                    pz.zone_id, pt.chain_product_id, p.reference_price,
-                   p.valid @> cast(:day as date) as active, upper(p.valid) as ends
+                   p.valid @> cast(:day as date) as active, upper(p.valid) as ends,
+                   ({FLYER_REGULAR_PRICE_SQL}) as regular_shelf, p.id
             from promotion p
             join promotion_target pt on pt.promotion_id = p.id
             join promotion_zone pz on pz.promotion_id = p.id
@@ -225,14 +243,46 @@ def load_offers(
         ),
         {"day": day, "products": products, "zones": zones},
     )
-    for zone, product_id, regular, active, ends in windows:
+    for zone, product_id, regular, active, ends, regular_shelf, promotion_id in windows:
+        if regular_shelf and (ends is None or day < ends):
+            # Only the separate offer is announced. Its own dates and card rules apply.
+            continue
         if not active:
             expired[zone, product_id] = regular
         elif day > today and ends is not None:
             announced.add((zone, product_id))
+            included[zone, product_id] = promotion_id
+    # The nightly job sets availability for today. A different shopping date can be
+    # outside the page even when another flyer still covers the very same store.
+    off_sale: set[tuple[int, int]] = set()
+    pages = session.execute(
+        text(
+            """
+            select z.zone_id, fp.chain_product_id,
+                   fp.valid @> cast(:day as date) and f.valid @> cast(:day as date)
+                   and f.chain_id = item.chain_id
+                   and f.applies is not false and fp.page between 1 and f.pages
+            from flyer_product fp
+            join flyer f on f.id = fp.flyer_id
+            join chain_product item on item.id = fp.chain_product_id
+            join chain_product_zone z on z.chain_product_id = fp.chain_product_id
+            where fp.chain_product_id = any(cast(:products as bigint[]))
+              and z.zone_id = any(cast(:zones as bigint[]))
+            """
+        ),
+        {"day": day, "products": products, "zones": zones},
+    )
+    for zone, product_id, on_sale in pages:
+        if not on_sale:
+            off_sale.add((zone, product_id))
+        elif day > today:
+            announced.add((zone, product_id))
     return Offers(
         expired=expired,
         announced=frozenset(announced),
+        off_sale=frozenset(off_sale),
+        included=included,
+        open_ended=frozenset(open_ended),
         future=day > today,
         by_zone={zone: tuple(found) for zone, found in by_zone.items()},
         labels=labels,
@@ -274,7 +324,9 @@ def load_coming_offers(
             "join price_current pc on pc.chain_product_id = pt.chain_product_id "
             "and pc.zone_id = pz.zone_id "
             # A promotion might beat the restored regular price but not today's discount.
-            "where p.kind in ('promo_price', 'loyalty_price') and not p.applied_in_price "
+            "where p.kind in ('promo_price', 'loyalty_price') "
+            "and (not p.applied_in_price or (p.source = 'web' and p.kind = 'promo_price' "
+            "and p.promo_price = pc.price and p.reference_price > pc.price)) "
             "and lower(p.valid) > :today and lower(p.valid) <= :horizon "
             "and pt.chain_product_id = any(cast(:products as bigint[])) "
             "and pz.zone_id = any(cast(:zones as bigint[])) "

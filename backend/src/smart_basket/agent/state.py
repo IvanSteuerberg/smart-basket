@@ -166,6 +166,7 @@ class PlanSnapshot:
     comparable_cost: Decimal = Decimal(0)
     alternatives: tuple[AlternativePlanSummary, ...] = ()
     chain_codes: tuple[str, ...] = ()
+    price_zones_verified: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,19 +176,28 @@ class PlanSnapshot:
             "comparable_cost": str(self.comparable_cost),
             "alternatives": [item.to_dict() for item in self.alternatives],
             "chain_codes": list(self.chain_codes),
+            "price_zones_verified": self.price_zones_verified,
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PlanSnapshot:
+        codes = tuple(str(code) for code in data.get("chain_codes") or ())
+        # Older runs never checked the ECI postcode, even for near-tie alternatives.
+        legacy = "price_zones_verified" not in data
+        verified = "elcorteingles" not in codes if legacy else data["price_zones_verified"] is True
+        alternatives = tuple(
+            AlternativePlanSummary.from_dict(item)
+            for item in data.get("alternatives") or ()
+            if verified and not (legacy and "elcorteingles" in (item.get("chain_codes") or ()))
+        )
         return cls(
             store_names=tuple(str(name) for name in data.get("store_names") or ()),
             total_cost=Decimal(str(data.get("total_cost", "0"))),
             travel_minutes=Decimal(str(data.get("travel_minutes", "0"))),
             comparable_cost=Decimal(str(data.get("comparable_cost", "0"))),
-            alternatives=tuple(
-                AlternativePlanSummary.from_dict(item) for item in data.get("alternatives") or ()
-            ),
-            chain_codes=tuple(str(code) for code in data.get("chain_codes") or ()),
+            alternatives=alternatives,
+            chain_codes=codes,
+            price_zones_verified=verified,
         )
 
 

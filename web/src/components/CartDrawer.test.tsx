@@ -10,7 +10,7 @@ import {
 } from "./CartDrawer";
 
 // ProductImage is restyled in another delivery; keep its markup out of the design checks here.
-vi.mock("./ProductImage", () => ({ ProductImage: () => <span data-image="" /> }));
+vi.mock("./ProductImage", () => ({ PurchaseThumbnail: () => <span data-image="" /> }));
 
 function line(overrides: Partial<UnifiedLine> = {}): UnifiedLine {
   return {

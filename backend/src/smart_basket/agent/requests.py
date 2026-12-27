@@ -1105,6 +1105,7 @@ def follow_request(
     if changed_plan and before is not None:
         entry["before"] = before
         entry["paid"] = [str(plan.total_cost), str(plan.travel_minutes)]
+        entry["price_zones_verified"] = plan.price_zones_verified
     state = replace(
         state,
         shopper_message=None,

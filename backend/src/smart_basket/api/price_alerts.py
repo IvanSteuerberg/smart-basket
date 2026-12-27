@@ -8,7 +8,7 @@ told only in the chains whose prices were seen to go up after it (FR-45).
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -17,12 +17,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.api.price_signals import DROP_DAYS, FRESH_DAYS, PriceSignal, Reading, read_signals
+from smart_basket.api.price_signals import DROP_DAYS, PriceSignal, Reading, read_signals
 from smart_basket.api.recommendations import get_today
+from smart_basket.api.unit_price import UNIT_PRICE_SQL
 from smart_basket.api.validation import RowId, StorableText
-from smart_basket.api.zones import _CHAIN_ZONE
+from smart_basket.api.zones import _CHAIN_ZONE_ON_DAY
 from smart_basket.db.engine import get_session
 from smart_basket.photos import PhotoUrl
+from smart_basket.price_quality import ECI_ZONE_CHECK_START, FRESH_HOURS
 
 router = APIRouter(tags=["catalog"])
 
@@ -31,24 +33,27 @@ MAX_ALERTS = 20
 #: An offer is told to be ending from this many days before its last one.
 ENDING_DAYS = 7
 
+# Filter before the window minimum and the one-alert-per-product limit. A price
+# the home page cannot show must not displace a visible local offer.
 _PRODUCTS_SQL = (
-    _CHAIN_ZONE
-    + """
+    _CHAIN_ZONE_ON_DAY
+    + f"""
 select cp.id, cp.name, cp.image_url, cp.canonical_id, cp.base_unit, c.name as chain,
        pc.last_seen_at,
        cp.id = any(cast(:products as bigint[])) as chosen,
-       min(pc.price_per_unit) over (partition by cp.canonical_id, cp.base_unit) as best_unit_price
+       min({UNIT_PRICE_SQL}) over (partition by cp.canonical_id, cp.base_unit) as best_unit_price
 from chain_product cp
 join chain c on c.id = cp.chain_id
 join chosen cz on cz.chain_id = cp.chain_id
 join chain_product_zone cpz
     on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
-join price_current pc on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
+join shelf_prices pc on pc.chain_product_id = cp.id and pc.zone_id = cz.zone_id
 where cp.is_active
   and (cp.id = any(cast(:products as bigint[]))
        or cp.canonical_id = any(cast(:canonicals as bigint[])))
   and (cast(:chains as text[]) is null or c.code = any(cast(:chains as text[])))
-  and pc.price > 0 and pc.last_seen_at > cast(:today as date) - :fresh
+  and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
+  and pc.price > 0 and pc.last_seen_at >= :fresh_since
 """
 )
 
@@ -82,11 +87,17 @@ def _is_best(unit_price: Decimal | None, best: Decimal | None) -> bool:
     return unit_price is not None and best is not None and unit_price <= best
 
 
+def alert_time() -> datetime:
+    """Measure elapsed hours in UTC, including on clock-change days."""
+    return datetime.now(UTC)
+
+
 @router.post("/price-alerts", response_model=AlertsResponse)
 def price_alerts(
     body: AlertsRequest,
     session: Annotated[Session, Depends(get_session)],
     today: Annotated[date, Depends(get_today)],
+    now: Annotated[datetime, Depends(alert_time)],
 ) -> AlertsResponse:
     """The drops and announced offers worth telling, best first and one per general product."""
     if not body.products and not body.canonicals:
@@ -100,7 +111,8 @@ def price_alerts(
                 "canonicals": body.canonicals,
                 "chains": body.chains or None,
                 "today": today,
-                "fresh": FRESH_DAYS,
+                "fresh_since": now - timedelta(hours=FRESH_HOURS),
+                "eci_start": ECI_ZONE_CHECK_START,
             },
         ).mappings()
     }

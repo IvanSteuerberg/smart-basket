@@ -53,6 +53,7 @@ x-backend: &backend
     MATCH_AFTER_INGEST: ${MATCH_AFTER_INGEST:-true}
     MERCADONA_WAREHOUSES: ${MERCADONA_WAREHOUSES:-3683}
     INGEST_DELAY_SECONDS: ${INGEST_DELAY_SECONDS:-1.5}
+    INGEST_PARALLEL_SOURCES: ${INGEST_PARALLEL_SOURCES:-3}
   extra_hosts:
     - "host.docker.internal:host-gateway"
   # Raw responses of each ingestion run, compressed (decision 0016); never in the repository.
@@ -124,14 +125,23 @@ services:
       context: ./backend
       target: worker
     shm_size: "1gb"
+    # A restarted container may reuse the scheduler's PID before the new jobs are ready.
+    tmpfs:
+      - /run/smart-basket:uid=10001,mode=0700,size=65536
     command: ["with-xvfb", "smart-basket-worker"]
     environment:
       <<: *backend-env
       # The catalog agent and the attribute classifier of the nightly pipeline have not been
       # measured with the app's model, so the worker runs them on rules unless this is set.
       LLM_PROVIDER: ${WORKER_LLM_PROVIDER:-none}
+      WORKER_READY_FILE: /run/smart-basket/worker.pid
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", 'test -s "$$WORKER_READY_FILE" && kill -0 "$$(cat "$$WORKER_READY_FILE")"']
+      interval: 15s
+      start_period: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
     depends_on:
       migrate:
         condition: service_completed_successfully

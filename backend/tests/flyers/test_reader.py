@@ -80,6 +80,84 @@ def test_a_three_for_two_keeps_the_shelf_price_and_adds_the_mechanic() -> None:
     assert terms(found, "1.00") == [Terms("nxm", buy_n=3, pay_m=2)]
 
 
+def test_effective_price_cannot_be_discounted_again_or_inverted_into_a_single() -> None:
+    found = offer(
+        mechanic="nxm",
+        buy_n=3,
+        pay_m=2,
+        options=[{"price": 1.50}],
+        multi_price=1.50,
+    )
+    assert found.flyer_price(found.options[0], deferred=False) is None
+    assert terms(found, "1.50") == []
+    assert terms(found, "1.75") == []
+    assert terms(found, "0.75") == []
+    # A store that actually sells one for 2.25 independently confirms the 3x2.
+    assert agrees(found, "2.25")
+    assert terms(found, "2.25") == [Terms("nxm", buy_n=3, pay_m=2)]
+
+
+def test_a_shelf_already_at_the_effective_price_gets_no_second_discount() -> None:
+    found = offer(
+        mechanic="nxm",
+        buy_n=3,
+        pay_m=2,
+        options=[{"price": 2.25}],
+        multi_price=1.50,
+    )
+    assert terms(found, "2.25") == [Terms("nxm", buy_n=3, pay_m=2)]
+    assert terms(found, "1.50") == []
+    assert terms(found, "1.49") == []
+    assert terms(found, "4.00") == []
+
+
+@pytest.mark.parametrize(
+    ("buy", "pay", "price", "regular", "multi", "expected"),
+    [
+        (3, 2, 2.25, None, 1.50, "2.25"),
+        (3, 2, 1.50, 2.25, 1.50, "2.25"),
+        (3, 2, 3.17, 4.75, 9.50, "4.75"),  # group total
+        (2, 1, 14.95, None, 7.49, "14.95"),
+        (4, 3, 4.00, None, 3.00, "4.00"),
+        (3, 2, 4.00, None, None, "4.00"),
+        (2, 1, 4.00, None, 4.00, None),
+        (4, 3, 3.00, None, 3.00, None),
+        (3, 2, 1.50, None, 1.20, None),
+        (3, 2, None, None, 1.50, None),
+    ],
+)
+def test_flyer_only_nxm_needs_a_consistent_single(
+    buy: int,
+    pay: int,
+    price: float | None,
+    regular: float | None,
+    multi: float | None,
+    expected: str | None,
+) -> None:
+    found = offer(
+        mechanic="nxm",
+        buy_n=buy,
+        pay_m=pay,
+        options=[{"price": price, "regular_price": regular}],
+        multi_price=multi,
+    )
+    assert found.flyer_price(found.options[0], deferred=False) == (
+        D(expected) if expected else None
+    )
+
+
+def test_a_deferred_credit_does_not_discount_the_printed_single_at_checkout() -> None:
+    found = offer(mechanic="nxm", buy_n=2, pay_m=1, multi_price=1.00, requires_card=True)
+    assert found.flyer_price(found.options[0], deferred=True) == D("1.00")
+    assert terms(found, "1.00", accumulates=True) == []
+
+
+def test_non_stackable_is_not_the_same_as_saved_credit() -> None:
+    assert not saved_for_later(offer(label="2x1 no acumulable con otros descuentos"))
+    assert not saved_for_later(offer(label="2x1"), "Promociones señaladas con 2x1 no acumulables.")
+    assert saved_for_later(offer(label="No acumulable. Cupón para tu próxima compra"))
+
+
 def test_the_nth_unit_discount_carries_its_position_beyond_the_second() -> None:
     second = offer(mechanic="nth_unit", unit_index=2, percent=50)
     third = offer(mechanic="nth_unit", unit_index=3, percent=15)
@@ -128,6 +206,53 @@ def test_a_card_percentage_on_a_tray_of_unknown_weight_is_a_card_percentage() ->
 
     assert agrees(found, "4.12")
     assert terms(found, "4.12") == [Terms("percent_off", percent=D("15.00"), requires_loyalty=True)]
+
+
+@pytest.mark.parametrize("mechanic", ["card_percent", "card_price", "price"])
+def test_price_repeated_from_the_card_badge_never_becomes_a_public_price(mechanic) -> None:
+    found = offer(
+        mechanic=mechanic,
+        requires_card=mechanic != "price",
+        percent=10 if mechanic == "card_percent" else None,
+        options=[{"price": 6.26}],
+        card_price=6.26,
+        price_per="kg",
+    )
+    option = found.options[0]
+    assert found.single_price(option) is None
+    assert found.flyer_price(option, deferred=True) is None
+    assert found.flyer_price(option, deferred=False) is None
+    assert terms(found, "6.95", measure="1", accumulates=True) == []
+    assert terms(found, "6.95", measure="1") == [
+        Terms("loyalty_price", promo_price=D("6.26"), requires_loyalty=True)
+    ]
+    assert terms(found, "6.26", measure="1") == []
+
+
+def test_repeated_card_price_per_kilo_cannot_be_a_public_pack_discount() -> None:
+    found = offer(
+        mechanic="card_percent",
+        percent=15,
+        requires_card=True,
+        options=[{"price": 5.91}],
+        card_price=5.91,
+        price_per="kg",
+    )
+    assert terms(found, "7.55", measure="0.5997", accumulates=True) == []
+    assert terms(found, "7.55", measure="0.5997") == []
+
+
+def test_separate_regular_price_can_still_support_a_flyer_product() -> None:
+    found = offer(
+        mechanic="card_percent",
+        percent=10,
+        requires_card=True,
+        options=[{"price": 6.26, "regular_price": 6.95}],
+        card_price=6.26,
+    )
+    assert found.flyer_price(found.options[0], deferred=True) == D("6.95")
+    assert terms(found, "7.50", accumulates=True) == [Terms("promo_price", promo_price=D("6.95"))]
+    assert terms(found, "6.26") == []
 
 
 def test_card_discounts_saved_as_balance_take_nothing_off_at_the_till() -> None:
