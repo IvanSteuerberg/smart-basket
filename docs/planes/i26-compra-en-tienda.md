@@ -28,6 +28,25 @@ El borrador local conserva una compra a la vez. Excluye la ruta, el origen perso
 - Las divisiones antiguas por unidad dejan de distinguir al hijo si hoy comparte la unidad del padre. En 91.699 referencias con canónico vigente, la corrección evitó 571 desvíos al reproducir desde la asignación actual y 24 desde la última entrada registrada. Son dos escenarios distintos.
 - Volver a leer un folleto conserva una asignación posterior del catálogo. El [diagnóstico de reagrupaciones](../../backend/src/smart_basket/flyers/regroups.py) detectó 16 referencias cuyo refresco había revertido una decisión, entre ellas salmón gravlax asignado a jamón ibérico. Las 16 correcciones y el cierre de las 1.653 revisiones se ensayaron por separado en la réplica. Tras deshacer ambos lotes se recuperaron los recuentos y las sumas de comprobación de las tablas de productos, disponibilidad y revisiones.
 
+## Revisión en producción del 27 de diciembre
+
+Se comprobó la lectura completa de la copia de PostgreSQL antes de escribir. Las correcciones tienen registro privado, huella de las filas y comprobaciones de estado dentro de cada transacción. Las 1.653 revisiones con prueba de asignación posterior quedaron cerradas. Se revisaron las otras 167 una por una.
+
+| Grupo | Revisadas | Resueltas | Abiertas |
+|---|---:|---:|---:|
+| Diferencia al reproducir las divisiones | 12 | 12 | 0 |
+| Cambio de nombre | 17 | 17 | 0 |
+| Folletos | 91 | 91 | 0 |
+| Sin ficha inequívoca | 47 | 0 | 47 |
+| **Total** | **167** | **120** | **47** |
+
+- En las 167 cambiaron de ficha 40 productos de folleto y tres con nombre nuevo. Tres de los 40 ya estaban dentro de las 16 restauraciones anteriores. Se recuperaron los nombres y categorías de 16 fichas que mezclaban artículos distintos y se quitaron seis redirecciones erróneas de artículos retirados sin volver a ponerlos a la venta. No se deshizo la reagrupación 564 entera.
+- El nombre del envase y la descripción actual permitieron separar la cola de rape fresca del congelado y actualizar los huevos rotos con pisto de verduras asadas. En dos frutos secos se retiraron características que habían dejado de estar documentadas. La ausencia de una mención a gluten o sal deja el dato desconocido.
+- Se reprodujeron las medidas de las 91 ofertas. Seis cajas de dos más dos botellas contienen tres litros. Las cuatro vieiras pesan 360 g en total. Al contrastar [la página 21](https://radarsuper.com/img/s/chain-leaflets/carrefour/8155/page-021.jpg?width=1200&quality=80), el texto de dos unidades corresponde a las lasañas de 250 g y el canelón pesa 400 g. La corrección se guardó en la lectura y la oferta. Un precio por kilo contradictorio por sí solo no permite deducir un pack.
+- En [la página 19 de vinos](https://radarsuper.com/img/s/chain-leaflets/carrefour/8157/page-019.jpg?width=1200&quality=80), una botella de Bardesano cuesta 2,25 € y tres cuestan 4,50 €. Se corrigieron el precio base y la referencia de la promoción para no descontar dos veces. El [verdejo de la página 4](https://radarsuper.com/img/s/chain-leaflets/carrefour/8157/page-004.jpg?width=1200&quality=80) conserva el precio de 3,89 € por 75 cl. Se calcula el litro con esos dos datos porque la cifra secundaria impresa es incompatible.
+- Las 91 medidas y precios coinciden con la reproducción final. De los 102.247 precios de venta solo cambió el Bardesano. La comprobación de las 102.247 filas de disponibilidad dio el mismo resultado. Quedan 47 revisiones pendientes entre los productos activos y disponibles, sin EAN, asignación histórica ni equivalente inequívoco. Incluyen 18 de Aldi y 15 de E.Leclerc. El informe individual y las copias permanecen fuera del repositorio.
+- El catálogo exportado contiene 31.649 fichas con 100.788 productos y 925.279 valores de características. La instantánea mantiene el criterio de excluir asignaciones de método `flyer`, que dependen de la oferta y sus fechas. La copia de PostgreSQL y el historial de reagrupaciones conservan ese detalle.
+
 ## Validación
 
 - La suite de backend pasó 4.599 pruebas, las migraciones de ida y vuelta y Ruff. Después del ajuste de pollo se repitieron las 295 pruebas del recomendador, incluida la nueva regresión. La web pasó TypeScript, la compilación, 546 pruebas unitarias, 50 pruebas con datos simulados y dos recorridos con la API real. Las imágenes de API y web se compilaron con una etiqueta de prueba independiente del despliegue de I25.
