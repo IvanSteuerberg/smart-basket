@@ -5,8 +5,8 @@ description: A canonical holds the products of one item whatever measure each ch
 tags: [decision, catalog, matching, sizes, optimizer]
 status: draft
 generated:
-  by: claude-code/claude-opus-5-6
-  at: 2026-12-24T20:30:00+01:00
+  by: codex/gpt-6
+  at: 2026-12-27T09:23:00+01:00
 sources:
   - id: adr0010
     resource: /decisions/0010-covering-quantities-with-packs.md
@@ -48,6 +48,8 @@ The author ruled out estimating a measure from another (a learned grams-per-unit
 14. **Weighed goods of Froiz.** Its rows mark what is sold by weight (`fractional`, measured in kilograms with a ratio of 1) and their price is always the one of a kilogram. They are stored as one kilogram with the packaging «al peso», whatever weight the name gives: that is the tray's approximate weight or the calibre of the fish.
 15. **A number written in the line counts pieces on a shelf sold in packs** (2026-12-23, `recommender.catalog._by_the_piece`). «8 yogures» is one pack of eight: it used to be eight usual packs, 32 yoghurts. It applies when most of the shelf is packs of several pieces and at least a quarter of those packs are no bigger than the number, or when the word says the piece («4 latas de atún»). The packs are then compared by the piece with the count each one states, so nothing is estimated, and pieces much smaller than the usual one are left out. A line taken from the catalog has no number written and its stepper keeps adding packs.
 16. **When the pack does not say its pieces, the line is weighed** (2026-12-24, `recommender.catalog._piece_weight`). Most chains print only the grams of a pack of sausages, and «10 salchichas» bought ten packs. The products of the shelf that state both («5 piezas, 200 g») say what a piece weighs, and the line asks for that many times the median. It needs at least three such products and a tenth of the shelf, and a number no smaller than a small pack («2 magdalenas» is two packs); from ten pieces on nobody means packs, so half that share is enough. Fresh food has almost no such statement, so it uses a short table of usual weights (`seed/data/piece_weights_es.json`): «4 manzanas» asked for 4 kg and now for 720 g. This is the shopper's quantity, not a measure of a product: no product gets an estimated size. A container in the line («2 paquetes de salchichas») still counts packs. Tried on 74 lines and on the four real lists, which do not change.
+
+**Variable counts and grouped packages (I27).** A printed range such as “14–18 uds” establishes neither endpoint as the number of pieces. Keep an independent weight or an explicit container count. With neither, a tray counts as a single package. The offline repair must preserve measured gifts and structured weights that require the original card to verify. When replacing an existing multiplier from the outer weight, require the printed inner size and count to give exactly that total. For a mixed box of sachets, accept a flavour breakdown only when its sum agrees with the pack count and the packaging confirms the individual weight.
 
 ## Consequences
 

@@ -126,10 +126,16 @@ The `migrate` service applies the migrations and exits; `api`, `worker` and `met
 
 A new database has no products, prices or stores: they come with the first daily cycle, which takes several hours, and the curated catalog is restored as described below. Until then the catalog is empty and a basket answers that there are no stores with prices nearby. `docker compose logs -f worker` follows the cycle, which has ended when it says `Job "daily_pipeline …" executed successfully`. After that the worker runs it every day at 05:07, or when it starts if the last one was missed:
 
-1. import the stores from OpenStreetMap if there are none (they are refreshed every month) and read the twelve chains; a chain that fails is asked once more at the end,
+1. import the stores from OpenStreetMap if there are none (they are refreshed every month) and read the twelve chains,
 2. place the new products in the catalog and refresh the columns derived from it,
 3. read the flyers, record the forecasts and run the price watcher,
 4. refresh the star schema and copy the new product photos.
+
+The daily job reads up to three independent catalog sources at once. Set `INGEST_PARALLEL_SOURCES` to 1, 2 or 3 to adjust this limit. Zones of a single chain run in sequence, as do Carrefour and Alcampo because they share a catalog host. Each reader keeps its request delay. A catalog denial stops the remaining zones on that host. After all readers finish, the worker retries transient failures once and skips denied sources and unverified ECI postcodes.
+
+El Corte Inglés must show the requested delivery postcode on every listing. If the opening page shows another default, the reader can try the public postcode form once in a fresh tab. A missing control or an unconfirmed change leaves the previous snapshot untouched. A repeated page, inconsistent count or truncated section prevents automatic delisting.
+
+The worker's Compose health check verifies that APScheduler started and its process is alive. Use the daily job log to check which sources finished and whether prices were refreshed.
 
 Each step also has a command (`smart-basket-stores`, `-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them), for example `docker compose exec worker smart-basket-stores import`.
 
