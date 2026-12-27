@@ -100,19 +100,17 @@ def candidate_stores(
     excluded: dict[int, set[int]] = {}
     for store_id, product_id in excluded_products:
         excluded.setdefault(store_id, set()).add(product_id)
-    # Group only after discarding closed stores. A shortage makes two otherwise identical
-    # branches distinct. During an in-store replacement the exact stops matter.
+    # A shortage makes two otherwise identical branches distinct. During an in-store
+    # replacement the exact stops matter. Weekly hours never restrict price comparisons.
     seen = set()
     candidates = []
     for row in rows:
-        status, hours = weekly_hours(row["opening_hours"], shopping_date)
-        if status == "closed":
-            continue
         omitted = frozenset(excluded.get(row["id"], ()))
         key = (row["chain_id"], row["zone_id"], tuple(row["flyer_ids"]), omitted)
         if not route_store_ids and key in seen:
             continue
         seen.add(key)
+        status, hours = weekly_hours(row["opening_hours"], shopping_date)
         candidates.append(
             CandidateStore(
                 store_id=row["id"],
@@ -125,7 +123,7 @@ def candidate_stores(
                 longitude=row["longitude"],
                 zone_id=row["zone_id"],
                 distance_m=row["distance_m"],
-                opening_status=status,
+                opening_status="open" if status == "open" else "unknown",
                 opening_hours=hours,
                 excluded_product_ids=omitted,
             )

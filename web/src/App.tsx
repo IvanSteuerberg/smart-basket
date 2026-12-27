@@ -107,7 +107,7 @@ import {
 import { installPrefetch, savesData } from "./prefetch";
 import { syncTripPhotos, type TripPhotoStatus } from "./tripPhotos";
 import { readRepeatItems, repeatDraft, withPurchasePreviews } from "./repeatPurchase";
-import { closedChainsForDay, swapPreview } from "./productSwap";
+import { swapPreview } from "./productSwap";
 import { useOffline } from "./useOffline";
 import {
   ACCEPTED_BASKETS_KEY,
@@ -838,7 +838,6 @@ export default function App() {
   }
 
   function handleOptionsChange(patch: Partial<RouteOptions>) {
-    if ("shoppingDate" in patch) clearPlan();
     planPriorityRef.current = null;
     setOptions((current) => {
       const updated = { ...current, ...patch };
@@ -885,7 +884,7 @@ export default function App() {
 
   function handleRepeatPurchase(basket: AcceptedBasket) {
     if (busyRef.current || tripDraft || !basket.completed_at || !basket.repeat_items) return;
-    handleOptionsChange({ shoppingDate: undefined });
+    clearPlan();
     openList({ text: "", items: repeatDraft(basket.repeat_items, basket.recommendation_id) });
   }
 
@@ -928,6 +927,7 @@ export default function App() {
     try {
       await profileLoaded.current.catch(() => undefined);
       if (controller.signal.aborted || seq !== agentSeqRef.current) return;
+      if (!isCurrentDay(requestPayload.shopping_date)) return;
 
       const habits = deriveHabitsFromProfile(profileRef.current);
       const dietaryRules = deriveDietaryRulesFromProfile(profileRef.current);
@@ -962,7 +962,7 @@ export default function App() {
       items: toDraftItems(targetLines).map(toRequestItem),
       origin: { lat: targetOrigin.lat, lon: targetOrigin.lon },
       mode: targetOptions.mode,
-      shopping_date: shoppingDay(targetOptions.shoppingDate),
+      shopping_date: shoppingDay(),
       max_stores: targetOptions.maxStores,
       priority_mode: planPriorityRef.current ?? targetOptions.priority,
       return_to_origin: targetOptions.returnToOrigin,
@@ -1128,7 +1128,7 @@ export default function App() {
   }
 
   function handleNewList() {
-    handleOptionsChange({ shoppingDate: undefined });
+    clearPlan();
     setText("");
     dispatchList({ type: "clear" });
     setDegraded(false);
@@ -1286,9 +1286,19 @@ export default function App() {
     );
   }
 
+  /** Catch midnight before the next timer tick, without changing a trip's recorded prices. */
+  function isCurrentDay(value?: string | null) {
+    const day = shoppingDay();
+    if (value && value !== day) setToday(day);
+    return !value || value === day;
+  }
+
   /** The request of the plan on screen; after a reload it is rebuilt from the list. */
   function currentRequest(): RecommendationRequest | null {
-    if (lastRecommendationRequestRef.current) return lastRecommendationRequestRef.current;
+    if (!isCurrentDay(planDay)) return null;
+    if (lastRecommendationRequestRef.current) {
+      return { ...lastRecommendationRequestRef.current, shopping_date: shoppingDay() };
+    }
     if (!origin || lines.length === 0) return null;
     return buildRequest(lines, origin, options, degraded);
   }
@@ -1304,7 +1314,7 @@ export default function App() {
 
   /** Sends the shopper's reply to the agent's pending question and shows the updated run. */
   async function handleAnswerAgentQuestion(answer: AgentAnswerRequest) {
-    if (!agentRun) return;
+    if (!agentRun || !isCurrentDay(planDay)) return;
     const runId = agentRun.run_id;
 
     const seq = agentSeqRef.current + 1;
@@ -1361,6 +1371,7 @@ export default function App() {
     try {
       await profileLoaded.current.catch(() => undefined);
       if (controller.signal.aborted || seq !== agentSeqRef.current) return false;
+      if (!isCurrentDay(requestPayload.shopping_date)) return false;
 
       let run: AgentRunResponse | null = null;
       if (agentRun?.run_id && origin) {
@@ -1416,7 +1427,8 @@ export default function App() {
   }, []);
   const plan = agentRun?.recommendation ?? recommendation;
   const planDay = plan?.shopping_date ?? lastRecommendationRequestRef.current?.shopping_date;
-  const expired = planDay && planDay < today;
+  // Older sessions can also contain a plan calculated for a future date.
+  const expired = planDay && planDay !== today;
   const inProgress = plan && tripDraft?.trip.id === String(plan.id);
   // A shopper who crossed midnight can still finish entering yesterday's receipts.
   const displayedRecommendation = expired && !inProgress ? null : plan;
@@ -1522,7 +1534,7 @@ export default function App() {
           )}
           <p className="text-[0.9375rem] text-[var(--ink-primary)]">
             {expired
-              ? "Ya pasó el día de compra. Vuelve a tu lista para calcular un plan actualizado."
+              ? "Vuelve a tu lista para calcular el plan con los precios de hoy."
               : "Aún no has calculado un plan de compra. Ve a tu lista para calcularlo."}
           </p>
           <div>
@@ -1540,7 +1552,6 @@ export default function App() {
         <BasketStep
           recommendation={displayedRecommendation}
           previousLines={displayLines}
-          closedChains={closedChainsForDay(activeChains, planDay)}
           origin={origin}
           calculating={calculating}
           calcError={calcError}
@@ -1588,6 +1599,7 @@ export default function App() {
             reports,
             request: {
               ...lastRecommendationRequestRef.current,
+              shopping_date: today,
               dietary_rules: dietaryRules,
             },
             activeChains: activeChains.map((chain) => chain.code),

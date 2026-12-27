@@ -91,7 +91,7 @@ function isCalendarDay(value: string) {
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 }
 
-export function FlyerPrice({ chain, advertised_price: ad }: Pick<ProductDetail, "chain" | "advertised_price">) {
+export function FlyerPrice({ chain, price, advertised_price: ad }: Pick<ProductDetail, "chain" | "price" | "advertised_price">) {
   if (!ad || chainCode(chain) !== "elcorteingles") return null;
   const today = shoppingDay();
   if (
@@ -103,25 +103,22 @@ export function FlyerPrice({ chain, advertised_price: ad }: Pick<ProductDetail, 
     ECI_FLYER.exec(ad.url)?.[1] !== String(ad.page)
   ) return null;
 
+  const samePrice = Number(price) === Number(ad.price);
   return (
-    <aside className="mt-3 rounded-xl bg-[var(--surface-elevated)] px-3 pt-3 text-sm">
-      <p className="font-semibold">Folleto de Península y Baleares · {formatEuro(ad.price)} por envase</p>
-      <p className="mt-1 text-[var(--ink-secondary)]">
-        Del <time dateTime={ad.valid_from}>{formatDay(ad.valid_from)}</time> al{" "}
-        <time dateTime={ad.valid_until}>{formatDay(ad.valid_until)}</time>.
-        {" "}Disponibilidad y envío a León sin confirmar.
-      </p>
+    <div className="mt-1 text-sm">
+      {!samePrice && <p className="font-semibold">Folleto · {formatEuro(ad.price)} por envase</p>}
       <a
         href={ad.url}
+        title={`Península y Baleares · del ${formatDay(ad.valid_from)} al ${formatDay(ad.valid_until)} · página ${ad.page}`}
         target="_blank"
         rel="noopener noreferrer"
         className={FOCUS + " inline-flex min-h-11 items-center gap-1 rounded-lg font-semibold text-[var(--accent-primary)] underline underline-offset-4"}
       >
-        Ver página {ad.page} del folleto
+        Ver folleto · hasta el {formatDay(ad.valid_until)}
         <span aria-hidden="true">↗</span>
-        <span className="sr-only"> (se abre en otra pestaña)</span>
+        <span className="sr-only"> (página {ad.page}, se abre en otra pestaña)</span>
       </a>
-    </aside>
+    </div>
   );
 }
 
@@ -258,7 +255,7 @@ export function ProductPage({
               {formatUnitPrice(product.unit_price, product.base_unit)}
             </p>
             <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
-            <FlyerPrice chain={product.chain} advertised_price={product.advertised_price} />
+            <FlyerPrice chain={product.chain} price={product.price} advertised_price={product.advertised_price} />
 
             {product.price_signal && verified && !isPriceStale(product.price_seen_at) && (
               <PriceNotes

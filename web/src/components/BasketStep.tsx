@@ -22,7 +22,6 @@ import {
   haversineDistanceMeters,
   parseDecimal,
   quantityChange,
-  shoppingDay,
 } from "../format";
 import type { StoredOrigin } from "../storage";
 import { DIETARY_DISCLAIMER, DIETARY_LABELS, keepAmounts, quantityLabel } from "../texts";
@@ -226,7 +225,6 @@ export function lacksText(line: BasketLine): string | null {
 export interface BasketStepProps {
   recommendation: Recommendation;
   previousLines?: UnifiedLine[];
-  closedChains?: string[];
   origin: StoredOrigin | null;
   calculating?: boolean;
   calcError?: string | null;
@@ -275,7 +273,6 @@ interface EditingLine {
 export function BasketStep({
   recommendation,
   previousLines,
-  closedChains,
   origin,
   calculating = false,
   calcError = null,
@@ -396,9 +393,7 @@ export function BasketStep({
   }, []);
 
   const stores = [...recommendation.stores].sort((a, b) => a.position - b.position);
-  const day = recommendation.shopping_date;
-  const future = day && day > shoppingDay(undefined, now);
-  const canShop = onComplete && onTripChange && !future && stores.length > 0;
+  const canShop = onComplete && onTripChange && stores.length > 0;
   const completed = paidTotal !== undefined;
   const shopping = canShop && (trip?.active || expired) ? trip : null;
   const purchase = shopping ? checkoutPlan(shopping, recommendation) : recommendation;
@@ -409,14 +404,16 @@ export function BasketStep({
   const staleChains = [
     ...new Set(
       stores
-        .filter((store) => store.lines.some((line) => isPriceStale(line.price_seen_at, now)))
+        .filter((store) => store.lines.some((line) =>
+          isPriceStale(line.price_seen_at, now) && !hasUnverifiedZone(store.chain, line.price_seen_at)))
         .map((store) => store.chain),
     ),
   ];
-  const hasOldPrices = staleChains.length > 0 || isPriceStale(recommendation.data_as_of, now);
   const unverifiedZone = stores.some((store) =>
     store.lines.some((line) => hasUnverifiedZone(store.chain, line.price_seen_at)));
   const needsBasketDate = stores.some((store) => store.lines.some((line) => !line.price_seen_at));
+  const hasOldPrices = staleChains.length > 0 ||
+    (needsBasketDate && isPriceStale(recommendation.data_as_of, now));
 
   // One summary, never two (M5): the agent's confirmation when there is one, the engine's
   // explanation only when the agent did not run (or runs without it).
@@ -449,7 +446,6 @@ export function BasketStep({
       <header className="flex min-w-0 flex-col gap-1 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
         <div className="min-w-0">
           <h2 className="text-[1.375rem] font-bold tracking-tight">Tu plan de compra</h2>
-          {day && <time dateTime={day} className="font-semibold">{formatWeekday(day)}</time>}
           {plannedItems > 0 && (
             <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{travelText}</p>
           )}
@@ -488,11 +484,6 @@ export function BasketStep({
         </section>
       )}
 
-      {expired && (
-        <p role="status" className="text-sm text-[var(--alert-fg)]">
-          Este plan es de un día anterior. Puedes terminar de registrar los tickets o volver a la lista para recalcular.
-        </p>
-      )}
       {canShop && (
         shopping ? (
           <TripProgress trip={shopping} stores={stores} photos={temporary ? undefined : tripPhotos}
@@ -529,12 +520,6 @@ export function BasketStep({
           Sin conexión. Puedes marcar productos y guardar tickets. Para buscar sustitutos necesitas conexión.
         </p>
       )}
-      {day && stores.length > 0 && !shopping && !completed && (
-        <p className="text-sm text-[var(--ink-secondary)]">
-          {future && "El total es orientativo. Los precios observados pueden cambiar. "}
-          Los horarios habituales pueden variar en festivos. Confírmalos antes de salir.
-        </p>
-      )}
 
       {filters && (
         <p className="text-sm text-[var(--ink-secondary)]">
@@ -542,15 +527,14 @@ export function BasketStep({
         </p>
       )}
 
-      {(hasOldPrices || unverifiedZone) && (
+      {hasOldPrices && (
         <p
           role="status"
           className="rounded-xl bg-[var(--alert-bg)] px-4 py-3 text-sm text-[var(--alert-fg)]"
         >
           <strong>El total puede variar.</strong>{" "}
-          {hasOldPrices && <>Hay precios{staleChains.length > 0 ? ` de ${staleChains.join(", ")}` : ""} que llevan
-          más de 48 horas sin comprobar. </>}
-          {unverifiedZone && <>Los precios de El Corte Inglés se recogieron sin confirmar la entrega en León. </>}
+          Hay precios{staleChains.length > 0 ? ` de ${staleChains.join(", ")}` : ""} que llevan
+          más de 48 horas sin comprobar.{" "}
           Confírmalos en la tienda.
         </p>
       )}
@@ -729,13 +713,6 @@ export function BasketStep({
                           {store.address}
                         </p>
                       )}
-                      {(day || store.opening_status) && (
-                        <p className="text-[0.8125rem] font-semibold tabular-nums">
-                          {store.opening_status === "open" && store.opening_hours?.length
-                            ? `Horario habitual · ${store.opening_hours.join(" y ")}`
-                            : "Horario desconocido"}
-                        </p>
-                      )}
                     </div>
                   </div>
                   {distanceText && (
@@ -812,11 +789,9 @@ export function BasketStep({
                             )}
                             {shopping?.partial && !checked && <p className="text-sm">Fuera de la compra</p>}
                             {filters && <p className="text-xs font-semibold">{filters}</p>}
-                            {(line.price_basis === "regular" || (future && line.price_basis !== "announced")) && (
+                            {(line.price_basis === "regular") && (
                               <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
-                                {line.price_basis === "regular"
-                                  ? "Precio previsto sin rebaja para la fecha elegida."
-                                  : "Precio observado"}
+                                Precio habitual sin rebaja
                               </p>
                             )}
                             <PriceDate seenAt={line.price_seen_at} now={now} chain={store.chain} />
@@ -955,7 +930,6 @@ export function BasketStep({
           target={editingLine.line}
           item={editingLine.item}
           chains={editingLine.chains}
-          closedChains={closedChains}
           plannedChains={plannedChains}
           dietaryRules={shelf?.request.dietary_rules ?? appliedDietaryRules}
           notFoundActions={reportButtons(editingLine.reports, editingLine.line.line_id)}

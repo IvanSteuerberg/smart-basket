@@ -311,7 +311,7 @@ def test_an_expired_price_needs_a_reference_or_an_applicable_new_price(world):
 
 
 @pytest.mark.db
-def test_waiting_skips_a_shop_closed_on_the_first_start_date(world):
+def test_waiting_compares_offers_even_when_the_shop_is_closed_on_the_start_date(world):
     milk = _carrefour_milk(world, "1.20")
     world.connection.execute(
         text("update store set opening_hours = 'Mo-Sa 09:00-14:00' where zone_id = :z"),
@@ -328,8 +328,10 @@ def test_waiting_skips_a_shop_closed_on_the_first_start_date(world):
             end=end,
         )
     before = _buy(world, milk, "2026-11-14")
-    assert before["wait"]["starts_on"] == "2026-11-16"
-    assert before["wait"]["total_cost"] == "0.40"
+    assert before["wait"]["starts_on"] == "2026-11-15"
+    assert before["wait"]["total_cost"] == "0.10"
+    assert _buy(world, milk, "2026-11-15")["total_cost"] == "0.10"
+    assert _buy(world, milk, "2026-11-16")["total_cost"] == "0.40"
 
 
 def test_comparison_checks_every_pack_in_the_shop_zone_and_only_for_eci():

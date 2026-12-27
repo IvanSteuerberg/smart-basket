@@ -131,6 +131,14 @@ function render(overrides: Partial<ListStepProps> = {}): string {
 }
 
 describe("ListStep", () => {
+  it("keeps the list usable without a date picker for older saved preferences", () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, shoppingDate: "2099-06-01" };
+    const html = render({ options });
+    expect(html).toContain("Tu lista");
+    expect(html).not.toContain('type="date"');
+    expect(html).not.toContain("2099-06-01");
+  });
+
   it("puts the origin bar above the lines", () => {
     const html = render();
     expect(html.indexOf("Desde: Av. de Ordoño II")).toBeGreaterThan(-1);

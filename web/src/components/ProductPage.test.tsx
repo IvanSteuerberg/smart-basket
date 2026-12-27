@@ -5,8 +5,8 @@ import { FlyerPrice } from "./ProductPage";
 
 const url = "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/1216/ecisupermercado1226q2/?page=30";
 const ad = { price: "2.45", valid_from: "2026-12-16", valid_until: "2026-12-31", page: 30, url };
-function render(value?: ProductDetail["advertised_price"], chain = "El Corte Inglés") {
-  return renderToStaticMarkup(<FlyerPrice chain={chain} advertised_price={value} />);
+function render(value?: ProductDetail["advertised_price"], chain = "El Corte Inglés", price = "3.20") {
+  return renderToStaticMarkup(<FlyerPrice chain={chain} price={price} advertised_price={value} />);
 }
 
 describe("ECI flyer reference", () => {
@@ -21,6 +21,14 @@ describe("ECI flyer reference", () => {
     expect(render(null)).toBe("");
     expect(render(ad, "Carrefour")).toBe("");
     expect(render(ad, "elcorteingles")).toContain("2,45 € por envase");
+  });
+
+  it("links to a matching flyer without repeating the price or speculating about delivery", () => {
+    const markup = render(ad, "El Corte Inglés", "2.450");
+    expect(markup).toContain("Ver folleto");
+    expect(markup).toContain("página 30");
+    expect(markup).not.toContain("2,45");
+    expect(markup).not.toMatch(/envío|sin confirmar/i);
   });
 
   it("uses the first and last day in León, including the last minute", () => {
@@ -49,7 +57,7 @@ describe("ECI flyer reference", () => {
   });
 
   it("allows another edition and rejects malformed evidence", () => {
-    expect(render({ ...ad, url: url.replace("1226q2", "1226-q1") })).toContain("Ver página 30");
+    expect(render({ ...ad, url: url.replace("1226q2", "1226-q1") })).toContain("página 30");
     expect(render({ ...ad, valid_from: "2026-02-31" })).toBe("");
     expect(render({ ...ad, valid_until: "not-a-date" })).toBe("");
     expect(render({ ...ad, price: "NaN" })).toBe("");

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Product } from "../api";
-import { closedChainsForDay, relatedOptions, swapPreview } from "../productSwap";
+import { relatedOptions, swapPreview } from "../productSwap";
 import {
   ProductAlternativesModal,
   ProductOptionRow,
@@ -230,19 +230,6 @@ describe("ProductOptionRow (M3)", () => {
     const withoutBrand = renderRow({ product: product({ brand: null }) });
     expect(withoutBrand).toContain("Mercadona");
     expect(withoutBrand).not.toContain("·");
-  });
-
-  it("uses the shopping weekday and leaves unknown or legacy schedules available", () => {
-    const store = { code: "gadis", name: "Gadis", store_count: 1, product_count: 5, last_price_at: null };
-    const chains = [{ ...store, closed_weekdays: [7] }, { ...store, code: "dia" }];
-    expect(closedChainsForDay(chains, "2026-12-27")).toEqual(["gadis"]);
-    expect(closedChainsForDay(chains, "2026-12-28")).toEqual([]);
-    expect(closedChainsForDay(chains, "2026-02-29")).toEqual([]);
-    expect(closedChainsForDay(chains)).toEqual([]);
-    const html = renderRow({ product: product({ chain: "Gadis" }), closedChains: ["gadis"] });
-    expect(html).toContain('disabled=""');
-    expect(html).toContain("Gadis no abre el día de tu compra");
-    expect(html).not.toContain("Otra cadena");
   });
 
   it("warns when the product belongs to a chain outside the plan", () => {

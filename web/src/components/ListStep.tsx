@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchProducts, type InterpretOption, type SearchResult, type Unit } from "../api";
 import { UNITS, lineFromSearchResult } from "../draft";
-import { formatUnitPrice, formatWeekday, shoppingDay } from "../format";
+import { formatUnitPrice } from "../format";
 import { unifiedLineCount, type UnifiedLine } from "../listStore";
 import { CATALOG_HASH } from "../router";
 import type { SavedList, StoredOrigin } from "../storage";
@@ -161,8 +161,6 @@ export function ListStep({
   onToggleOriginOpen,
 }: ListStepProps) {
   const [listsOpen, setListsOpen] = useState(false);
-  const today = shoppingDay();
-  const selectedDay = shoppingDay(options.shoppingDate);
   const originRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef<HTMLDivElement>(null);
   // Initialize to 0 so an alert raised right before navigating to #/lista still scrolls and focuses.
@@ -248,29 +246,6 @@ export function ListStep({
           {LIST_ORIGIN_REQUIRED}
         </p>
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <label htmlFor="shopping-day" className="font-semibold">Día de compra</label>
-          <p className="text-sm text-[var(--ink-secondary)]">
-            {selectedDay === today ? "Hoy, " : ""}{formatWeekday(selectedDay)}
-          </p>
-        </div>
-        <input
-          id="shopping-day"
-          type="date"
-          min={today}
-          value={selectedDay}
-          disabled={calculating || interpreting}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            if (value !== selectedDay && value === shoppingDay(value)) {
-              onOptionsChange({ shoppingDate: value });
-            }
-          }}
-          className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[var(--ink-primary)]"
-        />
-      </div>
 
       <section aria-labelledby="list-title" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -28,7 +28,6 @@ export interface ProductOptionRowProps {
   current?: boolean;
   /** Chain codes the plan already shops in; other chains get an alert note. */
   plannedChains: string[];
-  closedChains?: string[];
   disabled?: boolean;
   item?: RecommendationItemRequest;
   target?: SwapTarget;
@@ -45,7 +44,6 @@ export function ProductOptionRow({
   category,
   current = false,
   plannedChains,
-  closedChains,
   disabled = false,
   item,
   target,
@@ -57,7 +55,6 @@ export function ProductOptionRow({
   const price = parseDecimal(product.price);
   const chain = chainCode(product.chain);
   const outsidePlan = !plannedChains.includes(chain);
-  const closed = closedChains?.includes(chain);
   const sameBrandAndChain =
     product.brand !== null &&
     product.brand.trim().toLowerCase() === product.chain.trim().toLowerCase();
@@ -68,7 +65,7 @@ export function ProductOptionRow({
     <li>
       <button
         type="button"
-        disabled={disabled || closed || !!blocked}
+        disabled={disabled || !!blocked}
         onClick={() => onSelect(product, packs)}
         className={`grid min-h-11 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS} ${
           current
@@ -107,17 +104,13 @@ export function ProductOptionRow({
             En tu plan actual
           </p>
         )}
-        {outsidePlan && !closed && (
+        {outsidePlan && (
           <p className="col-span-full text-[0.8125rem] text-[var(--alert-fg)]">
             Otra cadena: puede añadir o cambiar tiendas en tu plan
           </p>
         )}
         <div className="col-span-full border-t border-[var(--border-subtle)] pt-2 text-sm tabular-nums">
-          {closed ? (
-            <p className="text-[var(--alert-fg)]">
-              Según su horario habitual, {product.chain} no abre el día de tu compra.
-            </p>
-          ) : blocked ? <p className="text-[var(--alert-fg)]">{blocked}</p> : (
+          {blocked ? <p className="text-[var(--alert-fg)]">{blocked}</p> : (
             <>
               <p className="flex flex-wrap justify-between gap-1 font-semibold">
                 <span>{packs} {packs === 1 ? "envase" : "envases"}{content && ` · ${content}`}</span>
@@ -154,7 +147,6 @@ export interface ProductAlternativesModalProps {
   target?: SwapTarget;
   item?: RecommendationItemRequest;
   chains?: string[] | null;
-  closedChains?: string[];
   /** Chain codes the plan already shops in, to warn about products in other chains. */
   plannedChains: string[];
   onSelect: (lineId: number, product: Product, packs: number) => void;
@@ -177,7 +169,6 @@ export function ProductAlternativesModal({
   target,
   item,
   chains,
-  closedChains,
   plannedChains,
   onSelect,
   notFoundActions,
@@ -291,7 +282,6 @@ export function ProductAlternativesModal({
             target={target}
             item={item}
             plannedChains={plannedChains}
-            closedChains={closedChains}
             disabled={loading}
             onSelect={handleSelect}
           />
