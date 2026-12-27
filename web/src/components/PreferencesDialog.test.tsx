@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { isOutsideRect } from "./dialogGeometry";
 import {
   CARDS_NOTICE,
   IMPORT_ERROR,
   IMPORT_OK,
-  isOutsideRect,
   PREFERENCES_DIETARY_NOTICE,
   PreferencesDialog,
   runImport,

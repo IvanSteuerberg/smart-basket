@@ -13,9 +13,15 @@ test("full flow against the real backend", async ({ page }) => {
 
   // The interpreter may wait for the LLM. Without a remembered origin the plan asks for it.
   await expect(page.getByText("Indica desde dónde sales")).toBeVisible({ timeout: 60_000 });
-  // "pollo" is generic: it accepts any and offers to narrow it.
+  // Narrow the milk explicitly. Chicken may already default to breast in this catalog.
+  const milk = page.getByRole("group", { name: /Afinar .*leche/i });
+  const dairy = milk.getByRole("button", { name: "Leche de vaca", exact: true });
+  await dairy.click({ timeout: 10_000 });
+  await expect(dairy).toHaveAttribute("aria-pressed", "true");
   const chicken = page.getByRole("group", { name: "Afinar Cualquier pollo" });
-  await chicken.getByRole("button", { name: "Pechuga de pollo", exact: true }).click();
+  const breast = chicken.getByRole("button", { name: /^(Lo corriente: )?pechuga de pollo$/i }).first();
+  await breast.click({ timeout: 10_000 });
+  await expect(breast).toHaveAttribute("aria-pressed", "true");
 
   // The map has no accessible role.
   await page.locator(".map").click();
@@ -25,7 +31,10 @@ test("full flow against the real backend", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Tu plan de compra" })).toBeVisible({
     timeout: 90_000,
   });
-  await expect(page.getByText(/Total: \d/)).toBeVisible();
-  await expect(page.getByText(/pechuga/i).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tu plan de compra" }).locator("header"))
+    .toContainText(/\d+,\d{2}\s*€/);
+  const product = page.getByRole("article").getByRole("img", { name: /pechuga/i }).first();
+  await expect(product).toBeVisible();
+  await expect(product).not.toHaveAccessibleName(/delicias|nuggets|empanad|rebozad|villaroy/i);
   await expect(page.locator(".map path.leaflet-interactive").first()).toBeVisible();
 });

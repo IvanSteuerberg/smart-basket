@@ -86,15 +86,16 @@ def report(chains: list[str], only: str | None, status: str | None) -> int:
                 )
             }
             made = {
-                (int(row.page), int(row.position), int(row.canonical_id)): (
+                row.chain_sku: (
                     int(row.id),
                     row.name,
                     row.price,
                     row.store_ids,
+                    row.canonical_id,
                 )
                 for row in session.execute(
                     text(
-                        "select fp.page, fp.position, p.canonical_id, p.id, p.name, "
+                        "select fp.page, fp.position, p.chain_sku, p.canonical_id, p.id, p.name, "
                         "min(pc.price) as price, fp.store_ids from flyer_product fp "
                         "join chain_product p on p.id = fp.chain_product_id "
                         "join price_current pc on pc.chain_product_id = p.id "
@@ -156,12 +157,15 @@ def report(chains: list[str], only: str | None, status: str | None) -> int:
                 )
                 for choice in row.choices:
                     if "canonical_id" in choice:
-                        key = (int(row.page), int(row.position), int(choice["canonical_id"]))
-                        pid, name, price, stores = made.get(key, (0, "not made", None, None))
+                        prefix = f"flyer:{flyer.id}:p{row.page}:{row.position}"
+                        key = f"{prefix}:{choice['canonical_id']}"
+                        pid, name, price, stores, assigned = made.get(
+                            key, (0, "not made", None, None, None)
+                        )
                         chain, twin_name = twins.get(int(choice["twin_id"]), ("?", "?"))
                         print(
                             f"    => new {pid} «{name}» {price} € stores {stores} "
-                            f"(canonical {choice['canonical_id']}, like {chain} «{twin_name}»): "
+                            f"(canonical {assigned}, like {chain} «{twin_name}»): "
                             f"{promos.get(pid) or []}"
                         )
                         continue

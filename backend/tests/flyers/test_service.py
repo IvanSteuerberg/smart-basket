@@ -22,6 +22,7 @@ from smart_basket.config import Settings
 from smart_basket.db import session_scope
 from smart_basket.db.migrate import alembic_config
 from smart_basket.flyers.radarsuper import FlyerPage, FlyerRef
+from smart_basket.flyers.regroups import candidates, fingerprint, restore, undo_restore
 from smart_basket.flyers.service import (
     FlyerRefresher,
     ShopStore,
@@ -663,6 +664,157 @@ def test_an_offer_only_other_chains_sell_adds_the_product_to_the_flyers_stores(
 
     assert (again.flyer_products, client.twin_calls) == (1, 1)
     assert [p.id for p in flyer_products(engine)] == [made.id]
+
+
+@pytest.fixture
+def regrouped(engine, shop):
+    source = other_chain_twin(engine)
+    refresher(FakeSource([REF]), FakeClaude(pages=TWIN_PAGES)).run(["alcampo"])
+    (made,) = flyer_products(engine)
+    with engine.begin() as conn:
+        target = conn.scalar(
+            text(
+                "insert into canonical_product (category_id, name, base_unit) "
+                "select category_id, 'Detergente líquido revisado', base_unit "
+                "from canonical_product where id = :source "
+                "on conflict (category_id, name, variant_key) do update set merged_into = null "
+                "returning id"
+            ),
+            {"source": source},
+        )
+        conn.execute(
+            text(
+                "with live as (insert into canonical_regroup (source) "
+                "values ('test') returning id) "
+                "insert into canonical_regroup_move "
+                "(regroup_id, chain_product_id, from_canonical_id, to_canonical_id) "
+                "select id, :product, :source, :target from live"
+            ),
+            {"product": made.id, "source": source, "target": target},
+        )
+        conn.execute(
+            text("update chain_product set canonical_id = :target where id = :id"),
+            {"target": target, "id": made.id},
+        )
+    return made, target
+
+
+def test_refresh_preserves_the_regrouped_assignment_and_same_printed_sku(engine, regrouped):
+    made, target = regrouped
+    result = refresher(FakeSource([REF]), FakeClaude(pages=TWIN_PAGES)).run(["alcampo"])
+    assert not result.errors
+    (again,) = flyer_products(engine)
+    assert (again.id, again.chain_sku, again.price) == (made.id, made.chain_sku, made.price)
+    assert again.canonical_id == target
+    with engine.connect() as conn:
+        assert conn.scalars(
+            text("select canonical_id from product_match where chain_product_id = :id"),
+            {"id": made.id},
+        ).all() == [made.canonical_id]
+
+
+@pytest.fixture
+def overwritten(engine, regrouped):
+    made, target = regrouped
+    # Simulate the old upsert replaying the source after the verified regroup.
+    with engine.begin() as conn:
+        conn.execute(
+            text("update chain_product set canonical_id = :source where id = :id"),
+            {"source": made.canonical_id, "id": made.id},
+        )
+        conn.execute(
+            text(
+                "update flyer_product set decided_at = now(), "
+                "valid = daterange(current_date, null) "
+                "where chain_product_id = :id"
+            ),
+            {"id": made.id},
+        )
+    return made, target
+
+
+def test_refresh_never_overwrites_a_human_assignment(engine, regrouped):
+    made, target = regrouped
+    with engine.begin() as conn:
+        conn.execute(
+            text("update chain_product set match_method = 'review' where id = :id"),
+            {"id": made.id},
+        )
+    result = refresher(FakeSource([REF]), FakeClaude(pages=TWIN_PAGES)).run(["alcampo"])
+    assert not result.errors
+    (again,) = flyer_products(engine)
+    assert (again.id, again.canonical_id, again.match_method) == (made.id, target, "review")
+
+
+def test_restore_only_the_selected_flyer_assignment_and_undo(engine, overwritten, tmp_path):
+    made, target = overwritten
+    journal = tmp_path / "undo.json"
+    ids = [made.id]
+    with session_scope(URL) as session:
+        rows = candidates(session)
+        assert [(r.product, r.original, r.target) for r in rows] == [
+            (made.id, made.canonical_id, target)
+        ]
+    with session_scope(URL) as session:
+        assert restore(session, ids, fingerprint(rows), journal) == 1
+    (fixed,) = flyer_products(engine)
+    assert (fixed.id, fixed.chain_sku, fixed.price) == (made.id, made.chain_sku, made.price)
+    assert fixed.canonical_id == target
+    with session_scope(URL) as session:
+        assert not candidates(session)
+        assert undo_restore(session, journal) == 1
+    assert flyer_products(engine)[0].canonical_id == made.canonical_id
+
+
+def test_repair_requires_a_new_journal_and_undo_refuses_later_refreshes(overwritten, tmp_path):
+    made, target = overwritten
+    journal = tmp_path / "existing.json"
+    journal.write_text("existing")
+    with session_scope(URL) as session:
+        expected = fingerprint(candidates(session))
+        with pytest.raises(FileExistsError):
+            restore(session, [made.id], expected, journal)
+        assert fingerprint(candidates(session)) == expected
+        assert journal.read_text() == "existing"
+        journal = tmp_path / "new.json"
+        restore(session, [made.id], expected, journal)
+    with session_scope(URL) as session:
+        session.execute(
+            text("update chain_product set last_seen = now() where id = :id"), {"id": made.id}
+        )
+        with pytest.raises(ValueError, match="Selection or evidence changed"):
+            undo_restore(session, journal)
+        assert (
+            session.scalar(
+                text("select canonical_id from chain_product where id = :id"), {"id": made.id}
+            )
+            == target
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "update chain_product set name = 'Different' where id = :id",
+        "update flyer_offer set decided_at = now()",
+        "insert into product_match (chain_product_id, canonical_id, method) "
+        "select id, canonical_id, 'review' from chain_product where id = :id",
+        "insert into catalog_entry "
+        "(run_id, chain_product_id, item_name, canonical_id, created, model) "
+        "select gen_random_uuid(), id, name, canonical_id, false, 'test' "
+        "from chain_product where id = :id",
+        "update flyer_offer set choices = choices || choices",
+    ],
+)
+def test_flyer_repair_refuses_later_decisions_and_ambiguous_offers(overwritten, tmp_path, change):
+    made, _ = overwritten
+    with session_scope(URL) as session:
+        rows = candidates(session)
+        assert len(rows) == 1
+        session.execute(text(change), {"id": made.id})
+        assert not candidates(session)
+        with pytest.raises(ValueError, match="Selection or evidence changed"):
+            restore(session, [made.id], fingerprint(rows), tmp_path / "never.json")
 
 
 def test_an_offer_no_chain_sells_gets_a_canonical_from_the_entry_agent(

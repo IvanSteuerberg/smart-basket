@@ -5,6 +5,8 @@ import sys
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from smart_basket.config import Settings
 from smart_basket.ingestion import __main__ as cli
 from smart_basket.ingestion.base import CrawlError, RawResponse, collect
@@ -291,6 +293,7 @@ def test_max_pages_caps_a_listing_that_never_ends():
     result = crawl(transport, max_pages=3)
 
     agua_calls = [call for call in transport.calls if "navigation=L2_agua" in call]
+    assert result.status == "partial"
     assert len(agua_calls) == 3
     assert {entry.sku for entry in result.products} >= {"1", "2", "3"}
     assert "9" not in {entry.sku for entry in result.products}
@@ -390,15 +393,149 @@ def test_a_web_page_instead_of_a_listing_is_asked_again():
     assert {entry.sku for entry in result.products} == {"1", "2", "3", "4"}
 
 
-def test_a_listing_only_served_as_a_web_page_is_read_from_its_embedded_data():
+def test_a_page_without_location_and_category_cannot_publish_prices():
     page = web_page([product("1", "Agua 1,5 l", "0,65"), product("2", "Agua 33 cl", "0,25")])
     transport = FlakyDiaTransport(pages(), {("L2_agua", 1): [(200, page), (200, page)]})
 
     result = crawl(transport)
 
     assert result.status == "partial"
-    assert [error.error for error in result.errors] == ["listing read from the web page"]
-    assert {entry.sku for entry in result.products} == {"1", "2", "3", "4"}
+    assert result.errors[0].error == "unverified listing postal code or category"
+    assert {entry.sku for entry in result.products} == {"3", "4"}
+
+
+def listing(items, *, total=2, page=1, size=20, category="L2_agua"):
+    return {
+        "selected_category_id": category,
+        "total_items": total,
+        "plp_items": items,
+        "pagination": {
+            "page_number": page,
+            "page_size": size,
+            "total_pages": (total + size - 1) // size,
+        },
+    }
+
+
+def embedded(data, postal="24001"):
+    state = {
+        "header": {
+            "cartData": {"postal_code": postal},
+            "categoriesData": {"selected_id": data["selected_category_id"]},
+        },
+        "l2": {"plp_items": data["plp_items"], "total_items": 0},
+        "total_items": data["total_items"],
+        "pagination": {"pagination": data["pagination"]},
+    }
+    return (
+        b'<script id="vike_pageContext" type="application/json">'
+        + json.dumps({"INITIAL_STATE": state}).encode()
+        + b"</script>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("postal", "category"), [(None, "L2_agua"), ("24001", None), ("", "L2_agua")]
+)
+def test_a_partial_run_never_keeps_a_price_from_unverified_html(postal, category):
+    data = listing([product("1", "Water", "1.00")], total=1, category=category)
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, embedded(data, postal))}))
+
+    result = crawl(transport)
+
+    assert result.status == "partial"
+    assert not result.complete
+    assert {entry.sku for entry in result.products} == {"3", "4"}
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
+
+
+def test_a_verified_page_without_totals_can_update_prices_but_not_withdrawals():
+    data = listing([product("1", "Water", "1.00")], total=1)
+    data["total_items"] = None
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, embedded(data))}))
+
+    result = crawl(transport)
+
+    assert result.status == "partial"
+    assert not result.complete
+    assert result.errors[0].error == "missing listing total"
+    assert {entry.sku for entry in result.products} == {"1", "3", "4"}
+
+
+@pytest.mark.parametrize("as_html", [False, True])
+def test_a_verified_listing_finishes_without_retry_or_empty_page(as_html):
+    data = listing([product("1", "Water", "1.00"), product("2", "Water", "1.50", stock=False)])
+    if as_html:
+        data["plp_items"].append({"type": "PaginationDivider"})
+    transport = FakeDiaTransport(
+        pages({("L2_agua", 1): (200, embedded(data) if as_html else data)})
+    )
+
+    result = crawl(transport)
+
+    assert result.complete
+    assert result.errors == ()
+    assert {p.sku for p in result.products} == {"1", "3", "4"}
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
+
+
+def test_a_mixed_listing_requires_every_page_and_counts_each_item_once():
+    first = listing([product("1", "Water", "1.00")], size=1)
+    second = listing([product("2", "Water", "1.50")], size=1, page=2)
+    responses = {("L2_agua", 1): (200, first), ("L2_agua", 2): (200, embedded(second))}
+    transport = FakeDiaTransport(pages(responses))
+
+    result = crawl(transport)
+
+    assert result.complete
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 2
+    assert {p.sku for p in result.products} == {"1", "2", "3", "4"}
+
+    responses["L2_agua", 2] = (200, embedded(first))
+    repeated = crawl(FakeDiaTransport(pages(responses)))
+    assert repeated.status == "partial"
+    assert "1 distinct of 2" in repeated.errors[0].error
+    assert not repeated.complete
+
+
+def test_a_department_reporting_zero_products_does_not_authorize_withdrawals():
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, listing([], total=0))}))
+    result = crawl(transport)
+    assert result.status == "partial"
+    assert result.errors[0].error == "listing reports zero products"
+    assert not result.complete
+
+
+@pytest.mark.parametrize("failure", ["wrong_zone", "wrong_category", "short", "duplicate", "price"])
+def test_unverified_html_cannot_trigger_withdrawals(failure):
+    items = [product("1", "Water", "1.00"), product("2", "Water", "1.50")]
+    if failure == "short":
+        items.pop()
+    elif failure == "duplicate":
+        items[1] = items[0]
+    elif failure == "price":
+        items[1] = {"item_id": "2", "item_name": "Water"}
+    category = "L2_hogar" if failure == "wrong_category" else "L2_agua"
+    body = embedded(
+        listing(items, category=category), "24008" if failure == "wrong_zone" else "24001"
+    )
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, body)}))
+
+    result = crawl(transport)
+
+    assert result.status == "partial"
+    assert not result.complete
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
+    if failure in ("wrong_zone", "wrong_category"):
+        assert {p.sku for p in result.products} == {"3", "4"}
+
+
+@pytest.mark.parametrize("status", [200, 403, 429])
+def test_no_retry_after_an_access_refusal(status):
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (status, b"<html>Access denied</html>")}))
+    result = crawl(transport)
+    assert result.status == "partial"
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
 
 
 def test_close_closes_the_injected_transport():

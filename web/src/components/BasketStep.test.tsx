@@ -13,6 +13,7 @@ import {
   shouldShowBrand,
   type BasketStepProps,
 } from "./BasketStep";
+import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale } from "./PriceDate";
 import { sameShoppingPlan, shelfChange, shelfReports, type ShelfActions } from "../notFound";
 
@@ -240,6 +241,13 @@ function buttonWithTestId(html: string, testId: string): string {
 }
 
 describe("BasketStep", () => {
+  it("only flags ECI observations from the period without delivery checks", () => {
+    expect(hasUnverifiedZone("El Corte Inglés", "2026-12-23T01:00:00Z")).toBe(true);
+    expect(hasUnverifiedZone("elcorteingles", null)).toBe(true);
+    expect(hasUnverifiedZone("elcorteingles", "2026-12-27T06:00:00Z")).toBe(false);
+    expect(hasUnverifiedZone("Alimerka", "2026-12-23T01:00:00Z")).toBe(false);
+  });
+
   it("uses elapsed hours across time zones and treats exactly 48 hours as fresh", () => {
     const now = Date.parse("2026-12-26T14:00:00+01:00");
     expect(isPriceStale("2026-12-24T13:00:00Z", now)).toBe(false);
@@ -263,6 +271,8 @@ describe("BasketStep", () => {
         recommendation: sampleRecommendation({ data_as_of: old, stores: [current, other] }),
       });
       expect(html).toContain("Hay precios de El Corte Inglés que llevan más de 48 horas");
+      expect(html).toContain("sin confirmar la entrega en León");
+      expect(html.match(/Zona de León sin confirmar/g)).toHaveLength(1);
       expect(html.match(/Sin actualizar/g)).toHaveLength(1);
       expect(html.match(/<time /g)).toHaveLength(2);
       expect(html).not.toContain("Precio más antiguo del plan");

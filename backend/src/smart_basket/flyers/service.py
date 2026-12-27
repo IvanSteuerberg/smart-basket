@@ -1140,6 +1140,8 @@ class FlyerRefresher:
         name = flyer_product_name(offer, index, variety)
         quantity = measure.quantity
         measures = product_measures(quantity, measure.unit, measure.pack_count, name)
+        # The SKU encodes the printed choice. Replaying that same choice refreshes its
+        # price and availability, but must not reverse a later catalog decision.
         product_id = int(
             session.execute(
                 text(
@@ -1150,8 +1152,10 @@ class FlyerRefresher:
                     "on conflict (chain_id, chain_sku) do update set name = excluded.name, "
                     "base_quantity = excluded.base_quantity, base_unit = excluded.base_unit, "
                     "pack_count = excluded.pack_count, dietary_tags = excluded.dietary_tags, "
-                    "measures = excluded.measures, canonical_id = excluded.canonical_id, "
-                    "match_method = 'flyer', url = excluded.url, is_active = true, "
+                    "measures = excluded.measures, "
+                    "canonical_id = coalesce(chain_product.canonical_id, excluded.canonical_id), "
+                    "match_method = coalesce(chain_product.match_method, excluded.match_method), "
+                    "url = excluded.url, is_active = true, "
                     "last_seen = now() returning id"
                 ),
                 {
@@ -1171,7 +1175,9 @@ class FlyerRefresher:
         session.execute(
             text(
                 "insert into product_match (chain_product_id, canonical_id, method) "
-                "select :product, :canonical, 'flyer' where not exists (select 1 from "
+                "select :product, :canonical, 'flyer' where exists (select 1 from chain_product "
+                "where id = :product and canonical_id = :canonical and match_method = 'flyer') "
+                "and not exists (select 1 from "
                 "product_match where chain_product_id = :product and canonical_id = :canonical)"
             ),
             {"product": product_id, "canonical": canonical_id},

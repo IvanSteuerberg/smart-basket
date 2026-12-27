@@ -252,6 +252,97 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const width of [375, 1280]) {
+  test(`shopping progress, shelf replacement and receipts survive reload at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await seedStore(page, { draftItems: [
+      lecheDraftItem(),
+      { ...lecheDraftItem(), id: "bread", text: "Pan", categoryKey: "pan", categoryName: "Pan", quantity: "1", unit: "ud" },
+    ] });
+    const shop = baseRecommendation.stores[0];
+    const milk = shop.lines[0];
+    const bread = { ...milk, line_id: 1, product_id: 102, canonical_id: 202, text: "Pan",
+      product_name: "Pan del día", packs: 1, cost: "1.00" };
+    const plan = {
+      ...baseRecommendation, total_cost: "2.90", reference_cost: "3.50", savings: "0.60",
+      stores: [
+        { ...shop, store_id: 1 },
+        { ...shop, store_id: 2, position: 2, chain: "Dia", name: "Dia", subtotal: "1.00", lines: [bread] },
+      ],
+    };
+    const after = { ...plan, id: "rec-changed", total_cost: "3.00", savings: "0.50",
+      preview_key: "c".repeat(64), stores: [
+        { ...plan.stores[0], subtotal: "2.00", lines: [{ ...milk, product_name: "Leche de León", product_id: 321, cost: "2.00" }] },
+        plan.stores[1],
+      ] };
+    await page.route("**/api/recommendations", (route) =>
+      route.fulfill({ json: route.request().postDataJSON().replacement ? after : plan }));
+    await calculatePlan(page);
+    await page.getByRole("button", { name: "Empezar compra" }).click();
+    const breadCheck = page.getByRole("checkbox", { name: /En el carro · Pan/ });
+    await breadCheck.check();
+    const breadReceipt = page.getByRole("textbox", { name: /ticket de Dia/ });
+    await breadReceipt.fill("1,11");
+    if (width === 375) {
+      const saved = await page.evaluate(() => {
+        sessionStorage.clear();
+        return JSON.parse(localStorage.getItem("smart-basket.shopping-trip")!);
+      });
+      expect(saved.request).not.toHaveProperty("origin");
+      expect(saved.plan.route).toEqual([]);
+      expect(saved.plan.explanation).toBe("");
+      await page.goto("/");
+      await page.reload();
+      await page.getByRole("button", { name: "Retomar compra en tienda" }).click();
+    } else {
+      await page.reload();
+    }
+    await expect(breadCheck).toBeChecked();
+    await expect(breadReceipt).toHaveValue("1,11");
+    await page.getByRole("button", { name: "No lo encuentro" }).first().click();
+    await page.getByRole("button", { name: "Aplicar cambios" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(breadCheck).toBeChecked();
+    await expect(breadReceipt).toHaveValue("1,11");
+    await page.getByRole("checkbox", { name: /En el carro · Leche de León/ }).check();
+    const milkReceipt = page.getByRole("textbox", { name: /ticket de Mercadona/ });
+    await milkReceipt.fill("2,003");
+    const finish = page.getByRole("button", { name: "Finalizar compra" });
+    await expect(finish).toBeDisabled();
+    await milkReceipt.fill("2.10");
+    await expect(page.getByText("0,21 € más de lo previsto.")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("checkbox", { name: /Usar mis elecciones/ }).check();
+    await finish.click();
+    await expect(page.getByText(/Compra finalizada · 3,21/)).toBeVisible();
+    await expect.poll(() => profileHas(page, "purchase/rec-changed/0")).toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+    await expect(page.getByTestId("savings-kpi-paid")).toContainText("3,21");
+    await expect(page.getByTestId("savings-kpi-budget")).toContainText("3,00");
+    const history = page.getByTestId("savings-history-dialog");
+    await history.getByRole("button", { name: "Corregir tickets" }).click();
+    const ticket = history.getByRole("textbox", { name: /Ticket de Mercadona/ });
+    await ticket.fill("-1");
+    await expect(history.getByRole("button", { name: "Confirmar cambios" })).toBeDisabled();
+    await history.getByRole("button", { name: "Cancelar" }).click();
+    await expect(page.getByTestId("savings-kpi-paid")).toContainText("3,21");
+    await history.getByRole("button", { name: "Corregir tickets" }).click();
+    await ticket.fill("2,01");
+    await expectNoHorizontalOverflow(page);
+    await history.getByRole("button", { name: "Confirmar cambios" }).click();
+    await expect(history.getByText("Tickets actualizados.")).toBeVisible();
+    await expect(page.getByTestId("savings-kpi-paid")).toContainText("3,12");
+    await expect(page.getByTestId("savings-kpi-budget")).toContainText("3,00");
+    await history.getByRole("button", { name: "Cerrar" }).click();
+    await page.reload();
+    await expect(page.getByText(/Compra finalizada · 3,12/)).toBeVisible();
+    await expect(page.getByTestId("single-store-savings")).toHaveCount(0);
+    await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+    await history.getByRole("button", { name: /Eliminar la compra/ }).click();
+    await expect.poll(() => profileHas(page, "purchase/rec-changed/0")).toBe(false);
+    await expectNoHorizontalOverflow(page);
+  });
+
   test(`Sunday shelf changes are previewed, persisted and reversible at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     await page.clock.setFixedTime(new Date("2026-12-25T23:15:00Z"));
@@ -353,6 +444,111 @@ for (const width of [375, 1280]) {
   });
 }
 
+test("a shopper can finish yesterday's trip after midnight without updating yesterday's prices", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-26T22:40:00Z"));
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  const requests = await mockRecommendations(page, {
+    ...baseRecommendation, shopping_date: "2026-12-26",
+  });
+  await calculatePlan(page);
+  await page.getByRole("button", { name: "Empezar compra" }).click();
+  await page.getByRole("checkbox", { name: /En el carro ·/ }).check();
+  await page.getByRole("textbox", { name: /ticket de Mercadona/ }).fill("2,01");
+  await page.getByRole("button", { name: "Ver plan", exact: true }).click();
+  await page.clock.setFixedTime(new Date("2026-12-26T23:10:00Z"));
+  await page.reload();
+  await expect(page.getByText(/Este plan es de un día anterior/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "No lo encuentro" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ver plan", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/Tus tickets están en el historial/)).toBeVisible();
+  await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+  await expect(page.getByTestId("savings-kpi-paid")).toContainText("2,01");
+  expect(requests).toHaveLength(1);
+});
+
+test("discarding progress requires confirmation and leaves the original plan intact", async ({ page }) => {
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  await mockRecommendations(page, baseRecommendation);
+  await calculatePlan(page);
+  const start = page.getByRole("button", { name: "Empezar compra" });
+  const line = page.getByRole("checkbox", { name: /En el carro ·/ });
+  await start.click();
+  await line.check();
+  await page.getByRole("button", { name: "Descartar progreso", exact: true }).click();
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(line).toBeChecked();
+  await page.getByRole("button", { name: "Descartar progreso", exact: true }).click();
+  await page.getByRole("button", { name: "Sí, descartar progreso" }).click();
+  await page.reload();
+  await start.click();
+  await expect(line).not.toBeChecked();
+});
+
+test("a full local history never gives a false confirmation or loses the ticket", async ({ page }) => {
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  await mockRecommendations(page, baseRecommendation);
+  await calculatePlan(page);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "smart-basket.accepted-baskets") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await page.getByTestId("save-basket-history-btn").click();
+  await expect(page.getByText(/No se pudo guardar el plan/)).toBeVisible();
+  await page.getByRole("button", { name: "Empezar compra" }).click();
+  await page.getByRole("checkbox", { name: /En el carro ·/ }).check();
+  await page.getByRole("button", { name: "Coincide con lo previsto" }).click();
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/No se ha podido guardar la compra/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: /ticket de Mercadona/ })).toHaveValue("1,90");
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/Compra finalizada · 1,90/)).toBeVisible();
+});
+
+test("checkout without coverage keeps only purchased products, stores and habits", async ({ page, context }) => {
+  await seedStore(page, { draftItems: [lecheDraftItem()] });
+  const shop = baseRecommendation.stores[0];
+  const bread = { ...shop.lines[0], line_id: 1, product_id: 202, text: "Pan",
+    category_name: "Pan", product_name: "Pan del día", cost: "1.00" };
+  await mockRecommendations(page, {
+    ...baseRecommendation, total_cost: "3.90", reference_cost: "5.00", savings: "1.10",
+    stores: [
+      { ...shop, store_id: 1, lines: [{ ...shop.lines[0], category_name: "Leche" }, bread], subtotal: "2.90" },
+      { ...shop, store_id: 2, position: 2, chain: "Dia", name: "Dia",
+        subtotal: "1.00", lines: [{ ...bread, product_name: "Pan de molde", line_id: 2 }] },
+    ],
+  });
+  await calculatePlan(page);
+  await page.getByRole("button", { name: "Empezar compra" }).click();
+  await context.setOffline(true);
+  await expect(page.getByText(/Sin conexión. Puedes marcar/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "No lo encuentro" }).first()).toBeDisabled();
+  await page.getByRole("checkbox", { name: /En el carro · Leche/ }).check();
+  await page.getByRole("button", { name: "Comprar solo lo marcado" }).click();
+  await expect(page.getByText(/Sin compra en esta tienda/)).toBeVisible();
+  await expect(page.getByText(/Compra parcial · 1 de 3 productos/)).toBeVisible();
+  await page.getByRole("button", { name: "Coincide con lo previsto" }).click();
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: /ticket de Mercadona/ })).toHaveValue("1,90");
+  await page.getByRole("checkbox", { name: /Usar mis elecciones/ }).check();
+  await page.getByRole("button", { name: "Finalizar compra" }).click();
+  await expect(page.getByText(/Compra parcial · 1 de 3 productos del plan/)).toBeVisible();
+  await expect.poll(() => profileHas(page, "purchase/rec-1/0")).toBe(true);
+  expect(await profileHas(page, "purchase/rec-1/1")).toBe(false);
+  await page.getByRole("button", { name: "Ver historial", exact: true }).click();
+  const dialog = page.getByTestId("savings-history-dialog");
+  await expect(dialog.getByTestId("savings-kpi-paid")).toContainText("1,90");
+  await expect(dialog.getByTestId("savings-kpi-budget")).toContainText("1,90");
+  await expect(dialog.getByText(/Compra parcial · 1 de 3 productos/)).toBeVisible();
+  await expect(dialog.getByText(/Referencia estimada/)).toHaveCount(0);
+  await expect(dialog.getByText(/Dia/)).toHaveCount(0);
+});
+
 test("an unavailable exact reference stays missing until the shopper undoes the report", async ({ page }) => {
   await seedStore(page, { draftItems: [lecheDraftItem()] });
   const store = baseRecommendation.stores[0];
@@ -381,7 +577,8 @@ test("an unavailable exact reference stays missing until the shopper undoes the 
   await page.getByText("Productos que no encontraste (1)").click();
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
   await page.getByRole("button", { name: "Aplicar cambios" }).click();
-  await expect(page.getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("article").getByText("Leche entera Pascual 1L", { exact: true })).toBeVisible();
 });
 
 test("a waiting agent question offers clickable options and applies the answer", async ({
@@ -994,6 +1191,7 @@ for (const viewport of MOBILE_SCREENS) {
     page,
   }) => {
     await page.setViewportSize(viewport);
+    await page.clock.setFixedTime(new Date("2026-12-28T10:00:00Z"));
     await seedStore(page, { draftItems: [lecheDraftItem()] });
     // The last plan lives in the tab session, so #/cesta renders without a new request.
     await page.addInitScript(
@@ -1033,6 +1231,7 @@ for (const viewport of MOBILE_SCREENS) {
           chain: "El Corte Inglés",
           image_url: null,
           price: "0.95",
+          price_seen_at: "2026-12-28T07:30:00Z",
           signal: {
             drop: { previous_price: "1.20", changed_on: "2026-12-23" },
             lowest_since: "2026-11-20",

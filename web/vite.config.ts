@@ -34,9 +34,17 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            // The photos are left to the browser's own cache: they are immutable files.
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/photos/"),
+            // Only the active trip preloads these immutable thumbnails. Fall back to the
+            // HTTP cache for every other photo. Never keep a redirect to a chain's origin.
+            urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith("/api/photos/"),
+            handler: async ({ request }) => {
+              const saved = await caches.match(request, { cacheName: "smart-basket-trip-photos-v1" })
+                .catch(() => undefined);
+              return saved ?? fetch(request);
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
             handler: "NetworkOnly",
           },
         ],

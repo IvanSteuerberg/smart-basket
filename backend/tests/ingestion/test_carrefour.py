@@ -5,8 +5,16 @@ from __future__ import annotations
 from decimal import Decimal
 
 import httpx
+import pytest
 
-from smart_basket.ingestion.base import CategoryObservation, ProductObservation, RawResponse
+from smart_basket.ingestion.base import (
+    CategoryObservation,
+    CrawlError,
+    OfferError,
+    ProductObservation,
+    RawResponse,
+    collect,
+)
 from smart_basket.ingestion.carrefour import (
     CarrefourAdapter,
     has_next_page,
@@ -17,6 +25,7 @@ from smart_basket.ingestion.carrefour import (
     parse_radarsuper_items,
     parse_radarsuper_product,
 )
+from smart_basket.ingestion.carrefour_offers import CarrefourChallenged, CarrefourOffers
 
 INDEX_HTML = """
 <html><body>
@@ -229,6 +238,178 @@ def test_carrefour_adapter_crawls_paginated_categories():
         "aceite-girasol-5-l-carrefour",
     ]
     assert prods[1].price_per_unit == Decimal("2.8500")
+
+
+INDEX = "/carrefour"
+FRUIT = "/carrefour/c/fruta-27"
+OIL = "/carrefour/c/aceite-vinagre-sal-112"
+NEXT = f"{OIL}/pagina/2"
+
+
+@pytest.mark.parametrize("slow", [INDEX, OIL, NEXT])
+def test_one_slow_read_is_retried_in_place_after_a_pause(slow, monkeypatch):
+    pages = {
+        INDEX: INDEX_HTML,
+        FRUIT: "<h1>Fruta</h1>",
+        OIL: CAT_PAGE_1_HTML,
+        NEXT: CAT_PAGE_2_HTML,
+    }
+    calls = []
+    pauses = []
+    monkeypatch.setattr(
+        "smart_basket.ingestion.carrefour.time.sleep",
+        lambda delay: pauses.append((len(calls), delay)),
+    )
+
+    def handler(request):
+        path = request.url.path
+        calls.append(path)
+        if path == slow and calls.count(slow) == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, text=pages[path])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=1.5, client=client), "0000GV")
+
+    expected = list(pages)
+    expected.insert(expected.index(slow), slow)
+    assert calls == expected
+    assert (calls.index(slow) + 1, 1.5) in pauses
+    assert result.complete
+    assert not result.errors
+    assert len(result.raw) == 3
+    assert len(result.products) == 2
+
+
+@pytest.mark.parametrize("status", [200, 404])
+def test_an_advertised_page_missing_after_timeout_cannot_complete_the_catalog(status):
+    calls = []
+
+    def handler(request):
+        path = request.url.path
+        calls.append(path)
+        if path == NEXT:
+            if calls.count(path) == 1:
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(status, text="<html></html>")
+        pages = {INDEX: INDEX_HTML, FRUIT: "<h1>Fruta</h1>", OIL: CAT_PAGE_1_HTML}
+        return httpx.Response(200, text=pages[path])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=0, client=client), "0000GV")
+
+    assert calls == [INDEX, FRUIT, OIL, NEXT, NEXT]
+    assert len(result.products) == 1
+    assert result.status == "partial"
+    assert not result.complete
+    assert len(result.errors) == 1
+    assert result.errors[0].url.endswith(NEXT)
+
+
+def test_a_persistent_timeout_keeps_the_other_category_and_spends_the_crawl_retry():
+    calls = []
+
+    def handler(request):
+        path = request.url.path
+        calls.append(path)
+        if path in (FRUIT, NEXT):
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, text=INDEX_HTML if path == INDEX else CAT_PAGE_1_HTML)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        adapter = CarrefourAdapter(delay=0, client=client)
+        for _ in range(2):
+            calls.clear()
+            result = collect(adapter, "0000GV")
+            assert calls == [INDEX, FRUIT, FRUIT, OIL, NEXT]
+            assert result.status == "partial"
+            assert not result.complete
+            assert len(result.products) == 1
+            assert result.errors == tuple(
+                CrawlError(f"https://radarsuper.com{path}", "Read timeout: slow")
+                for path in (FRUIT, NEXT)
+            )
+
+
+def test_a_connection_timeout_is_not_retried_and_other_categories_still_run():
+    calls = []
+
+    def handler(request):
+        path = request.url.path
+        calls.append(path)
+        if path == FRUIT:
+            raise httpx.ConnectTimeout("connection failed", request=request)
+        return httpx.Response(200, text=INDEX_HTML if path == INDEX else CAT_PAGE_2_HTML)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=0, client=client), "0000GV")
+
+    assert calls == [INDEX, FRUIT, OIL]
+    assert result.status == "partial"
+    assert len(result.products) == 1
+    assert result.errors == (CrawlError(f"https://radarsuper.com{FRUIT}", "connection failed"),)
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_a_denial_stops_the_catalog_without_reading_or_retrying_a_slow_body(status):
+    calls = []
+
+    def slow_body():
+        yield b"Access denied"
+        raise httpx.ReadTimeout("slow error page")
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == INDEX:
+            return httpx.Response(200, text=INDEX_HTML)
+        return httpx.Response(status, content=slow_body())
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=0, client=client), "0000GV")
+
+    assert calls == [INDEX, FRUIT]
+    assert result.status == "failed"
+    assert result.errors == (CrawlError(f"https://radarsuper.com{FRUIT}", f"HTTP {status}"),)
+
+
+def test_recovering_a_radar_page_does_not_repeat_the_refused_carrefour_offers():
+    class RefusedOffers:
+        calls = 0
+
+        def fetch_text(self, path_and_query):
+            self.calls += 1
+            raise CarrefourChallenged("HTTP 403")
+
+        def close(self):
+            pass
+
+    def interrupted_body():
+        yield b"<html>"
+        raise httpx.ReadTimeout("interrupted")
+
+    calls = []
+
+    def handler(request):
+        path = request.url.path
+        calls.append(path)
+        if path == INDEX:
+            return httpx.Response(200, text=INDEX_HTML)
+        if path == FRUIT and calls.count(FRUIT) == 1:
+            return httpx.Response(200, content=interrupted_body())
+        return httpx.Response(200, text=CAT_PAGE_2_HTML)
+
+    transport = RefusedOffers()
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        adapter = CarrefourAdapter(delay=0, client=client, offers=CarrefourOffers(transport))
+        result = collect(adapter, "0000GV")
+
+    assert transport.calls == 1
+    assert calls == [INDEX, FRUIT, FRUIT, OIL]
+    assert result.complete
+    assert len(result.products) == 1
+    assert len(result.errors) == 1
+    assert isinstance(result.errors[0], OfferError)
+    assert result.raw[1].body == CAT_PAGE_2_HTML.encode()
 
 
 def test_a_count_with_a_weight_in_the_name_is_stored_by_weight() -> None:

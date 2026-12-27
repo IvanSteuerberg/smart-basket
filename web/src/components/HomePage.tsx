@@ -28,6 +28,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]";
 
 export interface HomePageProps {
+  onResume?: () => void;
   sections: CatalogSection[];
   sectionsError: string | null;
   sectionsLoading: boolean;
@@ -42,6 +43,7 @@ export interface HomePageProps {
 }
 
 export function HomePage({
+  onResume,
   sections,
   sectionsError,
   sectionsLoading,
@@ -69,6 +71,12 @@ export function HomePage({
         <h1 className="text-[1.75rem] font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-[2.125rem]">
           Tu compra más barata en León
         </h1>
+        {onResume && (
+          <button type="button" onClick={onResume}
+            className={`min-h-12 w-full rounded-xl bg-[var(--accent-primary)] px-4 font-bold text-[var(--accent-on-primary)] sm:w-fit ${FOCUS}`}>
+            Retomar compra en tienda
+          </button>
+        )}
         <p className="text-[0.9375rem] text-[var(--ink-secondary)]">
           Elige lo que necesitas y te decimos en qué supermercado comprarlo.
         </p>

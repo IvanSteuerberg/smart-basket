@@ -167,7 +167,7 @@ export function ProductCard({
         <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
           {formatUnitPrice(product.unit_price, product.base_unit)}
         </p>
-        <PriceDate seenAt={product.price_seen_at} />
+        <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
         <div className="mt-2">
           {inList ? (
             <QuantityStepper

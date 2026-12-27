@@ -75,7 +75,7 @@ export function CanonicalCard({
         <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
           {canonicalCountLabel(card)}
         </p>
-        <PriceDate seenAt={card.price_seen_at} />
+        <PriceDate seenAt={card.price_seen_at} chain={card.price_chain} />
         <div className="mt-2">
           {card.exact_only ? (
             <a href={canonicalHash(card.id)} className={ADD_BUTTON_CLASS}>

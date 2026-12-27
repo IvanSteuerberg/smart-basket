@@ -1,4 +1,5 @@
 import { formatDateTime } from "../format";
+import { hasUnverifiedZone } from "../priceQuality";
 
 const PRICE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
@@ -7,7 +8,7 @@ export function isPriceStale(seenAt?: string | null, now = Date.now()): boolean 
   return !!seenAt && now - Date.parse(seenAt) > PRICE_MAX_AGE_MS;
 }
 
-export function PriceDate({ seenAt, now }: { seenAt?: string | null; now?: number }) {
+export function PriceDate({ seenAt, now, chain }: { seenAt?: string | null; now?: number; chain?: string }) {
   if (!seenAt || !Number.isFinite(Date.parse(seenAt))) return null;
   const stale = isPriceStale(seenAt, now);
   return (
@@ -18,6 +19,9 @@ export function PriceDate({ seenAt, now }: { seenAt?: string | null; now?: numbe
     >
       {stale ? "Sin actualizar · " : "Comprobado el "}
       <time dateTime={seenAt}>{formatDateTime(seenAt)}</time>
+      {hasUnverifiedZone(chain, seenAt) && (
+        <span className="block font-semibold text-[var(--alert-fg)]">Zona de León sin confirmar</span>
+      )}
     </span>
   );
 }

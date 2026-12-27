@@ -121,6 +121,8 @@ class CanonicalSummary(BaseModel):
     from_unit_price: str
     #: The product behind the unit price can differ from the cheapest pack and the photo.
     price_seen_at: datetime
+    #: Chain of the displayed unit price, which may differ from the cheapest pack.
+    price_chain: str
     base_unit: str
     product_count: int
     chains: list[str]
@@ -470,6 +472,7 @@ select
          else coalesce(ac.copied_image_url, cheap.image_url, ac.any_image_url) end as image_url,
     cheap.price as best_price,
     cheap.last_seen_at,
+    cheap.code as price_chain,
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
     cheap.pack_count as best_pack_count,
@@ -775,6 +778,7 @@ def canonicals(
                 from_price=decimal_text(row["from_price"]),
                 from_unit_price=unit_price,
                 price_seen_at=row["last_seen_at"],
+                price_chain=row["price_chain"],
                 base_unit=row["best_unit"],
                 product_count=row["product_count"],
                 chains=list(row["chains"]),
@@ -823,6 +827,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         from_price=decimal_text(min(row["price"] for row in rows)),
         from_unit_price=unit_price,
         price_seen_at=best["last_seen_at"],
+        price_chain=best["chain_code"],
         base_unit=best["base_unit"],
         product_count=len(rows),
         chains=sorted({row["chain_code"] for row in rows}),

@@ -244,50 +244,122 @@ class DiaAdapter:
                 navigation, path = _navigation_code(category), None
             else:
                 navigation, path = entry.navigation, entry.path
-            yield from self._crawl_category(category, navigation, path)
+            yield from self._crawl_category(category, navigation, zone_code, path)
 
     def _crawl_category(
         self,
         category: CategoryObservation,
         navigation: str,
+        zone_code: str,
         path: str | None = None,
     ) -> Iterator[Observation]:
         seen: set[str] = set()
+        expected: int | None = None
         for page in range(1, self._max_pages + 1):
             url = _plp_url(navigation, page, path)
-            status, body = self._transport.fetch_json(url)
-            yield RawResponse(url, status, body)
-            if status != 200:
-                yield CrawlError(url=url, error=f"HTTP {status}")
-                return
-            payload = _payload(body)
-            if payload is None:
-                # Now and then Dia answers a listing with the category's web page instead of its
-                # data (12-12: 3 of about 300 listings); asking once more usually brings the data.
+            for attempt in range(2):
                 status, body = self._transport.fetch_json(url)
                 yield RawResponse(url, status, body)
-                payload = _payload(body) if status == 200 else None
-            if payload is None:
-                embedded = _embedded_listing(body)
-                if embedded is None:
-                    yield CrawlError(url=url, error="invalid JSON")
+                if status != 200:
+                    yield CrawlError(url=url, error=f"HTTP {status}")
                     return
-                # The web page carries the first products of the listing: they are read, and the
-                # run stays partial so that nothing missing from it is taken off sale.
-                yield CrawlError(url=url, error="listing read from the web page")
-                payload = embedded
-            # Stop on raw rows, not parsed products: a page of out-of-stock items parses empty
-            # but a later page can still carry the rest of the listing.
-            raw_skus = _raw_skus(payload)
-            if not raw_skus:
+                payload = _payload(body)
+                embedded = payload is None
+                if embedded:
+                    payload = _embedded_listing(body)
+                # Retain the single retry only for a recognizable, empty Vike shell.
+                # An access refusal, unknown page or populated listing is never retried.
+                if not (
+                    attempt == 0
+                    and embedded
+                    and payload
+                    and payload["plp_items"] == []
+                    and payload["total_items"] is None
+                    and payload["selected_category_id"] in (None, navigation)
+                    and payload["postal_code"] in (None, zone_code)
+                ):
+                    break
+            if payload is None:
+                yield CrawlError(url=url, error="invalid JSON")
                 return
-            fresh = {sku for sku in raw_skus if sku not in seen}
-            if not fresh:
+
+            selected = payload.get("selected_category_id")
+            postal = payload.get("postal_code")
+            # Partial runs still publish the products they saw. Check the context of
+            # an embedded page before emitting any price from it.
+            if embedded and (postal is None or selected is None):
+                yield CrawlError(url=url, error="unverified listing postal code or category")
                 return
-            seen.update(fresh)
-            for product in parse_dia_products(payload, category_code=category.code):
+            if selected is not None and selected != navigation:
+                yield CrawlError(url=url, error="unexpected listing category")
+                return
+            if postal is not None and str(postal) != zone_code:
+                yield CrawlError(url=url, error="unexpected listing postal code")
+                return
+
+            # Count raw SKUs, including out-of-stock rows, but never silently drop a
+            # malformed price from a page that would authorize withdrawals.
+            fresh = set(_raw_skus(payload)) - seen
+            products = parse_dia_products(payload, category_code=category.code)
+            for product in products:
                 if product.sku in fresh:
                     yield product
+
+            total = payload.get("total_items")
+            if embedded and total is None:
+                yield CrawlError(url=url, error="missing listing total")
+                return
+            if total is not None or expected is not None or "pagination" in payload:
+                if total == 0:
+                    # An unexpectedly empty department cannot authorize withdrawals.
+                    yield CrawlError(url=url, error="listing reports zero products")
+                    return
+                if (
+                    selected != navigation
+                    or (expected is not None and total != expected)
+                    or not _page_matches(payload, page, len(seen), len(fresh), len(products))
+                ):
+                    count = len(seen) + len(fresh)
+                    stated = total if type(total) is int else "unknown"
+                    yield CrawlError(
+                        url=url,
+                        error=f"inconsistent listing or pagination: {count} distinct of {stated}",
+                    )
+                    return
+                expected = total
+            elif "page_product_analytics" not in payload and not isinstance(
+                payload.get("plp_items"), list
+            ):
+                yield CrawlError(url=url, error="unrecognized listing")
+                return
+            seen.update(fresh)
+            if not fresh or len(seen) == expected:
+                return
+        yield CrawlError(
+            url=_plp_url(navigation, self._max_pages, path), error="listing reached the page limit"
+        )
+
+
+def _page_matches(
+    payload: Mapping[str, Any], page: int, seen: int, fresh: int, parsed: int
+) -> bool:
+    """Check that the reported slice is contiguous, distinct and fully accounted for."""
+    total = payload.get("total_items")
+    pagination = payload.get("pagination")
+    rows = payload.get("plp_items")
+    if not isinstance(pagination, Mapping) or not isinstance(rows, list):
+        return False
+    size = pagination.get("page_size")
+    if type(total) is not int or total <= 0 or type(size) is not int or size <= 0:
+        return False
+    unavailable = sum(row.get("stock_availability") is False for row in _product_rows(payload))
+    return (
+        pagination.get("page_number") == page
+        and pagination.get("total_pages") == (total + size - 1) // size
+        and seen == (page - 1) * size
+        and fresh == len(rows) == min(size, total - seen)
+        and parsed + unavailable == fresh
+    )
 
 
 def _raw_skus(payload: Mapping[str, Any]) -> list[str]:
@@ -331,11 +403,28 @@ def _embedded_listing(body: bytes) -> Mapping[str, Any] | None:
         return None
     context = _payload(match.group(1))
     state = context.get("INITIAL_STATE") if context else None
-    listing = state.get("l2") if isinstance(state, Mapping) else None
-    items = listing.get("plp_items") if isinstance(listing, Mapping) else None
-    if not isinstance(items, list) or not items:
+    if not isinstance(state, Mapping):
         return None
-    return {"plp_items": items}
+    listing = state.get("l2")
+    items = listing.get("plp_items") if isinstance(listing, Mapping) else None
+    if not isinstance(items, list):
+        return None
+    # l2.total_items is a placeholder (zero) even on full pages. The actual count
+    # and pagination live at the root of INITIAL_STATE.
+    header = state.get("header")
+    cart = header.get("cartData") if isinstance(header, Mapping) else None
+    categories = header.get("categoriesData") if isinstance(header, Mapping) else None
+    pages = state.get("pagination")
+    return {
+        # A Vike page can carry a layout marker in addition to the stated products.
+        "plp_items": [item for item in items if item != {"type": "PaginationDivider"}],
+        "total_items": state.get("total_items"),
+        "pagination": pages.get("pagination") if isinstance(pages, Mapping) else None,
+        "selected_category_id": categories.get("selected_id")
+        if isinstance(categories, Mapping)
+        else None,
+        "postal_code": cart.get("postal_code") if isinstance(cart, Mapping) else None,
+    }
 
 
 def _menu_entries_with_codes(payload: Mapping[str, Any]) -> list[_MenuEntry]:

@@ -122,6 +122,13 @@ def test_five_item_basket_has_prices_minutes_and_route(world):
 
     assert [line["text"] for line in store["lines"]] == [i["text"] for i in FIVE_ITEMS]
     assert [line["line_id"] for line in store["lines"]] == [0, 1, 2, 3, 4]
+    assert [line["category_name"] for line in store["lines"]] == [
+        "Leche",
+        "Yogur",
+        "Plátano",
+        "Queso",
+        "Huevos",
+    ]
     lines = [
         (line["product_name"], line["packs"], line["quantity_bought"], line["cost"])
         for line in store["lines"]

@@ -137,13 +137,14 @@ def _shipping(postcode: str) -> str:
 
 
 @pytest.mark.parametrize("denied", ["/supermercado/frescos/2/", "/supermercado/lacteos/"])
-def test_late_denial_stops_the_crawl_without_refreshing_earlier_products(denied):
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_late_denial_stops_the_crawl_without_refreshing_earlier_products(denied, status):
     first = "/supermercado/frescos/"
     pages = "2" if denied.endswith("/2/") else "1"
     transport = FakeElCorteInglesTransport(
         {
             first: (200, _shipping("24001") + _nav(pages) + REAL_CARD),
-            denied: (403, "Access Denied"),
+            denied: (status, "Access Denied"),
         }
     )
     sections = (("frescos", "Frescos"), ("lacteos", "Lácteos"), ("bebes", "Bebés"))
@@ -153,8 +154,8 @@ def test_late_denial_stops_the_crawl_without_refreshing_earlier_products(denied)
     assert not result.complete
     assert not result.products
     assert not result.categories
-    assert result.raw[-1] == RawResponse(denied, 403, b"Access Denied")
-    assert result.errors == (CrawlError(denied, "HTTP 403"),)
+    assert result.raw[-1] == RawResponse(denied, status, b"Access Denied")
+    assert result.errors == (CrawlError(denied, f"HTTP {status}"),)
 
 
 @pytest.mark.parametrize("wrapper", ["<!--{}-->", "<script>{}</script>", "<template>{}</template>"])

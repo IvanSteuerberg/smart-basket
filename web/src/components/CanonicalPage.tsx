@@ -98,7 +98,7 @@ export function CanonicalPage({
               <p className="mt-4 text-[1.375rem] font-bold tabular-nums">
                 desde {formatUnitPrice(canonical.from_unit_price, canonical.base_unit)}
               </p>
-              <PriceDate seenAt={canonical.price_seen_at} />
+              <PriceDate seenAt={canonical.price_seen_at} chain={canonical.price_chain} />
               <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
                 {canonicalCountLabel(canonical)}
               </p>

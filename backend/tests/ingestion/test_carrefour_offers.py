@@ -339,6 +339,44 @@ def test_a_challenge_leaves_the_catalog_without_offers():
     assert all(p.offers == () for p in products)
 
 
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_refused_hub_does_not_fall_back_to_known_sections(status):
+    transport = FakeTransport({OFFERS_HUB: (status, "")})
+    adapter = CarrefourAdapter(
+        delay=0, client=_radarsuper_client(), offers=CarrefourOffers(transport)
+    )
+
+    result = collect(adapter, "0000GV")
+
+    assert transport.paths == [OFFERS_HUB]
+    assert transport.closed
+    assert result.complete
+    assert len(result.products) == 2
+    assert len(result.errors) == 1
+    assert isinstance(result.errors[0], OfferError)
+    assert result.errors[0].error == f"HTTP {status}; offers stop"
+
+
+@pytest.mark.parametrize("at_hub", [True, False])
+def test_a_challenge_with_http_200_stops_offers_and_reports_the_refusal(at_hub):
+    challenge = "<title>Just a moment...</title>"
+    transport = FakeTransport(
+        {OFFERS_HUB: (200, challenge if at_hub else HUB), _api(0): (200, challenge)}
+    )
+    adapter = CarrefourAdapter(
+        delay=0, client=_radarsuper_client(), offers=CarrefourOffers(transport)
+    )
+
+    result = collect(adapter, "0000GV")
+
+    assert transport.paths == ([OFFERS_HUB] if at_hub else [OFFERS_HUB, _api(0)])
+    assert result.complete
+    assert len(result.products) == 2
+    assert len(result.errors) == 1
+    assert isinstance(result.errors[0], OfferError)
+    assert "challenge" in result.errors[0].error
+
+
 def test_offers_that_fail_leave_the_catalog_run_complete():
     transport = FakeTransport({OFFERS_HUB: (200, HUB), _api(0): (403, "Attention Required!")})
     adapter = CarrefourAdapter(

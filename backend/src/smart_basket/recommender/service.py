@@ -110,6 +110,8 @@ class LineResponse(BaseModel):
     brand: str | None
     image_url: PhotoUrl
     product_name: str
+    #: The actual category of every selected pack. Mixed categories have no single label.
+    category_name: str | None = None
     #: The product has shades: it is never swapped for another one of its canonical product.
     exact_only: bool
     packs: int
@@ -447,6 +449,7 @@ def recommend_with_basket(
     names_by_id = {c.store_id: c.name for c in candidates}
     addresses_by_id = {c.store_id: c.address for c in candidates}
     seen = {(r["product_id"], r["zone_id"]): r["last_seen_at"] for r in prefetched_rows}
+    product_categories = {r["product_id"]: r.get("category_name") for r in prefetched_rows}
     line_times = {
         (store.store_id, line.line_id): min(
             seen[pack.product_id, stores_by_id[store.store_id].zone_id] for pack in line.packs
@@ -482,6 +485,7 @@ def recommend_with_basket(
                 offers,
                 lacks,
                 line_times,
+                product_categories,
             )
             for sp in basket.stores
         ],
@@ -1131,6 +1135,7 @@ def _store(
     offers: Offers,
     lacks: Mapping[tuple[str, int], str],
     line_times: Mapping[tuple[int, str], datetime],
+    product_categories: Mapping[int, str | None],
 ) -> StoreResponse:
     store = stores.get(purchase.store_id)
     if store is None:
@@ -1158,6 +1163,7 @@ def _store(
                 offers.basis(store.zone_id, line),
                 lacks,
                 line_times.get((store.store_id, line.line_id)),
+                product_categories,
             )
             for line in purchase.lines
         ],
@@ -1177,11 +1183,13 @@ def _line(
     price_basis: PriceBasis,
     lacks: Mapping[tuple[str, int], str],
     price_seen_at: datetime | None,
+    product_categories: Mapping[int, str | None],
 ) -> LineResponse:
     if not purchase.packs:
         raise InconsistentResult(f"line {purchase.line_id} was bought without a product")
     product_ids = list(dict.fromkeys(pack.product_id for pack in purchase.packs))
     product_names = [names.get(pid) or texts[purchase.line_id] for pid in product_ids]
+    categories = {product_categories.get(pid) for pid in product_ids}
     product_id = product_ids[0]
     offered = next((pack for pack in purchase.packs if pack.promotion_id is not None), None)
     return LineResponse(
@@ -1192,6 +1200,7 @@ def _line(
         brand=brands.get(product_id),
         image_url=images.get(product_id),
         product_name=" + ".join(dict.fromkeys(product_names)),
+        category_name=categories.pop() if len(categories) == 1 else None,
         exact_only=purchase.line_id in exact_only_lines,
         packs=sum(pack.packs for pack in purchase.packs),
         quantity_bought=_quantity(purchase.quantity_bought),

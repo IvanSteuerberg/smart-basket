@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { formatDateTime, formatEuro } from "../format";
-import { summarizeSavingsHistory, type AcceptedBasket } from "../savingsHistory";
+import {
+  summarizeSavingsHistory,
+  type AcceptedBasket,
+  type SavingsHistorySummary,
+} from "../savingsHistory";
+import { receiptCents } from "../shoppingTrip";
 import { useModalDialog } from "./SavedListsDialog";
 
 const BUTTON =
@@ -10,7 +15,7 @@ const DANGER =
 
 export const SAVINGS_HISTORY_TITLE = "Historial de ahorro";
 export const SAVINGS_HISTORY_EMPTY =
-  "Todavía no has guardado ninguna compra. Calcula una cesta y pulsa «Guardar en tu historial» para seguir tu ahorro acumulado.";
+  "Todavía no has guardado ninguna compra. Guarda un plan o anota los tickets al terminar la compra.";
 
 /** The chains of a basket without repeating one that appears in two stores. */
 function chainNames(basket: AcceptedBasket): string {
@@ -19,6 +24,60 @@ function chainNames(basket: AcceptedBasket): string {
     .filter((name) => name !== "");
   const unique = [...new Set(names)];
   return unique.length > 0 ? unique.join(" · ") : "Sin tiendas";
+}
+
+function ChainTotals({ entries }: { entries: { chain: string; spent: number }[] }) {
+  return (
+    <ul className="divide-y divide-[var(--border-subtle)]">
+      {entries.map(({ chain, spent }) => (
+        <li key={chain} className="flex items-baseline justify-between gap-3 py-1 text-sm">
+          <span className="truncate">{chain}</span>
+          <span className="shrink-0 tabular-nums">{formatEuro(spent)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlannedCategories({
+  breakdown,
+  withReceipts = false,
+}: {
+  breakdown: SavingsHistorySummary["byCategory"];
+  withReceipts?: boolean;
+}) {
+  const { entries, unitemizedCents, unitemizedCount } = breakdown;
+  return (
+    <details className="min-w-0 text-sm">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+        Previsto por categoría
+      </summary>
+      {withReceipts && (
+        <p className="mb-2 text-[var(--ink-secondary)]">
+          Estos importes proceden del plan. Los tickets solo indican el total pagado en cada tienda.
+        </p>
+      )}
+      <ul className="divide-y divide-[var(--border-subtle)]">
+        {entries.map(({ name, cents }) => (
+          <li key={JSON.stringify(name)} className="flex items-baseline justify-between gap-3 py-1">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{name ?? "Categoría desconocida"}</span>
+            <span className="shrink-0 tabular-nums">{formatEuro(cents / 100)}</span>
+          </li>
+        ))}
+        {unitemizedCount > 0 && (
+          <li className="flex items-baseline justify-between gap-3 py-1">
+            <span>Sin desglose ({unitemizedCount} {unitemizedCount === 1 ? "plan" : "planes"})</span>
+            <span className="shrink-0 tabular-nums">{formatEuro(unitemizedCents / 100)}</span>
+          </li>
+        )}
+      </ul>
+      {unitemizedCount > 0 && (
+        <p className="mt-1 text-[var(--ink-secondary)]">
+          Los planes antiguos pueden carecer de datos por categoría.
+        </p>
+      )}
+    </details>
+  );
 }
 
 function Kpi({
@@ -42,7 +101,7 @@ function Kpi({
       }`}
     >
       <p className="text-[0.75rem] font-semibold">{label}</p>
-      <p className="mt-1 text-[1.125rem] font-extrabold tabular-nums">{value}</p>
+      <p className="mt-1 text-[1.125rem] font-extrabold tabular-nums [overflow-wrap:anywhere]">{value}</p>
     </div>
   );
 }
@@ -108,6 +167,81 @@ export interface SavingsHistoryDialogProps {
   baskets: AcceptedBasket[];
   onRemove: (recommendationId: string) => void;
   onClear: () => void;
+  onCorrectReceipts?: (basket: AcceptedBasket, centsByStore: number[]) => void;
+}
+
+export function ReceiptEditor({
+  basket,
+  onConfirm,
+  onCancel,
+}: {
+  basket: AcceptedBasket;
+  onConfirm: (cents: number[]) => void;
+  onCancel: () => void;
+}) {
+  const [values, setValues] = useState(() =>
+    basket.stores.map((store) => store.paid?.toFixed(2).replace(".", ",") ?? ""),
+  );
+  const [failed, setFailed] = useState(false);
+  const amounts = values.map(receiptCents);
+  const errorId = useId();
+  const valid = amounts.every((value) => value !== null);
+  return (
+    <form
+      className="mt-2 grid min-w-0 gap-3"
+      aria-label="Corregir tickets"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        try {
+          onConfirm(amounts);
+        } catch {
+          setFailed(true);
+        }
+      }}
+    >
+      {basket.stores.map((store, index) => (
+        <label key={index} className="grid min-w-0 gap-1 font-semibold">
+          Ticket de {store.name || store.chain} (€)
+          <input
+            type="text"
+            inputMode="decimal"
+            autoFocus={index === 0}
+            className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-base tabular-nums"
+            aria-invalid={amounts[index] === null}
+            aria-describedby={amounts[index] === null ? errorId : undefined}
+            value={values[index]}
+            onChange={(event) => {
+              const next = [...values];
+              next[index] = event.target.value;
+              setValues(next);
+              setFailed(false);
+            }}
+          />
+        </label>
+      ))}
+      {valid ? (
+        <p aria-live="polite">
+          Nuevo total {formatEuro(amounts.reduce((sum, value) => sum + value, 0) / 100)}
+        </p>
+      ) : (
+        <p id={errorId} role="alert" className="text-[var(--danger-fg)]">
+          Escribe un importe por tienda entre 0 y 9999999,99 €, con dos decimales como máximo.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-[var(--danger-fg)]">
+          No se han podido guardar los cambios. Revisa el almacenamiento del navegador o recarga el historial.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={`${BUTTON} disabled:opacity-50`} disabled={!valid}>
+          Confirmar cambios
+        </button>
+        <button type="button" className={BUTTON} onClick={onCancel}>Cancelar</button>
+      </div>
+    </form>
+  );
 }
 
 /** Native modal dialog with the accepted baskets and the savings accumulated in this browser. */
@@ -117,13 +251,36 @@ export function SavingsHistoryDialog({
   baskets,
   onRemove,
   onClear,
+  onCorrectReceipts,
 }: SavingsHistoryDialogProps) {
   const dialog = useModalDialog(open, onClose);
   const titleId = useId();
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [editing, setEditing] = useState<AcceptedBasket | null>(null);
+  const [updated, setUpdated] = useState<string | null>(null);
+  const [deleteFailure, setDeleteFailure] = useState<{ id?: string } | null>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (!open || baskets.length === 0) setConfirmingClear(false);
+    // A deletion from another tab also removes the editor's cancel button.
+    if (editing && !baskets.some((item) => item.recommendation_id === editing.recommendation_id)) {
+      setEditing(null);
+    }
+  }, [editing, baskets]);
+  useEffect(() => {
+    if (!open || baskets.length === 0) {
+      setConfirmingClear(false);
+      setEditing(null);
+      setUpdated(null);
+      setDeleteFailure(null);
+      editTrigger.current = null;
+    }
   }, [open, baskets.length]);
+  useEffect(() => {
+    if (!editing && editTrigger.current) {
+      editTrigger.current.focus();
+      editTrigger.current = null;
+    }
+  }, [editing]);
   const askRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -141,7 +298,10 @@ export function SavingsHistoryDialog({
     }
   }, [confirmingClear]);
   const summary = summarizeSavingsHistory(baskets);
-  const newestFirst = [...baskets].sort((a, b) => b.accepted_at.localeCompare(a.accepted_at));
+  const { receipts } = summary;
+  const newestFirst = [...baskets].sort((a, b) =>
+    (b.completed_at ?? b.accepted_at).localeCompare(a.completed_at ?? a.accepted_at),
+  );
 
   return (
     <dialog
@@ -169,52 +329,59 @@ export function SavingsHistoryDialog({
           </p>
         ) : (
           <>
-            <div className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-              <Kpi
-                label="Ahorro acumulado"
-                value={formatEuro(summary.totalSaved)}
-                testId="savings-kpi-total-saved"
-                highlight
-              />
-              <Kpi
-                label="Gasto acumulado"
-                value={formatEuro(summary.totalSpent)}
-                testId="savings-kpi-total-spent"
-              />
-              <Kpi
-                label="Compras guardadas"
-                value={String(summary.count)}
-                testId="savings-kpi-count"
-              />
-            </div>
+            {receipts.count > 0 && (
+              <section className="grid gap-2">
+                <h3 className="text-[0.9375rem] font-bold">Compras con ticket ({receipts.count})</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <Kpi label="Total pagado" value={formatEuro(receipts.paid)} testId="savings-kpi-paid" />
+                  <Kpi label="Total previsto" value={formatEuro(receipts.budget)} testId="savings-kpi-budget" />
+                </div>
+                <h4 className="mt-1 text-sm font-semibold">Pagado por cadena</h4>
+                <ChainTotals entries={receipts.byChain} />
+                <PlannedCategories breakdown={receipts.byCategory} withReceipts />
+              </section>
+            )}
 
-            <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
-              <h3 className="text-[0.9375rem] font-bold">Gasto por cadena</h3>
-              <ul className="flex flex-col divide-y divide-[var(--border-subtle)]">
-                {summary.byChain.map((chain) => (
-                  <li
-                    key={chain.chain}
-                    className="flex min-w-0 items-baseline justify-between gap-3 py-2 text-[0.9375rem]"
-                  >
-                    <span className="min-w-0 truncate font-semibold">{chain.chain}</span>
-                    <span className="shrink-0 tabular-nums text-[var(--ink-secondary)]">
-                      {formatEuro(chain.spent)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            {summary.count > 0 && (
+              <section className="grid gap-2">
+                <h3 className="text-[0.9375rem] font-bold">Planes sin ticket</h3>
+                <div className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-3">
+                  <Kpi
+                    label="Ahorro estimado"
+                    value={formatEuro(summary.totalSaved)}
+                    testId="savings-kpi-total-saved"
+                    highlight
+                  />
+                  <Kpi
+                    label="Gasto previsto"
+                    value={formatEuro(summary.totalSpent)}
+                    testId="savings-kpi-total-spent"
+                  />
+                  <Kpi label="Planes" value={String(summary.count)} testId="savings-kpi-count" />
+                </div>
+                <h4 className="mt-1 text-sm font-semibold">Gasto por cadena según el plan</h4>
+                <ChainTotals entries={summary.byChain} />
+                <PlannedCategories breakdown={summary.byCategory} />
+              </section>
+            )}
 
             <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[0.9375rem] font-bold">Compras guardadas</h3>
-                <ClearHistoryActions
+                {!editing && <ClearHistoryActions
                   confirming={confirmingClear}
-                  onAsk={() => setConfirmingClear(true)}
+                  onAsk={() => {
+                    setDeleteFailure(null);
+                    setConfirmingClear(true);
+                  }}
                   onConfirm={() => {
                     cancelled.current = false;
                     setConfirmingClear(false);
-                    onClear();
+                    try {
+                      onClear();
+                    } catch {
+                      setDeleteFailure({});
+                    }
                   }}
                   onCancel={() => {
                     cancelled.current = true;
@@ -222,8 +389,13 @@ export function SavingsHistoryDialog({
                   }}
                   askRef={askRef}
                   cancelRef={cancelRef}
-                />
+                />}
               </div>
+              {deleteFailure && deleteFailure.id === undefined && (
+                <p role="alert" className="text-sm text-[var(--danger-fg)]">
+                  No se ha podido vaciar el historial. Revisa el almacenamiento del navegador.
+                </p>
+              )}
               <ol className="flex flex-col divide-y divide-[var(--border-subtle)]">
                 {newestFirst.map((basket) => (
                   <li
@@ -237,17 +409,90 @@ export function SavingsHistoryDialog({
                       </p>
                       <button
                         type="button"
-                        onClick={() => onRemove(basket.recommendation_id)}
-                        aria-label={`Eliminar la compra del ${formatDateTime(basket.accepted_at)}`}
+                        onClick={() => {
+                          setDeleteFailure(null);
+                          try {
+                            onRemove(basket.recommendation_id);
+                          } catch {
+                            setDeleteFailure({ id: basket.recommendation_id });
+                          }
+                        }}
+                        disabled={editing !== null || confirmingClear}
+                        aria-label={`Eliminar la compra del ${formatDateTime(basket.completed_at ?? basket.accepted_at)}`}
                         className={`${BUTTON} shrink-0 px-3 text-[0.8125rem]`}
                       >
                         Eliminar
                       </button>
                     </div>
+                    {deleteFailure?.id === basket.recommendation_id && (
+                      <p role="alert" className="text-sm text-[var(--danger-fg)]">
+                        No se ha podido eliminar la compra. Revisa el almacenamiento del navegador.
+                      </p>
+                    )}
                     <p className="min-w-0 text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
-                      {formatDateTime(basket.accepted_at)} · {formatEuro(basket.total_cost)} · Ahorro{" "}
-                      {formatEuro(basket.savings)}
+                      {formatDateTime(basket.completed_at ?? basket.accepted_at)} ·{" "}
+                      {basket.paid_total === undefined ? "Sin ticket" : "Compra finalizada"}
+                      {basket.planned_items !== undefined &&
+                        ` · Compra parcial · ${basket.items_count} de ${basket.planned_items} productos`}
                     </p>
+                    {basket.paid_total === undefined ? (
+                      <p className="text-sm tabular-nums">
+                        Previsto {formatEuro(basket.total_cost)} ·{" "}
+                        {(basket.reference_cost ?? 0) > 0
+                          ? `Ahorro estimado ${formatEuro(basket.savings)}`
+                          : "Sin referencia para comparar"}
+                      </p>
+                    ) : (
+                      <div className="grid gap-1 text-sm tabular-nums [overflow-wrap:anywhere]">
+                        <p>
+                          <strong>Pagado {formatEuro(basket.paid_total)}</strong> · Previsto {formatEuro(basket.total_cost)}
+                        </p>
+                        {basket.stores.map((store, index) => (
+                          <p key={index} className="text-[var(--ink-secondary)]">
+                            {store.name || store.chain} · Ticket {formatEuro(store.paid)} · Previsto {formatEuro(store.subtotal)}
+                          </p>
+                        ))}
+                        {basket.paid_reference_difference !== undefined && (
+                          <p>
+                            Referencia estimada {formatEuro(basket.reference_cost)} ·{" "}
+                            {basket.paid_reference_difference === 0
+                              ? "Has pagado lo mismo"
+                              : `Has pagado ${formatEuro(Math.abs(basket.paid_reference_difference))} ${basket.paid_reference_difference > 0 ? "menos" : "más"}`}
+                          </p>
+                        )}
+                        {onCorrectReceipts && (
+                          <>
+                            <button
+                              className={`${BUTTON} justify-self-start disabled:opacity-50`}
+                              type="button"
+                              disabled={editing !== null || confirmingClear}
+                              onClick={(event) => {
+                                editTrigger.current = event.currentTarget;
+                                setDeleteFailure(null);
+                                setUpdated(null);
+                                setEditing(basket);
+                              }}
+                            >
+                              Corregir tickets
+                            </button>
+                            {editing?.recommendation_id === basket.recommendation_id && (
+                              <ReceiptEditor
+                                basket={editing}
+                                onCancel={() => setEditing(null)}
+                                onConfirm={(amounts) => {
+                                  onCorrectReceipts(editing, amounts);
+                                  setUpdated(editing.recommendation_id);
+                                  setEditing(null);
+                                }}
+                              />
+                            )}
+                            {updated === basket.recommendation_id && (
+                              <p role="status">Tickets actualizados.</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ol>

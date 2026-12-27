@@ -295,6 +295,20 @@ def test_a_product_that_writes_the_named_value_holds_it() -> None:
     assert not found[4]
 
 
+def test_plain_chicken_prefers_meat_to_breaded_bites_and_backbones() -> None:
+    breast = "Pechuga de pollo certificado entera Carrefour 400 g aprox"
+    bites = "Delicias de pechuga de pollo Carrefour Extra 500 g."
+    back = "Espinazo de pollo el kilo"
+    shelf = rows(bites, "Pechuga de pollo Villaroy", "Pechuga empanada de pollo", breast)
+    for key in ("pollo", "pollo_pechuga"):
+        plain = replace(item("pechuga de pollo"), category_key=key)
+        assert named(_without_lookalikes(shelf, plain)) == [breast]
+        specific = replace(plain, text="delicias de pechuga de pollo")
+        assert bites in named(_without_lookalikes(shelf, specific))
+    assert named(_without_offcuts(rows(back, breast), item("pollo"))) == [breast]
+    assert back in named(_without_offcuts(rows(back, breast), item("espinazo de pollo")))
+
+
 def test_breadsticks_are_not_the_wholemeal_bread_of_a_shop_that_has_it() -> None:
     rows = [
         {"zone_id": 1, "name": "Picos de pan integrales"},

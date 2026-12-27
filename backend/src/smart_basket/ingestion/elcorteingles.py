@@ -503,7 +503,7 @@ class ElCorteInglesAdapter:
             yield RawResponse(path, status, body)
             if status != 200:
                 yield CrawlError(url=path, error=f"HTTP {status}")
-                if status == 403:
+                if status in (401, 403, 429):
                     return
                 continue
             html1 = body.decode("utf-8", errors="replace")
@@ -520,7 +520,7 @@ class ElCorteInglesAdapter:
                 yield RawResponse(page_path, status, body)
                 if status != 200:
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
-                    if status == 403:
+                    if status in (401, 403, 429):
                         return
                     break
                 page_html = body.decode("utf-8", errors="replace")

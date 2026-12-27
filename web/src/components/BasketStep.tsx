@@ -24,11 +24,16 @@ import { DIETARY_DISCLAIMER, DIETARY_LABELS, keepAmounts } from "../texts";
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
 import { MapView } from "./LazyMap";
+import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale, PriceDate } from "./PriceDate";
 import { ProductAlternativesModal } from "./ProductAlternativesModal";
 import { ProductImage } from "./ProductImage";
 import { ShelfDialog } from "./ShelfDialog";
-import { shelfChange, shelfReports, type ShelfActions, type ShelfChange, type ShelfReport } from "../notFound";
+import { Checkout, StoreReceipt, TripProgress } from "./ShoppingTrip";
+import {
+  checkoutPlan, lineKey, newTrip, toggleLine, transferTrip, tripDraft, type ShoppingTrip, type TripDraft,
+} from "../shoppingTrip";
+import { effectiveRequest, shelfChange, shelfReports, type ShelfActions, type ShelfChange, type ShelfReport } from "../notFound";
 import { isId } from "../storage";
 
 const FOCUS =
@@ -155,6 +160,15 @@ export interface BasketStepProps {
   basketSaved?: boolean;
   /** Saves this recommendation in the local savings history (FR-30). */
   onSaveBasket?: () => void;
+  paidTotal?: number;
+  paidItems?: number;
+  onBackToHistory?: () => void;
+  onComplete?: (receipts: Record<string, number>, remember: boolean, purchase: Recommendation) => void;
+  draft?: TripDraft | null;
+  temporary?: boolean;
+  expired?: boolean;
+  onTripChange?: (draft: TripDraft | null) => void;
+  onResumeTrip?: () => void;
   onBack: () => void;
   onNewList: () => void;
   onApplyAnyBrand: () => void;
@@ -187,6 +201,15 @@ export function BasketStep({
   agentSlot,
   basketSaved = false,
   onSaveBasket,
+  paidTotal,
+  paidItems,
+  onBackToHistory,
+  onComplete,
+  draft,
+  temporary = false,
+  expired = false,
+  onTripChange,
+  onResumeTrip,
   onBack,
   onNewList,
   onApplyAnyBrand,
@@ -200,6 +223,32 @@ export function BasketStep({
   const [change, setChange] = useState<ShelfChange | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
+  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
+  useEffect(() => {
+    const update = () => setOffline(navigator.onLine === false);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  const trip = draft?.trip.id === String(recommendation.id) ? draft.trip : null;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  function updateTrip(next: ShoppingTrip | null) {
+    if (!next) return onTripChange?.(null);
+    if (draft && next.id === draft.trip.id) {
+      onTripChange?.({ ...draft, trip: next });
+      return;
+    }
+    try {
+      const request = shelf && effectiveRequest(shelf.request, shelf.activeChains, agentRun);
+      onTripChange?.(tripDraft(next, recommendation, request));
+    } catch (error) {
+      setShelfError((error as Error).message);
+    }
+  }
 
   function reportButtons(reports: ShelfReport[], lineId: number) {
     if (!shelf || !isId(reports[0]?.store_id)) return null;
@@ -207,7 +256,7 @@ export function BasketStep({
       <button
         key={report.product_id}
         type="button"
-        disabled={calculating || agentLoading}
+        disabled={calculating || agentLoading || offline}
         onClick={() => review(report, lineId)}
         className={CHANGE}
       >
@@ -254,6 +303,11 @@ export function BasketStep({
   const stores = [...recommendation.stores].sort((a, b) => a.position - b.position);
   const day = recommendation.shopping_date;
   const future = day && day > shoppingDay(undefined, now);
+  const canShop = onComplete && onTripChange && !future && stores.length > 0;
+  const completed = paidTotal !== undefined;
+  const shopping = canShop && (trip?.active || expired) ? trip : null;
+  const purchase = shopping ? checkoutPlan(shopping, recommendation) : recommendation;
+  const plannedItems = stores.reduce((sum, store) => sum + store.lines.length, 0);
   const filters = appliedDietaryRules?.map((rule) => DIETARY_LABELS[rule] ?? rule).join(" · ");
   const plannedChains = stores.map((store) => chainCode(store.chain));
   const staleChains = [
@@ -264,6 +318,8 @@ export function BasketStep({
     ),
   ];
   const hasOldPrices = staleChains.length > 0 || isPriceStale(recommendation.data_as_of, now);
+  const unverifiedZone = stores.some((store) =>
+    store.lines.some((line) => hasUnverifiedZone(store.chain, line.price_seen_at)));
   const needsBasketDate = stores.some((store) => store.lines.some((line) => !line.price_seen_at));
 
   // One summary, never two (M5): the agent's confirmation when there is one, the engine's
@@ -287,6 +343,7 @@ export function BasketStep({
   const referenceCost = parseDecimal(recommendation.reference_cost);
   const singleStoreSavings = parseDecimal(recommendation.savings);
   const showSingleStoreSavings =
+    !unverifiedZone && recommendation.missing.length === 0 && referenceCost > 0 &&
     Number.isFinite(referenceCost) && Number.isFinite(singleStoreSavings) && singleStoreSavings > 0;
 
   return (
@@ -299,13 +356,55 @@ export function BasketStep({
           <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{travelText}</p>
         </div>
         <p className="min-w-0 text-left tabular-nums text-[var(--ink-primary)] sm:text-right">
+          {(shopping || completed) && <span className="mr-2 text-sm">Plan completo</span>}
           <span className="text-[clamp(1.5rem,3.5vw,1.75rem)] font-extrabold tracking-tight">
             {formatEuro(recommendation.total_cost)}
           </span>
         </p>
       </header>
 
-      {day && stores.length > 0 && (
+      {expired && (
+        <p role="status" className="text-sm text-[var(--alert-fg)]">
+          Este plan es de un día anterior. Puedes terminar de registrar los tickets o volver a la lista para recalcular.
+        </p>
+      )}
+      {canShop && (
+        shopping ? (
+          <TripProgress trip={shopping} stores={stores}
+            onPause={expired ? undefined : () => updateTrip({ ...shopping, active: false })} />
+        ) : paidTotal !== undefined ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--savings-bg)] p-3.5 text-[var(--savings-fg)]">
+            <p role="status" className="font-bold">Compra finalizada · {formatEuro(paidTotal)} pagados</p>
+            {paidItems !== undefined && paidItems < plannedItems && (
+              <p>Compra parcial · {paidItems} de {plannedItems} productos del plan.</p>
+            )}
+            <button type="button" className={BUTTON} onClick={() => onBackToHistory?.()}>
+              Ver historial
+            </button>
+          </div>
+        ) : draft && !trip ? (
+          <div className="grid gap-2">
+            <p>Ya tienes otra compra en curso en este dispositivo.</p>
+            <button type="button" className={PRIMARY} onClick={onResumeTrip}>Retomar compra en tienda</button>
+          </div>
+        ) : (
+          <button type="button" className={PRIMARY} disabled={calculating || agentLoading}
+            onClick={() => updateTrip(trip ? { ...trip, active: true } : newTrip(recommendation))}>
+            {trip ? "Continuar compra" : "Empezar compra"}
+          </button>
+        )
+      )}
+      {trip && temporary && (
+        <p role="alert" className="text-sm text-[var(--danger-fg)]">
+          Este navegador no ha podido guardar el progreso. Si recargas, puedes perder los cambios.
+        </p>
+      )}
+      {offline && shopping && !expired && (
+        <p role="status" className="text-sm text-[var(--ink-secondary)]">
+          Sin conexión. Puedes marcar productos y guardar tickets. Para buscar sustitutos necesitas conexión.
+        </p>
+      )}
+      {day && stores.length > 0 && !shopping && !completed && (
         <p className="text-sm text-[var(--ink-secondary)]">
           {future && "El total es orientativo. Los precios observados pueden cambiar. "}
           Los horarios habituales pueden variar en festivos. Confírmalos antes de salir.
@@ -318,14 +417,16 @@ export function BasketStep({
         </p>
       )}
 
-      {hasOldPrices && (
+      {(hasOldPrices || unverifiedZone) && (
         <p
           role="status"
           className="rounded-xl bg-[var(--alert-bg)] px-4 py-3 text-sm text-[var(--alert-fg)]"
         >
           <strong>El total puede variar.</strong>{" "}
-          Hay precios{staleChains.length > 0 ? ` de ${staleChains.join(", ")}` : ""} que llevan
-          más de 48 horas sin comprobar. Confírmalos en la tienda.
+          {hasOldPrices && <>Hay precios{staleChains.length > 0 ? ` de ${staleChains.join(", ")}` : ""} que llevan
+          más de 48 horas sin comprobar. </>}
+          {unverifiedZone && <>Los precios de El Corte Inglés se recogieron sin confirmar la entrega en León. </>}
+          Confírmalos en la tienda.
         </p>
       )}
 
@@ -335,6 +436,7 @@ export function BasketStep({
         </p>
       )}
 
+      {!shopping && !expired && !completed && <>
       {/* The single summary of the plan (M5). */}
       <p className="min-w-0 max-w-prose text-[0.9375rem] leading-relaxed text-[var(--ink-secondary)]">
         {keepAmounts(summaryText)}
@@ -457,9 +559,11 @@ export function BasketStep({
         </AgentTracePanel>
       )}
 
+      </>}
       {/* Store cards on the canvas: no card wrapping other cards. */}
       <ol className="flex min-w-0 flex-col gap-4">
         {stores.map((store) => {
+          const checkoutStore = purchase.stores.find((item) => item.store_id === store.store_id);
           const distanceText = origin
             ? formatDistance(
                 haversineDistanceMeters(origin, {
@@ -505,20 +609,33 @@ export function BasketStep({
                 <ul className="min-w-0 divide-y divide-[var(--border-subtle)] p-1">
                   {store.lines.map((line) => {
                     const savings = lineSavings(line.line_id);
+                    const checked = shopping?.checked.includes(lineKey(store, line)) ?? false;
+                    const checkboxId = `cart-${store.store_id}-${line.line_id}`;
                     return (
                       <li
                         key={`${line.line_id}-${line.product_id}`}
-                        className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-2"
+                        className={`flex min-w-0 flex-wrap items-center justify-between gap-3 p-2 ${checked ? "bg-[var(--savings-bg)]" : ""}`}
                       >
-                        <div className="flex min-w-0 flex-1 basis-36 items-center gap-3">
+                        <div className={`flex min-w-0 flex-1 items-center ${shopping ? "basis-52 gap-1.5" : "basis-36 gap-3"}`}>
+                          {shopping && (
+                            <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center">
+                              <input id={checkboxId} className="size-6 accent-[var(--accent-primary)]"
+                                type="checkbox" checked={checked}
+                                aria-label={`En el carro · ${line.product_name} · ${store.name || store.chain}`}
+                                onChange={() => updateTrip(toggleLine(shopping, store, line))} />
+                            </label>
+                          )}
                           <ProductImage
                             src={line.image_url}
                             alt={line.product_name}
+                            thumb={Boolean(shopping)}
                             className="h-12 w-12 shrink-0 rounded-lg"
                           />
                           <div className="min-w-0">
-                            <p className="min-w-0 truncate text-[0.9375rem] font-semibold text-[var(--ink-primary)]">
-                              {line.product_name}
+                            <p className={`min-w-0 text-[0.9375rem] font-semibold text-[var(--ink-primary)] ${shopping ? "[overflow-wrap:anywhere]" : "truncate"} ${checked ? "line-through" : ""}`}>
+                              {shopping ? (
+                                <label htmlFor={checkboxId} className="cursor-pointer">{line.product_name}</label>
+                              ) : line.product_name}
                               {shouldShowBrand(line.product_name, line.brand) && (
                                 <span className="font-normal text-[var(--ink-secondary)]">
                                   {" "}
@@ -529,6 +646,7 @@ export function BasketStep({
                             <p className="min-w-0 text-[0.8125rem] text-[var(--ink-secondary)]">
                               {formatBoughtLine(line)}
                             </p>
+                            {shopping?.partial && !checked && <p className="text-sm">Fuera de la compra</p>}
                             {filters && <p className="text-xs font-semibold">{filters}</p>}
                             {(line.price_basis === "regular" || (future && line.price_basis !== "announced")) && (
                               <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
@@ -537,7 +655,7 @@ export function BasketStep({
                                   : "Precio observado"}
                               </p>
                             )}
-                            <PriceDate seenAt={line.price_seen_at} now={now} />
+                            <PriceDate seenAt={line.price_seen_at} now={now} chain={store.chain} />
                             {lacksText(line) && (
                               <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
                                 {lacksText(line)}
@@ -548,7 +666,7 @@ export function BasketStep({
                                 {offerText(line)}
                               </p>
                             )}
-                            {savings && parseDecimal(savings) > 0 && (
+                            {!completed && !shopping && savings && parseDecimal(savings) > 0 && (
                               <p className="text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                                 {formatEuro(savings)} menos con cualquier marca
                               </p>
@@ -560,7 +678,7 @@ export function BasketStep({
                           <span className="text-[0.9375rem] font-bold tabular-nums text-[var(--ink-primary)]">
                             {formatEuro(line.cost)}
                           </span>
-                          {line.canonical_id !== null && !line.exact_only ? (
+                          {!completed && !shopping && !expired && line.canonical_id !== null && !line.exact_only ? (
                             <button
                               type="button"
                               disabled={calculating || agentLoading}
@@ -576,7 +694,7 @@ export function BasketStep({
                             >
                               Cambiar
                             </button>
-                          ) : reportButtons(shelfReports(store, line), line.line_id)}
+                          ) : !completed && reportButtons(shelfReports(store, line), line.line_id)}
                         </div>
                       </li>
                     );
@@ -584,10 +702,15 @@ export function BasketStep({
                 </ul>
 
                 {/* Subtotal */}
+                {shopping ? (
+                  checkoutStore ? <StoreReceipt store={checkoutStore} trip={shopping} update={updateTrip} /> :
+                    <p className="p-3 text-sm">Sin compra en esta tienda. No hace falta ticket.</p>
+                ) : (
                 <div className="flex min-w-0 items-center justify-between border-t border-[var(--border-subtle)] px-3.5 py-2.5 text-[0.9375rem] font-bold text-[var(--ink-primary)]">
                   <span>Subtotal</span>
                   <span className="tabular-nums">{formatEuro(store.subtotal)}</span>
                 </div>
+                )}
               </article>
             </li>
           );
@@ -595,7 +718,7 @@ export function BasketStep({
       </ol>
 
       {shelfError && <p role="alert">{shelfError}</p>}
-      {shelf && shelf.reports.length > 0 && (
+      {!completed && shelf && shelf.reports.length > 0 && (
         <details className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
           <summary className="cursor-pointer font-semibold">
             Productos que no encontraste ({shelf.reports.length})
@@ -607,7 +730,7 @@ export function BasketStep({
                   <p className="font-semibold">{report.product}</p>
                   <p>{report.store}</p>
                 </div>
-                <button type="button" className={CHANGE} disabled={calculating || agentLoading} onClick={() => review(report)}>
+                <button type="button" className={CHANGE} disabled={calculating || agentLoading || offline} onClick={() => review(report)}>
                   Deshacer
                 </button>
               </li>
@@ -637,8 +760,35 @@ export function BasketStep({
         </div>
       )}
 
-      {/* Map */}
-      <MapView origin={origin} stores={stores} route={recommendation.route} fitContent />
+      {shopping && onComplete && (
+        <Checkout trip={shopping} plan={recommendation} disabled={calculating || agentLoading} update={updateTrip}
+          onComplete={(receipts, remember, selected) => {
+            onComplete(receipts, remember, selected);
+            updateTrip(null);
+            window.scrollTo({ top: 0 });
+          }} />
+      )}
+
+      {trip && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {confirmDiscard ? (
+            <>
+              <p className="w-full">Se perderán las marcas del carro y los importes sin finalizar.</p>
+              <button type="button" className={BUTTON} onClick={() => setConfirmDiscard(false)}>Cancelar</button>
+              <button type="button" className={BUTTON} onClick={() => {
+                setConfirmDiscard(false);
+                updateTrip(null);
+              }}>Sí, descartar progreso</button>
+            </>
+          ) : (
+            <button type="button" className="min-h-11 text-[var(--ink-secondary)] underline underline-offset-2"
+              onClick={() => setConfirmDiscard(true)}>Descartar progreso</button>
+          )}
+        </div>
+      )}
+
+      {/* A draft re-opened on a different day does not describe a current route. */}
+      {!expired && !completed && !shopping && <MapView origin={origin} stores={stores} route={recommendation.route} fitContent />}
 
       {recommendation.data_as_of && needsBasketDate && (
         <p className="text-center text-[0.8125rem] text-[var(--ink-secondary)]">
@@ -670,7 +820,10 @@ export function BasketStep({
         />
       )}
       {change && shelf && (
-        <ShelfDialog change={change} current={recommendation} apply={shelf.apply} onClose={() => setChange(null)} />
+        <ShelfDialog change={change} current={recommendation} apply={(selected, result) => {
+          if (trip) onTripChange?.(tripDraft(transferTrip(trip, result), result, selected.request));
+          shelf.apply(selected, result);
+        }} onClose={() => setChange(null)} />
       )}
     </section>
   );

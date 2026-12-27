@@ -110,10 +110,97 @@ def test_a_site_that_refuses_the_crawl_is_not_asked_again(monkeypatch):
     assert calls == ["W1", "W2"]
 
 
+def _failed_catalogs(monkeypatch, errors_by_chain):
+    """Run the worker with one offline zone per chain and identify catalog-only retries."""
+    _patch_ingestion(monkeypatch)
+
+    class CatalogOnly(_Adapter):
+        pass
+
+    def entry(code):
+        return ChainEntry(_Adapter, zones=lambda _: [code])
+
+    monkeypatch.setattr(jobs, "RadarSuperAdapter", CatalogOnly)
+    monkeypatch.setattr(jobs, "ADAPTERS", {code: entry(code) for code in errors_by_chain})
+    calls = []
+
+    def fake_ingest(adapter, zone, *, data_dir):
+        calls.append((zone, isinstance(adapter, CatalogOnly)))
+        return SimpleNamespace(
+            run_id=1,
+            chain_code=zone,
+            zone_code=zone,
+            status="failed",
+            products_seen=0,
+            prices_changed=0,
+            errors=tuple({"url": url, "error": reason} for url, reason in errors_by_chain[zone]),
+        )
+
+    monkeypatch.setattr(jobs, "ingest_catalog", fake_ingest)
+    jobs.ingest_catalogs()
+    return calls
+
+
+@pytest.mark.parametrize("reason", ["HTTP 401", "HTTP 403", "HTTP 429"])
+def test_catalog_denial_cancels_the_second_pass_even_after_other_errors(monkeypatch, reason):
+    calls = _failed_catalogs(
+        monkeypatch,
+        {
+            "carrefour": [
+                ("https://www.carrefour.es/offers", "HTTP 403; offers stop"),
+                ("https://radarsuper.com/carrefour/c/first", "Read timeout"),
+                ("https://radarsuper.com/carrefour/c/next", reason),
+            ],
+            "dia": [("/", "HTTP 500")],
+        },
+    )
+
+    assert calls == [("carrefour", False), ("dia", False), ("dia", False)]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["HTTP 403; offers stop", "offers skipped: HTTP 429", "HTTP 401", "challenge; offers stop"],
+)
+def test_refused_offers_do_not_prevent_a_catalog_only_retry(monkeypatch, reason):
+    calls = _failed_catalogs(
+        monkeypatch,
+        {
+            "carrefour": [
+                ("https://www.carrefour.es/offers", reason),
+                ("https://radarsuper.com/carrefour", "Read timeout"),
+            ],
+        },
+    )
+
+    assert calls == [("carrefour", False), ("carrefour", True)]
+
+
+@pytest.mark.parametrize("code", [401, 403, 429])
+def test_dia_postal_code_denial_is_not_retried(monkeypatch, code):
+    reason = f"could not bind postal code 24001: HTTP {code}"
+    calls = _failed_catalogs(monkeypatch, {"dia": [("24001", reason)]})
+    assert calls == [("dia", False)]
+
+
+def test_a_later_denial_cancels_an_earlier_retry_on_the_same_catalog_host(monkeypatch):
+    calls = _failed_catalogs(
+        monkeypatch,
+        {
+            "carrefour": [("https://radarsuper.com/carrefour", "Read timeout")],
+            "alcampo": [("https://radarsuper.com/alcampo", "HTTP 429")],
+        },
+    )
+
+    assert calls == [("carrefour", False), ("alcampo", False)]
+
+
 @pytest.mark.parametrize(
     "reason",
     [
+        "Initial navigation HTTP 401",
         "Initial navigation HTTP 403",
+        "Initial navigation HTTP 429",
         "HTTP 403",
         "Delivery postcode 28224 differs from zone 24001",
         "Unverified delivery postcode for zone 24001",

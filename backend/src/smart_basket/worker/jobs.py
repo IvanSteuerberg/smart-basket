@@ -22,8 +22,9 @@ from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
 from smart_basket.ingestion.__main__ import ADAPTERS
+from smart_basket.ingestion.carrefour import RadarSuperAdapter
+from smart_basket.ingestion.carrefour_offers import BASE_URL as CARREFOUR_OFFERS
 from smart_basket.ingestion.store import (
-    IngestSummary,
     expire_offers,
     ingest_catalog,
     log_ingest_summary,
@@ -52,38 +53,52 @@ log = logging.getLogger(__name__)
 PIPELINE_HOUR = 5
 PIPELINE_MINUTE = 7
 PIPELINE_DONE = "daily_pipeline.done"
+_DENIALS = ("HTTP 401", "HTTP 403", "HTTP 429")
 
 
-def _refused(summary: IngestSummary) -> bool:
-    """Whether the site denied every request: a block, which asking again only makes worse."""
-    denied = [error.get("error") == "HTTP 403" for error in summary.errors]
-    return summary.status == "failed" and bool(denied) and all(denied)
+def _catalog_source(chain_code: str) -> str:
+    """Carrefour and Alcampo share the same catalog host, separate from Carrefour offers."""
+    return "radarsuper" if chain_code in ("carrefour", "alcampo") else chain_code
 
 
-def _ingest_zone(settings: Settings, chain_code: str, zone_code: str) -> bool | None:
+def _ingest_zone(
+    settings: Settings, chain_code: str, zone_code: str, *, refused: set[str]
+) -> bool | None:
     """Return whether the catalog was read, or None for a failure that must not be retried."""
     adapter = None
     try:
-        adapter = ADAPTERS[chain_code].adapter(delay=settings.ingest_delay_seconds)
+        factory = ADAPTERS[chain_code].adapter
+        if chain_code == "carrefour" and CARREFOUR_OFFERS in refused:
+            factory = RadarSuperAdapter
+        adapter = factory(delay=settings.ingest_delay_seconds)
         summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
         log_ingest_summary(summary)
-        if chain_code == "elcorteingles" and summary.status == "failed":
-            # A terminal denial can follow an unrelated section error. A second crawl
-            # cannot correct a missing or contradictory delivery postcode either.
-            for record in summary.errors:
-                reason = record.get("error", "")
-                if reason in ("HTTP 403", "Initial navigation HTTP 403") or reason.startswith(
-                    ("Delivery postcode ", "Unverified delivery postcode ")
-                ):
-                    log.warning(
-                        "chain %s, zone %s: %s; prices unchanged, no retry today",
-                        chain_code,
-                        zone_code,
-                        reason,
-                    )
-                    return None
-        if _refused(summary):
-            log.warning("chain %s refused the crawl; not asked again today", chain_code)
+        stop_reason = None
+        for record in summary.errors:
+            reason = record.get("error", "")
+            # The summary serializes both OfferError and CrawlError as URL/message pairs.
+            url = record.get("url") or ""
+            if chain_code == "carrefour" and url.startswith(f"{CARREFOUR_OFFERS}/"):
+                if "challenge" in reason or any(code in reason for code in _DENIALS):
+                    refused.add(CARREFOUR_OFFERS)
+                continue
+            status = reason.removeprefix("Initial navigation ")
+            if chain_code == "dia" and reason.startswith("could not bind postal code "):
+                status = reason.rsplit(": ", 1)[-1]
+            if status in _DENIALS:
+                refused.add(_catalog_source(chain_code))
+                stop_reason = reason
+            elif chain_code == "elcorteingles" and reason.startswith(
+                ("Delivery postcode ", "Unverified delivery postcode ")
+            ):
+                stop_reason = reason
+        if summary.status == "failed" and stop_reason:
+            log.warning(
+                "chain %s, zone %s: %s; prices unchanged, no retry today",
+                chain_code,
+                zone_code,
+                stop_reason,
+            )
             return None
         return summary.status != "failed"
     except Exception:
@@ -107,16 +122,19 @@ def ingest_catalogs() -> None:
 
     A failing zone is logged and skipped so the other zones and chains keep running (NFR-09), and
     asked once more when all of them are done: a site that did not answer for a minute would
-    otherwise lose its prices of the day. One that refused every request is left for tomorrow.
+    otherwise lose its prices of the day. A denied source gets no second pass today.
     """
     settings = get_settings()
     zones = [(code, zone) for code, entry in ADAPTERS.items() for zone in entry.zones(settings)]
-    results = [(target, _ingest_zone(settings, *target)) for target in zones]
+    refused: set[str] = set()
+    results = [(target, _ingest_zone(settings, *target, refused=refused)) for target in zones]
     failed = [target for target, read in results if read is False]
     ingested = any(read for _target, read in results)
     for target in failed:
+        if _catalog_source(target[0]) in refused:
+            continue
         log.info("asking chain %s, zone %s, once more", *target)
-        ingested = bool(_ingest_zone(settings, *target)) or ingested
+        ingested = bool(_ingest_zone(settings, *target, refused=refused)) or ingested
     if ingested:
         _follow_merges_step()
     if ingested and not settings.match_after_ingest:
