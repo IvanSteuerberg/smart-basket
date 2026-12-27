@@ -112,16 +112,14 @@ class PlaywrightCarrefourTransport:
         self._playwright: Any = None
         self._browser: Any = None
         self._page: Any = None
-        self._requests = 0
 
     def _headless_flag(self) -> bool:
         if self._headless is not None:
             return self._headless
         return not (os.environ.get("DISPLAY") or sys.platform == "win32")
 
-    def _ensure_page(self) -> Any:
-        if self._page is not None:
-            return self._page
+    def _open_hub(self) -> tuple[int, str]:
+        """Use the navigation itself as the hub read, including its actual HTTP status."""
         from playwright.sync_api import sync_playwright
 
         self._playwright = sync_playwright().start()
@@ -133,20 +131,20 @@ class PlaywrightCarrefourTransport:
                 f"{BASE_URL}{OFFERS_HUB}", wait_until="domcontentloaded", timeout=60_000
             )
             status = response.status if response is not None else 0
-            if status != 200 or _CHALLENGE_RE.search(page.content()):
-                raise CarrefourChallenged(f"offers hub answered HTTP {status} or a challenge")
             self._page = page
+            return status, page.content() if status == 200 else ""
         except Exception:
             self.close()
             raise
-        return self._page
 
     def fetch_text(self, path_and_query: str) -> tuple[int, str]:
-        page = self._ensure_page()
-        if self._requests and self._delay_seconds:
+        if path_and_query == OFFERS_HUB:
+            return self._open_hub()
+        if self._page is None:
+            raise RuntimeError("open the offers hub first")
+        if self._delay_seconds:
             time.sleep(self._delay_seconds)
-        self._requests += 1
-        status, text = page.evaluate(_FETCH_TEXT_JS, f"{BASE_URL}{path_and_query}")
+        status, text = self._page.evaluate(_FETCH_TEXT_JS, f"{BASE_URL}{path_and_query}")
         return int(status), str(text)
 
     def close(self) -> None:
@@ -181,7 +179,7 @@ def carrefour_price(value: object) -> Decimal | None:
         price = Decimal(text).quantize(PRICE_STEP, rounding=ROUND_HALF_UP)
     except InvalidOperation:
         return None
-    return price if price > 0 else None
+    return price if price.is_finite() and price > 0 else None
 
 
 def _iso_day(value: object) -> str | None:
@@ -341,7 +339,9 @@ def build_offer_index(items: Iterable[Mapping[str, Any]]) -> OfferIndex:
 def _promotions(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     badge_map = item.get("badge_map") or {}
     promotions = badge_map.get("promotions") if isinstance(badge_map, Mapping) else None
-    return [promo for promo in promotions or [] if isinstance(promo, Mapping)]
+    if not isinstance(promotions, list):
+        return []
+    return [promo for promo in promotions if isinstance(promo, Mapping)]
 
 
 def parse_offer_sections(hub_html: str) -> list[str]:
@@ -384,17 +384,17 @@ class CarrefourOffers:
         items: list[Mapping[str, Any]] = []
         try:
             status, hub = self._transport.fetch_text(OFFERS_HUB)
-        except CarrefourChallenged as exc:
-            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
+        except CarrefourChallenged:
+            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error="offers skipped: challenge")
             return
-        except Exception as exc:
-            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
+        except Exception:
+            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error="offers skipped: transport error")
             return
-        if status in (401, 403, 429) or _CHALLENGE_RE.search(hub):
+        if status != 200 or _CHALLENGE_RE.search(hub):
             reason = "challenge" if status == 200 else f"HTTP {status}"
             yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"{reason}; offers stop")
             return
-        sections = parse_offer_sections(hub) if status == 200 else []
+        sections = parse_offer_sections(hub)
         if not sections:
             sections = list(DEFAULT_SECTIONS)
         if max_sections is not None:
@@ -405,8 +405,12 @@ class CarrefourOffers:
                 path = f"{API_PREFIX}{section}?offset={offset}&platform=Desktop&preview=false"
                 try:
                     status, body = self._transport.fetch_text(path)
-                except Exception as exc:
-                    yield OfferError(url=f"{BASE_URL}{path}", error=str(exc))
+                except CarrefourChallenged:
+                    yield OfferError(url=f"{BASE_URL}{path}", error="challenge; offers stop")
+                    index.entries.update(build_offer_index(items).entries)
+                    return
+                except Exception:
+                    yield OfferError(url=f"{BASE_URL}{path}", error="listing transport error")
                     break
                 yield RawResponse(f"{BASE_URL}{path}", status, body.encode("utf-8"))
                 if status != 200 or _CHALLENGE_RE.search(body[:2000]):
@@ -415,14 +419,28 @@ class CarrefourOffers:
                     index.entries.update(build_offer_index(items).entries)
                     return
                 try:
-                    results = json.loads(body).get("results") or {}
-                except json.JSONDecodeError, AttributeError:
+                    results = json.loads(body).get("results")
+                except ValueError, AttributeError:
                     yield OfferError(url=f"{BASE_URL}{path}", error="not a JSON listing")
                     break
-                page_items = [it for it in results.get("items") or [] if isinstance(it, Mapping)]
+                rows = results.get("items") if isinstance(results, Mapping) else None
+                if not isinstance(rows, list):
+                    yield OfferError(url=f"{BASE_URL}{path}", error="invalid listing items")
+                    break
+                page_items = [row for row in rows if isinstance(row, Mapping)]
                 items.extend(page_items)
-                total = int((results.get("pagination") or {}).get("total_results") or 0)
-                offset += len(page_items)
-                if not page_items or offset >= total:
+                if len(page_items) != len(rows):
+                    yield OfferError(url=f"{BASE_URL}{path}", error="invalid listing item")
+                    break
+                pagination = results.get("pagination")
+                total = pagination.get("total_results") if isinstance(pagination, Mapping) else None
+                if not re.fullmatch(r"[0-9]{1,10}", str(total)):
+                    yield OfferError(url=f"{BASE_URL}{path}", error="invalid listing pagination")
+                    break
+                offset += len(rows)
+                if offset >= int(total):
+                    break
+                if not rows:
+                    yield OfferError(url=f"{BASE_URL}{path}", error="listing ended early")
                     break
         index.entries.update(build_offer_index(items).entries)

@@ -31,10 +31,11 @@ from smart_basket.api.zones import _CHAIN_ZONE, _CHAIN_ZONE_ON_DAY, VERIFIED_ZON
 from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
+from smart_basket.flyers.eci_store import AdvertisedPrice, advertised_price
 from smart_basket.ingestion.sizes import pieces_in_pack
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
+from smart_basket.photos import COPIED_SQL, USABLE_PHOTO_SQL, PhotoUrl, large_photo
 from smart_basket.preprocessor.diapers import reviewed_label
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import fold, tokenize
@@ -342,7 +343,7 @@ group by cl.ancestor_id
 #: ids and category ids are different id spaces, so `by_canonical` keeps them apart.
 _SECTION_PHOTOS_SQL = (
     _SECTION_CTES
-    + """,
+    + f""",
 section_products as (
     select cl.ancestor_id as section_id, cp.id as product_id, cp.image_url,
            cp.canonical_id is not null as by_canonical,
@@ -356,7 +357,7 @@ section_products as (
     left join canonical_product canon on canon.id = cp.canonical_id
     left join chain_category ccat on ccat.id = cp.chain_category_id
     join section_members cl on cl.descendant_id = coalesce(canon.category_id, ccat.category_id)
-    where cp.is_active and cp.image_url is not null
+    where cp.is_active and {USABLE_PHOTO_SQL}
 ),
 photo_counts as (
     select section_id, by_canonical, node_id,
@@ -375,9 +376,7 @@ join chosen_group cg
     on cg.section_id = sp.section_id
     and cg.by_canonical = sp.by_canonical
     and cg.node_id = sp.node_id
-order by sp.section_id, (sp.image_url !~ '"""
-    + COPIED_SQL
-    + """'), sp.product_id
+order by sp.section_id, (sp.image_url !~ '{COPIED_SQL}'), sp.product_id
 """
 )
 
@@ -442,6 +441,7 @@ class ProductDetail(ProductOut):
     retailer_url: str | None = None
     flyer_url: str | None = None
     flyer_page: int | None = None
+    advertised_price: AdvertisedPrice | None = None
     #: What the recorded prices say of it today (FR-43).
     price_signal: PriceSignal = Field(default_factory=PriceSignal)
 
@@ -1438,6 +1438,9 @@ def product(
         ),
         flyer_url=flyer_url,
         flyer_page=flyer_page,
+        advertised_price=advertised_price(session, product_id, today)
+        if row["chain_code"] == "elcorteingles"
+        else None,
         alternatives=alternatives,
         price_signal=reading.signal if reading is not None else PriceSignal(),
     )

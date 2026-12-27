@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_engine
-from smart_basket.photos import COPIED_SQL, PhotoStore, copied, photo_key, warm
+from smart_basket.photos import COPIED_SQL, PhotoStore, copied, photo_key, placeholder, warm
 
 #: The photos of the products on sale the app copies. The one the card of each article shows goes
 #: before the rest, and the articles most products are of go first: they open every listing.
@@ -48,6 +48,8 @@ def shown_photos(session: Session) -> list[str]:
 def _status(store: PhotoStore, url: str | None, decode: bool) -> str:
     if not url:
         return "no_url"
+    if placeholder(url):
+        return "placeholder"
     if not copied(url):
         return "external"
     path = store.file(photo_key(url))
@@ -59,6 +61,10 @@ def _status(store: PhotoStore, url: str | None, decode: bool) -> str:
                 if image.format != "WEBP":
                     return "damaged"
                 image.load()
+                # Only a completely white RGB copy is blank. Similar packaging and
+                # duplicated photos across sizes are legitimate.
+                if image.mode == "RGB" and image.getextrema() == ((255, 255),) * 3:
+                    return "placeholder"
         except OSError, ValueError, SyntaxError, Image.DecompressionBombError:
             return "damaged"
     return "local"
@@ -76,7 +82,7 @@ def audit(store: PhotoStore, rows: Iterable[tuple[str, int, str | None]], *, dec
         status = cache[url]
         chains[chain][status] += 1
         totals[status] += 1
-        if status in {"missing_copy", "damaged"}:
+        if status in {"missing_copy", "damaged", "placeholder"}:
             failures[status].append(product_id)
     return {
         "decoded": decode,

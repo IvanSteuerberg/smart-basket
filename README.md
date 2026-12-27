@@ -135,6 +135,12 @@ The daily job reads up to three independent catalog sources at once. Set `INGEST
 
 El Corte Inglés must show the requested delivery postcode on every listing. If the opening page shows another default, the reader can try the public postcode form once in a fresh tab. A missing control or an unconfirmed change leaves the previous snapshot untouched. A repeated page, inconsistent count or truncated section prevents automatic delisting.
 
+The worker shares its Xvfb display with manual commands run through `docker compose exec worker`. The guest selector waits for the postcode response even if the header changes first. The reader records an access denial for delivery separately from two advertising POST failures. It stops on a refused delivery or catalog request and keeps the previous observation dates. Run `scripts/check_eci_delivery.py` in the worker image with networking disabled to replay the guest dialog and synthetic responses.
+
+Use `scripts/check_parallel_ingest.py FIRST LAST --current` to distinguish the recorded batch status from today's available products, sightings and price timestamps. The report lists category retention and optional offer failures even on successful runs. Returning a Lidl or E.Leclerc staple to its regular price preserves the original sighting date.
+
+For El Corte Inglés, `docker compose exec worker smart-basket-flyers eci URL` checks the current general supermarket edition from [the official catalog](https://www.elcorteingles.es/catalogos-digitales/supermercado/). Supply the published Contebio or iPaper URL. Add `--apply` to save the advertised single-pack prices for product detail. Set `ECI_FLYER_URL` to the current edition for the daily job and replace it when the issue changes. No credentials or vision model are needed. The reader checks the printed dates, coverage of mainland Spain and the Balearic Islands, exact pack, unit price and a unique branded match. The publication cannot refresh stock, delivery prices or checkout discounts.
+
 The worker's Compose health check verifies that APScheduler started and its process is alive. Use the daily job log to check which sources finished and whether prices were refreshed.
 
 Each step also has a command (`smart-basket-stores`, `-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them), for example `docker compose exec worker smart-basket-stores import`.

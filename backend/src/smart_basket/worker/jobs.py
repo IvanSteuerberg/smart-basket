@@ -19,6 +19,7 @@ from smart_basket.agent.watcher_executors import run_watcher_agent
 from smart_basket.bi import facts as bi_facts
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
+from smart_basket.flyers.eci_store import refresh_eci
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
@@ -46,6 +47,12 @@ from smart_basket.matching.embeddings import (
 from smart_basket.photos import PhotoStore, warm
 from smart_basket.photos_cli import shown_photos
 from smart_basket.stores.directory import run_directory_sync
+from smart_basket.worker.catalog_sources import (
+    ALDI_OFFERS,
+    catalog_source,
+    refused_source,
+    rejected_zone,
+)
 
 log = logging.getLogger(__name__)
 
@@ -54,19 +61,13 @@ log = logging.getLogger(__name__)
 PIPELINE_HOUR = 5
 PIPELINE_MINUTE = 7
 PIPELINE_DONE = "daily_pipeline.done"
-_DENIALS = ("HTTP 401", "HTTP 403", "HTTP 429")
-
-
-def _catalog_source(chain_code: str) -> str:
-    """Carrefour and Alcampo share the same catalog host, separate from Carrefour offers."""
-    return "radarsuper" if chain_code in ("carrefour", "alcampo") else chain_code
 
 
 def _ingest_zone(
     settings: Settings, chain_code: str, zone_code: str, *, refused: set[str]
 ) -> bool | None:
     """Return whether the catalog was read, or None for a failure that must not be retried."""
-    source = _catalog_source(chain_code)
+    source = catalog_source(chain_code)
     if source in refused:
         log.warning(
             "chain %s, zone %s: skipping denied catalog host %s", chain_code, zone_code, source
@@ -77,27 +78,20 @@ def _ingest_zone(
         factory = ADAPTERS[chain_code].adapter
         if chain_code == "carrefour" and CARREFOUR_OFFERS in refused:
             factory = RadarSuperAdapter
-        adapter = factory(delay=settings.ingest_delay_seconds)
+        if chain_code == "aldi" and ALDI_OFFERS in refused:
+            adapter = factory(delay=settings.ingest_delay_seconds, include_offers=False)
+        else:
+            adapter = factory(delay=settings.ingest_delay_seconds)
         summary = ingest_catalog(adapter, zone_code, data_dir=settings.data_dir)
         log_ingest_summary(summary)
         stop_reason = None
         for record in summary.errors:
             reason = record.get("error", "")
             # The summary serializes both OfferError and CrawlError as URL/message pairs.
-            url = record.get("url") or ""
-            if chain_code == "carrefour" and url.startswith(f"{CARREFOUR_OFFERS}/"):
-                if "challenge" in reason or any(code in reason for code in _DENIALS):
-                    refused.add(CARREFOUR_OFFERS)
-                continue
-            status = reason.removeprefix("Initial navigation ")
-            if chain_code == "dia" and reason.startswith("could not bind postal code "):
-                status = reason.rsplit(": ", 1)[-1]
-            if status in _DENIALS:
-                refused.add(source)
-                stop_reason = reason
-            elif chain_code == "elcorteingles" and reason.startswith(
-                ("Delivery postcode ", "Unverified delivery postcode ")
-            ):
+            denied = refused_source(chain_code, record.get("url"), reason)
+            if denied:
+                refused.add(denied)
+            if denied == source or rejected_zone(chain_code, reason):
                 stop_reason = reason
         if summary.status == "failed" and stop_reason:
             log.warning(
@@ -130,7 +124,7 @@ def _read_sources(
     """Keep one reader per source and wait for every first pass before any retry."""
     groups: dict[str, list[tuple[str, str]]] = {}
     for target in zones:
-        groups.setdefault(_catalog_source(target[0]), []).append(target)
+        groups.setdefault(catalog_source(target[0]), []).append(target)
 
     def read(group: list[tuple[str, str]]):
         # A browser is opened, used and closed on the same thread. No mutable
@@ -161,7 +155,7 @@ def ingest_catalogs() -> None:
     failed = [target for target, read in results if read is False]
     ingested = any(read for _target, read in results)
     for target in failed:
-        if _catalog_source(target[0]) in refused:
+        if catalog_source(target[0]) in refused:
             continue
         log.info("asking chain %s, zone %s, once more", *target)
         ingested = bool(_ingest_zone(settings, *target, refused=refused)) or ingested
@@ -414,12 +408,17 @@ def enter_products() -> None:
 
 
 def refresh_flyers() -> None:
-    """Read the official flyers of the chains whose shops show no offer (Carrefour, Alcampo).
+    """Read the ECI edition independently of the Carrefour and Alcampo vision reader.
 
     Runs after the crawl, since the matcher compares flyer prices with today's shelf prices.
-    Off unless `FLYER_READER_ENABLED`; a failure is logged and the pipeline goes on.
+    Each reader is optional. A failure is logged and the pipeline goes on.
     """
     settings = get_settings()
+    if settings.eci_flyer_url:
+        try:
+            log.info("refresh_flyers: %s", refresh_eci(settings.eci_flyer_url, apply=True))
+        except Exception:
+            log.exception("ECI flyer failed; other readers keep running")
     if not settings.flyer_reader_enabled:
         return
     try:

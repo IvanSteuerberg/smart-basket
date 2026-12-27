@@ -16,6 +16,7 @@ import {
   formatUnitPrice,
   lowestText,
   offerEndText,
+  shoppingDay,
   upcomingText,
 } from "../format";
 import type { UnifiedLine } from "../listStore";
@@ -79,6 +80,48 @@ export function PriceNotes({
         </li>
       )}
     </ul>
+  );
+}
+
+const ECI_FLYER =
+  /^https:\/\/viewer\.ipaper\.io\/el-corte-ingles\/\d{4}\/eci\/gc\/ofertivos\/supermercado\/[a-z0-9-]+\/[a-z0-9-]+\/\?page=([1-9]\d*)$/;
+
+function isCalendarDay(value: string) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+}
+
+export function FlyerPrice({ chain, advertised_price: ad }: Pick<ProductDetail, "chain" | "advertised_price">) {
+  if (!ad || chainCode(chain) !== "elcorteingles") return null;
+  const today = shoppingDay();
+  if (
+    !isCalendarDay(ad.valid_from) || !isCalendarDay(ad.valid_until) ||
+    today < ad.valid_from || today > ad.valid_until ||
+    typeof ad.price !== "string" || !/^\d+(?:\.\d{1,2}0*)?$/.test(ad.price) ||
+    !Number.isFinite(Number(ad.price)) || Number(ad.price) <= 0 ||
+    !Number.isSafeInteger(ad.page) || typeof ad.url !== "string" ||
+    ECI_FLYER.exec(ad.url)?.[1] !== String(ad.page)
+  ) return null;
+
+  return (
+    <aside className="mt-3 rounded-xl bg-[var(--surface-elevated)] px-3 pt-3 text-sm">
+      <p className="font-semibold">Folleto de Península y Baleares · {formatEuro(ad.price)} por envase</p>
+      <p className="mt-1 text-[var(--ink-secondary)]">
+        Del <time dateTime={ad.valid_from}>{formatDay(ad.valid_from)}</time> al{" "}
+        <time dateTime={ad.valid_until}>{formatDay(ad.valid_until)}</time>.
+        {" "}Disponibilidad y envío a León sin confirmar.
+      </p>
+      <a
+        href={ad.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={FOCUS + " inline-flex min-h-11 items-center gap-1 rounded-lg font-semibold text-[var(--accent-primary)] underline underline-offset-4"}
+      >
+        Ver página {ad.page} del folleto
+        <span aria-hidden="true">↗</span>
+        <span className="sr-only"> (se abre en otra pestaña)</span>
+      </a>
+    </aside>
   );
 }
 
@@ -215,6 +258,7 @@ export function ProductPage({
               {formatUnitPrice(product.unit_price, product.base_unit)}
             </p>
             <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
+            <FlyerPrice chain={product.chain} advertised_price={product.advertised_price} />
 
             {product.price_signal && verified && !isPriceStale(product.price_seen_at) && (
               <PriceNotes

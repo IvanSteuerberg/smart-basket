@@ -39,6 +39,7 @@ IMAGE_URL = "https://www.dia.es/product_images/{sku}/{sku}_ISO_0_ES.jpg?imwidth=
 LOYALTY_PROGRAM = LOYALTY_PROGRAMS["dia"]
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
+_DENIALS = (401, 403, 429)
 
 _MENU_KEYS = ("menu", "categories", "items", "children", "results", "menu_items")
 _CHILD_KEYS = ("children", "child_categories", "subcategories", "submenu", "categories", "items")
@@ -64,6 +65,20 @@ class _MenuEntry(NamedTuple):
 
 class DiaTransportError(RuntimeError):
     """The browser session could not reach Dia or bind the postal code."""
+
+
+class _AccessDenied(CrawlError):
+    """A refusal ends all category reads for this host."""
+
+
+class _OpeningError(DiaTransportError):
+    """Keep the original navigation status even if Chromium cannot read its body."""
+
+    def __init__(self, response: Any) -> None:
+        super().__init__(f"Initial navigation HTTP {response.status}")
+        self.raw: RawResponse | None = None
+        with contextlib.suppress(Exception):
+            self.raw = RawResponse(f"{BASE_URL}/", response.status, response.body())
 
 
 class DiaTransport(Protocol):
@@ -119,7 +134,13 @@ class PlaywrightDiaTransport:
             self._browser = self._playwright.chromium.launch(headless=self._headless_flag())
             context = self._browser.new_context(locale="es-ES")
             self._page = context.new_page()
-            self._page.goto(f"{BASE_URL}/", wait_until="domcontentloaded", timeout=60_000)
+            response = self._page.goto(
+                f"{BASE_URL}/", wait_until="domcontentloaded", timeout=60_000
+            )
+            if response is None:
+                raise DiaTransportError("Initial navigation returned no HTTP response")
+            if response.status >= 400:
+                raise _OpeningError(response)
         except Exception:
             self.close()
             raise
@@ -217,7 +238,13 @@ class DiaAdapter:
             self._transport.close()
 
     def crawl(self, zone_code: str, *, max_categories: int | None = None) -> Iterator[Observation]:
-        self._transport.set_postal_code(zone_code)
+        try:
+            self._transport.set_postal_code(zone_code)
+        except _OpeningError as exc:
+            if exc.raw is not None:
+                yield exc.raw
+            yield CrawlError(url=f"{BASE_URL}/", error=str(exc))
+            return
         status, body = self._transport.fetch_json(BOOTSTRAP_URL)
         yield RawResponse(BOOTSTRAP_URL, status, body)
         if status != 200:
@@ -244,7 +271,10 @@ class DiaAdapter:
                 navigation, path = _navigation_code(category), None
             else:
                 navigation, path = entry.navigation, entry.path
-            yield from self._crawl_category(category, navigation, zone_code, path)
+            for observation in self._crawl_category(category, navigation, zone_code, path):
+                yield observation
+                if isinstance(observation, _AccessDenied):
+                    return
 
     def _crawl_category(
         self,
@@ -261,7 +291,8 @@ class DiaAdapter:
                 status, body = self._transport.fetch_json(url)
                 yield RawResponse(url, status, body)
                 if status != 200:
-                    yield CrawlError(url=url, error=f"HTTP {status}")
+                    error = _AccessDenied if status in _DENIALS else CrawlError
+                    yield error(url=url, error=f"HTTP {status}")
                     return
                 payload = _payload(body)
                 embedded = payload is None

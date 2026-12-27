@@ -31,6 +31,7 @@ x-backend: &backend
     ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
     ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-low}
     FLYER_READER_ENABLED: ${FLYER_READER_ENABLED:-false}
+    ECI_FLYER_URL: ${ECI_FLYER_URL:-}
     FLYER_CARD_BALANCE_CHAINS: ${FLYER_CARD_BALANCE_CHAINS:-alcampo}
     CATALOG_ENTRY_ENABLED: ${CATALOG_ENTRY_ENABLED:-false}
     AGENT_POLICY: ${AGENT_POLICY:-default}
@@ -134,6 +135,9 @@ services:
       # The catalog agent and the attribute classifier of the nightly pipeline have not been
       # measured with the app's model, so the worker runs them on rules unless this is set.
       LLM_PROVIDER: ${WORKER_LLM_PROVIDER:-none}
+      # An exec process does not inherit the export inside with-xvfb. Point
+      # manual catalog checks at the same worker display as the scheduler.
+      DISPLAY: ":99"
       WORKER_READY_FILE: /run/smart-basket/worker.pid
     healthcheck:
       test: ["CMD-SHELL", 'test -s "$$WORKER_READY_FILE" && kill -0 "$$(cat "$$WORKER_READY_FILE")"']

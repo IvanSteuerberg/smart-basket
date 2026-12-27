@@ -2,6 +2,7 @@
 
 smart-basket-flyers refresh [--chain alcampo] [--flyer SLUG] [--rescope] [--rematch]
 smart-basket-flyers report [--chain alcampo] [--flyer SLUG] [--status matched]
+smart-basket-flyers eci URL [--apply]
 """
 
 from __future__ import annotations
@@ -10,10 +11,12 @@ import argparse
 import logging
 import sys
 
+import httpx
 from sqlalchemy import text
 
 from smart_basket.config import Settings, get_settings
 from smart_basket.db import session_scope
+from smart_basket.flyers.eci_store import refresh_eci
 from smart_basket.flyers.service import chains_setting, run_refresh
 from smart_basket.llm.base import LLMError, LLMQuotaError
 
@@ -181,6 +184,9 @@ def report(chains: list[str], only: str | None, status: str | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="smart-basket-flyers")
     commands = parser.add_subparsers(dest="command", required=True)
+    eci = commands.add_parser("eci", help="check the public ECI supermarket edition")
+    eci.add_argument("url", help="URL of the general edition on Contebio or iPaper")
+    eci.add_argument("--apply", action="store_true", help="save advertised prices for display")
     for name in ("refresh", "report"):
         command = commands.add_parser(name)
         command.add_argument("--chain", action="append", help="chain code (repeatable)")
@@ -195,6 +201,13 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    if args.command == "eci":
+        try:
+            print(refresh_eci(args.url, apply=args.apply))
+        except (ValueError, httpx.HTTPError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
     chains = args.chain or chains_setting(settings.flyer_chains)
     if args.command == "refresh":
         return refresh(settings, chains, args.flyer, rescope=args.rescope, rematch=args.rematch)

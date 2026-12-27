@@ -9,6 +9,7 @@ Keep the journal private. It contains review IDs, the evidence fingerprint and c
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 
 from sqlalchemy import text
@@ -26,7 +27,9 @@ def main() -> None:
         "--manual", type=Path, help="export outstanding cases except deferred retries"
     )
     action.add_argument(
-        "--unassigned", type=Path, help="export available unassigned products, including retries"
+        "--unassigned",
+        type=Path,
+        help="export labels, retry dates and same-chain references for inspection only",
     )
     parser.add_argument("--journal", type=Path, help="new local undo file, required with --apply")
     args = parser.parse_args()
@@ -48,10 +51,17 @@ def main() -> None:
             print(f"pending={total} eligible={len(report.ids)} remaining={total - len(report.ids)}")
             outside = sum(item["queue"] == "outside queue" for item in report.unassigned)
             print(f"unassigned={len(report.unassigned)} outside_queue={outside}")
+            statuses = Counter(item["entry_status"] for item in report.unassigned)
+            print(
+                f"entry_ready={statuses['ready']} deferred={statuses['deferred']} "
+                f"flyer={statuses['flyer']}"
+            )
+            for key in ("possible_alternatives", "unknown_attributes", "same_label_references"):
+                print(f"{key}={sum(bool(item[key]) for item in report.unassigned)}")
             print(f"fingerprint={report.fingerprint}")
             if args.unassigned:
                 with args.unassigned.open("x", encoding="utf-8") as output:
-                    json.dump(report.unassigned, output, indent=2)
+                    json.dump(report.unassigned, output, indent=2, ensure_ascii=False)
             if args.manual:
                 with args.manual.open("x", encoding="utf-8") as output:
                     json.dump(report.manual, output, indent=2)

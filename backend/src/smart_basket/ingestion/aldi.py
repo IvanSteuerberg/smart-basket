@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import logging
 import re
 import time
 import unicodedata
@@ -29,6 +28,7 @@ from smart_basket.ingestion.base import (
     CategoryObservation,
     CrawlError,
     Observation,
+    OfferError,
     OfferObservation,
     ProductObservation,
     RawResponse,
@@ -80,8 +80,6 @@ _PAPER_ROLLS = re.compile(
     r"\bpapel\s+(?:higi[ée]nico(?!\s+h[úu]medo)|(?:de\s+)?cocina)\b", re.IGNORECASE
 )
 MAX_ROLLS = 48
-
-logger = logging.getLogger(__name__)
 
 
 def parse_aldi_categories(payload: Mapping[str, Any]) -> list[CategoryObservation]:
@@ -350,6 +348,7 @@ class AldiAdapter:
         client: httpx.Client | None = None,
         delay: float = 0.2,
         hits_per_page: int = HITS_PER_PAGE,
+        include_offers: bool = True,
     ) -> None:
         self._owns_client = client is None
         self._client = client or httpx.Client(
@@ -364,6 +363,7 @@ class AldiAdapter:
         )
         self._delay = delay
         self._hits_per_page = hits_per_page
+        self._include_offers = include_offers
         self._requests = 0
 
     def close(self) -> None:
@@ -417,7 +417,8 @@ class AldiAdapter:
 
         if max_categories is None:
             yield from self._crawl_orphan_categories(facets_payload, valid_codes, seen_skus)
-            yield from self._crawl_offers(valid_codes, seen_skus)
+            if self._include_offers:
+                yield from self._crawl_offers(valid_codes, seen_skus)
 
     def _crawl_listing(
         self,
@@ -497,20 +498,21 @@ class AldiAdapter:
         self._pause()
         try:
             resp = self._client.get(OFFERS_CURRENT_URL)
-        except httpx.HTTPError as exc:
-            logger.warning("aldi offers API unavailable: %s", exc)
+        except httpx.HTTPError:
+            yield OfferError(url=OFFERS_CURRENT_URL, error="transport error")
             return
         if resp.status_code != 200:
-            logger.warning("aldi offers API returned HTTP %s", resp.status_code)
+            yield OfferError(url=OFFERS_CURRENT_URL, error=f"HTTP {resp.status_code}")
             return
         payload = _json(resp.content)
         if payload is None:
-            logger.warning("aldi offers API returned invalid JSON")
+            yield OfferError(url=OFFERS_CURRENT_URL, error="invalid JSON object")
             return
-        yield RawResponse(OFFERS_CURRENT_URL, resp.status_code, resp.content)
         offers = payload.get("algoliaDataMap")
         if not isinstance(offers, Mapping):
+            yield OfferError(url=OFFERS_CURRENT_URL, error="missing or invalid algoliaDataMap")
             return
+        yield RawResponse(OFFERS_CURRENT_URL, resp.status_code, resp.content)
         for object_id, raw in offers.items():
             if not isinstance(raw, Mapping):
                 continue

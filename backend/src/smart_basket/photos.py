@@ -79,6 +79,40 @@ COPIED_SQL = "^https://(" + "|".join(sorted(HOSTS)).replace(".", "[.]") + ")/"
 
 _KEY = re.compile(r"[0-9a-f]{32}")
 
+# Verified by decoding the local copies on 2026-12-27. Only these versioned assets
+# were entirely white. A new asset for the same product is a new candidate.
+_FROIZ_CDN = "https://froiz.com/cdn-cgi/imagedelivery/laxGYDNZyT04iZVpzPzryw/"
+_WHITE_ASSETS = frozenset(
+    {
+        f"{_FROIZ_CDN}bb40cbd5-17d9-4b05-ae3e-ed7ed7107300/public",
+        f"{_FROIZ_CDN}2ad97f6b-f35a-40aa-a6a3-006932f9da00/public",
+        f"{_FROIZ_CDN}c9890046-e419-4f86-f5d1-ba96fdd81300/public",
+        f"{_FROIZ_CDN}3b7a9840-9fa5-4ec3-d694-1deb397d5e00/public",
+        f"{_FROIZ_CDN}396a995d-5663-405c-d3a6-87535c23a900/public",
+        f"{_FROIZ_CDN}c38abef8-7acb-4d9e-fcc9-321d6084b400/public",
+        f"{_FROIZ_CDN}5fc3e918-5a26-45f6-743e-fa9307f4dc00/public",
+        "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/"
+        "default/dw65cd11df/principal/5/00760695.000.png",
+    }
+)
+_ECI_CAMERA = (
+    "https://cdn.grupoelcorteingles.es/statics/front-msh2-food-eci-es/assets/"
+    "stylesheets/public/images/no-data-image-medium.jpg"
+)
+
+# Use the same reviewed constants before ranking photos in PostgreSQL. Filtering
+# after LIMIT 1 would discard a real photo ranked just below a placeholder.
+_EXCLUDED = ", ".join(f"'{url}'" for url in sorted(_WHITE_ASSETS | {_ECI_CAMERA, ""}))
+USABLE_PHOTO_SQL = (
+    f"(cp.image_url is not null and cp.image_url not in ({_EXCLUDED}) "
+    f"and not starts_with(cp.image_url, '{_ECI_CAMERA}?'))"
+)
+
+
+def placeholder(url: str) -> bool:
+    """ECI versions its camera icon with a query string. Match the exact static asset."""
+    return url in _WHITE_ASSETS or url == _ECI_CAMERA or url.startswith(_ECI_CAMERA + "?")
+
 
 def photo_key(url: str) -> str:
     """The name of a photo's copy. A new photo has a new address, so a copy never goes stale."""
@@ -87,7 +121,7 @@ def photo_key(url: str) -> str:
 
 def copied(url: str) -> bool:
     parts = urlsplit(url)
-    return parts.scheme == "https" and parts.hostname in HOSTS
+    return parts.scheme == "https" and parts.hostname in HOSTS and not placeholder(url)
 
 
 def _resized(url: str, side: int) -> str:
@@ -101,7 +135,7 @@ def _resized(url: str, side: int) -> str:
 
 def large_photo(url: str | None) -> str | None:
     """The photo as the chain publishes it, for a page that shows it large."""
-    return _resized(url, LARGE_SIDE) if url else url
+    return _resized(url, LARGE_SIDE) if url and not placeholder(url) else None
 
 
 def photo_path(url: str | None) -> str | None:
@@ -109,7 +143,7 @@ def photo_path(url: str | None) -> str | None:
     if not url:
         return url
     if not copied(url):
-        return _resized(url, CARD_SIDE)
+        return None if placeholder(url) else _resized(url, CARD_SIDE)
     key = photo_key(url)
     return f"{PATH_PREFIX}/{key[:2]}/{key}.webp"
 
@@ -147,7 +181,7 @@ class PhotoStore:
         self._client = client
         self._lock = threading.Lock()
         self._making: set[str] = set()
-        self._failed: dict[str, float] = {}
+        self._failed: dict[str, tuple[float, int | None]] = {}
         self._refused: dict[str, float] = {}
         self._pool: ThreadPoolExecutor | None = None
         self._asked: set[str] = set()
@@ -175,6 +209,12 @@ class PhotoStore:
         """Avoid opening another connection to a host that just refused this store."""
         with self._lock:
             return time.monotonic() - self._refused.get(host, float("-inf")) < RETRY_AFTER
+
+    def missing(self, key: str) -> bool:
+        """Do not redirect shoppers to an original known to be gone during the retry delay."""
+        with self._lock:
+            when, status = self._failed.get(key, (0.0, None))
+            return status in {404, 410} and time.monotonic() - when < RETRY_AFTER
 
     def ask(self, url: str) -> None:
         """Copy a photo in the background, unless it is already waiting or too many are.
@@ -211,9 +251,10 @@ class PhotoStore:
         if self.refused(host):
             return False
         with self._lock:
-            recent = time.monotonic() - self._failed.get(key, float("-inf")) < RETRY_AFTER
-            if key in self._making or recent:
+            failure = self._failed.get(key)
+            if key in self._making or (failure and time.monotonic() - failure[0] < RETRY_AFTER):
                 return False
+            self._failed.pop(key, None)
             self._making.add(key)
         try:
             self._write(target, shrink((fetch or self._fetch)(url)))
@@ -227,9 +268,10 @@ class PhotoStore:
             elif isinstance(error, PhotoRefused):
                 status = error.status
             with self._lock:
-                self._failed[key] = time.monotonic()
+                when = time.monotonic()
+                self._failed[key] = when, status
                 if status in _DENIED:
-                    self._refused[host] = self._failed[key]
+                    self._refused[host] = when
                     log.warning("photos of %s: HTTP %s, stopping automatic copies", host, status)
             return False
         finally:
