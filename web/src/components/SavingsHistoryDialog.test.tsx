@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AcceptedBasket } from "../savingsHistory";
 import {
   ClearHistoryActions,
+  ReceiptEditor,
   SAVINGS_HISTORY_EMPTY,
   SavingsHistoryDialog,
   type SavingsHistoryDialogProps,
@@ -151,6 +152,102 @@ describe("ClearHistoryActions", () => {
 });
 
 describe("SavingsHistoryDialog", () => {
+  it("shows only planned amounts by category alongside actual receipts and old plans", () => {
+    const html = render({ baskets: [
+      basket(),
+      basket({
+        recommendation_id: "2",
+        paid_total: 25,
+        completed_at: "2026-12-27T18:00:00Z",
+        stores: [{ chain: "Alimerka", name: "Alimerka Centro", subtotal: 10, paid: 25 }],
+        category_budgets: [{ name: "Fruta", cents: 701 }, { name: null, cents: 299 }],
+      }),
+    ] });
+    const sections = html.match(/<details.*?<\/details>/gs)!;
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toContain("Previsto por categoría");
+    expect(sections[0]).toContain("Los tickets solo indican el total pagado en cada tienda");
+    expect(sections[0]).toContain("Fruta");
+    expect(sections[0]).toContain("7,01 €");
+    expect(sections[0]).toContain("Categoría desconocida");
+    expect(sections[0]).toContain("2,99 €");
+    expect(sections[0]).not.toContain("25,00 €");
+    expect(sections[1]).toContain("Sin desglose (1 plan)");
+    expect(sections[1]).toContain("10,00 €");
+    expect(sections[1]).toContain("planes antiguos");
+  });
+
+  it("does not count unsupported savings from an older plan without a reference", () => {
+    const html = render({ baskets: [basket({ reference_cost: null, savings: 8.25 })] });
+    expect(html).toContain("Sin referencia para comparar");
+    expect(html).not.toContain("8,25 €");
+  });
+
+  it("offers correction for paid purchases only and preloads every receipt in euros", () => {
+    const completed = basket({
+      recommendation_id: "2",
+      completed_at: "2026-12-27T18:00:00Z",
+      paid_total: 11.05,
+      stores: [
+        { chain: "Alimerka", name: "Alimerka Centro", subtotal: 5, paid: 11.05 },
+        { chain: "Dia", name: "", subtotal: 5, paid: 0 },
+      ],
+    });
+    const html = render({ baskets: [basket(), completed], onCorrectReceipts: vi.fn() });
+    expect(html.match(/>Corregir tickets</g)).toHaveLength(1);
+    expect(html).not.toContain("Confirmar cambios");
+    const form = renderToStaticMarkup(
+      <ReceiptEditor basket={completed} onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(form).toContain("Ticket de Alimerka Centro (€)");
+    expect(form).toContain("Ticket de Dia (€)");
+    expect(form).toContain('value="11,05"');
+    expect(form).toContain('value="0,00"');
+    expect(form).toContain("Nuevo total 11,05 €");
+    expect(form).toContain("Confirmar cambios");
+    expect(form).toContain("Cancelar");
+    for (const control of form.match(/<(input|button)[^>]*>/g) ?? []) {
+      expect(control).toContain("min-h-11");
+    }
+  });
+
+  it("marks an incomplete receipt as invalid and prevents confirmation", () => {
+    const form = renderToStaticMarkup(
+      <ReceiptEditor basket={basket()} onConfirm={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(form).toContain('aria-invalid="true"');
+    expect(form).toContain('role="alert"');
+    expect(form).toMatch(/type="submit"[^>]*disabled/);
+  });
+
+  it("compares receipts with their own budgets separately from v1 plans", () => {
+    const html = render({ baskets: [basket(), basket({
+      recommendation_id: "2",
+      paid_total: 13.05,
+      paid_reference_difference: -1.05,
+      completed_at: "2026-12-27T18:00:00Z",
+      stores: [{ chain: "Alimerka", name: "Alimerka Centro", subtotal: 10, paid: 13.05 }],
+    })] });
+    expect(html).toContain("Compras con ticket (1)");
+    expect(html).toContain("Planes sin ticket");
+    expect(html).toContain("Ticket 13,05 € · Previsto 10,00 €");
+    expect(html).toContain("Referencia estimada 12,00 € · Has pagado 1,05 € más");
+    expect(html).not.toContain("23,05 €");
+    expect(html).not.toContain("20,00 €");
+  });
+
+  it("keeps a zero receipt and hides the comparison without a valid reference", () => {
+    const html = render({ baskets: [basket({
+      paid_total: 0,
+      completed_at: "2026-12-27T18:00:00Z",
+      stores: [{ chain: "Alimerka", name: "Alimerka Centro", subtotal: 10, paid: 0 }],
+    })] });
+    expect(html).toContain("Pagado 0,00 €");
+    expect(html).not.toContain("Ahorro estimado");
+    expect(html).not.toContain("Referencia estimada");
+    expect(html).not.toContain("Planes sin ticket");
+  });
+
   it("is a native dialog labelled by its heading, without redundant ARIA", () => {
     const html = render();
     expect(html).toMatch(/^<dialog /);

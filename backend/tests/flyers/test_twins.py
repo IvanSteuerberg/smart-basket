@@ -22,6 +22,7 @@ from smart_basket.flyers.twins import (
     parse_count,
     wants_twin,
 )
+from smart_basket.ingestion.sizes import product_measures
 
 
 def offer(**fields: Any) -> FlyerOffer:
@@ -73,6 +74,74 @@ def test_the_measure_comes_from_the_option_the_size_or_the_name() -> None:
     )
     assert offer_measure(gildas, gildas.options[0]) == Measure("kg", D("0.1"))
     assert offer_measure(offer(size=None, product="Estuche LIMPIO"), offer().options[0]) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    [
+        (
+            "Caja 2 botellas D.O.Ca. Rioja VIÑA + 2 botellas FINCA Tintos Reserva 75 cl",
+            "Caja 2 botellas + 2 botellas 75cl",
+        ),
+        (
+            "Caja 2 botellas D.O. TINTO + 2 botellas BODEGA Tinto 16 meses / Tinto 15 meses 75 cl",
+            "75 cl",
+        ),
+    ],
+)
+def test_one_case_of_two_pairs_of_bottles(name: str, size: str) -> None:
+    case = offer(product=name, size=size, brand=None)
+    measure = offer_measure(case, case.options[0])
+    assert measure == Measure("l", D("0.75"), 4)
+    assert product_measures(
+        measure.quantity, measure.unit, measure.pack_count, flyer_product_name(case, 0)
+    ) == {"l": D(3), "ud": D(4)}
+
+
+@pytest.mark.parametrize(
+    ("product", "mechanic"),
+    [
+        ("Caja 2 botellas A 50 cl + 2 botellas B 75 cl", "price"),
+        ("Caja 2 botellas A + 2 botellas B + copa 75 cl", "price"),
+        ("Caja 2 botellas A + 2 botellas B gratis 75 cl", "price"),
+        ("Caja 2 botellas A + 2 botellas B 75 cl", "nxm"),
+        ("Caja 2 botellas A + 2 botellas B 75 cl", "nth_unit"),
+        ("2 botellas A + 2 botellas B 75 cl", "price"),
+    ],
+)
+def test_other_plus_signs_do_not_override_the_printed_size(product: str, mechanic: str) -> None:
+    item = offer(product=product, size="75 cl", mechanic=mechanic)
+    assert offer_measure(item, item.options[0]) == Measure("l", D("0.75"))
+
+
+@pytest.mark.parametrize(
+    ("size", "count", "price", "rate", "expected"),
+    [
+        ("90 g", 4, 8.99, 24.97, Measure("kg", D("0.090"), 4)),
+        ("400 g", 2, 3.49, 8.73, Measure("kg", D("0.400"))),
+        ("90 g", 4, 8.99, None, Measure("ud", D(4))),
+        ("400 g", 2, 3.49, 7.99, Measure("ud", D(2))),
+        ("400 g o 300 g", 2, 3.49, 8.73, Measure("ud", D(2))),
+    ],
+)
+def test_variant_count_needs_a_unique_printed_kilo_rate(size, count, price, rate, expected):
+    item = offer(
+        product="Plato preparado",
+        size=size,
+        unit_price=rate,
+        options=[{"variant": f"Pack {count} unidades", "price": price}],
+    )
+    measure = offer_measure(item, item.options[0])
+    assert measure == expected
+    if measure.unit == "kg":
+        assert product_measures(
+            measure.quantity, measure.unit, measure.pack_count, flyer_product_name(item, 0)
+        ) == {"kg": measure.total, "ud": D(count)}
+
+
+def test_a_conflicting_rate_alone_does_not_invent_a_pack() -> None:
+    item = offer(product="Lasaña", size="250 g", unit_price=8.90, options=[{"price": 4.45}])
+    assert offer_measure(item, item.options[0]) == Measure("kg", D("0.25"))
 
 
 def test_a_twin_is_wanted_for_an_item_by_the_unit_with_its_size_or_a_fresh_one_by_the_kilo() -> (

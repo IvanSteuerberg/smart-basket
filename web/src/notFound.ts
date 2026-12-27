@@ -67,7 +67,26 @@ export interface ShelfActions {
   apply: (change: ShelfChange, result: Recommendation) => void;
 }
 
-/** Keep the effective shopping list, including any constraints added in the conversation. */
+/** Keep the effective items and constraints, without keeping the conversation. */
+export function effectiveRequest(
+  request: RecommendationRequest,
+  activeChains: string[],
+  run: AgentRunResponse | null,
+): RecommendationRequest {
+  let chains = run?.allowed_chains?.length ? run.allowed_chains : request.chains;
+  if (run?.excluded_chains?.length) {
+    chains = (chains?.length ? chains : activeChains).filter((code) => !run.excluded_chains.includes(code));
+    if (!chains.length) throw new Error("No hay cadenas disponibles con tus filtros.");
+  }
+  const items = run?.plan_items?.map(({ index: _index, ...item }) => item) ?? request.items;
+  return {
+    ...request, items, chains,
+    mode: run?.mode === "walk" || run?.mode === "car" ? run.mode : request.mode,
+    max_stores: run?.max_stores ?? request.max_stores,
+    priority_mode: run?.priority ?? request.priority_mode,
+  };
+}
+
 export function shelfChange(
   { reports, request, activeChains }: ShelfActions,
   plan: Recommendation,
@@ -82,12 +101,8 @@ export function shelfChange(
   }
   const next = undo ? others : [report, ...others];
   const stores = [...plan.stores].sort((a, b) => a.position - b.position);
-  let chains = run?.allowed_chains?.length ? run.allowed_chains : request.chains;
-  if (run?.excluded_chains?.length) {
-    chains = (chains?.length ? chains : activeChains).filter((code) => !run.excluded_chains.includes(code));
-    if (!chains.length) throw new Error("No hay cadenas disponibles con tus filtros.");
-  }
-  const items = run?.plan_items?.map(({ index: _index, ...item }) => item) ?? request.items;
+  const effective = effectiveRequest(request, activeChains, run);
+  const { items } = effective;
   if (!items.length || (!undo && !items[lineId])) {
     throw new Error("Vuelve a calcular el plan desde la lista.");
   }
@@ -96,12 +111,7 @@ export function shelfChange(
     undo,
     reports: next,
     request: {
-      ...request,
-      items,
-      chains,
-      mode: run?.mode === "walk" || run?.mode === "car" ? run.mode : request.mode,
-      max_stores: run?.max_stores ?? request.max_stores,
-      priority_mode: run?.priority ?? request.priority_mode,
+      ...effective,
       excluded_products: exclusions(next),
       replacement: undo ? undefined : {
         store_id: report.store_id,

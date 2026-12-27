@@ -1665,7 +1665,17 @@ def _in_the_container(rows: Sequence[Mapping[str, Any]], item: Item) -> list[Map
 #: What the counter sells of an animal under its name that nobody means by it.
 _OFFCUTS = tuple(
     (word,)
-    for word in ("higado", "rinon", "corazon", "callo", "hueso", "espina", "recorte", "carcasa")
+    for word in (
+        "higado",
+        "rinon",
+        "corazon",
+        "callo",
+        "hueso",
+        "espina",
+        "espinazo",
+        "recorte",
+        "carcasa",
+    )
 )
 #: Who writes one of these does not want the ordinary product in its place.
 _VEGAN = tuple((word,) for word in ("vegano", "vegana", "vegetariano", "vegetariana", "vegetal"))
@@ -2077,7 +2087,7 @@ def _product_rows(
                        m.base_quantity, m.base_unit, m.pack_count, m.stated_pieces,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
                        m.particular,
-                       m.canonical_leaf,
+                       m.canonical_leaf, chosen_category.name as category_name,
                        m.zone_id, m.price, m.last_seen_at, m.only_store_ids,
                        coalesce(anc.ancestor_ids, '{}') as ancestor_ids,
                        coalesce(lanc.ancestor_ids, '{}') as link_ancestor_ids,
@@ -2086,6 +2096,7 @@ def _product_rows(
                        ), false) as fresh,
                        coalesce(m.frozen, false) as frozen
                 from matched m
+                left join category chosen_category on chosen_category.id = m.category_id
                 left join ancestors anc on anc.descendant_id = m.category_id
                 left join link_ancestors lanc on lanc.canonical_id = m.canonical_id
                 order by m.product_id, m.zone_id

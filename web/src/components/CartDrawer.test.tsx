@@ -65,6 +65,12 @@ function render(overrides: Partial<CartDrawerProps> = {}): string {
 }
 
 describe("CartDrawer", () => {
+  it("keeps a quantified generic line readable in the drawer and list", () => {
+    const generic = line({ productId: null, generic: true, categoryKey: "leche", genericKey: "leche" });
+    expect(lineTitle({ ...generic, text: "2 l de leche" })).toBe("2 l de leche");
+    expect(lineTitle({ ...generic, text: "leche" })).toBe("Cualquier leche");
+  });
+
   it("is a native dialog labelled by its heading, without redundant ARIA", () => {
     const html = render();
     const drawer = html.slice(0, html.indexOf("</dialog>"));

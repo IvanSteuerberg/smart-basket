@@ -30,7 +30,7 @@ function PlanSummary({ plan, lineId }: { plan: Recommendation; lineId?: number }
               {line.price_basis === "announced" && " · Oferta anunciada"}
               {line.price_basis === "regular" && " · Precio sin rebaja"}
               {line.lacks && <p>No indica «{line.lacks}».</p>}
-              {line.line_id === lineId && <PriceDate seenAt={line.price_seen_at} />}
+              {line.line_id === lineId && <PriceDate seenAt={line.price_seen_at} chain={store.chain} />}
             </div>
           ))}
         </div>

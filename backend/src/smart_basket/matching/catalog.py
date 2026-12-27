@@ -633,6 +633,9 @@ class SplitRoutes:
     #: Canonicals a live regroup created or renamed: their products were grouped one by one.
     regroup_canonicals: frozenset[int] = frozenset()
 
+    #: A child with the same unit as its source can only keep known members.
+    restricted_units: dict[tuple[int, str], set[int]] = field(default_factory=dict)
+
     def pinned(self, product_id: int, canonical_id: int | None) -> bool:
         """Whether a live regroup decided where this matched product is.
 
@@ -659,7 +662,9 @@ class SplitRoutes:
             canonical_id = canonical_ids.get(key)
         return canonical_id
 
-    def follow(self, canonical_id: int, product_id: int, base_unit: str | None) -> int:
+    def follow(
+        self, canonical_id: int, product_id: int, base_unit: str | None, *, historical: bool = False
+    ) -> int:
         """The canonical the product belongs to after the splits, merges and regroups."""
         seen = {canonical_id}
         regrouped = self.regrouped.get(product_id)
@@ -669,7 +674,14 @@ class SplitRoutes:
         while True:
             child = self.moved.get((canonical_id, product_id))
             if child is None and base_unit is not None:
-                child = self.unit_children.get((canonical_id, base_unit))
+                key = (canonical_id, base_unit)
+                members = self.restricted_units.get(key)
+                if (
+                    historical
+                    or members is None
+                    or (product_id in members and canonical_id != regrouped)
+                ):
+                    child = self.unit_children.get(key)
             if child is not None and child not in seen:
                 seen.add(child)
                 canonical_id = child
@@ -687,13 +699,15 @@ class SplitRoutes:
 def split_routes(session: Session) -> SplitRoutes:
     """The routes of every split that is not undone, and every live canonical merge."""
     unit_children: dict[tuple[int, str], int] = {}
+    ambiguous: dict[tuple[int, str], set[int]] = {}
     moved: dict[tuple[int, int], int] = {}
     rows = session.execute(
         text(
             "select s.source_canonical_id as source, s.kind, c.id as child, c.base_unit, "
-            "  x -> 'product_ids' as product_ids "
+            "  x -> 'product_ids' as product_ids, parent.base_unit as source_unit "
             "from canonical_split s "
             "cross join jsonb_array_elements(s.children) x "
+            "join canonical_product parent on parent.id = s.source_canonical_id "
             "join canonical_product c on c.id = (x ->> 'canonical_id')::bigint "
             "where s.undone_at is null "
             "order by s.id"
@@ -701,8 +715,11 @@ def split_routes(session: Session) -> SplitRoutes:
     )
     for row in rows:
         if row.kind == "unit":
-            if row.base_unit is not None:
-                unit_children.setdefault((row.source, row.base_unit), row.child)
+            key = (row.source, row.base_unit)
+            if row.base_unit is not None and key not in unit_children:
+                unit_children[key] = row.child
+                if row.base_unit == row.source_unit:
+                    ambiguous[key] = {int(pid) for pid in row.product_ids or ()}
             continue
         for product_id in row.product_ids or ():
             moved[(row.source, int(product_id))] = row.child
@@ -748,7 +765,47 @@ def split_routes(session: Session) -> SplitRoutes:
         regrouped=regrouped,
         renamed=renamed,
         regroup_canonicals=frozenset(regroup_canonicals),
+        restricted_units=_retained_members(session, ambiguous, unit_children, merged),
     )
+
+
+def _retained_members(
+    session: Session,
+    ambiguous: dict[tuple[int, str], set[int]],
+    children: dict[tuple[int, str], int],
+    merged: dict[int, int],
+) -> dict[tuple[int, str], set[int]]:
+    """A regroup can erase the distinction that originally justified a unit split.
+
+    Keep the child's current members, including those added after the split or merged
+    onwards. Only fall back to the original move list for products still unassigned.
+    """
+    if not ambiguous:
+        return {}
+    targets: dict[tuple[int, str], int] = {}
+    for key in ambiguous:
+        target = children[key]
+        seen: set[int] = set()
+        while target in merged and target not in seen:
+            seen.add(target)
+            target = merged[target]
+        targets[key] = target
+    members: dict[int | None, set[int]] = {}
+    for row in session.execute(
+        text(
+            "select id, canonical_id from chain_product where canonical_id = any(:targets) "
+            "or (canonical_id is null and id = any(:listed))"
+        ),
+        {
+            "targets": list(set(targets.values())),
+            "listed": list(set().union(*ambiguous.values())),
+        },
+    ):
+        members.setdefault(row.canonical_id, set()).add(row.id)
+    return {
+        key: members.get(targets[key], set()) | (listed & members.get(None, set()))
+        for key, listed in ambiguous.items()
+    }
 
 
 def _load_canonicals(session: Session) -> dict[tuple[int, str, str], int]:

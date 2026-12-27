@@ -436,6 +436,7 @@ def test_a_product_in_another_unit_never_sets_the_unit_price_of_its_canonical(
     manzana = next(item for item in items if item["name"] == "Manzana Golden")
     assert (manzana["from_unit_price"], manzana["base_unit"]) == ("2", "kg")
     assert manzana["price_seen_at"] == detail["price_seen_at"]
+    assert manzana["price_chain"] == detail["price_chain"] == detail["chains"][0]
     assert detail["price_seen_at"] == detail["products"][0]["price_seen_at"]
     assert manzana["price_seen_at"] != detail["products"][1]["price_seen_at"]
     assert manzana["product_count"] == 2

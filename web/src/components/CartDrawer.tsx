@@ -49,7 +49,8 @@ export function lineTitle(line: UnifiedLine): string {
   if (line.family !== null) return line.text;
   // A generic line on «Cualquiera» reads «Cualquier yogur».
   if (line.generic && line.categoryKey === line.genericKey) {
-    return anyChoiceLine(line.text);
+    // Keep an explicit quantity readable, e.g. «2 l de leche».
+    return /^\s*\d/.test(line.text) ? line.text.trim() : anyChoiceLine(line.text);
   }
   return line.productId !== null ? line.text : line.categoryName || line.text;
 }

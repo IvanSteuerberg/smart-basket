@@ -22,6 +22,7 @@ from smart_basket.matching import (
     run,
     sync_decisions,
 )
+from smart_basket.matching.catalog import split_routes
 
 pytestmark = pytest.mark.db
 
@@ -577,6 +578,31 @@ def test_a_rule_run_keeps_the_products_a_unit_split_moved(catalog):
 
     assert assignment(catalog.session, "M1")["canonical_id"] == child
     assert result.summary.assigned == 0
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_unit_split_no_longer_distinguishes_its_regrouped_child(catalog, listed):
+    session = catalog.session
+    source, child = split_banana(catalog, "unit", listed=listed)
+    product = catalog.products["M1"]
+    session.execute(
+        text("update canonical_product set base_unit = 'ud' where id = :source"),
+        {"source": source},
+    )
+    routes = split_routes(session)
+    assert routes.follow(source, product, "ud") == child
+    assert routes.follow(source, -1, "ud") == source
+    session.execute(
+        text("update chain_product set canonical_id = :source where id = :id"),
+        {"source": source, "id": product},
+    )
+    run(session)
+    assert assignment(session, "M1")["canonical_id"] == source
+    session.execute(
+        text("update chain_product set canonical_id = null, match_method = null where id = :id"),
+        {"id": product},
+    )
+    assert split_routes(session).follow(source, product, "ud") == (child if listed else source)
 
 
 def test_a_rule_run_keeps_the_products_a_segment_split_moved(catalog):

@@ -49,6 +49,13 @@ export function ProductImage({ src, alt, className = "", priority = false, full 
     setFailedSrc(null);
   }, [src]);
 
+  useEffect(() => {
+    if (!failedSrc || !isOwnCopy(failedSrc)) return;
+    const retry = () => setFailedSrc(null);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failedSrc]);
+
   if (src === null || failedSrc === src) {
     return (
       <span

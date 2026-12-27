@@ -1,86 +1,54 @@
-"""Compare live review assignments with catalog entry decisions without closing any reviews.
+"""Check pending catalog reviews against live entry decisions. Default: read-only counts.
 
-Run from backend/ with `uv run python ../scripts/check_catalog_reviews.py`. Prints counts only.
+From backend/: uv run python ../scripts/check_catalog_reviews.py
+To close the eligible batch, append --apply FINGERPRINT --journal ../data/reviews.json.
+To reopen the same unchanged batch, append --undo ../data/reviews.json.
+Keep the journal private. It contains review IDs, the evidence fingerprint and closing time.
 """
 
-from collections import Counter
+import argparse
+import json
+from pathlib import Path
 
 from sqlalchemy import text
 
-from smart_basket.agent.catalog_entry import RETRY_DAYS
 from smart_basket.db.engine import session_scope
-from smart_basket.matching.catalog import SplitRoutes, split_routes
-
-_REVIEWS = text(
-    """
-    with latest as (
-        select distinct on (chain_product_id)
-               chain_product_id, canonical_id, item_name, decided_at
-        from catalog_entry
-        where undone_at is null and chain_product_id is not null
-        order by chain_product_id, decided_at desc, id desc
-    ), available as (
-        select p.id, p.canonical_id, p.name, p.base_unit,
-               p.chain_sku like 'flyer:%' as flyer,
-               exists (select 1 from product_match m where m.chain_product_id = p.id
-                       and m.canonical_id = p.canonical_id and m.method = 'flyer') as flyer_match,
-               exists (select 1 from match_review r
-                       where r.chain_product_id = p.id and r.status = 'pending') as pending
-        from chain_product p
-        where p.is_active and exists (
-            select 1 from chain_product_zone z where z.chain_product_id = p.id and z.is_available
-        )
-    )
-    select p.*, e.canonical_id as original, e.item_name <> p.name as renamed,
-           e.chain_product_id is not null as recorded,
-           e.decided_at > now() - make_interval(days => :days) as recent
-    from available p left join latest e on e.chain_product_id = p.id
-    where p.pending or p.canonical_id is null
-    """
-)
+from smart_basket.matching.reviews import reconcile, review_report, undo_reconciliation
 
 
 def main() -> None:
-    counts: Counter[tuple[str, str]] = Counter()
-    renamed: Counter[tuple[str, str]] = Counter()
-    flyers: Counter[tuple[str, str]] = Counter()
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--apply", metavar="FINGERPRINT", help="accept exactly the reported batch")
+    action.add_argument("--undo", type=Path, help="reopen a batch using its journal")
+    action.add_argument(
+        "--manual", type=Path, help="export outstanding cases except deferred retries"
+    )
+    parser.add_argument("--journal", type=Path, help="new local undo file, required with --apply")
+    args = parser.parse_args()
+    if (args.apply is not None) != (args.journal is not None):
+        parser.error("--apply and --journal must be supplied together")
+
     with session_scope() as session:
-        session.execute(text("set transaction isolation level repeatable read, read only"))
-        routes = split_routes(session)
-        merges = SplitRoutes({}, {}, merged=routes.merged)
-        for row in session.execute(_REVIEWS, {"days": RETRY_DAYS}):
-            if not row.recorded:
-                outcome = "flyer only" if row.flyer_match else "no entry"
-            elif row.original is None:
-                if row.canonical_id is None and not row.renamed and row.recent and not row.flyer:
-                    outcome = "deferred"
-                else:
-                    outcome = "unassigned at entry"
-            elif row.original == row.canonical_id:
-                outcome = "direct match"
-            elif merges.follow(row.original, row.id, row.base_unit) == row.canonical_id:
-                outcome = "match after merges"
-                if routes.follow(row.original, row.id, row.base_unit) != row.canonical_id:
-                    # The matcher checks the current regroup before replaying unit splits.
-                    if routes.pinned(row.id, row.canonical_id) and (
-                        routes.regrouped.get(row.id) == row.canonical_id
-                    ):
-                        outcome = "merge and explicit regroup agree, replay differs"
-                    else:
-                        outcome = "merge matches, full route differs"
-            elif routes.follow(row.original, row.id, row.base_unit) == row.canonical_id:
-                outcome = "match after split or regroup"
-            elif row.flyer_match:
-                outcome = "different, matches flyer"
-            else:
-                outcome = "different"
-            key = ("pending" if row.pending else "outside queue", outcome)
-            counts[key] += 1
-            renamed[key] += int(bool(row.renamed))
-            flyers[key] += int(row.flyer)
-    print("queue | entry comparison | products | renamed | flyers")
-    for key in sorted(counts):
-        print(f"{key[0]} | {key[1]} | {counts[key]} | {renamed[key]} | {flyers[key]}")
+        if args.undo is not None:
+            changed = undo_reconciliation(session, args.undo)
+        elif args.apply is not None:
+            changed = reconcile(session, args.apply, args.journal)
+        else:
+            session.execute(text("set transaction isolation level repeatable read, read only"))
+            report = review_report(session)
+            print("queue | entry comparison | disposition | products")
+            for key, count in sorted(report.counts.items()):
+                print(" | ".join((*key, str(count))))
+            total = sum(n for (queue, _, _), n in report.counts.items() if queue == "pending")
+            print(f"pending={total} eligible={len(report.ids)} remaining={total - len(report.ids)}")
+            print(f"fingerprint={report.fingerprint}")
+            if args.manual:
+                with args.manual.open("x", encoding="utf-8") as output:
+                    json.dump(report.manual, output, indent=2)
+                print(f"manual={len(report.manual)}")
+            return
+    print(f"{'reopened' if args.undo else 'accepted'}={changed}")
 
 
 if __name__ == "__main__":

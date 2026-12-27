@@ -63,6 +63,16 @@ describe("AlertList", () => {
     expect(mixed).toContain("Comprobado el");
   });
 
+  it("does not advertise a legacy ECI price even when its observation was recent", () => {
+    const eci = { ...DROP, chain: "El Corte Inglés" };
+    expect(text(<AlertList alerts={[eci]} today={TODAY} />)).toBe("");
+    const unverified = { ...eci, price_seen_at: "2026-12-23T12:00:00Z" };
+    expect(text(<AlertList alerts={[unverified]} today={TODAY} />)).toBe("");
+    const checked = { ...eci, price_seen_at: "2026-12-28T07:30:00Z" };
+    expect(text(<AlertList alerts={[checked]} today={new Date("2026-12-28T09:00:00Z")} />))
+      .toContain("El Corte Inglés");
+  });
+
   it("shows the price now and before, and until when", () => {
     const shown = text(<AlertList alerts={[DROP]} today={TODAY} />);
     expect(shown).toContain("Ha bajado lo que sueles comprar");

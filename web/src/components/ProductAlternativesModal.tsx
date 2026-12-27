@@ -74,7 +74,7 @@ export function ProductOptionRow({
           {product.packaging && (
             <p className="text-[0.8125rem] text-[var(--ink-secondary)]">{product.packaging}</p>
           )}
-          <PriceDate seenAt={product.price_seen_at} />
+          <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
           {current && (
             <p className="text-[0.8125rem] font-semibold text-[var(--accent-primary)]">
               En tu plan actual

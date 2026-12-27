@@ -410,6 +410,10 @@ class CarrefourOffers:
         except Exception as exc:
             yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"offers skipped: {exc}")
             return
+        if status in (401, 403, 429) or _CHALLENGE_RE.search(hub):
+            reason = "challenge" if status == 200 else f"HTTP {status}"
+            yield OfferError(url=f"{BASE_URL}{OFFERS_HUB}", error=f"{reason}; offers stop")
+            return
         sections = parse_offer_sections(hub) if status == 200 else []
         if not sections:
             sections = list(DEFAULT_SECTIONS)
@@ -426,7 +430,8 @@ class CarrefourOffers:
                     break
                 yield RawResponse(f"{BASE_URL}{path}", status, body.encode("utf-8"))
                 if status != 200 or _CHALLENGE_RE.search(body[:2000]):
-                    yield OfferError(url=f"{BASE_URL}{path}", error=f"HTTP {status}; offers stop")
+                    reason = "challenge" if status == 200 else f"HTTP {status}"
+                    yield OfferError(url=f"{BASE_URL}{path}", error=f"{reason}; offers stop")
                     index.entries.update(build_offer_index(items).entries)
                     return
                 try:

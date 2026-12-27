@@ -259,6 +259,7 @@ export interface CanonicalCard {
   from_unit_price: Decimal;
   /** Observation of the product behind the unit price, which can differ from the cheapest pack. */
   price_seen_at?: string | null;
+  price_chain?: string;
   base_unit: BaseUnit;
   /** Number of concrete products of this canonical. */
   product_count: number;
@@ -424,6 +425,8 @@ export interface RecommendationRequest {
 }
 
 export interface BasketLine {
+  /** Shared catalog category of the packs. Older plans have no breakdown. */
+  category_name?: string | null;
   product_ids?: number[];
   product_names?: string[];
   price_basis?: "observed" | "announced" | "regular";

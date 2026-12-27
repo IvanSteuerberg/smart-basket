@@ -19,7 +19,7 @@ import {
   SAVED_LISTS_SAVE_TITLE,
   SAVED_LISTS_TITLE,
 } from "../texts";
-import { isOutsideRect } from "./PreferencesDialog";
+import { isOutsideRect } from "./dialogGeometry";
 
 export interface ModalDialogBindings {
   ref: RefObject<HTMLDialogElement | null>;

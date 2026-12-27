@@ -236,6 +236,24 @@
    "pavo",
    "cordero"
   ],
+  "pollo": [
+   "delicia",
+   "nugget",
+   "villaroy",
+   "rebozada",
+   "rebozado",
+   "empanada",
+   "empanado"
+  ],
+  "pollo_pechuga": [
+   "delicia",
+   "nugget",
+   "villaroy",
+   "rebozada",
+   "rebozado",
+   "empanada",
+   "empanado"
+  ],
   "vino": [
    "espumoso",
    "mosto",

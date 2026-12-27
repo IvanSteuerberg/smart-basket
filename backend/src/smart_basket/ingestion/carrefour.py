@@ -364,18 +364,34 @@ class RadarSuperAdapter:
         ) as client:
             yield from self._crawl_with_client(client, max_categories=limit)
 
-    def _get(self, client: httpx.Client, url: str) -> tuple[int, str] | CrawlError:
-        try:
-            resp = client.get(url)
-            return resp.status_code, resp.text
-        except httpx.HTTPError as exc:
-            return CrawlError(url=url, error=str(exc))
-
     def _crawl_with_client(
         self, client: httpx.Client, *, max_categories: int | None = None
     ) -> Iterator[Observation]:
+        # One extra GET for the entire crawl. A slow page should not cost a whole category,
+        # and a slow site should not double the number of requests.
+        retry_available = True
+
+        def read(url: str) -> tuple[int, str] | CrawlError:
+            nonlocal retry_available
+            while True:
+                try:
+                    # Check the status before reading the body. A slow denial is still final.
+                    with client.stream("GET", url) as response:
+                        if response.status_code != 200:
+                            return response.status_code, ""
+                        response.read()
+                        return response.status_code, response.text
+                except httpx.ReadTimeout as exc:
+                    if not retry_available:
+                        return CrawlError(url=url, error=f"Read timeout: {exc}")
+                    retry_available = False
+                    if self._delay_seconds > 0:
+                        time.sleep(self._delay_seconds)
+                except httpx.HTTPError as exc:
+                    return CrawlError(url=url, error=str(exc))
+
         index_url = f"{BASE_URL}/{self.chain_slug}"
-        idx_res = self._get(client, index_url)
+        idx_res = read(index_url)
         if isinstance(idx_res, CrawlError):
             yield idx_res
             return
@@ -400,15 +416,15 @@ class RadarSuperAdapter:
                 )
                 if page > 1 and self._delay_seconds > 0:
                     time.sleep(self._delay_seconds)
-                res = self._get(client, url)
+                res = read(url)
                 if isinstance(res, CrawlError):
                     yield res
                     break
                 p_status, html = res
-                if p_status == 404 and page > 1:
-                    break
                 if p_status != 200:
                     yield CrawlError(url=url, error=f"HTTP {p_status}")
+                    if p_status in (401, 403, 429):
+                        return
                     break
                 if page == 1:
                     yield RawResponse(url=url, status_code=p_status, body=html.encode("utf-8"))
@@ -418,6 +434,10 @@ class RadarSuperAdapter:
                     cat_emitted = True
                 raw_items = parse_radarsuper_items(html, self.chain_slug)
                 if not raw_items:
+                    # Later pages are requested only after an explicit next-page link.
+                    # An empty reply cannot confirm withdrawals from that part of the list.
+                    if page > 1:
+                        yield CrawlError(url=url, error="advertised page has no readable items")
                     break
                 for raw_item in raw_items:
                     obs = parse_radarsuper_product(

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useTheme, type ThemePreference } from "../theme";
 import type { ActiveChain } from "../api";
 import { DIETARY_LABELS } from "../texts";
+import { isOutsideRect } from "./dialogGeometry";
 
 export const DIETARY_RULES = ["sin_gluten", "sin_lactosa"] as const;
 export const PREFERENCES_DIETARY_NOTICE =
@@ -21,18 +22,6 @@ export const THEME_CHOICES: { value: ThemePreference; label: string }[] = [
 export interface ActionStatus {
   kind: "ok" | "error";
   message: string;
-}
-
-interface RectLike {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-/** True when a click landed outside the dialog box, i.e. on its backdrop (Safari fallback). */
-export function isOutsideRect(rect: RectLike, x: number, y: number): boolean {
-  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
 }
 
 /** Runs an import and turns its success or failure into the message the dialog shows. */

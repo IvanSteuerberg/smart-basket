@@ -101,9 +101,16 @@ import { ProductPage } from "./components/ProductPage";
 import { SiteHeader } from "./components/SiteHeader";
 import { lazyScreen, whenIdle } from "./lazyScreen";
 import { exclusions, loadReports, saveReports, type ShelfChange } from "./notFound";
-import { installPrefetch, savesData } from "./prefetch";
 import {
+  loadTripDraft, rememberPurchase, saveTripDraft, SHOPPING_TRIP_KEY, type TripDraft,
+} from "./shoppingTrip";
+import { installPrefetch, savesData } from "./prefetch";
+import { syncTripPhotos } from "./tripPhotos";
+import {
+  ACCEPTED_BASKETS_KEY,
   clearAcceptedBaskets,
+  completePurchase,
+  correctReceipts,
   loadAcceptedBaskets,
   removeAcceptedBasket,
   saveAcceptedBasket,
@@ -268,7 +275,7 @@ function deriveHabitsFromProfile(profile: Profile): Record<string, HabitInput> {
   }
 
   for (const [key, pref] of explicitByTerm.entries()) {
-    if (!habits[key]) {
+    if (!habits[key] || habits[key].canonical_id !== pref.canonicalId) {
       habits[key] = {
         term: key,
         canonical_id: pref.canonicalId,
@@ -386,6 +393,44 @@ export default function App() {
   const [acceptedBaskets, setAcceptedBaskets] = useState<AcceptedBasket[]>(() =>
     loadAcceptedBaskets(),
   );
+  const [tripDraft, setTripDraft] = useState(() => {
+    const saved = loadTripDraft();
+    return saved && !acceptedBaskets.some((basket) =>
+      basket.recommendation_id === saved.trip.id && basket.completed_at) ? saved : null;
+  });
+  const [temporaryTrip, setTemporaryTrip] = useState(false);
+
+  const tripPlan = tripDraft?.plan ?? null;
+  useEffect(() => {
+    const abort = new AbortController();
+    const sync = () => { void syncTripPhotos(tripPlan, abort.signal); };
+    sync();
+    window.addEventListener("online", sync);
+    return () => {
+      abort.abort();
+      window.removeEventListener("online", sync);
+    };
+  }, [tripPlan]);
+
+  // One checkout per browser, including a second tab opened on the same device.
+  useEffect(() => {
+    function syncShopping(event: StorageEvent) {
+      if (event.key && event.key !== ACCEPTED_BASKETS_KEY && event.key !== SHOPPING_TRIP_KEY) return;
+      const history = loadAcceptedBaskets();
+      const saved = loadTripDraft();
+      setAcceptedBaskets(history);
+      setTripDraft(saved && !history.some((entry) =>
+        entry.recommendation_id === saved.trip.id && entry.completed_at) ? saved : null);
+      setTemporaryTrip(false);
+    }
+    window.addEventListener("storage", syncShopping);
+    return () => window.removeEventListener("storage", syncShopping);
+  }, []);
+
+  function updateTrip(draft: TripDraft | null) {
+    setTripDraft(draft);
+    setTemporaryTrip(!saveTripDraft(draft));
+  }
 
   // What the plans of this browser buy, to tell when it gets cheaper (FR-43).
   const [usual, setUsual] = useState<UsualProduct[]>(() => loadUsual());
@@ -397,7 +442,15 @@ export default function App() {
   const [calculating, setCalculating] = useState(false);
   const [calcError, setCalcError] = useState<string | null>(null);
   // The last plan survives a reload of the tab (F5 on #/cesta).
-  const [initialPlan] = useState(() => loadLastPlan());
+  function planFromDraft(draft: TripDraft) {
+    return {
+      recommendation: draft.plan,
+      request: draft.request && origin
+        ? { ...draft.request, origin: { lat: origin.lat, lon: origin.lon } } : null,
+      agentRun: null,
+    };
+  }
+  const [initialPlan] = useState(() => loadLastPlan() ?? (tripDraft ? planFromDraft(tripDraft) : null));
   const [reports, setReports] = useState(loadReports);
   const [recommendation, setRecommendation] = useState<Recommendation | null>(
     initialPlan?.recommendation ?? null,
@@ -1104,6 +1157,19 @@ export default function App() {
     saveLastPlan({ request, recommendation: result, agentRun: null });
   }
 
+  function resumeTrip() {
+    if (!tripDraft) return;
+    cancelAgentRun();
+    const restored = planFromDraft(tripDraft);
+    lastRecommendationRequestRef.current = restored.request;
+    baseRecommendationRef.current = restored.recommendation;
+    setRecommendation(restored.recommendation);
+    setCalcError(null);
+    saveLastPlan(restored);
+    updateTrip({ ...tripDraft, trip: { ...tripDraft.trip, active: true } });
+    goTo(BASKET_HASH);
+  }
+
   async function handleChangeProduct(lineId: number, productId: number) {
     // A concrete line counts packs: the ones the plan bought, not the grams the shopper wrote.
     const packs = (displayedRecommendation?.stores ?? [])
@@ -1267,30 +1333,57 @@ export default function App() {
   const plan = agentRun?.recommendation ?? recommendation;
   const planDay = plan?.shopping_date ?? lastRecommendationRequestRef.current?.shopping_date;
   const expired = planDay && planDay < today;
-  const displayedRecommendation = expired ? null : plan;
+  const inProgress = plan && tripDraft?.trip.id === String(plan.id);
+  // A shopper who crossed midnight can still finish entering yesterday's receipts.
+  const displayedRecommendation = expired && !inProgress ? null : plan;
 
   useEffect(() => {
-    if (displayedRecommendation) setUsual(rememberPlan(displayedRecommendation));
-  }, [displayedRecommendation]);
+    if (displayedRecommendation && !expired) setUsual(rememberPlan(displayedRecommendation));
+  }, [displayedRecommendation, expired]);
 
-  const currentBasketSaved =
-    displayedRecommendation !== null &&
-    acceptedBaskets.some(
-      (basket) => basket.recommendation_id === String(displayedRecommendation.id),
-    );
+  const savedBasket = plan
+    ? acceptedBaskets.find((basket) => basket.recommendation_id === String(plan.id))
+    : undefined;
+
+  function handleCompletePurchase(receipts: Record<string, number>, remember: boolean, purchase: Recommendation) {
+    if (!displayedRecommendation) return;
+    const next = completePurchase(purchase, receipts);
+    setCalcError(null);
+    setAcceptedBaskets(next);
+    if (remember) {
+      const date = next[0].completed_at!;
+      void commitProfile((profile) => rememberPurchase(profile, purchase, date))
+        .catch(() => setCalcError("La compra se guardó, pero no se pudieron guardar tus elecciones."));
+    }
+  }
 
   function handleSaveBasket() {
     if (!displayedRecommendation) return;
-    setAcceptedBaskets(saveAcceptedBasket(displayedRecommendation));
+    try {
+      setAcceptedBaskets(saveAcceptedBasket(displayedRecommendation));
+      setCalcError(null);
+    } catch {
+      setCalcError("No se pudo guardar el plan. Revisa el almacenamiento del navegador.");
+    }
   }
 
   function handleRemoveAcceptedBasket(recommendationId: string) {
     setAcceptedBaskets(removeAcceptedBasket(recommendationId));
+    forgetPurchaseChoices(recommendationId);
+  }
+
+  function forgetPurchaseChoices(id?: string) {
+    const prefix = id ? `purchase/${id}/` : "purchase/";
+    void commitProfile((profile) => ({
+      ...profile,
+      events: profile.events.filter((event) => !event.id.startsWith(prefix)),
+    })).catch(() => setCalcError("No se pudieron eliminar las elecciones del perfil local."));
   }
 
   function handleClearAcceptedBaskets() {
     setAcceptedBaskets(clearAcceptedBaskets());
     setUsual(forgetUsual());
+    forgetPurchaseChoices();
   }
 
   // On the catalog the URL owns the query; on Home and other routes the search bar resets cleanly.
@@ -1334,6 +1427,13 @@ export default function App() {
 
       {route.name === "basket" && !displayedRecommendation && (
         <section className="grid gap-3 py-8">
+          {savedBasket?.completed_at && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status">Compra finalizada. Tus tickets están en el historial.</p>
+              <button type="button" className="min-h-11 font-semibold underline"
+                onClick={() => openOverlay("history")}>Ver historial</button>
+            </div>
+          )}
           <p className="text-[0.9375rem] text-[var(--ink-primary)]">
             {expired
               ? "Ya pasó el día de compra. Vuelve a tu lista para calcular un plan actualizado."
@@ -1373,7 +1473,16 @@ export default function App() {
               onRequestChange={handleRequestAgentChange}
             />
           }
-          basketSaved={currentBasketSaved}
+          basketSaved={savedBasket !== undefined}
+          paidTotal={savedBasket?.paid_total}
+          paidItems={savedBasket?.items_count}
+          onComplete={handleCompletePurchase}
+          draft={tripDraft}
+          temporary={temporaryTrip}
+          onTripChange={updateTrip}
+          onResumeTrip={resumeTrip}
+          expired={Boolean(expired)}
+          onBackToHistory={() => openOverlay("history")}
           onSaveBasket={handleSaveBasket}
           onBack={() => goTo(LIST_HASH)}
           onNewList={handleNewList}
@@ -1386,7 +1495,7 @@ export default function App() {
           }}
           onChangeProduct={handleChangeProduct}
           appliedDietaryRules={lastRecommendationRequestRef.current?.dietary_rules}
-          shelf={lastRecommendationRequestRef.current ? {
+          shelf={!expired && lastRecommendationRequestRef.current ? {
             reports,
             request: {
               ...lastRecommendationRequestRef.current,
@@ -1418,6 +1527,7 @@ export default function App() {
         <ErrorBoundary key={route.name}>
           {route.name === "home" && (
             <HomePage
+              onResume={tripDraft ? resumeTrip : undefined}
               sections={catalogSections}
               sectionsError={catalogSectionsError}
               sectionsLoading={sectionsLoading}
@@ -1508,6 +1618,7 @@ export default function App() {
             open={overlay === "history"}
             onClose={closeOverlay}
             baskets={acceptedBaskets}
+            onCorrectReceipts={(basket, cents) => setAcceptedBaskets(correctReceipts(basket, cents))}
             onRemove={handleRemoveAcceptedBasket}
             onClear={handleClearAcceptedBaskets}
           />
