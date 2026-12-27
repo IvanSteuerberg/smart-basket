@@ -257,10 +257,7 @@ def create_recommendation(
     except CoverageLost:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Con este cambio faltaría algún producto para la fecha y las tiendas elegidas. "
-                "Se conserva tu plan anterior."
-            ),
+            detail="Con este cambio faltaría algún producto. Se conserva tu plan anterior.",
         ) from None
     except ChoiceRequired as exc:
         raise HTTPException(

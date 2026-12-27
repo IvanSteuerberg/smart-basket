@@ -183,7 +183,9 @@ def test_a_swap_cannot_drop_a_covered_line_or_count_a_rejected_plan_in_bi(world)
     request = payload(items, shopping_date=SUNDAY, required_line_ids=[0, 1])
     failed = world.client.post("/api/recommendations", json=request)
     assert failed.status_code == 409
-    assert "Se conserva tu plan anterior" in failed.json()["detail"]
+    assert failed.json()["detail"] == (
+        "Con este cambio faltaría algún producto. Se conserva tu plan anterior."
+    )
     assert scalar(world.connection, "select count(*) from recommendation") == 0
 
     # A line already missing in the previous plan need not become available to change another.
