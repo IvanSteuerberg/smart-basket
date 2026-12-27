@@ -96,6 +96,14 @@ def test_order_cache_lists_the_unit_most_of_the_page_is_priced_in_first():
     assert cache.page("name", lambda: rows, None, 0, 9)[0] == [1, 2, 3, 4, 5]
 
 
+def test_unconfirmed_prices_do_not_vote_on_the_dominant_unit_or_displace_a_local_price():
+    cache = CatalogOrderCache(ttl_seconds=60.0, clock=FakeClock())
+    rows = [(1, 1, None), (2, 1, True), (3, 1, False), (4, 2, True), (5, 1, None)]
+    assert cache.page("unit_price", lambda: rows, None, 0, 9) == ([2, 4, 3, 1, 5], 5)
+    assert cache.page("unit_price", lambda: rows, {1}, 0, 9) == ([3, 2, 1, 5], 4)
+    assert cache.page_for_ids("unit_price", lambda: rows, {1, 2, 5}, 1, 2) == ([1, 5], 3)
+
+
 @pytest.mark.parametrize(
     ("path", "cache"),
     [

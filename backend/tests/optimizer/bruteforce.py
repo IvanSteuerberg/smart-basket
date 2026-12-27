@@ -187,8 +187,8 @@ def line_option(line: Line, store: Store, req: BasketRequest) -> Fraction | None
         if not used or len(used) > cfg.max_distinct_products:
             continue
         total = sum((c * s for c, s in zip(counts, sizes, strict=True)), Fraction(0))
-        # Same thousandth-of-unit grid as the optimizer's integer band limits.
-        if not (math.ceil(lo * 1000) <= total * 1000 <= math.floor(hi * 1000)):
+        # Compare exact fractions independently of the optimizer's integer scale.
+        if not lo <= total <= hi:
             continue
         cost = sum(line_cents(store, prods[i], counts[i], req) for i in used)
         key = tuple((prods[i].product_id, counts[i]) for i in used)

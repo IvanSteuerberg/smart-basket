@@ -569,6 +569,7 @@ def plan_snapshot_from_result(
             total_cost=total,
             travel_minutes=_decimal(response.minutes),
             comparable_cost=total,
+            price_zones_verified=response.price_zones_verified,
         )
     current_names, current_codes = _stores_and_chains(session, basket_result.visiting_order)
     current_names = plan_stores or current_names
@@ -601,6 +602,11 @@ def plan_snapshot_from_result(
         comparable_cost=basket_result.comparable_cost,
         alternatives=tuple(alternatives),
         chain_codes=current_codes,
+        price_zones_verified=(
+            response.price_zones_verified
+            if response is not None
+            else "elcorteingles" not in current_codes
+        ),
     )
 
 

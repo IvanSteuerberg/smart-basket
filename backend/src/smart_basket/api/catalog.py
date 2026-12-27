@@ -30,13 +30,16 @@ from smart_basket.api.lexicon_cache import (
     search_forms_for,
     shelf_words_for,
 )
-from smart_basket.api.products import SECTIONS_TTL_SECONDS, _unit_price
+from smart_basket.api.products import SECTIONS_TTL_SECONDS
 from smart_basket.api.reader import shelf_reader, wait_for_reading
+from smart_basket.api.unit_price import UNIT_PRICE_SQL, display_unit_price, pack_quantity
 from smart_basket.api.validation import StorableText
+from smart_basket.api.zones import SHELF_PRICES_SQL, VERIFIED_ZONE_SQL
 from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
+from smart_basket.ingestion.sizes import pieces_in_pack
 from smart_basket.llm.base import LLMError, LLMProvider, provider_from_settings
 from smart_basket.llm.interpret import Interpretation, interpret_unresolved
 from smart_basket.navigation.freshness import expired, watch
@@ -44,10 +47,19 @@ from smart_basket.navigation.service import KeyedCache
 from smart_basket.optimizer import Unit
 from smart_basket.photos import PhotoUrl, copied
 from smart_basket.preprocessor import PreprocessedItem, Preprocessor, PreprocessResult
+from smart_basket.preprocessor.diapers import reviewed_label
+from smart_basket.preprocessor.retail import retail_format
 from smart_basket.preprocessor.text import fold, words
+from smart_basket.price_quality import ECI_ZONE_CHECK_START, FRESH_PRICE_SQL
 from smart_basket.reader.reading import Article
 from smart_basket.reader.service import ReadArticle, ShelfReader
-from smart_basket.recommender.catalog import CategoryInfo, Item, load_categories
+from smart_basket.recommender.catalog import (
+    CategoryInfo,
+    Item,
+    PhotoCandidate,
+    draft_photo,
+    load_categories,
+)
 from smart_basket.vocabulary.shelf_words import ShelfWords, with_descendants
 
 logger = logging.getLogger(__name__)
@@ -345,8 +357,8 @@ class OptionOut(BaseModel):
     category_key: str
     name: str
     image_url: PhotoUrl
-    from_unit_price: str
-    price_seen_at: datetime
+    from_unit_price: str | None
+    price_seen_at: datetime | None
     base_unit: str | None
     #: Only concrete products are bought here (shades): choosing it needs a product.
     exact_only: bool
@@ -366,7 +378,7 @@ class InterpretedItem(BaseModel):
     needs_llm: bool
     #: The category's products are never interchangeable (shades): the shopper picks a product.
     exact_only: bool
-    #: Photo of the cheapest product per unit of its category and descendants, if any.
+    #: A photo consistent with the named brand and variety, before choosing a store.
     image_url: PhotoUrl
     #: The line names a general product ("yogur"): any canonical below its category is accepted;
     #: `options` stay as refinements.
@@ -576,7 +588,8 @@ def _child_counts(session: Session, parent_ids: Sequence[int]) -> dict[int, list
         return {}
     rows = session.execute(
         text(
-            """
+            SHELF_PRICES_SQL
+            + """
             select p.id as parent_id, c.id as child_id, c.key, c.name,
                    count(distinct cp.id) as products
             from category p
@@ -591,7 +604,7 @@ def _child_counts(session: Session, parent_ids: Sequence[int]) -> dict[int, list
             ) cp on cp.category_id = cl.descendant_id
             join chain_product_zone cpz
               on cpz.chain_product_id = cp.id and cpz.is_available
-            join price_current pc
+            join shelf_prices pc
               on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
             where p.id in :parents
             group by p.id, c.id, c.key, c.name
@@ -662,11 +675,15 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
         return {}
     rows = session.execute(
         text(
-            """
+            SHELF_PRICES_SQL
+            + f"""
             select opt.key as option_key, opt.name as option_name,
                    opt.base_unit as option_base_unit,
-                   cp.id as product_id, cp.chain_id, cp.name, cp.base_quantity, cp.base_unit,
-                   cp.pack_count, cp.image_url, pc.price, pc.last_seen_at
+                   cp.id as product_id, cp.chain_id, cp.base_unit, cp.image_url,
+                   cp.name as product_name, cp.canonical_id,
+                   cp.base_quantity, cp.pack_count, (cp.measures->>'ud')::numeric as pieces,
+                   {UNIT_PRICE_SQL} as unit_price, pc.last_seen_at,
+                   {VERIFIED_ZONE_SQL} as verified, {FRESH_PRICE_SQL} as fresh
             from category opt
             join category_closure cl on cl.ancestor_id = opt.id
             join (
@@ -683,58 +700,96 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
                 join chain_product cp on cp.canonical_id = meaning.canonical_id and cp.is_active
             ) eff on eff.category_id = cl.descendant_id
             join chain_product cp on cp.id = eff.id
+            join chain ch on ch.id = cp.chain_id
             join chain_product_zone cpz
               on cpz.chain_product_id = cp.id and cpz.is_available
-            join price_current pc
+            join shelf_prices pc
               on pc.chain_product_id = cp.id and pc.zone_id = cpz.zone_id
             where opt.key in :keys
             """
         ).bindparams(bindparam("keys", expanding=True)),
-        {"keys": sorted(keys)},
+        {"keys": sorted(keys), "eci_start": ECI_ZONE_CHECK_START},
     ).mappings()
-    priced: dict[str, list[tuple[Row, str]]] = defaultdict(list)
+    priced: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
-        price = _unit_price(row["price"], row["base_quantity"], row["base_unit"], row["pack_count"])
-        if price is not None and row["base_unit"] is not None:
-            priced[row["option_key"]].append((row, price))
+        if row["unit_price"] is not None and row["base_unit"] is not None:
+            priced[row["option_key"]].append(row)
     best: dict[str, dict[str, Any]] = {}
-    photos: dict[str, tuple[Decimal, int, str]] = {}
+    photos: dict[str, tuple[Decimal, bool, int, str]] = {}
+    candidates: dict[int, PhotoCandidate] = {}
     for key, options in priced.items():
-        unit = _prevailing_unit(options)
-        for row, price in options:
+        # An option sold only in an unconfirmed zone stays selectable without a price.
+        verified = [row for row in options if row["verified"]]
+        available = verified or options
+        unit = _prevailing_unit(available)
+        choices = []
+        for row in available:
             if row["base_unit"] != unit:
                 continue
-            candidate = {
-                "price": Decimal(price),
-                "product_id": row["product_id"],
-                "image_url": row["image_url"],
-                "base_unit": unit,
-                "name": row["option_name"],
-                "from_unit_price": price,
-                "price_seen_at": row["last_seen_at"],
-            }
-            if row["image_url"] and copied(row["image_url"]):
-                photo = (candidate["price"], row["product_id"], row["image_url"])
+            rank = (row["unit_price"], not row["fresh"], row["product_id"])
+            local = bool(row["image_url"] and copied(row["image_url"]))
+            if row["image_url"] and row["canonical_id"] is not None:
+                pid = row["product_id"]
+                if pid not in candidates:
+                    quantity, count = row["base_quantity"], row["pack_count"]
+                    pieces = pieces_in_pack(quantity, unit, count, row["pieces"])
+                    candidates[pid] = PhotoCandidate(
+                        reviewed_label(
+                            row["product_name"], row["image_url"], quantity, unit, count
+                        ),
+                        row["image_url"],
+                        pieces,
+                        unit,
+                        pack_quantity(quantity, count) if pieces and pieces > 1 else None,
+                    )
+                choices.append((not local, rank, pid))
+            if local:
+                photo = (*rank, row["image_url"])
                 photos[key] = min(photos.get(key, photo), photo)
-            current = best.get(key)
-            if current is None or (candidate["price"], candidate["product_id"]) < (
-                current["price"],
-                current["product_id"],
-            ):
-                best[key] = candidate
-    for key, (_, _, image_url) in photos.items():
+            if key not in best or rank < best[key]["rank"]:
+                best[key] = {
+                    "rank": rank,
+                    "price": row["unit_price"],
+                    "product_id": row["product_id"],
+                    "image_url": row["image_url"],
+                    "base_unit": unit,
+                    "name": row["option_name"],
+                    "price_seen_at": row["last_seen_at"] if row["verified"] else None,
+                }
+        winner = best[key]
+        del winner["rank"]
+        winner["illustrations"] = tuple(candidates[pid] for _, _, pid in sorted(choices))
+        winner["from_unit_price"] = display_unit_price(winner["price"]) if verified else None
+    for key, (_, _, _, image_url) in photos.items():
         best[key]["image_url"] = image_url
     return best
 
 
-def _prevailing_unit(options: Sequence[tuple[Row, str]]) -> str:
+def _illustrate(
+    session: Session, items: list[InterpretedItem], prices: dict[str, dict[str, Any]]
+) -> None:
+    """Keep the per-line choice out of the shared category cache and its prices."""
+    for line in items:
+        price = prices.get(line.category_key or "")
+        if not price or "illustrations" not in price:
+            continue
+        line.image_url = draft_photo(
+            Item(line.text, category_key=line.category_key, brand=line.brand, unit=Unit(line.unit)),
+            price["name"],
+            brands_for(session),
+            price["illustrations"],
+            line.image_url,
+        )
+
+
+def _prevailing_unit(options: Sequence[Row]) -> str:
     """The unit most chains sell these products in, then most products, then the category's."""
     chains: dict[str, set[int]] = defaultdict(set)
     products: dict[str, set[int]] = defaultdict(set)
-    for row, _ in options:
+    for row in options:
         chains[row["base_unit"]].add(row["chain_id"])
         products[row["base_unit"]].add(row["product_id"])
-    own = options[0][0]["option_base_unit"]
+    own = options[0]["option_base_unit"]
     return max(chains, key=lambda unit: (len(chains[unit]), len(products[unit]), unit == own, unit))
 
 
@@ -859,8 +914,7 @@ def interpret(
     }
     exact_only_keys = _exact_only_keys(session, {key for key in keys if key is not None})
     options = _category_options(session, vague_keys)
-    # The cheapest priced product of each line's category gives its photo, as for options; a
-    # bare word shows what it buys.
+    # A bare word shows what it usually buys. Refine the picture once the line is resolved.
     usual = _usual_leaves(session, vague_keys)
     prices = _option_prices(
         session,
@@ -896,6 +950,7 @@ def interpret(
         )
         for item, key, (source, line) in zip(interpretation.items, keys, sources, strict=True)
     ]
+    _illustrate(session, items, prices)
     return InterpretResponse(
         items=items, llm_used=interpretation.llm_used, degraded=interpretation.degraded
     )
@@ -991,7 +1046,12 @@ def _read_by_the_shelves(
     items = []
     for read, item, key, moved in rows:
         quantity, unit = _amount(read.article)
-        if unit != "ud" and key in counted:
+        pack = retail_format(words(read.article.text))
+        if pack is not None:
+            # The reader counts pieces in "2 packs de 6". Do not multiply those
+            # twelve pieces by the size of the pack again in the optimizer.
+            quantity, unit = pack.quantity, pack.unit
+        elif unit != "ud" and key in counted:
             # Thirty litres of rubbish bags are what one of them holds.
             quantity, unit = Decimal(1), "ud"
         term = preprocessor.generic_by_key.get(key) if key is not None else None
@@ -1020,6 +1080,7 @@ def _read_by_the_shelves(
         )
         if term is None and key is not None and key in moved:
             items[-1].category_name = moved[key]
+    _illustrate(session, items, prices)
     reader.note_shown({item.text: item.category_key for item in items})
     return InterpretResponse(items=items, llm_used=True, degraded=False)
 

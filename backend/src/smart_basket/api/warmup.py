@@ -27,10 +27,11 @@ from sqlalchemy.orm import Session
 from smart_basket.api.catalog import prefill_lists
 from smart_basket.api.lexicon_cache import preprocessor_for, shelf_words_for
 from smart_basket.api.reader import shelf_reader
+from smart_basket.api.zones import CATALOG_DAY_SQL
 from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
-from smart_basket.navigation.freshness import refresh_now, refresh_started, watch
+from smart_basket.navigation.freshness import catalog_time, refresh_now, refresh_started, watch
 
 log = logging.getLogger(__name__)
 
@@ -44,13 +45,13 @@ _SORTS = ("popular", "unit_price", "price", "name")
 #: Rows ever written to the tables a listing reads, from the statistics PostgreSQL already keeps,
 #: and the day, because promotions start and end with it.
 _CATALOG_STATE_SQL = text(
-    """
-    select current_date::text || ':' || coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)
+    f"""
+    select {CATALOG_DAY_SQL}::text || ':' || coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)
     from pg_stat_user_tables
     where relname in (
         'brand', 'canonical_category_link', 'canonical_product', 'category', 'chain',
         'chain_category', 'chain_product', 'chain_product_zone', 'characteristic',
-        'characteristic_value',
+        'characteristic_value', 'flyer', 'flyer_product',
         'offer_end_forecast', 'price_current', 'product_characteristic', 'promotion',
         'promotion_target', 'promotion_zone', 'store', 'zone'
     )
@@ -216,7 +217,12 @@ class CatalogWatcher:
         if state == self._warmed:
             return False
         busy_for = self._clock() - self._warmed_at
-        if self._warmed is not None and not settled and busy_for < BUSY_REFRESH_SECONDS:
+        if (
+            self._warmed is not None
+            and not settled
+            and busy_for < BUSY_REFRESH_SECONDS
+            and (":" not in state or state.partition(":")[0] == self._warmed.partition(":")[0])
+        ):
             return False
         answered = self._refresh()
         self._warmed, self._warmed_at = state, self._clock()
@@ -234,7 +240,9 @@ def _database() -> str:
 
 def restore_answers(app: FastAPI) -> str | None:
     """Open with the answers of the last run, shown until the first refresh ends."""
-    state: str | None = app.state.answers.restore(answers_file(), watch.generation, _database())
+    state: str | None = app.state.answers.restore(
+        answers_file(), watch.generation, _database(), day=catalog_time().date()
+    )
     if state is not None:
         watch.active = True
         log.info("answers of the last run: %d", len(app.state.answers))

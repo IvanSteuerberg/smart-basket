@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.api.lexicon_cache import search_forms_for
 from smart_basket.api.navigation import BrandCountOut, FacetOut
+from smart_basket.api.photos import get_photo_store
 from smart_basket.api.products import (
     _ACTIVE_PRICED_PRODUCT_FROM,
     _CHAIN_JOIN,
@@ -52,7 +53,6 @@ from smart_basket.api.products import (
     _taxonomy_categories,
     _taxonomy_conditions,
     _to_product,
-    _unit_price,
     _validate_price_bounds,
     bind_query_links,
     bind_taxonomy_links,
@@ -63,6 +63,8 @@ from smart_basket.api.products import (
     search_params,
     taxonomy_with_links,
 )
+from smart_basket.api.unit_price import UNIT_PRICE_SQL, unit_price_text
+from smart_basket.api.zones import VERIFIED_ZONE_SQL
 from smart_basket.brands import brands_for
 from smart_basket.db.engine import get_session
 from smart_basket.navigation.sections import parse_view_values
@@ -77,7 +79,8 @@ from smart_basket.navigation.service import (
     section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
-from smart_basket.photos import COPIED_SQL, PhotoUrl, large_photo
+from smart_basket.photos import PhotoUrl, copied, large_photo, photo_key
+from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -100,15 +103,12 @@ _POPULAR_ORDER = "product_count desc, chain_count desc, name, id"
 _UNIT_PRICE_ORDER = f"{by_unit_kind('by_piece')}, unit_price asc nulls last, name, id"
 _UNITS = ("kg", "l", "ud")
 
-#: Unit price of a sized product, as in `_ORDERS["unit_price"]`; `base_quantity` is never null here.
-_UNIT_PRICE_SQL = (
-    "coalesce(pc.price / nullif("
-    "cp.base_quantity * greatest(coalesce(cp.pack_count, 1), 1), 0),"
-    " case when cp.base_unit = 'ud' then pc.price end)"
-)
 #: A product that does not state the unit of its canonical keeps its own size (decision 0029):
 #: it is listed, but the products compared in the canonical's unit come first.
-_OFF_UNIT_LAST = "(cp.base_unit is distinct from canon.base_unit), "
+_BEST_FIRST = (
+    f"{VERIFIED_ZONE_SQL} desc, (cp.base_unit is distinct from canon.base_unit), "
+    + _ORDERS["unit_price"]
+)
 
 
 class CanonicalSummary(BaseModel):
@@ -117,8 +117,11 @@ class CanonicalSummary(BaseModel):
     category_key: str
     category_name: str
     image_url: PhotoUrl
-    from_price: str
-    from_unit_price: str
+    #: The displayed photo belongs to another offer than the advertised unit price.
+    image_from_alternative: bool = False
+    #: No local minimum when every matching product comes from an unverified zone.
+    from_price: str | None
+    from_unit_price: str | None
     #: The product behind the unit price can differ from the cheapest pack and the photo.
     price_seen_at: datetime
     #: Chain of the displayed unit price, which may differ from the cheapest pack.
@@ -164,19 +167,44 @@ join canonical_product canon on canon.id = cp.canonical_id
 join category ec on ec.id = canon.category_id
 """
 
+
+def _representative_photo(urls: Sequence[str | None]) -> str | None:
+    """Pick in price order, preferring a thumbnail that actually exists.
+
+    An allowed host can still publish a broken link. Check the shared files only
+    when there is a choice. On a cold installation keep the first copyable URL
+    so it can still be fetched on demand. Never change an individual product.
+    """
+    available = list(dict.fromkeys(url for url in urls if url))
+    if len(available) < 2:
+        return available[0] if available else None
+    candidates = [url for url in available if copied(url)]
+    if len(candidates) > 1:
+        store = get_photo_store()
+        for url in candidates:
+            try:
+                if store.file(photo_key(url)).is_file():
+                    return url
+            except OSError:
+                # An unavailable photo volume must not take the catalog down.
+                break
+    return candidates[0] if candidates else available[0]
+
+
 _CANONICAL_DETAIL_SQL = (
     _CHAIN_ZONE
     + ","
     + _PROMO_GROUP_CTE
-    + """
+    + f"""
 select
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
-    cp.pack_count, cp.dietary_tags,
+    cp.pack_count, cp.dietary_tags, (cp.measures->>'ud')::numeric as stated_pieces,
     cp.chain_id, ch.code as chain_code, ch.name as chain_name, pc.price, pc.last_seen_at,
     cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
-    ({promo}) as on_promo
+    {VERIFIED_ZONE_SQL} as verified,
+    ({VERIFIED_ZONE_SQL} and ({_PROMO_LOOKUP_SQL})) as on_promo
 """
     + _ACTIVE_PRICED_PRODUCT_FROM
     + _CANONICAL_CATEGORY_JOINS
@@ -184,9 +212,8 @@ select
 where cp.is_active and cp.canonical_id = :canonical_id and cp.base_quantity is not null
 order by
 """
-    + _OFF_UNIT_LAST
-    + _ORDERS["unit_price"]
-).replace("{promo}", _PROMO_LOOKUP_SQL)
+    + _BEST_FIRST
+)
 
 
 def _listed_ctes(
@@ -197,7 +224,6 @@ def _listed_ctes(
     search: str = "",
     brand: str = "",
     on_promo: bool | None = None,
-    needs_chain: bool = False,
     needs_category: bool = False,
     where_sql: str = "",
     rank: str = "",
@@ -297,7 +323,8 @@ candidates as (
     in_any_unit = "least(" + ", ".join(f"cs.unit_price_{unit}" for unit in _UNITS) + ")"
     unit_price_of_canonical = f"coalesce({in_its_unit}, {in_any_unit})"
     by_piece = (
-        f"case when {in_its_unit} is not null then canon.base_unit = 'ud'"
+        "case when cs.from_price is null then null"
+        f" when {in_its_unit} is not null then canon.base_unit = 'ud'"
         f" else coalesce(cs.unit_price_ud = {in_any_unit}, false) end"
     )
     return (
@@ -330,15 +357,11 @@ chain_stats as (
             cp.canonical_id,
             cp.chain_id,
             cp.base_unit,
-            pc.price,
-            {_UNIT_PRICE_SQL} as unit_price
+            case when {VERIFIED_ZONE_SQL} then pc.price end as price,
+            case when {VERIFIED_ZONE_SQL} then {UNIT_PRICE_SQL} end as unit_price
             {", cp.name_match" if search else ""}
             {kept_column}
-        {
-            _PRICED_PRODUCT_FROM_TEMPLATE.format(
-                products="listed_products", chain=_CHAIN_JOIN if needs_chain else ""
-            )
-        }
+        {_PRICED_PRODUCT_FROM_TEMPLATE.format(products="listed_products", chain=_CHAIN_JOIN)}
         {_CANONICAL_CATEGORY_JOINS if needs_category else ""}
         {fence}
     ) priced
@@ -438,7 +461,7 @@ _CARDS_SQL = (
 active_products as (
     select
         cp.canonical_id,
-        cp.image_url,
+        cp.image_url as own_image_url,
         cp.base_unit,
         cp.base_quantity,
         cp.pack_count,
@@ -446,11 +469,13 @@ active_products as (
         pc.price,
         pc.last_seen_at,
         count(*) over (partition by cp.canonical_id) as product_count,
-        min(pc.price) over (partition by cp.canonical_id) as from_price,
-        bool_or({_PROMO_LOOKUP_SQL}) over (partition by cp.canonical_id) as on_promo,
+        min(pc.price) filter (where {VERIFIED_ZONE_SQL})
+            over (partition by cp.canonical_id) as from_price,
+        bool_or({VERIFIED_ZONE_SQL} and ({_PROMO_LOOKUP_SQL}))
+            over (partition by cp.canonical_id) as on_promo,
         row_number() over (
             partition by cp.canonical_id
-            order by {_OFF_UNIT_LAST}{_ORDERS["unit_price"]}
+            order by {_BEST_FIRST}
         ) as rn
     {_ACTIVE_PRICED_PRODUCT_FROM}
     {_CANONICAL_CATEGORY_JOINS}
@@ -458,6 +483,11 @@ active_products as (
       and cp.canonical_id = any(:ids)
       and cp.base_quantity is not null
       {{product_where}}
+),
+card_photos as (
+    select canonical_id, array_agg(own_image_url order by rn) as urls
+    from active_products
+    group by canonical_id
 ),
 all_chains as materialized (
     {{all_chains}}
@@ -468,8 +498,8 @@ select
     ec.key as category_key,
     ec.name as category_name,
     ec.exact_only,
-    case when cheap.image_url ~ '{COPIED_SQL}' then cheap.image_url
-         else coalesce(ac.copied_image_url, cheap.image_url, ac.any_image_url) end as image_url,
+    card_photos.urls as image_urls,
+    cheap.own_image_url,
     cheap.price as best_price,
     cheap.last_seen_at,
     cheap.code as price_chain,
@@ -483,26 +513,21 @@ select
 from canonical_product canon
 join category ec on ec.id = canon.category_id
 join active_products cheap on cheap.canonical_id = canon.id and cheap.rn = 1
+join card_photos on card_photos.canonical_id = canon.id
 join all_chains ac on ac.canonical_id = canon.id
 where canon.id = any(:ids)
 """
 )
 
 
-#: The chains of each card and the photos of the article: read from the products of the page, or
-#: again when a filter hid some.
-_CARD_PHOTOS_SQL = f"""
-        min(image_url) filter (where image_url ~ '{COPIED_SQL}') as copied_image_url,
-        min(image_url) as any_image_url
-"""
-_LISTED_CHAINS_SQL = f"""
-    select canonical_id, array_agg(distinct code order by code) as chains, {_CARD_PHOTOS_SQL}
+#: Only the list of sellers may include products hidden by a filter.
+_LISTED_CHAINS_SQL = """
+    select canonical_id, array_agg(distinct code order by code) as chains
     from active_products
     group by canonical_id
 """
 _EVERY_CHAIN_SQL = f"""
-    select cp.canonical_id, array_agg(distinct ch.code order by ch.code) as chains,
-        {_CARD_PHOTOS_SQL}
+    select cp.canonical_id, array_agg(distinct ch.code order by ch.code) as chains
     {_ACTIVE_PRICED_PRODUCT_FROM}
     where cp.is_active
       and cp.canonical_id = any(:ids)
@@ -614,7 +639,7 @@ def canonicals(
             )
 
     brands = brands_for(session)
-    params: dict[str, Any] = {}
+    params: dict[str, Any] = {"eci_start": ECI_ZONE_CHECK_START}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
     # A canonical is listed under its article type; an old leaf lists what it stood for (0036).
     # For a navigation family, `nav_ids` already holds the exact set.
@@ -681,7 +706,8 @@ def canonicals(
         # catalog order in memory so section switches and facet clicks never re-sort the catalog.
         def _load_order():
             return session.execute(
-                text(_listed_ctes() + _CATALOG_ORDER_SQL.format(order=_canonicals_order(sort)))
+                text(_listed_ctes() + _CATALOG_ORDER_SQL.format(order=_canonicals_order(sort))),
+                params,
             )
 
         if family_row is not None:
@@ -709,7 +735,6 @@ def canonicals(
             search=search,
             brand=_brand_condition(brand_name, brands, params) if brand_name else "",
             on_promo=on_promo,
-            needs_chain=bool(chains_set),
             # The promotion filter reads the category of the product.
             needs_category=on_promo is not None,
             where_sql=(" where " + " and ".join(where_parts)) if where_parts else "",
@@ -763,19 +788,23 @@ def canonicals(
         row = cards.get(canonical_id)
         if row is None:
             continue
-        unit_price = _unit_price(
-            row["best_price"], row["best_quantity"], row["best_unit"], row["best_pack_count"]
-        )
-        assert unit_price is not None
+        local_price = row["from_price"]
+        unit_price = None
+        if local_price is not None:
+            unit_price = unit_price_text(
+                row["best_price"], row["best_quantity"], row["best_unit"], row["best_pack_count"]
+            )
         assert row["best_unit"] is not None
+        image = _representative_photo(row["image_urls"])
         items.append(
             CanonicalSummary(
                 id=row["id"],
                 name=row["name"],
                 category_key=row["category_key"],
                 category_name=row["category_name"],
-                image_url=row["image_url"],
-                from_price=decimal_text(row["from_price"]),
+                image_url=image,
+                image_from_alternative=bool(image and image != row["own_image_url"]),
+                from_price=decimal_text(local_price) if local_price is not None else None,
                 from_unit_price=unit_price,
                 price_seen_at=row["last_seen_at"],
                 price_chain=row["price_chain"],
@@ -802,7 +831,10 @@ def canonicals(
 def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
     """One canonical product with its active priced chain products sorted by unit price."""
     rows = (
-        session.execute(text(_CANONICAL_DETAIL_SQL), {"canonical_id": canonical_id})
+        session.execute(
+            text(_CANONICAL_DETAIL_SQL),
+            {"canonical_id": canonical_id, "eci_start": ECI_ZONE_CHECK_START},
+        )
         .mappings()
         .all()
     )
@@ -810,7 +842,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         raise HTTPException(status_code=404, detail=CANONICAL_ERROR)
 
     best = rows[0]
-    unit_price = _unit_price(
+    unit_price = unit_price_text(
         best["price"], best["base_quantity"], best["base_unit"], best["pack_count"]
     )
     if unit_price is None or best["base_unit"] is None:
@@ -818,14 +850,17 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
 
     brands = brands_for(session)
     products = [_to_product(row, brands) for row in rows]
+    image = _representative_photo([row["image_url"] for row in rows])
+    local_price = min((row["price"] for row in rows if row["verified"]), default=None)
     return CanonicalDetail(
         id=canonical_id,
         name=best["canonical_name"],
         category_key=best["category_key"],
         category_name=best["category_name"],
-        image_url=next((row["image_url"] for row in rows if row["image_url"]), None),
-        from_price=decimal_text(min(row["price"] for row in rows)),
-        from_unit_price=unit_price,
+        image_url=image,
+        image_from_alternative=bool(image and image != best["image_url"]),
+        from_price=decimal_text(local_price) if local_price is not None else None,
+        from_unit_price=unit_price if best["verified"] else None,
         price_seen_at=best["last_seen_at"],
         price_chain=best["chain_code"],
         base_unit=best["base_unit"],

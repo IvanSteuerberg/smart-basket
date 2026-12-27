@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -50,5 +51,8 @@ def photo(
     ).scalar()
     if url is None or not copied(url):
         raise HTTPException(status_code=404)
+    if store.refused(urlsplit(url).hostname or ""):
+        # A redirect here would immediately repeat a refused automatic request.
+        return Response(status_code=503, headers={"Cache-Control": "no-store"})
     store.ask(url)
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})

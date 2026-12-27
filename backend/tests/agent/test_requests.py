@@ -570,6 +570,22 @@ def test_what_was_paid_before_the_last_change_is_told() -> None:
     assert "ahora pagas 2,00 € menos" in answer.done[0]
 
 
+def test_an_old_unverified_price_is_not_reported_as_a_saving_after_a_change() -> None:
+    state = _state("leche", "pan")
+    previous = replace(
+        state.plan, store_names=("ECI",), total_cost=Decimal(9), price_zones_verified=False
+    )
+    state = replace(state, plan=previous)
+    state = _say(state, "quita la leche", Reader([{"accion": "quitar_linea", "lineas": [0]}])).state
+    plan = replace(
+        state.plan, store_names=("Dia",), total_cost=Decimal(7), price_zones_verified=True
+    )
+    asked = {"accion": "comparar_escenarios", "modo": "", "tiendas": 0, "prioridad": ""}
+    answer = _say(replace(state, plan=plan), "¿cuánto he bajado respecto a antes?", Reader([asked]))
+    assert "El Corte Inglés" in answer.state.done[0]
+    assert "2,00 € menos" not in answer.state.done[0]
+
+
 def test_the_same_comparison_again_without_a_question_is_a_yes() -> None:
     supposed = {
         "accion": "comparar_escenarios",

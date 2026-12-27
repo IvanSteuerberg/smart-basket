@@ -1,8 +1,8 @@
 """Covering a line's quantity with a store's packs (decision 0010, details in decision 0013).
 
-Quantities are handled internally as integers in thousandths of the base unit (grams,
-millilitres, thousandths of a unit) and costs as integer cents, so comparisons of price per
-base unit are exact cross-multiplications.
+Use all four decimal places of catalog quantities and integer cents for prices.
+Rounding each pack to whole grams before comparing it with the requested total
+can turn two 850.4 g packs into a purchase of three.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from smart_basket.optimizer.models import (
 from smart_basket.optimizer.pricing import PricedLine, PricingContext, candidate_promotions
 from smart_basket.optimizer.pricing import best_price as price_with
 
-MILLI = Decimal(1000)
+QUANTITY_SCALE = Decimal(10_000)
 COMPARABLE_STEP = Decimal("0.0001")
 
 
@@ -44,8 +44,8 @@ class LineOption:
     packs: tuple[PackPurchase, ...]
 
 
-def _milli(q: Decimal) -> int:
-    return max(1, int((q * MILLI).to_integral_value(rounding=ROUND_HALF_UP)))
+def _scaled_quantity(q: Decimal) -> int:
+    return max(1, int((q * QUANTITY_SCALE).to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 def _ceil_div(a: int, b: int) -> int:
@@ -71,7 +71,7 @@ class _Priced:
 
     def __init__(self, product: Product, store: Store, ctx: PricingContext) -> None:
         self.product = product
-        self.size = _milli(product.net_quantity)
+        self.size = _scaled_quantity(product.net_quantity)
         self._promos = candidate_promotions(store, product, ctx)
         self._cache: dict[int, tuple[int, PricedLine]] = {}
 
@@ -139,12 +139,14 @@ def _best_purchase(
         return None
     priced = [_Priced(p, store, ctx) for p in products]
     line_base, factor = UNIT_TO_BASE[line.unit]
+    if line.retail_packs and line.unit is Unit.UD:
+        return _pack_count(line, store, base, priced)
 
     cap = None
     if line_base is base is BaseUnit.UD and line.pack_units is not None:
         requested = line.quantity * line.pack_units
         packs = int(line.quantity.to_integral_value(rounding=ROUND_CEILING))
-        cap = _PackCap(packs=packs, piece=_milli(line.pack_units) // 2)
+        cap = _PackCap(packs=packs, piece=_scaled_quantity(line.pack_units) // 2)
     elif line_base is base:
         requested = line.quantity * factor
     elif line.default_quantity is not None:  # units of a product sold by weight or volume
@@ -154,7 +156,7 @@ def _best_purchase(
             # packs that together stay within it are loose pieces, which still add up.
             cap = _PackCap(
                 packs=int(line.quantity.to_integral_value(rounding=ROUND_CEILING)),
-                piece=0 if line.one_pack_each else _milli(line.default_quantity) // 2,
+                piece=0 if line.one_pack_each else _scaled_quantity(line.default_quantity) // 2,
             )
 
     else:
@@ -225,7 +227,8 @@ def _pack_count(line: Line, store: Store, base: BaseUnit, priced: list[_Priced])
 
 
 def _exact(store: Store, base: BaseUnit, requested: Decimal, priced: list[_Priced]) -> LineOption:
-    target = _milli(requested)
+    # A request in g or ml can be finer than the catalog. Never round it down to a pack.
+    target = int((requested * QUANTITY_SCALE).to_integral_value(rounding=ROUND_CEILING))
     units = {p.product.product_id: max(1, _ceil_div(target, p.size)) for p in priced}
     best, n = _cheapest_single(priced, units, target)
     return _option(store, CoverRule.EXACT, base, requested, [(best, n)])
@@ -238,7 +241,8 @@ def _fallback(
     priced: list[_Priced],
     cap: _PackCap | None = None,
 ) -> LineOption:
-    target = _milli(requested)
+    demand = requested * QUANTITY_SCALE
+    target = int(demand.to_integral_value(rounding=ROUND_CEILING))
     units = {p.product.product_id: max(1, _ceil_div(target, p.size)) for p in priced}
     if cap is not None:
         # No pack of the store is near the usual size: the one nearest to it, then the cheapest.
@@ -247,9 +251,9 @@ def _fallback(
                 pid = item.product.product_id
                 units[pid] = min(units[pid], cap.packs)
 
-        def nearest(item: _Priced) -> tuple[int, int, int]:
+        def nearest(item: _Priced) -> tuple[Decimal, int, int]:
             n = units[item.product.product_id]
-            return (abs(n * item.size - target), item.cost(n), item.product.product_id)
+            return (abs(n * item.size - demand), item.cost(n), item.product.product_id)
 
         best = min(priced, key=nearest)
         n = units[best.product.product_id]
@@ -258,7 +262,7 @@ def _fallback(
             # The nearest pack falls short of the usual quantity: it is compared by its price
             # per base unit times that quantity, as a covered line is (decision 0013, point 1),
             # or a store with only a small pack would always look cheaper than one reaching it.
-            comparable = Decimal(best.cost(n) * target) / Decimal(total) / 100
+            comparable = best.cost(n) * demand / total / 100
             return _option(
                 store,
                 CoverRule.FALLBACK,
@@ -427,7 +431,7 @@ def _cover(
     near tie per base unit against the best within the normal band: the author prefers a
     family pack when it is cheaper per kilo, not just bigger (2026-12-08).
     """
-    target = _milli(requested)
+    target = requested * QUANTITY_SCALE
     lo = int((config.band_min * target).to_integral_value(rounding=ROUND_CEILING))
     hi = int((config.band_max * target).to_integral_value(rounding=ROUND_FLOOR))
     top = (
@@ -459,13 +463,20 @@ def _cover(
     def product_key(c: tuple[int, int, tuple[tuple[int, int], ...]]) -> tuple[tuple[int, int], ...]:
         return tuple((priced[i].product.product_id, units) for i, units in c[2])
 
-    # At the same price, three packs of six are easier to carry than one and twelve cartons.
+    # Break a full tie by how many different products the shopper has to find.
+    # A mix may still win on quantity, price or the total number of packs.
     total, cost, chosen = min(
         [c for c in near if c[0] >= target] or near,
-        key=lambda c: (abs(c[0] - target), c[1], sum(n for _, n in c[2]), product_key(c)),
+        key=lambda c: (
+            abs(c[0] - target),
+            c[1],
+            sum(n for _, n in c[2]),
+            len(c[2]),
+            product_key(c),
+        ),
     )
 
-    comparable = Decimal(cost * target) / Decimal(total) / 100
+    comparable = cost * target / total / 100
     comparable = comparable.quantize(COMPARABLE_STEP, rounding=ROUND_HALF_UP)
     return _option(
         store,

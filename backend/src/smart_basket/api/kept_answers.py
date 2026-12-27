@@ -12,7 +12,7 @@ import json
 import logging
 import threading
 from collections import OrderedDict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -92,7 +92,9 @@ class KeptAnswers:
         partial.replace(path)
         return len(answers)
 
-    def restore(self, path: Path, generation: int, database: str) -> str | None:
+    def restore(
+        self, path: Path, generation: int, database: str, *, day: date | None = None
+    ) -> str | None:
         """Read the copy back; the state of the catalog it was made with, or None without one."""
         if not path.is_file():
             return None
@@ -104,6 +106,7 @@ class KeptAnswers:
                     head["code"] != code_version()
                     or head["database"] != database
                     or age > MAX_COPY_AGE
+                    or (day is not None and not str(head["state"]).startswith(f"{day}:"))
                 ):
                     return None
                 for line in file:

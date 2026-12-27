@@ -8,6 +8,7 @@ No LLM, catalog export or BI writes.
 
 import argparse
 import os
+from decimal import Decimal
 from math import ceil
 from statistics import median
 from time import perf_counter
@@ -25,6 +26,7 @@ from smart_basket.api.recommendations import (
 from smart_basket.api.warmup import warm_list_reader
 from smart_basket.config import get_settings
 from smart_basket.db.engine import session_scope
+from smart_basket.recommender.service import RecommendationResponse
 
 LIST = "2 litros de leche semidesnatada\n1 kg de arroz redondo\n500 g de yogur natural"
 LARGE_LIST = (
@@ -60,6 +62,19 @@ LARGE_LIST = (
 )
 
 
+def check_plan(plan: RecommendationResponse, size: int) -> None:
+    """Every requested line appears exactly once, and the displayed amounts add up."""
+    represented = [item.line_id for item in plan.missing]
+    for store in plan.stores:
+        represented.extend(line.line_id for line in store.lines)
+        if sum(Decimal(line.cost) for line in store.lines) != Decimal(store.subtotal):
+            raise RuntimeError("The line costs do not add up to the store subtotal")
+    if sorted(represented) != list(range(size)):
+        raise RuntimeError("A requested line is missing or represented more than once")
+    if sum(Decimal(store.subtotal) for store in plan.stores) != Decimal(plan.total_cost):
+        raise RuntimeError("The store subtotals do not add up to the basket total")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preload", action="store_true", help="Prepare list indexes first")
@@ -81,6 +96,7 @@ def main() -> None:
     routing = next(engine)
     try:
         with session_scope() as session:
+            session.execute(text("set transaction isolation level repeatable read"))
             if session.scalar(text("show transaction_read_only")) != "on":
                 raise RuntimeError("A read-only database session is required")
             if args.preload:
@@ -88,6 +104,7 @@ def main() -> None:
                 warm_list_reader(session)
                 print(f"preload: {perf_counter() - start:.3f}s")
             totals = []
+            baseline = None
             for attempt in range(1, args.runs + 1):
                 start = perf_counter()
                 parsed = interpret(InterpretRequest(text=shopping_list), session, None)
@@ -117,6 +134,13 @@ def main() -> None:
                 plan = create_recommendation(request, session, routing, today, trial=True)
                 end = perf_counter()
                 totals.append(end - start)
+                check_plan(plan, len(request.items))
+                snapshot = plan.model_dump(
+                    include={"shopping_date", "stores", "total_cost", "minutes", "missing"}
+                )
+                if baseline is not None and snapshot != baseline:
+                    raise RuntimeError(f"Result changed for the same request on run {attempt}")
+                baseline = snapshot
                 print(
                     f"{attempt}/{args.runs}: read {read - start:.3f}s, plan {end - read:.3f}s, "
                     f"total {end - start:.3f}s, {len(plan.stores)} stops, "
@@ -153,6 +177,13 @@ def main() -> None:
             start = perf_counter()
             new = create_recommendation(other, session, routing, today, trial=True)
             print(f"replacement: {perf_counter() - start:.3f}s, {len(new.missing)} missing")
+            check_plan(new, len(request.items))
+            retained = {
+                x.line_id: (shop.store_id, x.product_ids) for shop in new.stores for x in shop.lines
+            }
+            for kept in change["kept_lines"]:
+                if retained.get(kept["line_id"]) != (kept["store_id"], kept["product_ids"]):
+                    raise RuntimeError("A confirmed line changed during replacement")
             for shop in new.stores:
                 assert shop.store_id in change["route_store_ids"]
                 if shop.store_id == store.store_id:

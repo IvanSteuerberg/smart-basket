@@ -19,6 +19,7 @@ def explain(
     line_texts: Mapping[str, str],
     extra_missing: Sequence[MissingLine] = (),
     addresses_by_id: Mapping[int, str | None] | None = None,
+    incompatible_sizes: frozenset[str] = frozenset(),
 ) -> str:
     """The user-visible summary, with comma decimals and whole minutes."""
     addresses = addresses_by_id or {}
@@ -29,19 +30,33 @@ def explain(
             f"Compra en {stores}. Total: {money(result.total_cost)} € y "
             f"{minutes(result.minutes)} min de trayecto{vuelta}."
         ]
+    elif incompatible_sizes:
+        sentences = ["No hemos podido completar la compra con estas opciones."]
     else:
         sentences = [NOTHING_FOUND]
     for missing in (*result.missing, *extra_missing):
         text = line_texts.get(missing.line_id, "")
         match missing.reason:
+            case MissingReason.NOT_AVAILABLE if missing.line_id in incompatible_sizes:
+                sentences.append(
+                    f"No hemos sustituido «{text}» porque no podemos comparar "
+                    "las cantidades de los envases."
+                )
             case MissingReason.NOT_AVAILABLE:
                 sentences.append(f"No hemos encontrado «{text}» en las tiendas cercanas.")
             case MissingReason.SEPARATE_STOP if missing.stop is not None:
                 stop = missing.stop
                 place = _place(names_by_id[stop.store_id], addresses.get(stop.store_id))
+                if stop.extra_minutes <= 0:
+                    sentences.append(
+                        f"«{text}» está en {place}. Añadir esta parada no aumenta "
+                        "el tiempo estimado de trayecto."
+                    )
+                    continue
+                extra = "menos de 1" if stop.extra_minutes < 1 else minutes(stop.extra_minutes)
                 sentences.append(
                     f"«{text}» está en {place}: añadirlo hoy supone "
-                    f"{minutes(stop.extra_minutes)} min más; puedes comprarlo otro día."
+                    f"{extra} min más; puedes comprarlo otro día."
                 )
             case _:
                 sentences.append(f"No hay forma de llegar a la tienda que tiene «{text}».")

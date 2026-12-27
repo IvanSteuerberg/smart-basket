@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from smart_basket.api import warmup
+from smart_basket.api import http_cache, warmup
 from smart_basket.api.kept_answers import KeptAnswers
 from smart_basket.api.warmup import (
     BUSY_REFRESH_SECONDS,
@@ -19,7 +20,7 @@ from smart_basket.api.warmup import (
     refresh_catalog,
     warm_catalog,
 )
-from smart_basket.navigation.freshness import refresh_now, watch
+from smart_basket.navigation.freshness import catalog_time, refresh_now, watch
 from smart_basket.navigation.service import KeyedCache
 from tests.api.conftest import forget_category_caches
 from tests.api.test_catalog_filters import seed_filter_catalog
@@ -63,6 +64,43 @@ def test_a_kept_answer_is_sent_again_until_the_catalog_is_refreshed(client, watc
     assert client.get("/api/sections").status_code == 200
 
 
+def test_a_catalog_day_expires_kept_and_in_memory_answers(client, watched, monkeypatch):
+    now = [catalog_time().replace(hour=23, minute=57, second=59, microsecond=0)]
+    monkeypatch.setattr(http_cache, "catalog_time", lambda: now[0])
+    monkeypatch.setattr(watch, "_day", now[0].date())
+    monkeypatch.setattr(watch, "day_started", float("-inf"))
+    monkeypatch.setattr(watch, "generation", watch.generation)
+    watch.active = True
+    cache: KeyedCache[int] = KeyedCache(600)
+    assert cache.cached(1, lambda: 1) == 1
+    first = client.get("/api/sections")
+    assert first.headers["cache-control"] == http_cache.CACHE_CONTROL
+    generation = watch.generation
+    now[0] += timedelta(seconds=1)
+    seen = client.get("/api/sections", headers={"If-None-Match": first.headers["etag"]})
+    assert seen.status_code == 304
+    assert seen.headers["cache-control"] == "private, no-cache"
+    now[0] += timedelta(minutes=2)
+    assert client.get("/api/sections").status_code == 200
+    assert watch.generation == generation + 1
+    assert cache.cached(1, lambda: 2) == 2
+
+
+def test_slow_catalog_query_does_not_prime_tomorrows_http_cache(client, watched, monkeypatch):
+    start = catalog_time().replace(hour=23, minute=59, second=59)
+    end = start + timedelta(seconds=2)
+    times = iter([start, end])
+    monkeypatch.setattr(http_cache, "catalog_time", lambda: next(times, end))
+    monkeypatch.setattr(watch, "_day", start.date())
+    monkeypatch.setattr(watch, "day_started", float("-inf"))
+    monkeypatch.setattr(watch, "generation", watch.generation)
+    watch.active = True
+    response = client.get("/api/sections")
+    assert response.headers["cache-control"] == "private, no-store"
+    assert client.app.state.answers.get(("/api/sections", b""), watch.generation) is None
+    assert client.get("/api/sections").headers["cache-control"] == http_cache.CACHE_CONTROL
+
+
 def test_an_entry_does_not_expire_while_the_catalog_is_watched(watched):
     now = [0.0]
     cache: KeyedCache[int] = KeyedCache(10.0, clock=lambda: now[0])
@@ -93,6 +131,17 @@ def test_the_watcher_waits_for_a_crawl_to_settle():
     assert refreshed == ["a", "b", "c9"]
 
 
+def test_new_catalog_day_refreshes_immediately():
+    state = ["2026-12-27:1"]
+    watcher = CatalogWatcher(lambda: 1, state=lambda: state[0])
+    assert watcher.check()
+    state[0] = "2026-12-27:2"
+    assert not watcher.check()
+    state[0] = "2026-12-28:3"
+    assert watcher.check()
+    assert not watcher.check()
+
+
 def test_the_state_of_the_catalog_starts_with_the_day(client):
     assert catalog_state()[4] == "-"
 
@@ -118,6 +167,7 @@ def test_a_restarted_api_opens_with_the_answers_it_had(client, session, watched,
 
     restarted = KeptAnswers()
     assert restarted.restore(path, 5, "another") is None
+    assert restarted.restore(path, 5, "shop", day=catalog_time().date()) is None
     assert len(restarted) == 0
     assert restarted.restore(path, 5, "shop") == "monday:1"
     kept = restarted.get(("/api/sections", b""), 5)

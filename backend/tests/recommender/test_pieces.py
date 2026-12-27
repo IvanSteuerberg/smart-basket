@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from smart_basket.optimizer import BaseUnit, Product, Unit
+from smart_basket.preprocessor.retail import retail_format
+from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     Item,
     _by_the_piece,
@@ -48,6 +50,28 @@ TINS = shelf((1, "0.950"), (1, "0.195"), (1, "0.080"), (3, "0.080"), (6, "0.052"
 @pytest.mark.parametrize("line", ["8 yogures naturales", "4 yogures"])
 def test_a_written_number_counts_the_pieces_of_a_pack(line: str) -> None:
     assert counted(line, 8, YOGHURTS) == [(1, 4), (2, 8), (3, 8)]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2 cajas de 12 huevos", 12),
+        ("dos cajas de una docena de huevos", 12),
+        ("2 cajas de media docena de huevos", 6),
+        ("2 cajas de huevos de 12 unidades", 12),
+        ("2 packs de 6 latas de cerveza", 6),
+        ("pack de 4 pilas", 4),
+        ("2 paquetes de 100 servilletas", 100),
+        ("2 paquetes de pañales talla 4", None),
+        ("2 paquetes de 4 capas", None),
+        ("2 paquetes de 500 g de café", None),
+        ("2 cajas de 1,5 litros de leche", None),
+        ("2 packs de 6 x 250 ml", None),
+    ],
+)
+def test_stated_count_of_each_retail_pack(text, expected):
+    pack = retail_format(words(text))
+    assert (pack.pieces if pack else None) == expected
 
 
 def test_the_stepper_does_not_change_what_the_line_counts() -> None:

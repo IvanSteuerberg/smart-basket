@@ -145,6 +145,54 @@ def test_assistant_keeps_the_day_and_excluded_product_when_recalculating(world):
         assert turn["plan_items"][0]["category_key"] == "leche"
 
 
+def test_agent_keeps_the_missing_line_on_a_repeated_list_after_a_store_delists_it(world):
+    retired = product_row(world, "Y1")["id"]
+    milk = product_row(world, "L1")["id"]
+    items = [
+        item("yogur", product_id=retired, accept="exact"),
+        item("leche", product_id=milk, accept="exact"),
+    ]
+    world.connection.execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": retired}
+    )
+    run = world.client.post(
+        "/api/agent/runs", json={"request": payload(items), "policy": "default"}
+    )
+    assert run.status_code == 200, run.text
+    second = _say(world, run.json()["run_id"], "en 1 tienda", "cambiar_max_tiendas:1")
+    assert second.status_code == 200, second.text
+    for turn in (run.json(), second.json()):
+        plan = turn["recommendation"]
+        assert [m["line_id"] for m in plan["missing"]] == [0]
+        assert [line["product_id"] for s in plan["stores"] for line in s["lines"]] == [milk]
+
+
+def test_a_swap_cannot_drop_a_covered_line_or_count_a_rejected_plan_in_bi(world):
+    retired = product_row(world, "Y1")["id"]
+    milk = product_row(world, "L1")["id"]
+    items = [
+        item("yogur", product_id=retired, accept="exact"),
+        item("leche", product_id=milk, accept="exact"),
+    ]
+    world.connection.execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": retired}
+    )
+    request = payload(items, shopping_date=SUNDAY, required_line_ids=[0, 1])
+    failed = world.client.post("/api/recommendations", json=request)
+    assert failed.status_code == 409
+    assert "Se conserva tu plan anterior" in failed.json()["detail"]
+    assert scalar(world.connection, "select count(*) from recommendation") == 0
+
+    # A line already missing in the previous plan need not become available to change another.
+    request["required_line_ids"] = [1]
+    accepted = world.client.post("/api/recommendations", json=request)
+    assert accepted.status_code == 200
+    assert [m["line_id"] for m in accepted.json()["missing"]] == [0]
+    assert scalar(world.connection, "select count(*) from recommendation") == 1
+    request["required_line_ids"] = [2]
+    assert world.client.post("/api/recommendations", json=request).status_code == 422
+
+
 def test_changed_price_requires_another_confirmation_before_it_counts_in_bi(world):
     preview = _trial(world, FIVE_ITEMS[:1])
     assert preview["preview_key"]

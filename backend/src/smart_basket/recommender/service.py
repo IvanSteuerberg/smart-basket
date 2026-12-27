@@ -23,6 +23,7 @@ from smart_basket.loyalty import LOYALTY_PROGRAMS
 from smart_basket.optimizer import (
     ENGINE_VERSION,
     LAMBDA_PRESETS,
+    BaseUnit,
     BasketRequest,
     BasketResult,
     LinePurchase,
@@ -39,8 +40,9 @@ from smart_basket.optimizer import (
     cover_line,
     optimize,
 )
-from smart_basket.optimizer.models import ShelfReplacement
+from smart_basket.optimizer.models import UNIT_TO_BASE, ShelfReplacement
 from smart_basket.photos import PhotoUrl
+from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.recommender.candidates import CandidateStore, candidate_stores, other_chain_zones
 from smart_basket.recommender.catalog import (
     CatalogEntry,
@@ -75,8 +77,36 @@ ORIGIN_CELL = Decimal("0.005")
 CENT = Decimal("0.01")
 
 
+class _Observations:
+    """Compare only prices actually used in the two plans, including hidden alternatives."""
+
+    def __init__(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        self.seen = {(row["product_id"], row["zone_id"]): row["last_seen_at"] for row in rows}
+
+    def verified(self, shop: CandidateStore, line: LinePurchase) -> bool:
+        if shop.chain_code != "elcorteingles":
+            return True
+        return all(
+            (stamp := self.seen.get((pack.product_id, shop.zone_id))) is not None
+            and stamp >= ECI_ZONE_CHECK_START
+            for pack in line.packs
+        )
+
+    def comparable(self, plan: BasketResult, shops: Sequence[CandidateStore]) -> bool:
+        by_id = {shop.store_id: shop for shop in shops}
+        return all(
+            self.verified(by_id[store.store_id], line)
+            for store in plan.stores
+            for line in store.lines
+        )
+
+
 class NoCandidateStores(Exception):
     """No store with current prices is close enough to the origin."""
+
+
+class CoverageLost(Exception):
+    """A proposed change would drop a line from the shopper's current basket."""
 
 
 class BasketCalculationError(Exception):
@@ -102,6 +132,17 @@ class ChoiceRequired(Exception):
         super().__init__(message)
 
 
+class PackDetail(BaseModel):
+    """One reference of a mixed line. Quantity and price cover all its packs."""
+
+    product_id: int
+    product_name: str
+    image_url: PhotoUrl
+    packs: int
+    quantity_bought: str
+    cost: str
+
+
 class LineResponse(BaseModel):
     line_id: int
     text: str
@@ -116,12 +157,17 @@ class LineResponse(BaseModel):
     exact_only: bool
     packs: int
     quantity_bought: str
+    #: A comparable target excludes inferred weights for requests such as «one chicken».
+    quantity_requested: str | None = None
+    base_unit: BaseUnit | None = None
     cost: str
     #: Oldest observation of the packs in this shop. Older saved plans lack the field.
     price_seen_at: str | None = None
     price_basis: PriceBasis = "observed"
     product_ids: list[int] = Field(default_factory=list)
     product_names: list[str] = Field(default_factory=list)
+    #: A combined count alone cannot tell the shopper how many of each product to pick.
+    pack_details: list[PackDetail] = Field(default_factory=list)
     #: The offer the cost includes beyond the shelf price («loyalty_price», «second_unit»…)
     #: and how it reads («Club Dia», «2ª UD AL 50% DTO.»); None without one.
     offer_kind: str | None = None
@@ -165,12 +211,26 @@ class LineSaving(BaseModel):
     savings: str
 
 
-class FlexSavings(BaseModel):
+class QuantityChange(BaseModel):
+    """Actual contents taken home, not the requested amount or the number of packs."""
+
+    line_id: int
+    current: str
+    alternative: str
+    base_unit: BaseUnit
+    alternative_unit: BaseUnit | None = Field(default=None, exclude_if=lambda unit: unit is None)
+
+
+class PlanComparison(BaseModel):
+    quantity_changes: list[QuantityChange] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+
+class FlexSavings(PlanComparison):
     total: str
     lines: list[LineSaving]
 
 
-class CheaperPlan(BaseModel):
+class CheaperPlan(PlanComparison):
     """A cheaper plan with more minutes, for the shopper to choose.
 
     It is the plan of the «ahorro» priority: asking again with that priority gives it.
@@ -184,12 +244,14 @@ class CheaperPlan(BaseModel):
     extra_minutes: str
 
 
-class CardSaving(BaseModel):
+class CardSaving(PlanComparison):
     """What the plan would save with a chain's card or app the shopper has not marked."""
 
     chain: str
     program: str
     savings: str
+    #: The price that needs checking first can belong to a shop outside the shown plan.
+    price_seen_at: str | None = None
 
 
 class ComingItem(BaseModel):
@@ -203,7 +265,7 @@ class ComingItem(BaseModel):
     ends_on: date | None
 
 
-class WaitSaving(BaseModel):
+class WaitSaving(PlanComparison):
     """What the same list would save from the day some announced offers start (FR-44)."""
 
     starts_on: date
@@ -213,6 +275,8 @@ class WaitSaving(BaseModel):
 
 
 class RecommendationResponse(BaseModel):
+    #: Carry the pack-level check to the agent without changing the public response.
+    price_zones_verified: bool = Field(default=True, exclude=True)
     shopping_date: date | None = None
     preview_key: str | None = None
     id: str
@@ -223,6 +287,9 @@ class RecommendationResponse(BaseModel):
     #: Cost of buying the covered lines at one single store (FR-17); None when no single store
     #: covers at least the same lines as the basket.
     reference_cost: str | None = None
+    reference_quantity_changes: list[QuantityChange] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     #: What the split saves against `reference_cost`, never negative (FR-29); None with it.
     savings: str | None = None
     minutes: str
@@ -303,6 +370,7 @@ def recommend_with_basket(
     *,
     persist: bool = True,
     expected_plan: str | None = None,
+    required_line_ids: frozenset[int] = frozenset(),
 ) -> tuple[RecommendationResponse, BasketResult]:
     """Run the pipeline and return both the response body and the optimizer result.
 
@@ -342,7 +410,7 @@ def recommend_with_basket(
         session,
         query.items,
         categories,
-        meaning_zone_ids,
+        zone_ids,
         prefetched_rows=prefetched_rows,
         prefetched_headers=headers,
     )
@@ -381,6 +449,25 @@ def recommend_with_basket(
         )
     else:
         basket = _nothing_to_buy(query)
+    if required_line_ids:
+        # A manual swap must keep every line the previous plan could buy. Check
+        # before computing comparisons or writing the recommendation to history.
+        covered = {int(line.line_id) for store in basket.stores for line in store.lines}
+        if not required_line_ids.issubset(covered):
+            raise CoverageLost
+    observations = _Observations(prefetched_rows)
+    verified = observations.comparable(basket, candidates)
+    # Keep the requested plan and all its offers visible. Only the comparisons need
+    # a confirmed delivery zone on both sides, including the agent's Pareto choices.
+    if basket.alternatives:
+        basket = replace(
+            basket,
+            alternatives=tuple(
+                option
+                for option in basket.alternatives
+                if verified and observations.comparable(option.plan, candidates)
+            ),
+        )
     flex_savings = (
         _flex_savings(
             session,
@@ -391,24 +478,33 @@ def recommend_with_basket(
             travel,
             day,
             basket,
+            observations=observations,
             offers=offers,
             prefetched_rows=prefetched_rows,
             prefetched_headers=headers,
         )
-        if travel is not None
+        if verified and travel is not None
         else None
     )
-    reference_cost, savings = _reference_savings(
-        query, entries, candidates, travel, day, basket, offers, purchases
+    reference_cost, savings, reference_changes = (
+        _reference_savings(
+            query, entries, candidates, travel, day, basket, observations, offers, purchases
+        )
+        if verified
+        else (None, None, [])
     )
     cheaper = (
-        _cheaper_plan(query, entries, candidates, travel, day, basket, offers, purchases)
-        if travel is not None
+        _cheaper_plan(
+            query, entries, candidates, travel, day, basket, observations, offers, purchases
+        )
+        if verified and travel is not None
         else None
     )
     card_savings = (
-        _card_savings(query, entries, candidates, travel, day, basket, offers, purchases)
-        if travel is not None
+        _card_savings(
+            query, entries, candidates, travel, day, basket, observations, offers, purchases
+        )
+        if verified and travel is not None
         else []
     )
     wait = (
@@ -422,12 +518,13 @@ def recommend_with_basket(
             basket,
             offers,
             purchases,
+            observations=observations,
             today=today,
             settings=settings,
             routing=routing,
             catalog_zones=meaning_zone_ids,
         )
-        if travel is not None and persist
+        if verified and travel is not None and persist
         else None
     )
     route = _route(routing, query, candidates, basket)
@@ -448,7 +545,7 @@ def recommend_with_basket(
     exact_only_lines = {str(entry.item_index) for entry in entries if entry.exact_only}
     names_by_id = {c.store_id: c.name for c in candidates}
     addresses_by_id = {c.store_id: c.address for c in candidates}
-    seen = {(r["product_id"], r["zone_id"]): r["last_seen_at"] for r in prefetched_rows}
+    seen = observations.seen
     product_categories = {r["product_id"]: r.get("category_name") for r in prefetched_rows}
     line_times = {
         (store.store_id, line.line_id): min(
@@ -468,6 +565,7 @@ def recommend_with_basket(
 
     recommendation_id = session.execute(text("select uuidv7()")).scalar_one()
     response = RecommendationResponse(
+        price_zones_verified=verified,
         shopping_date=day,
         id=str(recommendation_id),
         data_as_of=_iso(data_as_of) if data_as_of else None,
@@ -486,11 +584,13 @@ def recommend_with_basket(
                 lacks,
                 line_times,
                 product_categories,
+                query.items,
             )
             for sp in basket.stores
         ],
         total_cost=_money(basket.total_cost) if basket.stores else "0",
         reference_cost=_money(reference_cost) if reference_cost is not None else None,
+        reference_quantity_changes=reference_changes,
         savings=_money(savings) if savings is not None else None,
         minutes=_quantity(basket.minutes) if basket.stores else "0",
         missing=[_missing_line(line, stores_by_id, texts) for line in missing],
@@ -499,7 +599,16 @@ def recommend_with_basket(
         card_savings=card_savings,
         wait=wait,
         route=[[lat, lon] for lat, lon in route],
-        explanation=explain(basket, names_by_id, texts, extra, addresses_by_id),
+        explanation=explain(
+            basket,
+            names_by_id,
+            texts,
+            extra,
+            addresses_by_id,
+            incompatible_sizes=frozenset(
+                str(entry.item_index) for entry in entries if entry.incompatible_sizes
+            ),
+        ),
         degraded=query.degraded,
     )
     if not persist or expected_plan is not None:
@@ -560,24 +669,41 @@ def line_prices(
         raise NoCandidateStores
     zone_ids = {c.zone_id for c in candidates}
     meaning_zone_ids = zone_ids | other_chain_zones(session, {c.chain_id for c in candidates})
-    entries = build_catalog(
-        session, query.items, categories, meaning_zone_ids, dietary_rules=query.dietary_rules
+    headers = load_product_headers(
+        session, sorted({item.product_id for item in query.items if item.product_id is not None})
     )
+    rows = fetch_catalog_rows(
+        session,
+        query.items,
+        categories,
+        meaning_zone_ids,
+        headers=headers,
+        dietary_rules=query.dietary_rules,
+    )
+    entries = build_catalog(
+        session,
+        query.items,
+        categories,
+        zone_ids,
+        prefetched_headers=headers,
+        prefetched_rows=rows,
+    )
+    observations = _Observations(rows)
     line = next((entry.line for entry in entries if entry.line is not None), None)
     if line is None:
         return []
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
     offers = load_offers(session, set(names), zone_ids, day, query.loyalty_chains, today=today)
     context = PricingContext(shopping_date=day, loyalty_chain_ids=offers.loyalty_chain_ids)
-    store_names = {c.store_id: c.name for c in candidates}
+    shops = {c.store_id: c for c in candidates}
     cheapest: dict[int, StorePrice] = {}
     for store in _stores(candidates, entries, offers):
         option = cover_line(line, store, context, OptimizerConfig())
-        if option is None:
+        if option is None or not observations.verified(shops[store.store_id], option):
             continue
         price = StorePrice(
             chain_id=store.chain_id,
-            store_name=store_names[store.store_id],
+            store_name=shops[store.store_id].name,
             cost=option.cost,
             comparable_cost=option.comparable_cost,
             product_names=tuple(
@@ -590,6 +716,36 @@ def line_prices(
     return sorted(cheapest.values(), key=lambda price: (price.comparable_cost, price.store_name))
 
 
+def _quantity_changes(basket: BasketResult, plan: BasketResult) -> list[QuantityChange]:
+    """Compare the same bought lines across plans, including multi-pack combinations."""
+
+    def amounts(result: BasketResult) -> dict[int, tuple[Decimal, BaseUnit]]:
+        totals: dict[int, tuple[Decimal, BaseUnit]] = {}
+        for store in result.stores:
+            for line in store.lines:
+                index = int(line.line_id)
+                previous, unit = totals.get(index, (Decimal(0), line.base_unit))
+                totals[index] = (previous + line.quantity_bought, unit)
+        return totals
+
+    current, alternative = amounts(basket), amounts(plan)
+    changes = []
+    for index in sorted(current.keys() & alternative.keys()):
+        amount, unit = current[index]
+        other, other_unit = alternative[index]
+        if amount != other or unit != other_unit:
+            changes.append(
+                QuantityChange(
+                    line_id=index,
+                    current=_quantity(amount),
+                    alternative=_quantity(other),
+                    base_unit=unit,
+                    alternative_unit=other_unit if unit != other_unit else None,
+                )
+            )
+    return changes
+
+
 def _cheaper_plan(
     query: RecommendationQuery,
     entries: tuple[CatalogEntry, ...],
@@ -597,10 +753,11 @@ def _cheaper_plan(
     travel: TravelTimes,
     today: date,
     basket: BasketResult,
+    observations: _Observations,
     offers: Offers = NO_OFFERS,
     purchases: Purchases | None = None,
 ) -> CheaperPlan | None:
-    """The plan of the «ahorro» priority, when it is cheaper than the basket and buys as much.
+    """The plan of the «ahorro» priority, when cheaper and covering the same lines.
 
     The balanced and fast priorities price each minute (9 and 24 EUR/h): a plan that visits
     two stores a walk away can lose to one nearby store that costs a euro more. The shopper
@@ -622,7 +779,7 @@ def _cheaper_plan(
         max_alternatives=0,
         purchases=purchases,
     )
-    if not plan.stores:
+    if not plan.stores or not observations.comparable(plan, candidates):
         return None
     bought = {line.line_id for store in basket.stores for line in store.lines}
     plan_bought = {line.line_id for store in plan.stores for line in store.lines}
@@ -631,6 +788,7 @@ def _cheaper_plan(
         return None
     by_id = {c.store_id: c for c in candidates}
     return CheaperPlan(
+        quantity_changes=_quantity_changes(basket, plan),
         store_names=[by_id[store.store_id].name for store in plan.stores],
         total_cost=_money(plan.total_cost),
         minutes=_quantity(plan.minutes),
@@ -646,6 +804,7 @@ def _card_savings(
     travel: TravelTimes,
     today: date,
     basket: BasketResult,
+    observations: _Observations,
     offers: Offers,
     purchases: Purchases | None = None,
 ) -> list[CardSaving]:
@@ -653,11 +812,12 @@ def _card_savings(
 
     For every nearby chain with a member price or a multi-buy for members among the list's
     products, the plan is computed again as if the shopper held that card. It is shown when it
-    buys as much and saves at least `CHEAPER_MIN_SAVINGS`, like the cheaper plan.
+    covers the bought lines and saves at least `CHEAPER_MIN_SAVINGS`, like the cheaper plan.
     """
     if not basket.stores:
         return []
     nearby = {c.chain_id for c in candidates}
+    zones = {c.store_id: c.zone_id for c in candidates}
     bought = {line.line_id for store in basket.stores for line in store.lines}
     found: list[tuple[Decimal, CardSaving]] = []
     for chain_id, code in sorted(offers.card_chains.items()):
@@ -676,9 +836,27 @@ def _card_savings(
         )
         plan_bought = {line.line_id for store in plan.stores for line in store.lines}
         saved = cents(basket.total_cost) - cents(plan.total_cost)
-        if bought <= plan_bought and saved >= CHEAPER_MIN_SAVINGS:
+        if (
+            bought <= plan_bought
+            and saved >= CHEAPER_MIN_SAVINGS
+            and observations.comparable(plan, candidates)
+        ):
             program = LOYALTY_PROGRAMS.get(code, code)
-            found.append((saved, CardSaving(chain=code, program=program, savings=_money(saved))))
+            oldest = min(
+                observations.seen[pack.product_id, zones[store.store_id]]
+                for compared in (basket, plan)
+                for store in compared.stores
+                for line in store.lines
+                for pack in line.packs
+            )
+            saving = CardSaving(
+                chain=code,
+                program=program,
+                savings=_money(saved),
+                price_seen_at=_iso(oldest),
+                quantity_changes=_quantity_changes(basket, plan),
+            )
+            found.append((saved, saving))
     found.sort(key=lambda pair: (-pair[0], pair[1].chain))
     return [saving for _, saving in found]
 
@@ -719,6 +897,7 @@ def _wait_saving(
     offers: Offers,
     purchases: Purchases,
     *,
+    observations: _Observations,
     today: date,
     settings: Settings,
     routing: RoutingEngine,
@@ -757,7 +936,8 @@ def _wait_saving(
         return None
     bought = {line.line_id for store in basket.stores for line in store.lines}
     announced = {offer.promotion.promotion_id: offer.promotion for offer in coming}
-    best: tuple[Decimal, date, BasketResult, list[CandidateStore]] | None = None
+    names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
+    best: tuple[Decimal, WaitSaving] | None = None
     for day in sorted({offer.promotion.valid_from for offer in coming}):
         shops = _candidates(session, query, day, settings)
         # Do not quote a partial comparison if a newly open shop needs an unloaded zone.
@@ -794,41 +974,52 @@ def _wait_saving(
         )
         saved = cents(basket.total_cost) - cents(plan.total_cost)
         covered = bought <= {line.line_id for store in plan.stores for line in store.lines}
-        uses_offer = any(
-            pack.promotion_id in announced
-            for store in plan.stores
-            for line in store.lines
-            for pack in line.packs
-        )
         if (
-            uses_offer
-            and covered
-            and saved >= CHEAPER_MIN_SAVINGS
-            and (best is None or saved > best[0])
+            not covered
+            or saved < CHEAPER_MIN_SAVINGS
+            or (best is not None and saved <= best[0])
+            or not observations.comparable(plan, shops)
         ):
-            best = (saved, day, plan, shops)
-    if best is None:
-        return None
-    saved, day, plan, shops = best
-    by_id = {c.store_id: c for c in shops}
-    names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
-    items = [
-        ComingItem(
-            line_id=int(line.line_id),
-            product_id=pack.product_id,
-            product_name=names[pack.product_id],
-            chain=by_id[store.store_id].chain,
-            price=_money(promotion.promo_price or Decimal(0)),
-            ends_on=promotion.valid_to - timedelta(days=1) if promotion.valid_to else None,
-        )
-        for store in plan.stores
-        for line in store.lines
-        for pack in line.packs
-        if (promotion := announced.get(pack.promotion_id)) is not None
-    ]
-    return WaitSaving(
-        starts_on=day, total_cost=_money(plan.total_cost), savings=_money(saved), items=items
-    )
+            continue
+        # A published price already on the shelf has no optimizer promotion ID.
+        # Count it only when this shop's zone actually used that exact window.
+        by_id = {c.store_id: c for c in shops}
+        items = []
+        for store in plan.stores:
+            shop = by_id[store.store_id]
+            for line in store.lines:
+                for pack in line.packs:
+                    key = (shop.zone_id, pack.product_id)
+                    applied = pack.promotion_id or later.included.get(key)
+                    if applied is None or applied not in announced:
+                        continue
+                    promotion = announced[applied]
+                    items.append(
+                        ComingItem(
+                            line_id=int(line.line_id),
+                            product_id=pack.product_id,
+                            product_name=names[pack.product_id],
+                            chain=shop.chain,
+                            price=_money(promotion.promo_price or Decimal(0)),
+                            ends_on=(
+                                promotion.valid_to - timedelta(days=1)
+                                if promotion.valid_to
+                                else None
+                            ),
+                        )
+                    )
+        if items:
+            best = (
+                saved,
+                WaitSaving(
+                    quantity_changes=_quantity_changes(basket, plan),
+                    starts_on=day,
+                    total_cost=_money(plan.total_cost),
+                    savings=_money(saved),
+                    items=items,
+                ),
+            )
+    return best[1] if best else None
 
 
 def _beats_a_line(
@@ -866,9 +1057,10 @@ def _reference_savings(
     travel: TravelTimes | None,
     today: date,
     basket: BasketResult,
+    observations: _Observations,
     offers: Offers = NO_OFFERS,
     purchases: Purchases | None = None,
-) -> tuple[Decimal | None, Decimal | None]:
+) -> tuple[Decimal | None, Decimal | None, list[QuantityChange]]:
     """Cost of the cheapest single store covering the basket's exact bought lines and the saving.
 
     FR-17 compares the basket with "buying the whole list at the cheapest single nearby store":
@@ -879,14 +1071,14 @@ def _reference_savings(
     figures are None so savings are never overstated by comparing different coverages.
     """
     if not basket.stores or travel is None:
-        return None, None
+        return None, None, []
     if len(basket.stores) == 1:
         # The plan already buys everything in one store. The stores are ranked by the price of the
         # same quantity, so another one may cost more at the till and that is not a saving.
-        return cents(basket.total_cost), Decimal("0.00")
+        return cents(basket.total_cost), Decimal("0.00"), []
     bought_ids = {line.line_id for store in basket.stores for line in store.lines}
     if not bought_ids:
-        return None, None
+        return None, None, []
     bought_entries = tuple(
         entry for entry in entries if entry.line is not None and entry.line.line_id in bought_ids
     )
@@ -909,12 +1101,16 @@ def _reference_savings(
         )
     except ValueError as exc:
         raise BasketCalculationError(str(exc)) from exc
-    if not reference.stores or reference.missing:
-        return None, None
+    if (
+        not reference.stores
+        or reference.missing
+        or not observations.comparable(reference, candidates)
+    ):
+        return None, None, []
     reference_cost = cents(reference.total_cost)
     basket_cost = cents(basket.total_cost)
     savings = max(Decimal("0.00"), reference_cost - basket_cost)
-    return reference_cost, savings
+    return reference_cost, savings, _quantity_changes(basket, reference)
 
 
 def _reject_vague_lines(query: RecommendationQuery, categories: Mapping[str, CategoryInfo]) -> None:
@@ -949,6 +1145,7 @@ def _flex_savings(
     today: date,
     basket: BasketResult,
     *,
+    observations: _Observations,
     offers: Offers = NO_OFFERS,
     prefetched_rows: Sequence[Mapping[str, Any]] | None = None,
     prefetched_headers: Mapping[int, Mapping[str, Any]] | None = None,
@@ -973,7 +1170,7 @@ def _flex_savings(
         query, flexible_entries, candidates, travel, today, offers=offers, max_alternatives=0
     )
     total = basket.total_cost - flexible.total_cost
-    if total <= 0:
+    if total <= 0 or not observations.comparable(flexible, candidates):
         return None
     current_costs = _line_costs(basket)
     flexible_costs = _line_costs(flexible)
@@ -989,7 +1186,9 @@ def _flex_savings(
         for index in sorted(exact)
         if current_costs.get(index, Decimal(0)) > flexible_costs.get(index, Decimal(0))
     ]
-    return FlexSavings(total=_money(total), lines=lines)
+    return FlexSavings(
+        total=_money(total), lines=lines, quantity_changes=_quantity_changes(basket, flexible)
+    )
 
 
 def _line_costs(basket: BasketResult) -> dict[int, Decimal]:
@@ -1136,6 +1335,7 @@ def _store(
     lacks: Mapping[tuple[str, int], str],
     line_times: Mapping[tuple[int, str], datetime],
     product_categories: Mapping[int, str | None],
+    items: Sequence[Item],
 ) -> StoreResponse:
     store = stores.get(purchase.store_id)
     if store is None:
@@ -1164,6 +1364,7 @@ def _store(
                 lacks,
                 line_times.get((store.store_id, line.line_id)),
                 product_categories,
+                items[int(line.line_id)],
             )
             for line in purchase.lines
         ],
@@ -1184,6 +1385,7 @@ def _line(
     lacks: Mapping[tuple[str, int], str],
     price_seen_at: datetime | None,
     product_categories: Mapping[int, str | None],
+    item: Item,
 ) -> LineResponse:
     if not purchase.packs:
         raise InconsistentResult(f"line {purchase.line_id} was bought without a product")
@@ -1192,6 +1394,13 @@ def _line(
     categories = {product_categories.get(pid) for pid in product_ids}
     product_id = product_ids[0]
     offered = next((pack for pack in purchase.packs if pack.promotion_id is not None), None)
+    requested = purchase.quantity_requested
+    if item.product_id is None:
+        # A specific product has a known pack size. For generic lines only compare
+        # quantities the shopper stated, never a default size inferred by the reader.
+        unit, factor = UNIT_TO_BASE[item.unit]
+        if unit != purchase.base_unit or item.quantity * factor != requested:
+            requested = None
     return LineResponse(
         line_id=int(purchase.line_id),
         text=texts[purchase.line_id],
@@ -1204,9 +1413,24 @@ def _line(
         exact_only=purchase.line_id in exact_only_lines,
         packs=sum(pack.packs for pack in purchase.packs),
         quantity_bought=_quantity(purchase.quantity_bought),
+        quantity_requested=_quantity(requested) if requested is not None else None,
+        base_unit=purchase.base_unit,
         cost=_money(purchase.cost),
         product_ids=product_ids,
         product_names=product_names,
+        pack_details=[
+            PackDetail(
+                product_id=pack.product_id,
+                product_name=names.get(pack.product_id) or texts[purchase.line_id],
+                image_url=images.get(pack.product_id),
+                packs=pack.packs,
+                quantity_bought=_quantity(pack.quantity),
+                cost=_money(pack.cost),
+            )
+            for pack in purchase.packs
+        ]
+        if len(product_ids) > 1
+        else [],
         price_basis=price_basis,
         price_seen_at=_iso(price_seen_at) if price_seen_at else None,
         offer_kind=offered.promotion_kind.value
@@ -1239,7 +1463,8 @@ def _missing_line(
             store_id=separate.store_id,
             name=store.name,
             cost=_money(separate.purchase.cost),
-            extra_minutes=_quantity(separate.extra_minutes),
+            # Reordering the route may recover a fraction of a minute.
+            extra_minutes=_quantity(max(Decimal(0), separate.extra_minutes)),
             exceeds_max_stores=separate.exceeds_max_stores,
         )
     return MissingResponse(

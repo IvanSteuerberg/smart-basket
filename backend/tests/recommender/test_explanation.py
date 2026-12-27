@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from smart_basket.optimizer import (
     BaseUnit,
     BasketResult,
@@ -96,6 +98,26 @@ def test_every_missing_reason_has_its_sentence():
         "puedes comprarlo otro día. "
         "No hay forma de llegar a la tienda que tiene «harina»."
     )
+
+
+@pytest.mark.parametrize(
+    ("delta", "displayed", "expected"),
+    [
+        ("-0.01", "0", "no aumenta el tiempo estimado de trayecto"),
+        ("0", "0", "no aumenta el tiempo estimado de trayecto"),
+        ("0.31", "0.31", "menos de 1 min más"),
+        ("1.50", "1.5", "2 min más"),
+    ],
+)
+def test_separate_stop_preserves_small_detours_without_negative_times(delta, displayed, expected):
+    from smart_basket.recommender.candidates import CandidateStore
+    from smart_basket.recommender.service import _missing_line
+
+    missing = MissingLine("1", MissingReason.SEPARATE_STOP, stop(minutes=delta))
+    store = CandidateStore(2, 1, NAMES[2], "Mercadona", None, 42.6, -5.57, 1, 200)
+    line = _missing_line(missing, {2: store}, TEXTS)
+    assert line.stop.extra_minutes == displayed
+    assert expected in explain(basket(1, missing=(missing,)), NAMES, TEXTS)
 
 
 def test_separate_stop_sentence_shows_the_store_address():

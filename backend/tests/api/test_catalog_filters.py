@@ -503,6 +503,52 @@ def test_on_promo_flag_and_filter(client, catalog):
     assert canon_detail["on_promo"] is True
 
 
+def test_legacy_card_balance_does_not_advertise_a_checkout_discount(client, catalog, session):
+    session.execute(
+        text("UPDATE promotion SET requires_loyalty=true, applied_in_price=false, raw_text=:s"),
+        {"s": "2ª unidad: 100 % a tu tarjeta E.Leclerc"},
+    )
+    product = catalog.products["pascual"]
+    assert not client.get(f"/api/products/{product}").json()["on_promo"]
+    assert _names(client, on_promo="true") == []
+    assert client.get("/api/canonicals", params={"on_promo": "true"}).json()["items"] == []
+    session.execute(text("update promotion set raw_text = 'Descuento inmediato con tarjeta'"))
+    assert client.get(f"/api/products/{product}").json()["on_promo"]
+    assert _names(client, on_promo="true") == [PASCUAL]
+
+
+def test_stale_applied_promotion_is_not_a_sale_at_a_different_shelf_price(client, catalog, session):
+    product = catalog.products["pascual"]
+    session.execute(text("update promotion set applied_in_price = true"))
+    assert not client.get(f"/api/products/{product}").json()["on_promo"]
+    assert _names(client, on_promo="true") == []
+    assert PASCUAL in _names(client, on_promo="false")
+    assert client.get("/api/canonicals", params={"on_promo": "true"}).json()["items"] == []
+
+    session.execute(text("update promotion set promo_price = 0.95"))
+    assert client.get(f"/api/products/{product}").json()["on_promo"]
+    assert _names(client, on_promo="true") == [PASCUAL]
+
+
+def test_undated_discount_on_an_old_price_is_not_advertised_as_current(client, catalog, session):
+    product = catalog.products["pascual"]
+    session.execute(
+        text(
+            "update price_current set last_seen_at = now() - interval '49 hours' "
+            "where chain_product_id = :product"
+        ),
+        {"product": product},
+    )
+    # An explicit end date still supports a current discount.
+    assert _names(client, on_promo="true") == [PASCUAL]
+    session.execute(text("update promotion set valid = daterange(lower(valid), null)"))
+    assert not client.get(f"/api/products/{product}").json()["on_promo"]
+    assert PASCUAL not in _names(client, on_promo="true")
+    assert PASCUAL in _names(client, on_promo="false")
+    session.execute(text("update price_current set last_seen_at = now() - interval '48 hours'"))
+    assert client.get(f"/api/products/{product}").json()["on_promo"]
+
+
 def test_price_bounds_filter_and_validation(client, catalog):
     assert len(_names(client, min_price="1.00")) == 8
     assert len(_names(client, max_price="1.10")) == 5

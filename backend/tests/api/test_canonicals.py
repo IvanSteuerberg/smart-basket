@@ -5,10 +5,14 @@ from __future__ import annotations
 import os
 
 import pytest
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from smart_basket.photos import PhotoStore, photo_key, photo_path
+from tests.api.test_catalog_filters import _promo
 from tests.api.test_products import (
+    IMAGE_ONE,
     Catalog,
     _canonical,
     _chain_category,
@@ -27,6 +31,147 @@ IMAGE_BEBIDA = "https://cdn.example/bebida-platano.jpg"
 @pytest.fixture
 def catalog(session: Session) -> Catalog:
     return seed_catalog(session)
+
+
+@pytest.fixture
+def eci_bananas(session: Session, catalog: Catalog):
+    chain, zone = session.execute(
+        text(
+            "select c.id, z.id from chain c join zone z on z.chain_id = c.id "
+            "where c.code = 'elcorteingles' and z.code = '24001'"
+        )
+    ).one()
+    session.execute(
+        text(
+            "insert into store (chain_id, zone_id, name, geom) values "
+            "(:chain, :zone, 'ECI', st_setsrid(st_makepoint(-5.57, 42.6), 4326)::geography)"
+        ),
+        {"chain": chain, "zone": zone},
+    )
+    category = _chain_category(session, chain, "ECI-BANANA", "platano")
+    exclusive = _canonical(session, "platano", "Plátano exclusivo")
+    ids = []
+    for sku, canonical in (("normal", catalog.canonicals["platano"]), ("solo", exclusive)):
+        ids.append(
+            _product(
+                session,
+                chain_id=chain,
+                zone_id=zone,
+                chain_category_id=category,
+                canonical_id=canonical,
+                sku=sku,
+                name=f"Plátano de Canarias {sku}",
+                price="0.60",
+                quantity="2",
+            )
+        )
+    session.execute(
+        text(
+            "update price_current set last_seen_at = '2026-12-23 06:00+00' "
+            "where chain_product_id = any(:ids)"
+        ),
+        {"ids": ids},
+    )
+    return exclusive, ids
+
+
+@pytest.mark.parametrize("sort", ["price", "unit_price"])
+@pytest.mark.parametrize("chains", [None, "mercadona,elcorteingles"])
+def test_unverified_prices_stay_visible_after_local_products_without_a_minimum(
+    client, catalog, eci_bananas, sort, chains
+):
+    exclusive, unverified = eci_bananas
+    params = {"category": "platano", "sort": sort}
+    if chains:
+        params["chains"] = chains
+    common, other = client.get("/api/canonicals", params=params).json()["items"]
+    assert common["from_price"] == common["from_unit_price"] == "1.2"
+    assert common["price_chain"] == "mercadona"
+    assert common["product_count"] == 4
+    assert other["id"] == exclusive
+    assert other["price_chain"] == "elcorteingles"
+    assert other["from_price"] is other["from_unit_price"] is None
+    products = client.get("/api/products", params=params).json()["items"]
+    assert {item["id"] for item in products[-2:]} == set(unverified)
+    assert all(item["price"] == "0.6" for item in products[-2:])
+    for card in (common, other):
+        detail = client.get(f"/api/canonicals/{card['id']}").json()
+        for field in ("from_price", "from_unit_price", "price_chain", "price_seen_at"):
+            assert detail[field] == card[field]
+        assert detail["products"][-1]["id"] in unverified
+    alternatives = client.get(f"/api/products/{catalog.products['platano-1']}").json()
+    assert alternatives["alternatives"][-1]["id"] == unverified[0]
+
+
+def test_price_filters_require_a_verified_zone_and_resume_at_the_cutoff(
+    client, session, catalog, eci_bananas
+):
+    _, unverified = eci_bananas
+    params = {"category": "platano", "chain": "elcorteingles"}
+    cards = client.get("/api/canonicals", params=params).json()["items"]
+    assert len(cards) == 2
+    assert all(card["from_unit_price"] is None for card in cards)
+    params["max_price"] = "0.80"
+    for path in ("/api/products", "/api/canonicals"):
+        assert client.get(path, params=params).json()["items"] == []
+    session.execute(
+        text(
+            "update price_current set last_seen_at = '2026-12-26 23:00+00' "
+            "where chain_product_id = :id"
+        ),
+        {"id": unverified[0]},
+    )
+    (card,) = client.get("/api/canonicals", params=params).json()["items"]
+    assert card["id"] == catalog.canonicals["platano"]
+    assert (card["from_price"], card["from_unit_price"]) == ("0.6", "0.3")
+    (product,) = client.get("/api/products", params=params).json()["items"]
+    assert product["id"] == unverified[0]
+
+
+def test_unconfirmed_offer_cannot_mark_the_whole_generic_product_on_sale(
+    client, session, catalog, eci_bananas
+):
+    _, unverified = eci_bananas
+    chain = _scalar(session, "select id from chain where code = 'elcorteingles'")
+    _promo(session, chain, unverified[0], back=1, ahead=1)
+    generic = f"/api/canonicals/{catalog.canonicals['platano']}"
+    specific = f"/api/products/{unverified[0]}"
+    for path in (specific, generic):
+        assert not client.get(path).json()["on_promo"]
+    params = {"category": "platano", "on_promo": True}
+    for path in ("/api/products", "/api/canonicals"):
+        assert client.get(path, params=params).json()["items"] == []
+    session.execute(
+        text(
+            "update price_current set last_seen_at = '2026-12-27 07:00+00' "
+            "where chain_product_id = :id"
+        ),
+        {"id": unverified[0]},
+    )
+    for path in (specific, generic):
+        assert client.get(path).json()["on_promo"]
+    for path in ("/api/products", "/api/canonicals"):
+        (item,) = client.get(path, params=params).json()["items"]
+        assert item["on_promo"]
+
+
+def test_an_equal_unit_price_prefers_a_recent_observation_for_the_card_and_detail(
+    client, session, catalog
+):
+    old, recent = catalog.products["platano-1"], catalog.products["platano-4"]
+    session.execute(
+        text(
+            "update price_current set price = 1.20, last_seen_at = case "
+            "when chain_product_id = :old then now() - interval '49 hours' else now() end "
+            "where chain_product_id in (:old, :recent)"
+        ),
+        {"old": old, "recent": recent},
+    )
+    detail = client.get(f"/api/canonicals/{catalog.canonicals['platano']}").json()
+    card = client.get("/api/canonicals", params={"category": "platano"}).json()["items"][0]
+    assert [item["id"] for item in detail["products"][:2]] == [recent, old]
+    assert card["price_seen_at"] == detail["products"][0]["price_seen_at"]
+    assert card["from_unit_price"] == "1.2"
 
 
 def test_canonicals_listing_category_filter_and_fields(client, session: Session, catalog: Catalog):
@@ -277,6 +422,7 @@ def test_canonicals_chain_filter(client, session: Session, catalog: Catalog):
     assert item_mercadona["from_unit_price"] == "1.2"
     assert item_mercadona["product_count"] == 3
     assert item_mercadona["chains"] == ["dia", "mercadona"]
+    assert item_mercadona["image_url"] == IMAGE_ONE
 
     # Filtered by dia: from_* and product_count trim to dia, chains lists both
     res_dia = client.get("/api/canonicals", params={"chain": "dia", "category": "platano"})
@@ -288,11 +434,89 @@ def test_canonicals_chain_filter(client, session: Session, catalog: Catalog):
     assert item_dia["from_unit_price"] == "0.8"
     assert item_dia["product_count"] == 1
     assert item_dia["chains"] == ["dia", "mercadona"]
+    assert item_dia["image_url"] is None
+    assert not item_dia["image_from_alternative"]
 
     res_otra = client.get("/api/canonicals", params={"chain": "otra"})
     assert res_otra.status_code == 200
     assert res_otra.json()["total"] == 0
     assert res_otra.json()["items"] == []
+
+
+def test_canonical_photo_respects_price_filter_and_matches_detail(client, session, catalog):
+    # The cheapest pack has no photo, the next one has an external photo and the
+    # most expensive one has a copyable photo. Each price cap changes the choice.
+    original = "https://prod-mercadona.imgix.net/banana.jpg"
+    session.execute(
+        text("update chain_product set image_url = :url where id = :id"),
+        {"url": original, "id": catalog.products["platano-2"]},
+    )
+
+    def card(**filters):
+        response = client.get("/api/canonicals", params={"category": "platano", **filters})
+        assert response.status_code == 200, response.text
+        return response.json()["items"][0]
+
+    assert card(max_price="1.20")["image_url"] is None
+    assert card(max_price="1.50")["image_url"] == IMAGE_ONE
+    unfiltered = card()
+    assert unfiltered["image_url"] == photo_path(original)
+    assert unfiltered["image_from_alternative"]
+    detail = client.get(f"/api/canonicals/{unfiltered['id']}").json()
+    assert detail["image_url"] == unfiltered["image_url"]
+    assert detail["image_full_url"] == original
+    assert detail["image_from_alternative"]
+    assert detail["products"][0]["image_url"] is None
+    assert detail["products"][1]["image_url"] == IMAGE_ONE
+    session.execute(
+        text("update chain_product set image_url = :url where id = :id"),
+        {"url": original, "id": detail["products"][0]["id"]},
+    )
+    assert not card()["image_from_alternative"]
+
+
+def test_missing_copy_uses_only_a_visible_alternative_and_recovers(
+    client, session, catalog, tmp_path, monkeypatch
+):
+    store = PhotoStore(tmp_path)
+    monkeypatch.setattr("smart_basket.api.canonicals.get_photo_store", lambda: store)
+    first = "https://www.alimerkaonline.es/missing.png"
+    other = "https://prod-mercadona.imgix.net/other.png"
+    for sku, url in (("platano-4", first), ("platano-2", other)):
+        session.execute(
+            text("update chain_product set image_url = :url where id = :id"),
+            {"id": catalog.products[sku], "url": url},
+        )
+
+    def card(**filters):
+        response = client.get("/api/canonicals", params={"category": "platano", **filters})
+        assert response.status_code == 200, response.text
+        return response.json()["items"][0]
+
+    def save(url):
+        target = store.file(photo_key(url))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (4, 4), "yellow").save(target, "WEBP")
+
+    # Cold cache: prefer the winning offer. A copied alternative is a better
+    # illustration only while the winner's copy is missing.
+    cold = card()
+    assert cold["image_url"] == photo_path(first)
+    assert not cold["image_from_alternative"]
+    save(other)
+    warm = card()
+    assert warm["image_url"] == photo_path(other)
+    assert warm["image_from_alternative"]
+    assert warm["from_unit_price"] == cold["from_unit_price"]
+    assert warm["price_chain"] == cold["price_chain"]
+    assert card(max_price="1.50")["image_url"] == photo_path(first)
+    detail = client.get(f"/api/canonicals/{cold['id']}").json()
+    assert detail["image_url"] == warm["image_url"]
+    assert detail["image_full_url"] == other
+    assert detail["image_from_alternative"]
+    assert detail["products"][0]["image_url"] == photo_path(first)
+    save(first)
+    assert card() == cold
 
 
 def test_canonicals_search_relevance_ranks_prefix_and_category_first(

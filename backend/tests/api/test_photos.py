@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 import time
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -13,7 +15,17 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from smart_basket.api.photos import get_photo_store
-from smart_basket.photos import PhotoStore, PhotoUrl, large_photo, photo_key, photo_path, warm
+from smart_basket.photos import (
+    BrowserPhotos,
+    PhotoRefused,
+    PhotoStore,
+    PhotoUrl,
+    large_photo,
+    photo_key,
+    photo_path,
+    warm,
+)
+from smart_basket.photos_cli import audit
 
 RADAR = "https://radarsuper.com/img/p/leche?v=5"
 ALDI = "https://prd.an-pcm.com/dam/leche.png"
@@ -32,6 +44,34 @@ def _store(tmp_path, answer, asked: list[str] | None = None) -> PhotoStore:
         return answer(request)
 
     return PhotoStore(tmp_path, httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_offline_audit_counts_products_without_assuming_external_images_load(tmp_path):
+    requests = []
+    store = _store(tmp_path, lambda _: httpx.Response(404), requests)
+    broken = RADAR + "1"
+    missing = RADAR + "2"
+    for url in (RADAR, broken):
+        store.file(photo_key(url)).parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (4, 4), "red").save(store.file(photo_key(RADAR)), "WEBP")
+    store.file(photo_key(broken)).write_bytes(b"bad")
+    rows = [
+        ("carrefour", 1, RADAR),
+        ("carrefour", 2, RADAR),
+        ("carrefour", 3, missing),
+        ("carrefour", 4, broken),
+        ("aldi", 5, ALDI),
+        ("lidl", 6, None),
+    ]
+    assert audit(store, rows, decode=False)["totals"]["local"] == 3
+    result = audit(store, rows, decode=True)
+    assert result["products"] == 6
+    assert result["chains"]["carrefour"] == {"local": 2, "missing_copy": 1, "damaged": 1}
+    assert result["totals"]["external"] == 1
+    assert result["totals"]["no_url"] == 1
+    assert result["failed_product_ids"] == {"missing_copy": [3], "damaged": [4]}
+    assert requests == []
+    assert not store.file(photo_key(missing)).exists()
 
 
 def test_answers_name_the_copy_only_where_the_app_keeps_one():
@@ -81,6 +121,58 @@ def test_what_is_not_a_photo_leaves_no_file_and_is_not_asked_again(tmp_path, ans
     assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
 
 
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_refusal_stops_only_that_host_and_prevents_queued_downloads(tmp_path, status):
+    asked: list[str] = []
+
+    def answer(req):
+        if req.url.host == "froiz.com":
+            return httpx.Response(status)
+        return httpx.Response(200, content=_png((10, 10)))
+
+    store = _store(tmp_path, answer, asked)
+    urls = [f"https://froiz.com/{i}" for i in range(4)]
+    assert warm(store, [*urls, RADAR], delay=0) == {"froiz.com": (0, 1), "radarsuper.com": (1, 0)}
+    store.ask(urls[2])
+    assert store._asked == set()
+    assert not store.make(urls[3])
+    assert sorted(asked) == sorted([urls[0], RADAR])
+
+
+def test_not_found_is_specific_to_the_photo(tmp_path):
+    asked: list[str] = []
+    store = _store(tmp_path, lambda _: httpx.Response(404), asked)
+    urls = [f"https://froiz.com/{i}" for i in range(3)]
+    assert warm(store, urls, delay=0) == {"froiz.com": (0, 3)}
+    assert asked == urls
+
+
+def test_browser_propagates_a_rate_limit(monkeypatch):
+    class Page:
+        def evaluate(self, script, url):
+            return 429, ""
+
+    photos = BrowserPhotos("www.dia.es")
+    monkeypatch.setattr(photos, "_open", Page)
+    with pytest.raises(PhotoRefused, match="429"):
+        photos.fetch("https://www.dia.es/photo.png")
+
+
+def test_refused_landing_page_prevents_the_first_photo_request(tmp_path, monkeypatch):
+    module = Mock()
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+    runtime = module.sync_playwright.return_value.start.return_value
+    browser = runtime.chromium.launch.return_value
+    page = browser.new_context.return_value.new_page.return_value
+    page.goto.return_value.status = 403
+    urls = [f"https://www.dia.es/photos/{n}.jpg" for n in range(3)]
+    assert warm(PhotoStore(tmp_path), urls, delay=0) == {"www.dia.es": (0, 1)}
+    page.goto.assert_called_once()
+    page.evaluate.assert_not_called()
+    browser.close.assert_called_once()
+    runtime.stop.assert_called_once()
+
+
 def test_a_server_that_only_fails_is_left_alone(tmp_path):
     asked: list[str] = []
     store = _store(tmp_path, lambda _: httpx.Response(503), asked)
@@ -115,7 +207,7 @@ class _Browser:
     def fetch(self, url: str) -> bytes:
         self.asked.append(url)
         if self.refuses:
-            raise ValueError("photo refused: HTTP 403")
+            raise PhotoRefused(403)
         return _png()
 
     def close(self) -> None:
@@ -135,12 +227,33 @@ def test_a_server_that_only_answers_a_browser_is_read_with_one(tmp_path):
     lupa = [f"https://www.lupaonline.com/media/{n}.jpg" for n in range(9)]
     done = warm(store, [*dia, *lupa, RADAR], delay=0, give_up_after=3, browser=browser)
 
-    assert done == {"www.dia.es": (2, 0), "www.lupaonline.com": (0, 3), "radarsuper.com": (1, 0)}
+    assert done == {"www.dia.es": (2, 0), "www.lupaonline.com": (0, 1), "radarsuper.com": (1, 0)}
+    assert opened["www.lupaonline.com"].asked == lupa[:1]
     assert asked == [RADAR]
     assert opened["www.dia.es"].asked == dia
     assert all(one.closed for one in opened.values())
     # The API has no browser: asked for one, it leaves it to the nightly copy.
     store.ask(lupa[5])
+    assert store._asked == set()
+
+
+@pytest.mark.db
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
+def test_route_does_not_redirect_to_a_refusing_server(client, session, tmp_path):
+    store = _store(tmp_path, lambda _: httpx.Response(403))
+    client.app.dependency_overrides[get_photo_store] = lambda: store
+    session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name, image_url) "
+            "select id, 'photo-refused', 'Leche', :url from chain where code = 'alcampo'"
+        ),
+        {"url": RADAR},
+    )
+    assert not store.make(RADAR + "1")
+    response = client.get(photo_path(RADAR), follow_redirects=False)
+    assert response.status_code == 503
+    assert "location" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
     assert store._asked == set()
 
 

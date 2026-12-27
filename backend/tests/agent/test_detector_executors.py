@@ -628,6 +628,62 @@ def test_real_comparar_escenarios_keeps_mode_and_lines(session: Session) -> None
 
 
 @pytest.mark.db
+@pytest.mark.parametrize(("current", "other"), [(True, False), (False, True), (True, True)])
+def test_scenario_cost_checks_both_eci_observations(session: Session, current, other) -> None:
+    session.execute(text("update chain set code = 'elcorteingles' where code = 'mercadona'"))
+
+    def observe(verified):
+        stamp = "2026-12-26 23:00:00+00" if verified else "2026-12-26 22:59:59+00"
+        session.execute(text("update price_current set last_seen_at = :seen"), {"seen": stamp})
+
+    observe(current)
+    state, executors = _db_setup(session, _db_query())
+    state = AgentState.from_dict(state.to_dict())
+    assert state.plan.price_zones_verified is current
+    observe(other)
+    question = Observation(
+        kind=ObservationKind.SHOPPER_REQUEST,
+        summary="y si",
+        details={"message": "y si voy en coche"},
+    )
+    result = _db_run(
+        state, question, _key_for(state, question, ActionKind.COMPARAR_ESCENARIOS), executors
+    )
+    assert result.steps[0].error is None
+    (alternative,) = result.state.alternatives_shown
+    assert alternative["mode"] == "car"
+    assert alternative["store_names"]
+    assert alternative["travel_minutes"]
+    if current and other:
+        assert "cost_delta" in alternative
+        assert "total_cost" in alternative
+        assert "€" in result.state.done[-1]
+    else:
+        assert "cost_delta" not in alternative
+        assert "total_cost" not in alternative
+        assert "El Corte Inglés" in alternative["reason"]
+        assert "El Corte Inglés" in result.state.done[-1]
+        assert "€" not in result.state.done[-1]
+
+
+def test_resuming_an_old_plan_drops_unverified_eci_comparisons():
+    option = AlternativePlanSummary(
+        store_names=("ECI",),
+        chain_codes=("elcorteingles",),
+        total_cost=Decimal(9),
+        travel_minutes=Decimal(5),
+        objective_delta=Decimal(0),
+    )
+    legacy = PlanSnapshot(chain_codes=("dia",), alternatives=(option,)).to_dict()
+    del legacy["price_zones_verified"]
+    plan = PlanSnapshot.from_dict(legacy)
+    assert plan.price_zones_verified
+    assert not plan.alternatives
+    legacy["chain_codes"] = ["elcorteingles"]
+    assert not PlanSnapshot.from_dict(legacy).price_zones_verified
+
+
+@pytest.mark.db
 def test_real_quitar_linea_reoptimizes(session: Session) -> None:
     state, executors = _db_setup(session, _db_query())
     observation = Observation(

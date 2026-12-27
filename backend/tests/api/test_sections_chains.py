@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
@@ -10,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.products import SectionsCache, SectionsResponse, default_sections_cache
+from smart_basket.navigation.freshness import refresh_started
 from tests.api.conftest import FakeClock
 from tests.api.test_products import (
     IMAGE_ONE,
@@ -167,6 +170,48 @@ def test_sections_cache_expires_after_its_ttl():
     assert cache.get() is None
 
 
+def test_concurrent_section_requests_share_one_read_and_recover_from_a_failure():
+    cache = SectionsCache()
+    value = SectionsResponse(sections=[])
+    started, release = threading.Event(), threading.Event()
+    reads = []
+
+    def load():
+        reads.append(1)
+        started.set()
+        assert release.wait(5)
+        return value
+
+    def failure():
+        raise RuntimeError("failed")
+
+    with pytest.raises(RuntimeError, match="failed"):
+        cache.get_or_load(failure)
+    assert cache.get() is None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(cache.get_or_load, load) for _ in range(8)]
+        assert started.wait(5)
+        release.set()
+        assert all(f.result(timeout=5) is value for f in futures)
+    assert len(reads) == 1
+
+
+def test_read_started_before_a_refresh_does_not_count_as_the_new_catalog():
+    clock = FakeClock()
+    cache = SectionsCache(clock=clock)
+    old, new = SectionsResponse(sections=[]), SectionsResponse(sections=[])
+
+    def load_old():
+        clock.sleep(2.0)
+        return old
+
+    before = clock()
+    assert cache.get_or_load(load_old) is old
+    with refresh_started.set(before + 1):
+        assert cache.get_or_load(lambda: new) is new
+    assert cache.get() is new
+
+
 def test_chains_lists_only_chains_with_an_active_store(client, session: Session, catalog: Catalog):
     _add_store(session, "mercadona", name="Mercadona León 2")
     # Carrefour has priced products but no active store: it must stay hidden.
@@ -186,6 +231,18 @@ def test_chains_lists_only_chains_with_an_active_store(client, session: Session,
     assert datetime.fromisoformat(only["last_price_at"]) == datetime(2026, 11, 13, 5, tzinfo=UTC)
 
 
+def test_chain_closure_requires_all_active_stores_to_be_closed(client, session, catalog):
+    session.execute(text("update store set opening_hours = 'Mo-Sa 09:00-21:30'"))
+    _add_store(session, "mercadona", name="Unknown hours")
+    _add_store(session, "dia", name="Closed on Sunday")
+    session.execute(
+        text("update store set opening_hours = 'Mo-Sa 09:00-21:30' where name = 'Closed on Sunday'")
+    )
+    session.flush()
+    chains = client.get("/api/chains").json()["chains"]
+    assert {c["code"]: c["closed_weekdays"] for c in chains} == {"dia": [7], "mercadona": []}
+
+
 def test_chains_are_ordered_by_name_and_include_store_only_chains(
     client, session: Session, catalog: Catalog
 ):
@@ -203,6 +260,13 @@ def test_chains_are_ordered_by_name_and_include_store_only_chains(
         ("dia", "Club Dia"),
         ("mercadona", None),
     ]
+
+
+def test_balance_only_program_does_not_offer_a_checkout_card(client, session, catalog):
+    _add_store(session, "eleclerc", name="E.Leclerc León")
+    session.flush()
+    chains = client.get("/api/chains").json()["chains"]
+    assert next(c for c in chains if c["code"] == "eleclerc")["loyalty_program"] is None
 
 
 def test_multipack_unit_price_in_products(client, session: Session, catalog: Catalog):

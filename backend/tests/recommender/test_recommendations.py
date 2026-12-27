@@ -97,6 +97,65 @@ def product_row(world, sku: str):
     )
 
 
+@pytest.mark.parametrize(
+    ("label", "count", "packs", "requested"),
+    [
+        ("2 cajas de huevos", "2", 2, None),
+        ("2 cajas de 12 huevos", "2", 2, None),
+        ("pack de 12 huevos", "12", 1, "12"),
+        ("pack de 12 huevos", "24", 2, "24"),
+        ("caja de 12 huevos", "1", 1, None),
+        ("dos paquetes de huevos", "2", 2, None),
+        ("una bandeja de huevos", "3", 3, None),
+        ("pack de huevos", "2", 2, None),
+        ("12 huevos", "12", 1, "12"),
+        ("dos docenas de huevos", "24", 2, "24"),
+        ("2 huevos", "2", 1, "2"),
+    ],
+)
+def test_boxes_and_individual_eggs_are_not_interchangeable(world, label, count, packs, requested):
+    body = payload([item(label, "huevos", count, "ud")])
+    response = world.client.post("/api/recommendations", json=body)
+    assert response.status_code == 200
+    line = response.json()["stores"][0]["lines"][0]
+    assert line["packs"] == packs
+    assert line["quantity_bought"] == str(12 * packs)
+    assert line.get("quantity_requested") == requested
+    assert Decimal(line["cost"]) == Decimal("2.10") * packs
+
+
+def test_requested_box_size_without_a_match_is_not_replaced_by_a_different_size(world):
+    body = payload([item("2 cajas de 6 huevos", "huevos", "2", "ud")])
+    response = world.client.post("/api/recommendations", json=body)
+    assert response.status_code == 200
+    assert not response.json()["stores"]
+    assert response.json()["missing"][0]["line_id"] == 0
+
+
+def test_two_multipacks_of_milk_cannot_be_filled_with_two_single_cartons(world):
+    body = payload([item("2 packs de leche semidesnatada", "leche", "2", "ud")])
+    assert not world.client.post("/api/recommendations", json=body).json()["stores"]
+    world.connection.execute(text("update chain_product set pack_count = 6 where chain_sku = 'L1'"))
+    result = world.client.post("/api/recommendations", json=body).json()
+    line = result["stores"][0]["lines"][0]
+    assert (line["packs"], line["quantity_bought"], line["base_unit"]) == (2, "12", "l")
+
+
+def test_a_nested_pack_matches_both_piece_count_and_volume_without_a_secondary_measure(world):
+    body = payload([item("2 packs de 6 briks de leche semidesnatada de 1 l", "leche", "12", "l")])
+    for count, size in [(1, "6"), (6, "0.5"), (6, "1")]:
+        world.connection.execute(
+            text("update chain_product set pack_count=:n, base_quantity=:q where chain_sku='L1'"),
+            {"n": count, "q": Decimal(size)},
+        )
+        answer = world.client.post("/api/recommendations", json=body).json()
+        if (count, size) != (6, "1"):
+            assert not answer["stores"]
+            continue
+        line = answer["stores"][0]["lines"][0]
+        assert (line["packs"], line["quantity_bought"], line["base_unit"]) == (2, "12", "l")
+
+
 def test_five_item_basket_has_prices_minutes_and_route(world):
     response = world.client.post("/api/recommendations", json=payload(FIVE_ITEMS))
     assert response.status_code == 200
@@ -591,6 +650,8 @@ def test_counted_line_of_a_weighed_leaf_picks_by_price_per_kilo(world):
     line = body["stores"][0]["lines"][0]
     assert line["product_name"] == "Pollo entero"
     assert line["quantity_bought"] == "0.63"
+    assert line["base_unit"] == "kg"
+    assert line["quantity_requested"] is None
 
 
 def test_line_without_a_matching_name_keeps_every_product(world):
@@ -980,6 +1041,209 @@ def test_an_unknown_product_is_rejected(world):
     assert response.json() == {"detail": "Producto desconocido."}
 
 
+def test_repeating_a_purchase_reprices_the_packs_without_rewriting_the_first_plan(world):
+    milk = product_row(world, "L1")["id"]
+    yogurt = product_row(world, "Y1")["id"]
+    request = payload(
+        [
+            item("leche", product_id=milk, quantity="2", accept="exact"),
+            item("yogur", product_id=yogurt, accept="exact"),
+        ]
+    )
+    first = world.client.post("/api/recommendations", json=request).json()
+    assert first["total_cost"] == "3.10"
+    # A missing product can reappear in the next crawl. The saved request must
+    # still ask for it, without charging the old shelf price during its absence.
+    world.connection.execute(
+        text("update chain_product_zone set is_available = false where chain_product_id = :id"),
+        {"id": yogurt},
+    )
+    partial = world.client.post("/api/recommendations", json=request).json()
+    assert partial["total_cost"] == "1.90"
+    assert [(m["line_id"], m["reason"]) for m in partial["missing"]] == [(1, "not_available")]
+    world.connection.execute(
+        text("update chain_product_zone set is_available = true where chain_product_id = :id"),
+        {"id": yogurt},
+    )
+    world.connection.execute(
+        text(
+            "update price_current set price = case when chain_product_id = :milk then 1.25 "
+            "else 1.15 end, last_seen_at = '2026-11-13 08:00+00' "
+            "where chain_product_id in (:milk, :yogurt)"
+        ),
+        {"milk": milk, "yogurt": yogurt},
+    )
+    second = world.client.post("/api/recommendations", json=request).json()
+    assert not second["missing"]
+    assert second["id"] != first["id"]
+    assert second["data_as_of"] == "2026-11-13T08:00:00Z"
+    assert second["total_cost"] == "3.65"
+    assert {
+        line["product_id"]: (line["packs"], line["cost"])
+        for store in second["stores"]
+        for line in store["lines"]
+    } == {milk: (2, "2.50"), yogurt: (1, "1.15")}
+    saved = world.connection.execute(
+        text("select result from recommendation where id = cast(:id as uuid)"), {"id": first["id"]}
+    ).scalar_one()
+    assert saved["total_cost"] == first["total_cost"]
+
+
+@pytest.mark.parametrize(
+    ("accept", "exact_only", "substitute"),
+    [("exact", False, False), ("equivalent", False, True), ("equivalent", True, False)],
+)
+def test_a_retired_product_on_a_saved_list_does_not_block_the_other_lines(
+    world, accept, exact_only, substitute
+):
+    retired = product_row(world, "Y1")["id"]
+    alternative = product_row(world, "Y2")["id"]
+    milk = product_row(world, "L1")["id"]
+    if exact_only:
+        _make_exact_only(world, "yogur")
+    request = payload(
+        [
+            item("yogur", product_id=retired, quantity="2", accept=accept),
+            item("leche", product_id=milk, accept="exact"),
+        ]
+    )
+    # Leave the old zone price and availability in place to catch stale purchases.
+    world.connection.execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": retired}
+    )
+    response = world.client.post("/api/recommendations", json=request)
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    lines = {line["line_id"]: line for store in plan["stores"] for line in store["lines"]}
+    assert lines[1]["product_id"] == milk
+    if substitute:
+        assert plan["missing"] == []
+        assert (lines[0]["product_id"], lines[0]["packs"]) == (alternative, 2)
+    else:
+        assert set(lines) == {1}
+        assert [(m["line_id"], m["reason"]) for m in plan["missing"]] == [(0, "not_available")]
+        # The single-store reference covers only the milk, as in FR-17.
+        assert plan["total_cost"] == plan["reference_cost"] == "0.95"
+        assert plan["savings"] == "0.00"
+
+
+def test_a_smaller_equivalent_reports_the_original_package_content(world):
+    retired = product_row(world, "Y1")["id"]
+    world.connection.execute(
+        text("update chain_product set is_active = false, pack_count = 5 where id = :id"),
+        {"id": retired},
+    )
+    request = payload([item("yogur", product_id=retired, accept="equivalent")])
+    plan = world.client.post("/api/recommendations", json=request).json()
+    line = plan["stores"][0]["lines"][0]
+    assert line["product_id"] == product_row(world, "Y2")["id"]
+    assert line["packs"] == 1
+    assert (line["quantity_requested"], line["quantity_bought"], line["base_unit"]) == (
+        "5",
+        "4",
+        "ud",
+    )
+
+
+@pytest.mark.parametrize(
+    ("original", "other", "expected"),
+    [
+        ({"ud": "32"}, {"l": "0.576"}, None),
+        ({"ud": "32"}, {"l": "0.576", "ud": "1"}, None),
+        ({"ud": "32"}, {"l": "0.576", "ud": "2"}, None),
+        ({"ud": "32"}, {"l": "0.576", "ud": "32"}, (2, "ud", "64", "64")),
+        ({"ud": "32", "l": "0.648"}, {"l": "0.576"}, (3, "l", "1.296", "1.728")),
+        ({"ud": "32", "kg": "0.648"}, {"l": "0.576"}, None),
+    ],
+)
+def test_equivalent_pack_counts_need_a_common_measure(world, original, other, expected):
+    retired = product_row(world, "Y1")["id"]
+    offered = product_row(world, "Y2")["id"]
+    world.connection.execute(
+        text(
+            "update chain_product set is_active = false, pack_count = 1, base_quantity = 32, "
+            "measures = cast(:data as jsonb) where id = :id"
+        ),
+        {"data": json.dumps(original), "id": retired},
+    )
+    world.connection.execute(
+        text(
+            "update chain_product set base_unit = 'l', pack_count = 1, base_quantity = 0.576, "
+            "measures = cast(:data as jsonb) where id = :id"
+        ),
+        {"data": json.dumps(other), "id": offered},
+    )
+    request = payload([item("32 lavados", product_id=retired, quantity="2")])
+    plan = world.client.post("/api/recommendations", json=request).json()
+    if expected is None:
+        assert plan["stores"] == []
+        assert plan["missing"][0]["reason"] == "not_available"
+        assert "no podemos comparar las cantidades" in plan["explanation"]
+        assert "No hemos encontrado" not in plan["explanation"]
+        return
+    line = plan["stores"][0]["lines"][0]
+    assert line["product_id"] == offered
+    # Three 576 ml bottles cover 1,296 ml within the band, whereas two fall short.
+    fields = ("packs", "base_unit", "quantity_requested", "quantity_bought")
+    assert tuple(line[key] for key in fields) == expected
+
+
+def test_suspect_secondary_multipack_measure_does_not_buy_twenty_boxes(world):
+    retired = product_row(world, "Y1")["id"]
+    world.connection.execute(
+        text(
+            "update chain_product set is_active = false, pack_count = 1, base_quantity = 20, "
+            "stated_quantity = 0.104, stated_unit = 'kg', stated_pack_count = 20, "
+            "measures = cast(:data as jsonb) where id = :id"
+        ),
+        {"data": json.dumps({"ud": "20", "kg": "2.08"}), "id": retired},
+    )
+    world.connection.execute(
+        text(
+            "update chain_product set base_unit = 'kg', pack_count = 1, base_quantity = 0.104 "
+            "where chain_sku = 'Y2'"
+        )
+    )
+    request = payload([item("20 uds x 104 g", product_id=retired)])
+    plan = world.client.post("/api/recommendations", json=request).json()
+    assert plan["stores"] == []
+    assert plan["missing"][0]["reason"] == "not_available"
+
+
+def test_equivalent_can_use_the_stated_weight_of_a_counted_pack(world):
+    retired = product_row(world, "Y1")["id"]
+    world.connection.execute(
+        text(
+            "update chain_product set is_active = false, base_unit = 'kg', "
+            "base_quantity = 0.125 where id = :id"
+        ),
+        {"id": retired},
+    )
+    world.connection.execute(
+        text("update chain_product set measures = cast(:data as jsonb) where chain_sku = 'Y2'"),
+        {"data": json.dumps({"ud": "4", "kg": "0.5"})},
+    )
+    request = payload([item("4 yogures", product_id=retired)])
+    plan = world.client.post("/api/recommendations", json=request).json()
+    line = plan["stores"][0]["lines"][0]
+    assert (line["packs"], line["base_unit"], line["quantity_bought"]) == (1, "kg", "0.5")
+
+
+def test_a_retired_exact_item_on_its_own_stays_missing_even_with_active_equivalents(world):
+    retired = product_row(world, "Y1")["id"]
+    world.connection.execute(
+        text("update chain_product set is_active = false where id = :id"), {"id": retired}
+    )
+    request = payload([item("yogur", product_id=retired, accept="exact")])
+    response = world.client.post("/api/recommendations", json=request)
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan["stores"] == []
+    assert Decimal(plan["total_cost"]) == 0
+    assert plan["reference_cost"] is plan["savings"] is None
+    assert [m["line_id"] for m in plan["missing"]] == [0]
+
+
 def test_a_concrete_line_counts_units_and_unknown_variants_are_rejected(world):
     puleva = product_row(world, "L1")["id"]
     bad_unit = item("leche", product_id=puleva, quantity="1", unit="l")
@@ -1017,6 +1281,26 @@ def test_an_exact_concrete_line_reports_what_equivalents_would_save(world):
         "total": "0.15",
         "lines": [{"line_id": 0, "savings": "0.15"}],
     }
+
+
+def test_flex_savings_discloses_a_smaller_equivalent_before_switching(world):
+    exact = product_row(world, "Y2")["id"]
+    world.connection.execute(
+        text("update chain_product set pack_count = 5 where id = :id"), {"id": exact}
+    )
+    world.connection.execute(
+        text("update price_current set price = 2 where chain_product_id = :id"), {"id": exact}
+    )
+    request = item("yogur", product_id=exact, accept="exact", quantity="1", unit="ud")
+    current = world.client.post("/api/recommendations", json=payload([request])).json()
+    request["accept"] = "equivalent"
+    other = world.client.post("/api/recommendations", json=payload([request])).json()
+    assert current["total_cost"] == "2.00"
+    assert other["total_cost"] == "1.20"
+    assert current["flex_savings"]["total"] == "0.80"
+    assert current["flex_savings"]["quantity_changes"] == [
+        {"line_id": 0, "current": "5", "alternative": "4", "base_unit": "ud"}
+    ]
 
 
 def test_exact_lines_do_not_offer_savings_without_a_cheaper_equivalent(world):
@@ -1118,6 +1402,34 @@ def _offer(world, product_id: int, zone_id: int, kind: str, **values) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "2ª unidad: 100 % a tu tarjeta E.Leclerc",
+        "2x1 acumulado en tu ChequeAhorro (Club Carrefour)",
+    ],
+)
+def test_legacy_card_balance_never_reduces_the_amount_due_or_promises_savings(world, label):
+    milk = _carrefour_milk(world, "1.20")
+    _offer(
+        world,
+        milk,
+        world.ids["z3"],
+        "second_unit",
+        percent=Decimal(100),
+        requires_loyalty=True,
+        label=label,
+    )
+    items = [item("leche", product_id=milk, accept="exact", quantity="2")]
+    for cards in ([], ["carrefour"]):
+        body = world.client.post(
+            "/api/recommendations", json=payload(items, loyalty_chains=cards)
+        ).json()
+        assert body["total_cost"] == "2.40"
+        assert not body["card_savings"]
+        assert body["stores"][0]["lines"][0]["offer"] is None
+
+
 def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world):
     # The Carrefour milk costs 1,20 € to everyone and 0,40 € with the card.
     milk = _carrefour_milk(world, "1.20")
@@ -1130,6 +1442,13 @@ def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world)
         requires_loyalty=True,
         label="Tarjeta Carrefour",
     )
+    world.connection.execute(
+        text(
+            "update price_current set last_seen_at = '2026-11-09 07:00+00' "
+            "where chain_product_id = :milk"
+        ),
+        {"milk": milk},
+    )
     milk_line = [item("leche semidesnatada", "leche", "1", "ud")]
 
     without = world.client.post(
@@ -1140,7 +1459,12 @@ def test_a_card_price_applies_only_with_the_card_and_is_hinted_without_it(world)
         "0.95",
     )
     assert without["card_savings"] == [
-        {"chain": "carrefour", "program": "Club Carrefour", "savings": "0.55"}
+        {
+            "chain": "carrefour",
+            "program": "Club Carrefour",
+            "savings": "0.55",
+            "price_seen_at": "2026-11-09T07:00:00Z",
+        }
     ]
 
     with_card = world.client.post(

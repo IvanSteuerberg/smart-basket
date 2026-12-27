@@ -33,7 +33,7 @@ from smart_basket.optimizer.pricing import PricingContext
 
 #: Version of the optimizer and effective-price rules; stored with each recommendation
 #: (NFR-03, NFR-05). Bump it whenever the same input could give a different basket.
-ENGINE_VERSION = "basket-engine/1.3.0"
+ENGINE_VERSION = "basket-engine/1.5.0"
 
 
 @dataclass(frozen=True, slots=True)

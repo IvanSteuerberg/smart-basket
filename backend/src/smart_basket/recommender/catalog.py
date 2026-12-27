@@ -24,7 +24,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
-from smart_basket.ingestion.sizes import sold_by_the_kilo
+from smart_basket.ingestion.sizes import pieces_in_pack, sold_by_the_kilo
 from smart_basket.navigation.sections import (
     NavCatalog,
     Rule,
@@ -44,7 +44,9 @@ from smart_basket.optimizer.models import (
     Unit,
 )
 from smart_basket.preprocessor import rules_es as R
+from smart_basket.preprocessor.diapers import diaper_size, requested_diaper_size, reviewed_label
 from smart_basket.preprocessor.preprocessor import MOST_COUNTED
+from smart_basket.preprocessor.retail import CONTAINERS, retail_format
 from smart_basket.preprocessor.text import Token, same_word, tokenize, words
 from smart_basket.reader.reading import CLOSE, may_be_of
 from smart_basket.reader.store import Marks, line_key, marks_for
@@ -68,7 +70,7 @@ LINE_WORDS_FILE = DEFAULT_DATA_DIR / "line_words_es.json"
 
 
 class UnknownProduct(Exception):
-    """A line names a product id that is not an active chain product."""
+    """A line names a product id that has never been in the catalog."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +167,8 @@ class CatalogEntry:
     exact_only: bool = False
     #: What the line asks for and the name of a near product does not say, by product.
     product_lacks: Mapping[int, str] = field(default_factory=dict)
+    #: A reachable zone has alternatives, but their labels cannot establish a common size.
+    incompatible_sizes: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -488,6 +492,10 @@ class _RowIndex:
         by_canonical: dict[int, list[Mapping[str, Any]]] = {}
         by_product: dict[int, list[Mapping[str, Any]]] = {}
         for row in rows:
+            if row.get("canonical_leaf") == "panales":
+                label = _reviewed_name(row)
+                if label != row["name"]:
+                    row = {**row, "name": label}
             by_product.setdefault(row["product_id"], []).append(row)
             canonical = row["canonical_id"]
             if canonical is None:
@@ -501,6 +509,12 @@ class _RowIndex:
         self.by_ancestor = {key: tuple(value) for key, value in by_ancestor.items()}
         self.by_canonical = {key: tuple(value) for key, value in by_canonical.items()}
         self.by_product = {key: tuple(value) for key, value in by_product.items()}
+
+
+def _reviewed_name(row: Mapping[str, Any]) -> str:
+    return reviewed_label(
+        row["name"], row.get("image_url"), row["base_quantity"], row["base_unit"], row["pack_count"]
+    )
 
 
 def _canonical_of(item: Item, header: Mapping[str, Any]) -> int | None:
@@ -527,7 +541,9 @@ def build_catalog(
     """Resolve every item against the priced products of the candidate zones.
 
     `prefetched_rows` / `prefetched_headers` come from `fetch_catalog_rows` /
-    `load_product_headers` when the caller already holds them, to skip the queries.
+    `load_product_headers` when the caller already holds them, to skip the queries. The rows can
+    include other chains for generic interpretation. Only the reachable zones in `zone_ids`
+    determine whether a concrete selection needs its second stated measure.
     """
     if brands is None:
         brands = brands_for(session)
@@ -564,6 +580,7 @@ def build_catalog(
             index,
             brands,
             headers,
+            zone_ids,
             forms,
             synonyms,
         )
@@ -662,18 +679,26 @@ def _requested_product_ids(items: Sequence[Item]) -> list[int]:
 def load_product_headers(
     session: Session, product_ids: Iterable[int]
 ) -> dict[int, Mapping[str, Any]]:
-    """Size and canonical of the active products, in one query; UnknownProduct if one is missing."""
+    """Resolve the identity of a saved product even after it leaves the shelf.
+
+    The size and canonical still describe what the shopper requested. Only the
+    active, available products fetched below can be bought. An exact line with a
+    retired reference therefore stays missing while the rest of the list works.
+    """
     ids = sorted(set(product_ids))
     if not ids:
         return {}
     rows = session.execute(
         text(
             "select p.id, p.canonical_id, p.base_quantity, p.base_unit, p.pack_count, "
+            "p.stated_pack_count, p.name, p.image_url, c.key as canonical_leaf, "
+            "case when c.key is distinct from 'panales' then (p.measures->>'kg')::numeric end "
+            "as stated_kg, (p.measures->>'l')::numeric as stated_l, "
             "coalesce(c.exact_only, false) as exact_only "
             "from chain_product p "
             "left join canonical_product cp on cp.id = p.canonical_id "
             "left join category c on c.id = cp.category_id "
-            "where p.id = any(:ids) and p.is_active"
+            "where p.id = any(:ids)"
         ),
         {"ids": ids},
     ).mappings()
@@ -841,11 +866,12 @@ def _entry(
     rows: _RowIndex,
     brands: Brands,
     headers: Mapping[int, Mapping[str, Any]],
+    zone_ids: set[int],
     forms: Mapping[int, tuple[tuple[str, ...], ...]],
     synonyms: Mapping[int, tuple[tuple[tuple[str, ...], ...], ...]],
 ) -> CatalogEntry:
     if item.product_id is not None:
-        return _concrete_entry(index, item, rows, brands, headers[item.product_id])
+        return _concrete_entry(index, item, rows, brands, headers[item.product_id], zone_ids)
     if category is None:
         return CatalogEntry(index, item.text, None, {}, {}, {}, {}, {}, item.accept == "exact")
     return _generic_entry(
@@ -1104,9 +1130,11 @@ def _generic_entry(
     forms: Mapping[int, tuple[tuple[str, ...], ...]],
     synonyms: Sequence[tuple[tuple[str, ...], ...]] = (),
 ) -> CatalogEntry:
+    item = _origin_request(item)
     item_rows = _generic_rows(item, category, rows, brands, forms, synonyms)
     if item.marks is not None:
         read_rows = _as_read(item.text, item.marks, rows, item_rows)
+        read_rows = _respect_shelf_choice(item, read_rows, item_rows)
         # A brand the shopper chose afterwards may be on none of the products they were read.
         terms = brands.terms(item.brand) if item.brand else ()
         if not terms or any(matches_brand(row["name"], terms) for row in read_rows):
@@ -1114,8 +1142,42 @@ def _generic_entry(
     if usual_rows := _usual_rows(item, category, item_rows, rows, brands, forms):
         # The line is then measured as the leaf it means: a pack of sliced cheese.
         item_rows, category = usual_rows, category.usual[0]
+    if size_label := requested_diaper_size(item.category_key, item.text):
+        item_rows = [row for row in item_rows if diaper_size(row["name"]) == size_label]
     canonical_id = -(index + 1)
     chosen = _candidates(item_rows, item, brands, None, canonical_id)
+    container = _retail_container(item)
+    pack = retail_format(words(item.text))
+    multipack = container in ("pack", "packs") and any(
+        p.base_unit is not BaseUnit.UD for _, p in chosen
+    )
+    if pack is not None and UNIT_TO_BASE[Unit(pack.unit)][0] == UNIT_TO_BASE[item.unit][0]:
+        # Match declared contents before any usual pack sizes or counts are guessed.
+        # Keep the shopper's current quantity, including changes made in the list.
+        base, factor = UNIT_TO_BASE[Unit(pack.unit)]
+        size = pack.pieces * (pack.each or Decimal(1)) * factor
+        chosen = _matching_packs(chosen, pack.pieces, base, size)
+        line = Line(
+            line_id=str(index),
+            canonical_id=canonical_id,
+            quantity=item.quantity,
+            unit=item.unit,
+            preferences=LinePreferences(pack_quantity=size, private_label_ok=item.private_label_ok),
+            retail_packs=pack.each is None and not pack.bare_pack,
+        )
+        return _generic_result(index, item, line, chosen, brands)
+    if multipack:
+        # A request for packs of beer cannot be met with loose cans.
+        chosen = [(row, p) for row, p in chosen if p.pack_count > 1]
+        line = Line(
+            line_id=str(index),
+            canonical_id=canonical_id,
+            quantity=item.quantity,
+            unit=Unit.UD,
+            preferences=LinePreferences(private_label_ok=item.private_label_ok),
+            retail_packs=True,
+        )
+        return _generic_result(index, item, line, chosen, brands)
     measure = _line_measure(item, category.base_unit, chosen)
     if measure is not None:
         chosen = [
@@ -1167,7 +1229,6 @@ def _generic_entry(
         chosen, _requested(item, measure, default_quantity), _most_packs(item, read_piece)
     )
     chosen = _weighed_to_order(chosen, _requested(item, measure, default_quantity))
-    products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
     line = Line(
         line_id=str(index),
         canonical_id=canonical_id,
@@ -1179,7 +1240,19 @@ def _generic_entry(
         default_is_pack=usual is None,
         one_pack_each=_by_packs(item, chosen),
         pack_units=None if one_large else _units_of_a_pack(item, chosen, counted=bool(pieces)),
+        retail_packs=bool(container) and not pieces and measure is None,
     )
+    return _generic_result(index, item, line, chosen, brands)
+
+
+def _generic_result(
+    index: int,
+    item: Item,
+    line: Line,
+    chosen: Sequence[tuple[Mapping[str, Any], Product]],
+    brands: Brands,
+) -> CatalogEntry:
+    products_by_zone, names, canonicals, brand_names, images = _collect(chosen, brands)
     return CatalogEntry(
         index,
         item.text,
@@ -1318,6 +1391,74 @@ def _apart_from_nuances(item: Item, category: CategoryInfo) -> tuple[Item, str]:
     return replace(item, text=" ".join(kept)), " ".join(tokens[at].text for at in sorted(left_out))
 
 
+_MILK_SHORT_FORM = re.compile(r"\b(?ai:semi|semidesn|desn)\b")
+_COOKING_FRUIT = frozenset({"macho", "machos", "freir", "cocinar"})
+_CANARY_ORIGIN = frozenset({"canario", "canarios", "canarias"})
+_BANANA_NAMES = frozenset({"banana", "bananas", "americano", "americanos"})
+
+
+def _banana_kind(item: Item) -> str | None:
+    """Distinguish cooking plantains on the consolidated banana shelf."""
+    if item.category_key not in ("platano", "platano_macho") or item.family is not None:
+        return None
+    if item.canonical_id is not None:
+        return None
+    label = words(item.text)
+    if item.category_key == "platano_macho" or _COOKING_FRUIT.intersection(label):
+        return "plantain"
+    if _CANARY_ORIGIN.intersection(label):
+        return "canary"
+    if _BANANA_NAMES.intersection(label):
+        return "banana"
+    return "dessert"
+
+
+def _matches_banana(name: str, kind: str) -> bool:
+    label = words(name)
+    if _COOKING_FRUIT.intersection(label):
+        return kind == "plantain"
+    if kind == "canary":
+        return bool(_CANARY_ORIGIN.intersection(label))
+    if _BANANA_NAMES.intersection(label):
+        return kind == "banana"
+    return kind == "dessert"
+
+
+def _origin_request(item: Item) -> Item:
+    """Older receipts treated the island name in 'plátano de Canarias' as a brand."""
+    if item.brand == "Canarias" and _banana_kind(item) == "canary":
+        return replace(item, brand=None)
+    return item
+
+
+def _respect_shelf_choice(
+    item: Item, ranked: list[Mapping[str, Any]], eligible: list[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """A stored reading can rank the requested type, but cannot undo its selection."""
+    size = requested_diaper_size(item.category_key, item.text)
+    request = _milk_request(item)
+    milk = item.category_key == "leche" and (request.brand or _requested_variants(request))
+    if not ranked or not (size or milk or _banana_kind(item)):
+        return ranked
+    available = {(row["product_id"], row["zone_id"]) for row in eligible}
+    matching = [row for row in ranked if (row["product_id"], row["zone_id"]) in available]
+    return matching or eligible
+
+
+def _milk_request(item: Item) -> Item:
+    """Apply the list reader's milk spellings without changing saved request text."""
+    if item.category_key != "leche" or item.canonical_id is not None or item.family is not None:
+        return item
+    label = _MILK_SHORT_FORM.sub(lambda m: R.ABBREVIATIONS[m[0].lower()][0], item.text)
+    # Milk labels use Asturiana, C.L. Asturiana and Central Lechera Asturiana.
+    # Keep the word even on labels where it would be removed with the brand.
+    brand = item.brand
+    tokens = words(label)
+    if not brand and "asturiana" in tokens and not _contains_form(tokens, ("sin", "asturiana")):
+        brand = "Asturiana"
+    return replace(item, text=label, brand=brand)
+
+
 def _generic_rows(
     item: Item,
     category: CategoryInfo,
@@ -1331,11 +1472,14 @@ def _generic_rows(
     Few shops write every nuance («fideos finos», «detergente ropa negra»): those that sell none
     said so offer what they have for the line without it, marked `near` with what it lacks.
     """
+    item = _milk_request(item)
     found = _asked_rows(item, category, rows, brands, forms, synonyms)
     if item.canonical_id is not None or item.family is not None:
         return found
     plain, nuance = _apart_from_nuances(item, category)
-    if not nuance:
+    # "Freír" can be a preference for potatoes, but it identifies a
+    # different fruit on a saved line from the shared banana shelf.
+    if not nuance or _banana_kind(plain) != _banana_kind(item):
         return found
     served = {row["zone_id"] for row in found}
     return found + [
@@ -1398,6 +1542,15 @@ def _asked_rows(
             if len(named_so - own) > len(named_so & own):
                 meant = [row for row in item_rows if id(row) in own or id(row) in named_so]
         item_rows = meant
+    if size_label := requested_diaper_size(item.category_key, item.text):
+        item_rows = [row for row in item_rows if diaper_size(row["name"]) == size_label]
+    if kind := _banana_kind(item):
+        item_rows = [row for row in item_rows if _matches_banana(row["name"], kind)]
+        if kind == "canary":
+            # Avoid a second literal filter that would discard 'canario' for
+            # 'de Canarias' (or the reverse) after confirming the origin.
+            label = " ".join(w for w in words(item.text) if w not in _CANARY_ORIGIN)
+            item = replace(item, text=label)
     if item.family is None and not card:
         item_rows = _of_the_part_named(item_rows, category, item.text)
         item_rows = _with_numbers(item_rows, _numbers_said(item))
@@ -1752,17 +1905,43 @@ def _concrete_entry(
     rows: _RowIndex,
     brands: Brands,
     header: Mapping[str, Any],
+    zone_ids: set[int],
 ) -> CatalogEntry:
     canonical = _canonical_of(item, header)
     if canonical is not None:
         item_rows = rows.by_canonical.get(canonical, [])
+        if header.get("canonical_leaf") == "panales":
+            # A saved choice may predate a catalog regroup. Never substitute a
+            # different size, or silently drop a plus when the shelf changes.
+            size_label = diaper_size(_reviewed_name(header))
+            if size_label:
+                item_rows = [row for row in item_rows if diaper_size(row["name"]) == size_label]
     else:
         item_rows = rows.by_product.get(item.product_id, [])
     canonical_id = -(index + 1)
-    chosen = _candidates(item_rows, item, brands, header["base_unit"], canonical_id)
+    candidates = _candidates(item_rows, item, brands, None, canonical_id)
     quantity, unit = _concrete_quantity(item, header)
     preferences = LinePreferences(private_label_ok=item.private_label_ok)
-    if item.accept == "exact" or canonical is None:
+    if canonical is not None:
+        chosen = _in_pack_unit(candidates, unit, _pack_size(header) or Decimal(1))
+        if not any(row["zone_id"] in zone_ids for row, _ in chosen):
+            # A label such as «36 lavados, 648 ml» provides a second way to compare.
+            # Use one common unit for all stores. Never infer ml per wash.
+            for other in (Unit.KG, Unit.L):
+                amount = header.get(f"stated_{other.value}")
+                if unit == other or not amount or amount <= 0:
+                    continue
+                alternatives = _in_pack_unit(
+                    candidates,
+                    other,
+                    amount,
+                    from_multipack=(header.get("stated_pack_count") or 1) > 1,
+                )
+                if any(row["zone_id"] in zone_ids for row, _ in alternatives):
+                    chosen, quantity, unit = alternatives, item.quantity * amount, other
+                    break
+    else:
+        chosen = candidates
         preferences = LinePreferences(
             pack_quantity=_pack_size(header),
             private_label_ok=item.private_label_ok,
@@ -1787,7 +1966,79 @@ def _concrete_entry(
         images,
         item.accept == "exact" and not header["exact_only"],
         header["exact_only"],
+        incompatible_sizes=(
+            canonical is not None
+            and not zone_ids.intersection(products_by_zone)
+            and any(row["zone_id"] in zone_ids for row, _ in candidates)
+        ),
     )
+
+
+def _matching_packs(
+    products: Sequence[tuple[Mapping[str, Any], Product]],
+    pieces: Decimal,
+    base: BaseUnit,
+    size: Decimal,
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """Require both the declared count and any explicitly stated weight or volume."""
+    matching = []
+    for row, product in products:
+        count = pieces_in_pack(
+            product.base_quantity,
+            product.base_unit.value,
+            product.pack_count,
+            row.get("stated_pieces"),
+        )
+        if count != pieces:
+            continue
+        if base is BaseUnit.UD and product.base_unit is not BaseUnit.UD:
+            product = replace(product, base_unit=base, base_quantity=pieces, pack_count=1)
+        matching.append((row, product))
+    return [
+        (row, product)
+        for row, product in _in_pack_unit(matching, Unit(base.value), size)
+        if product.net_quantity == size
+    ]
+
+
+def _in_pack_unit(
+    products: Sequence[tuple[Mapping[str, Any], Product]],
+    unit: Unit,
+    pack_size: Decimal,
+    *,
+    from_multipack: bool = False,
+) -> list[tuple[Mapping[str, Any], Product]]:
+    """Keep only products with an explicit size in the requested pack's unit (ADR 0029).
+
+    The optimizer's pack-count fallback is for generic requests like «two loaves». A
+    concrete product's 32 washes must never become 32 bottles sold only by volume.
+    """
+    result = []
+    for row, product in products:
+        primary = product.base_unit.value == unit.value
+        key = "stated_pieces" if unit == Unit.UD else f"stated_{unit.value}"
+        amount = product.net_quantity if primary else row.get(key)
+        if not amount or amount <= 0:
+            continue
+        # A secondary size on a label like «20 uds x 104 g» may have counted the
+        # whole box 20 times. Do not use it to buy dozens of ordinary boxes.
+        if from_multipack and amount * _MOST_FOR_EACH < pack_size:
+            continue
+        if primary:
+            result.append((row, product))
+            continue
+        # «1 ud» may describe a whole bag, not one sweet. A small secondary count
+        # can likewise refer to inner bags. Do not multiply those by the dozen.
+        unsafe_count = amount <= 1 or amount * _MOST_FOR_EACH < pack_size
+        if unit == Unit.UD and pack_size > 1 and unsafe_count:
+            continue
+        if (row.get("stated_pack_count") or 1) > 1 and amount > pack_size * _MOST_FOR_EACH:
+            continue
+        comparable = replace(
+            product, base_unit=BaseUnit(unit.value), base_quantity=amount, pack_count=1
+        )
+        result.append((row, comparable))
+    return result
 
 
 def _pack_size(header: Mapping[str, Any]) -> Decimal | None:
@@ -2047,8 +2298,11 @@ def _product_rows(
                 ),
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.packaging, cp.image_url,
-                           cp.base_quantity, cp.base_unit, cp.pack_count,
+                           cp.base_quantity, cp.base_unit, cp.pack_count, cp.stated_pack_count,
                            (cp.measures->>'ud')::numeric as stated_pieces,
+                           case when canon_category.key is distinct from 'panales'
+                                then (cp.measures->>'kg')::numeric end as stated_kg,
+                           (cp.measures->>'l')::numeric as stated_l,
                            cp.canonical_id, canon.variant_key, canon.name as canonical_name,
                            canon.ordinary, canon.unusual, canon.particular,
                            canon_category.key as canonical_leaf,
@@ -2085,6 +2339,7 @@ def _product_rows(
                 )
                 select m.product_id, m.chain_id, m.name, m.packaging, m.image_url,
                        m.base_quantity, m.base_unit, m.pack_count, m.stated_pieces,
+                       m.stated_kg, m.stated_l, m.stated_pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
                        m.particular,
                        m.canonical_leaf, chosen_category.name as category_name,
@@ -2279,6 +2534,21 @@ def _written_count(line: str) -> tuple[int, str] | None:
         if len(said) < 2:
             return None
     return int(count), said[1]
+
+
+def _retail_container(item: Item) -> str | None:
+    """Two boxes of eggs are two boxes even when one already holds twelve eggs.
+
+    The stepper can change the number after the line was read. Only use the text
+    to identify the container, leaving the current quantity as the pack count.
+    """
+    if item.unit is not Unit.UD:
+        return None
+    written = _written_count(item.text)
+    if written is not None:
+        return written[1] if written[1] in CONTAINERS else None
+    tokens = words(item.text)
+    return tokens[0] if tokens and tokens[0] in CONTAINERS else None
 
 
 def _pieces_asked(item: Item) -> tuple[int, str] | None:
@@ -2690,7 +2960,19 @@ def _content_words(
     name, the variant filter or the brand filter cannot narrow the products of the category.
     A word after «sin» is kept with it ("sin corteza"): alone it would also pick «con corteza».
     """
-    excluded = set(_category_words(category, item.text))
+    return _extra_words(item, _category_words(category, item.text), brands)
+
+
+def _extra_words(
+    item: Item, category_words: tuple[str, ...], brands: Brands
+) -> tuple[tuple[str, ...], ...]:
+    excluded = set(category_words)
+    if requested_diaper_size(item.category_key, item.text):
+        # A T4+ label already says "talla 4+". The word need not appear twice.
+        excluded.add("talla")
+    if _banana_kind(item):
+        # The cooking use and origin have already been checked on the label.
+        excluded.update(_COOKING_FRUIT | _CANARY_ORIGIN | {"banana", "bananas"})
     excluded.update(R.CONNECTORS)
     excluded.update(R.NUMBER_WORDS)
     excluded.update(R.FRACTION_WORDS)
@@ -2720,6 +3002,73 @@ def _content_words(
         negated = index > 0 and line_words[index - 1] == _WITHOUT
         content.append((_WITHOUT, word) if negated else (word,))
     return tuple(content)
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoCandidate:
+    name: str
+    image_url: str
+    pieces: int | None
+    base_unit: str
+    pack_quantity: Decimal | None
+
+
+def draft_photo(
+    item: Item,
+    category_name: str,
+    brands: Brands,
+    candidates: Sequence[PhotoCandidate],
+    default: str | None,
+) -> str | None:
+    """Illustrate a list before choosing stores, without picturing a different request.
+
+    The list has no chosen product yet. Keep the usual illustration for a bare
+    category. For an explicit brand or variety, require evidence in the photo's
+    own label. Unlike the optimizer, an illustration need not relax a constraint.
+    """
+    item = _milk_request(_origin_request(item))
+    brand = brands.terms(item.brand) if item.brand else None
+    tokens = words(item.text)
+    pack = retail_format(tokens)
+    description = item
+    if pack:
+        description = replace(item, text=" ".join(tokens[i] for i in pack.product))
+    extra = _extra_words(description, words(category_name), brands)
+    named = _term_by_key()
+    variants = [named[key].forms for key in _requested_variants(item)]
+    numbers = _numbers_said(description)
+    size_label = requested_diaper_size(item.category_key, item.text)
+    kind = _banana_kind(item)
+    if not (brand or extra or variants or numbers or pack or size_label or kind):
+        return default
+    for candidate in candidates:
+        if kind and not _matches_banana(candidate.name, kind):
+            continue
+        if size_label and diaper_size(candidate.name) != size_label:
+            continue
+        if pack:
+            if candidate.pieces != pack.pieces:
+                continue
+            if pack.each is not None:
+                unit, factor = UNIT_TO_BASE[Unit(pack.unit)]
+                if candidate.base_unit != unit.value:
+                    continue
+                if candidate.pack_quantity != pack.pieces * pack.each * factor:
+                    continue
+        if brand and not matches_brand(candidate.name, brand):
+            continue
+        label = words(candidate.name)
+        if not all(_contains_any(label, forms) for forms in numbers):
+            continue
+        if not all(_contains_any(label, forms) for forms in variants):
+            continue
+        if all(
+            _contains_form(label, form)
+            and (form[0] == _WITHOUT or not _contains_form(label, (_WITHOUT, *form)))
+            for form in extra
+        ):
+            return candidate.image_url
+    return None
 
 
 #: Words before a number that make it a size or a stage: «pañales talla 5», «leche fase 2».

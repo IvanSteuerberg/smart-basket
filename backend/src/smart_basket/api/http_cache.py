@@ -17,7 +17,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from smart_basket.api.kept_answers import Answer, KeptAnswers
-from smart_basket.navigation.freshness import refresh_started, watch
+from smart_basket.navigation.freshness import catalog_time, refresh_started, watch
 
 CACHE_CONTROL = "private, max-age=60, stale-while-revalidate=60"
 
@@ -44,6 +44,17 @@ class CatalogHttpCache:
     @staticmethod
     async def _send(scope: Scope, send: Send, answer: Answer) -> None:
         headers = MutableHeaders(raw=list(answer.headers))
+        # A cached body can be reissued just before midnight. Neither its fresh
+        # nor its stale-while-revalidate window may span two offer periods.
+        now = catalog_time()
+        watch.observe_day(now.date())
+        if answer.generation != watch.generation:
+            # A request started yesterday must not populate today's browser cache.
+            headers["Cache-Control"] = "private, no-store"
+        elif now.hour == 23 and now.minute >= 58:
+            headers["Cache-Control"] = "private, no-cache"
+        else:
+            headers["Cache-Control"] = CACHE_CONTROL
         status, body = 200, answer.body
         if _matches(Headers(scope=scope).get("if-none-match"), answer.etag):
             del headers["Content-Length"]
@@ -53,6 +64,8 @@ class CatalogHttpCache:
         await send({"type": "http.response.body", "body": body})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            watch.observe_day(catalog_time().date())
         if (
             scope["type"] != "http"
             or scope["method"] != "GET"
@@ -87,10 +100,9 @@ class CatalogHttpCache:
             body = b"".join(chunks)
             etag = f'W/"{hashlib.blake2b(body, digest_size=12).hexdigest()}"'
             headers = MutableHeaders(raw=start["headers"])
-            headers["Cache-Control"] = CACHE_CONTROL
             headers["ETag"] = etag
             answer = Answer(generation, etag, headers.raw, body)
-            if keep:
+            if keep and generation == watch.generation:
                 self._answers.keep(key, answer)
             await self._send(scope, send, answer)
 

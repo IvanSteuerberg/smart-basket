@@ -262,6 +262,8 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("spaghettis",): ("espaguetis",),
     ("espagueti",): ("espaguetis",),
     ("patatas", "chips"): ("patatas", "fritas"),
+    ("platano", "canario"): ("platano", "de", "canarias"),
+    ("platanos", "canarios"): ("platanos", "de", "canarias"),
     ("papel", "de", "wc"): ("papel", "higienico"),
     ("papel", "wc"): ("papel", "higienico"),
     ("papel", "de", "bano"): ("papel", "higienico"),
@@ -270,6 +272,12 @@ SYNONYMS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("dentifrico",): ("pasta", "de", "dientes"),
     ("cuchillas", "de", "afeitar"): ("maquinillas", "de", "afeitar"),
     ("papas", "fritas"): ("patatas", "fritas"),
+}
+SYNONYMS |= {
+    (fruit, connector, cooking): (fruit, "macho")
+    for fruit in ("platano", "platanos")
+    for connector in ("de", "para")
+    for cooking in ("freir", "cocinar")
 }
 
 
