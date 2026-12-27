@@ -44,6 +44,8 @@ def photo(
     file = store.file(key)
     if file.exists():
         return FileResponse(file, media_type="image/webp", headers={"Cache-Control": FOREVER})
+    if store.missing(key):
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
     # Only an address of the catalog is ever fetched, never one the request brings.
     url = session.execute(
         text("select image_url from chain_product where md5(image_url) = :key limit 1"),

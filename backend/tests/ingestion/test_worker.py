@@ -232,6 +232,44 @@ def test_refused_offers_do_not_prevent_a_catalog_only_retry(monkeypatch, reason)
     assert calls == [("carrefour", False), ("carrefour", True)]
 
 
+def test_refused_aldi_offer_does_not_repeat_or_disable_its_separate_catalog(monkeypatch):
+    _patch_ingestion(monkeypatch)
+    modes = []
+
+    def factory(*, delay, include_offers=True):
+        modes.append(include_offers)
+        return _Adapter(delay=delay)
+
+    def ingest(adapter, zone, *, data_dir):
+        return SimpleNamespace(
+            run_id=1,
+            chain_code="aldi",
+            zone_code=zone,
+            status="failed",
+            products_seen=0,
+            prices_changed=0,
+            errors=(
+                {"url": jobs.ALDI_OFFERS, "error": "HTTP 403"},
+                {"url": "/", "error": "Read timeout"},
+            ),
+        )
+
+    monkeypatch.setattr(jobs, "ADAPTERS", {"aldi": ChainEntry(factory, zones=lambda _: ["all"])})
+    monkeypatch.setattr(jobs, "ingest_catalog", ingest)
+    jobs.ingest_catalogs()
+    assert modes == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("reason", "attempts"),
+    [("Delivery service HTTP 400", 1), ("Delivery service HTTP 503", 2), ("HTTP 403", 1)],
+)
+def test_eci_delivery_service_retries_only_transient_failures(monkeypatch, reason, attempts):
+    path = "https://www.elcorteingles.es/api/food-firefly/set-delivery-cp/"
+    calls = _failed_catalogs(monkeypatch, {"elcorteingles": [(path, reason)]})
+    assert calls == [("elcorteingles", False)] * attempts
+
+
 @pytest.mark.parametrize("code", [401, 403, 429])
 def test_dia_postal_code_denial_is_not_retried(monkeypatch, code):
     reason = f"could not bind postal code 24001: HTTP {code}"

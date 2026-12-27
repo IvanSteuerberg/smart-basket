@@ -1,0 +1,59 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProductDetail } from "../api";
+import { FlyerPrice } from "./ProductPage";
+
+const url = "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/1216/ecisupermercado1226q2/?page=30";
+const ad = { price: "2.45", valid_from: "2026-12-16", valid_until: "2026-12-31", page: 30, url };
+function render(value?: ProductDetail["advertised_price"], chain = "El Corte Inglés") {
+  return renderToStaticMarkup(<FlyerPrice chain={chain} advertised_price={value} />);
+}
+
+describe("ECI flyer reference", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-27T12:00:00Z"));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("only shows evidence for this chain when provided", () => {
+    expect(render()).toBe("");
+    expect(render(null)).toBe("");
+    expect(render(ad, "Carrefour")).toBe("");
+    expect(render(ad, "elcorteingles")).toContain("2,45 € por envase");
+  });
+
+  it("uses the first and last day in León, including the last minute", () => {
+    vi.setSystemTime(new Date("2026-12-15T22:59:59Z"));
+    expect(render(ad)).toBe("");
+    vi.setSystemTime(new Date("2026-12-15T23:00:00Z"));
+    expect(render(ad)).toContain("16 de diciembre");
+    vi.setSystemTime(new Date("2026-12-31T22:59:59Z"));
+    expect(render(ad)).toContain("31 de diciembre");
+    vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+    expect(render(ad)).toBe("");
+  });
+
+  it.each([
+    url.replace("https:", "http:"),
+    url.replace(".io/", ".io.example/"),
+    url.replace(".io/", ".io@other.example/"),
+    url.replace("el-corte-ingles", "other"),
+    url.replace("1216", ".."),
+    url.replace("1216", "%2e%2e"),
+    url.replace("page=30", "page=31"),
+    url + "&to=other",
+    url + "#fragment",
+  ])("rejects links outside the declared flyer page (%s)", (other) => {
+    expect(render({ ...ad, url: other })).toBe("");
+  });
+
+  it("allows another edition and rejects malformed evidence", () => {
+    expect(render({ ...ad, url: url.replace("1226q2", "1226-q1") })).toContain("Ver página 30");
+    expect(render({ ...ad, valid_from: "2026-02-31" })).toBe("");
+    expect(render({ ...ad, valid_until: "not-a-date" })).toBe("");
+    expect(render({ ...ad, price: "NaN" })).toBe("");
+    expect(render({ ...ad, price: "0" })).toBe("");
+    expect(render({ ...ad, page: 0, url: url.replace("page=30", "page=0") })).toBe("");
+  });
+});

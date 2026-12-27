@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from decimal import Decimal
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from smart_basket.ingestion.elcorteingles import (
     INITIAL_URL,
     ElCorteInglesAdapter,
     PlaywrightElCorteInglesTransport,
+    _postcode_controls,
     eci_offer,
     parse_eci_categories,
     parse_eci_products,
@@ -127,6 +129,9 @@ class FakeElCorteInglesTransport:
         self.navigations += 1
         return self.initial
 
+    def check_opening(self) -> None:
+        pass
+
     def select_delivery(self, zone_code: str) -> bool:
         self.selections.append(zone_code)
         return self.selectable
@@ -196,13 +201,14 @@ def test_switch_default_delivery_once_and_verify_each_server_listing(postcode):
 
 
 @pytest.mark.parametrize("status", [401, 403, 429])
-def test_first_party_denial_during_page_setup_does_not_invent_a_section_response(status):
+@pytest.mark.parametrize("body", [_shipping("24001"), "", _shipping("28224") + _shipping("24001")])
+def test_first_party_denial_during_page_setup_keeps_the_opening_page(status, body, caplog):
     browser = PlaywrightElCorteInglesTransport()
-    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
+    browser._initial = RawResponse(INITIAL_URL, 200, body.encode())
     browser._observe_status(
         SimpleNamespace(
             status=status,
-            url=f"{BASE_URL}/supermercado/",
+            url=f"{BASE_URL}/supermercado/?private=example",
             request=SimpleNamespace(resource_type="fetch"),
         )
     )
@@ -210,32 +216,321 @@ def test_first_party_denial_during_page_setup_does_not_invent_a_section_response
     assert result.status == "failed"
     assert result.raw == (browser._initial,)
     assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
+    assert caplog.messages == [f"ECI observed HTTP {status} during opening page (fetch)"]
 
 
-@pytest.mark.parametrize("safe", [True, False])
-def test_postcode_form_is_checked_before_entering_a_value(monkeypatch, safe):
+@pytest.mark.parametrize("body_error", [True, False])
+def test_first_refusal_survives_an_unreadable_body_or_a_200_default_zone(
+    monkeypatch, caplog, body_error
+):
+    browser = PlaywrightElCorteInglesTransport()
+    playwright = Mock()
+    page = playwright.start().chromium.launch().new_context().new_page()
+    response = page.goto.return_value
+    response.status = 200
+    response.body.return_value = _shipping("28224").encode()
+    monkeypatch.setitem(
+        sys.modules,
+        "playwright.sync_api",
+        SimpleNamespace(sync_playwright=lambda: playwright, Error=TimeoutError),
+    )
+
+    def refused(*args):
+        for status in (403, 429):
+            browser._observe_status(
+                SimpleNamespace(
+                    status=status,
+                    url=f"{BASE_URL}/private-path?private=value",
+                    request=SimpleNamespace(resource_type="xhr"),
+                )
+            )
+        if body_error:
+            raise TimeoutError
+
+    if body_error:
+        response.body.side_effect = refused
+    else:
+        page.wait_for_timeout.side_effect = refused
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    assert result.status == "failed"
+    assert len(result.raw) == int(not body_error)
+    assert result.errors == (CrawlError("24001", "HTTP 403"),)
+    phase = "opening page" if body_error else "page setup"
+    assert caplog.messages == [f"ECI observed HTTP 403 during {phase} (xhr)"]
+    page.goto.assert_called_once()
+    page.locator.assert_not_called()
+    page.evaluate.assert_not_called()
+    browser.close()
+
+
+@pytest.mark.parametrize(
+    ("status", "method", "kind", "path", "redirected"),
+    [
+        (401, "POST", "fetch", "/gtgmetrics/gs/ccm/collect", False),
+        (429, "POST", "fetch", "/gtgmetrics/gs/ccm/collect", False),
+        (403, "POST", "document", "/gtgmetrics/gs/ccm/collect", False),
+        (403, "POST", "xhr", "/gtgmetrics/gs/ccm/collect", False),
+        (403, "GET", "fetch", "/gtgmetrics/gs/ccm/collect", False),
+        (403, "POST", "fetch", "/gtgmetrics/gs/ccm/collect", True),
+        (403, "POST", "fetch", "/gtgmetrics/gs/ccm/collect-more", False),
+        (403, "POST", "xhr", "/api/food-firefly/retail-media/ads/products", False),
+        (403, "GET", "xhr", "/api/food-firefly/retail-media/ads", False),
+        (403, "POST", "xhr", "/api/food-firefly/delivery", False),
+        (403, "GET", "xhr", "/api/food-firefly/set-delivery-cp/?private=example", False),
+        (403, "POST", "fetch", "/supermercado/entrega", False),
+    ],
+)
+def test_measurement_failure_never_hides_a_refusal(status, method, kind, path, redirected, caplog):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
+    metric = SimpleNamespace(
+        status=403,
+        url=f"{BASE_URL}/gtgmetrics/gs/ccm/collect?private=example",
+        request=SimpleNamespace(resource_type="fetch", method="POST", redirected_from=None),
+    )
+    browser._observe_status(metric)
+    browser._observe_status(metric)
+    browser._observe_status(
+        SimpleNamespace(
+            status=403,
+            url=f"{BASE_URL}/api/food-firefly/retail-media/ads",
+            request=SimpleNamespace(resource_type="xhr", method="POST", redirected_from=None),
+        )
+    )
+    assert browser._denied is None
+    assert caplog.messages == [
+        "ECI measurement POST returned HTTP 403 during opening page",
+        "ECI retail media POST returned HTTP 403 during opening page",
+    ]
+    browser._stage = "postcode confirmation"
+    browser._observe_status(
+        SimpleNamespace(
+            status=status,
+            url=f"{BASE_URL}{path}",
+            request=SimpleNamespace(
+                resource_type=kind, method=method, redirected_from=metric if redirected else None
+            ),
+        )
+    )
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    location = f"{BASE_URL}{path.split('?')[0]}" if "set-delivery-cp" in path else "24001"
+    assert result.errors == (CrawlError(location, f"HTTP {status}"),)
+    assert not result.products
+    assert "private" not in caplog.text
+    if "set-delivery-cp" in path:
+        assert caplog.messages[-1] == (
+            "ECI delivery postcode GET returned HTTP 403 during postcode confirmation (xhr)"
+        )
+
+
+@pytest.mark.parametrize("fault", [None, "form", "label", "field", "button"])
+def test_standalone_postcode_widget_requires_unambiguous_controls(fault):
+    widget, label, field, button, submit = (Mock() for _ in range(5))
+    widget.evaluate.side_effect = [False, fault != "form"]
+    widget.locator.side_effect = [label, field, button]
+    label.count.return_value = 1
+    label.inner_text.return_value = (
+        "Contraseña" if fault == "label" else "Indícanos tu código postal"
+    )
+    field.count.return_value = 2 if fault == "field" else 1
+    button.filter.return_value = submit
+    submit.count.return_value = 0 if fault == "button" else 1
+    expected = None if fault else (field, submit, True)
+    assert _postcode_controls(widget) == expected
+
+
+@pytest.mark.parametrize("panel", ["compact", "direct", "desktop"])
+@pytest.mark.parametrize("fault", [None, "unsafe", "changed", "invalid", "refused"])
+def test_postcode_form_is_checked_before_entering_a_value(monkeypatch, fault, panel, caplog):
     monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
     browser = PlaywrightElCorteInglesTransport()
     page = browser._page = Mock(url=INITIAL_URL)
     heading, toggle, form, field, submit = (Mock() for _ in range(5))
-    page.locator.side_effect = [heading, toggle, form]
+    control = Mock()
+    change = control.filter.return_value
+    change.count.return_value = 1
+    guest_control = Mock()
+    guest = guest_control.filter.return_value
+    guest.count.return_value = int(panel == "desktop")
+    guest.evaluate.return_value = True
+    dialog = Mock()
+    options = dialog.filter.return_value
+    if panel == "desktop":
+        options.count.side_effect = [0, 1, 1]
+    else:
+        options.count.return_value = 0
+    shipping = options.get_by_text.return_value
+    shipping.count.return_value = 1
+    shipping.locator.return_value.get_by_text.return_value.count.return_value = 0
+    choose = shipping.locator.return_value.locator.return_value
+    choose.count.return_value = 1
+    choose.inner_text.return_value = "ELEGIR"
+    controls = [] if panel == "direct" else [control]
+    page.locator.side_effect = [heading, toggle, form, *controls, guest_control, dialog]
+    toggle.get_attribute.side_effect = [
+        "food-delivery-panel-v-0" if panel == "compact" else None,
+        "false",
+        "true",
+    ]
+    form.count.return_value = 0
     heading.inner_text.return_value = "Envío a 28224"
     for locator in (heading, toggle, field, submit, form.locator.return_value):
         locator.count.return_value = 1
+    if panel == "desktop":
+        toggle.count.return_value = 0
+    reject = page.get_by_role.return_value
+    reject.count.return_value = 1 if panel == "desktop" else 0
+    reject.evaluate.return_value = True
     form.get_by_label.return_value.or_.return_value.or_.return_value = field
     form.get_by_role.return_value = submit
-    form.evaluate.return_value = safe
+    form.evaluate.side_effect = [True, fault != "unsafe"]
+    field.input_value.return_value = "2400" if fault == "changed" else "24001"
+    field.evaluate.return_value = fault != "invalid"
+    heading.all_inner_texts.return_value = ["Envío a 24001"]
 
-    assert browser.select_delivery("24001") is safe
-    toggle.click.assert_called_once()
-    if safe:
+    def observe_delivery(**_):
+        browser._observe_status(
+            SimpleNamespace(
+                status=403 if fault == "refused" else 200,
+                url=f"{BASE_URL}/api/food-firefly/set-delivery-cp/?test=24001&private=example",
+                request=SimpleNamespace(resource_type="xhr", method="GET"),
+            )
+        )
+
+    submit.click.side_effect = observe_delivery
+    caplog.set_level("INFO")
+    if fault == "refused":
+        with pytest.raises(RuntimeError, match="HTTP 403"):
+            browser.select_delivery("24001")
+        # An optimistic label does not override a server refusal.
+        assert "HTTP 403, exact query value=True, header=matched" in caplog.text
+        page.evaluate.assert_not_called()
+    else:
+        assert browser.select_delivery("24001") is (fault is None)
+    assert "private" not in caplog.text
+    assert "24001" not in caplog.text
+    assert reject.click.call_count == int(panel == "desktop")
+    assert guest.click.call_count == int(panel == "desktop")
+    assert choose.click.call_count == int(panel == "desktop")
+    assert toggle.click.call_count == int(panel != "desktop")
+    assert change.click.call_count == int(panel != "direct")
+    if fault != "unsafe":
         field.fill.assert_called_once()
         assert field.fill.call_args.args == ("24001",)
-        submit.click.assert_called_once()
-        heading.filter.return_value.wait_for.assert_called_once()
     else:
         field.fill.assert_not_called()
+    if fault in (None, "refused"):
+        submit.click.assert_called_once()
+    else:
         submit.click.assert_not_called()
+    assert heading.filter.return_value.wait_for.call_count == int(fault is None)
+    if fault is None:
+        expected = heading.filter.call_args.kwargs["has_text"]
+        assert expected.fullmatch("\n   Envío a24001\n  ")
+        assert not expected.fullmatch("Envío a240010")
+        assert not expected.fullmatch("Envío a28224, antes 24001")
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [("test=24001", True), ("test=124001", False), ("24001=test", False), ("", False)],
+)
+def test_delivery_diagnostic_checks_whole_parameter_values(query, expected):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._delivery_target = "24001"
+    browser._observe_status(
+        SimpleNamespace(
+            status=200,
+            url=f"{BASE_URL}/api/food-firefly/set-delivery-cp/?{query}",
+            request=SimpleNamespace(resource_type="xhr", method="GET"),
+        )
+    )
+    assert browser._delivery_result == (200, expected)
+
+
+@pytest.mark.parametrize("status", [200, 403, 500])
+def test_optimistic_header_waits_for_the_delivery_request(monkeypatch, status):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
+    browser = PlaywrightElCorteInglesTransport()
+    page = browser._page = Mock(url=INITIAL_URL)
+    heading, submit = Mock(), Mock()
+    heading.all_inner_texts.return_value = ["Envío a 24001"]
+    expected = re.compile("Envío a 24001")
+    request = SimpleNamespace(
+        method="GET",
+        resource_type="xhr",
+        url=f"{BASE_URL}/api/food-firefly/set-delivery-cp/?x=24001",
+    )
+
+    def submit_once(**_):
+        page.on.call_args.args[1](request)
+
+    def respond(event, predicate, timeout):
+        assert event == "response"
+        assert timeout > 0
+        response = SimpleNamespace(request=request, status=status, url=request.url)
+        assert not predicate(SimpleNamespace(request=Mock()))
+        assert predicate(response)
+        browser._observe_status(response)
+
+    submit.click.side_effect = submit_once
+    page.wait_for_event.side_effect = respond
+    if status == 403:
+        with pytest.raises(RuntimeError, match="HTTP 403"):
+            browser._confirm_postcode(submit, heading, expected, "24001")
+    else:
+        assert browser._confirm_postcode(submit, heading, expected, "24001") is (status == 200)
+    page.wait_for_event.assert_called_once()
+    page.remove_listener.assert_called_once_with("request", page.on.call_args.args[1])
+    submit.click.assert_called_once()
+    page.evaluate.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_denial_while_reading_controls_is_not_a_postcode_mismatch(monkeypatch, status, caplog):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
+    browser = PlaywrightElCorteInglesTransport()
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("28224").encode())
+    page = browser._page = Mock(url=INITIAL_URL)
+
+    def disappear():
+        browser._observe_status(
+            SimpleNamespace(
+                status=status,
+                url=INITIAL_URL,
+                request=SimpleNamespace(resource_type="fetch"),
+            )
+        )
+        return 0
+
+    page.locator.return_value.count.side_effect = disappear
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
+    assert caplog.messages == [f"ECI observed HTTP {status} during delivery header (fetch)"]
+    page.evaluate.assert_not_called()
+    page.locator.return_value.click.assert_not_called()
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_denial_during_the_final_listing_withholds_all_prices(failed):
+    browser = PlaywrightElCorteInglesTransport(delay_seconds=0)
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
+    page = browser._page = Mock(url=INITIAL_URL)
+
+    def listing(script, url):
+        if url.endswith("/lacteos/"):
+            browser._denied = 429
+            if failed:
+                raise TimeoutError
+        return 200, _shipping("24001") + _nav("1", count=1) + REAL_CARD
+
+    page.evaluate.side_effect = listing
+    sections = (("frescos", "Frescos"), ("lacteos", "Lácteos"))
+    result = collect(ElCorteInglesAdapter(transport=browser, sections=sections), "24001")
+    assert result.errors == (CrawlError("24001", "HTTP 429"),)
+    assert page.evaluate.call_count == 2
+    assert not result.categories
+    assert not result.products
 
 
 @pytest.mark.parametrize("denied", ["/supermercado/frescos/2/", "/supermercado/lacteos/"])
@@ -294,9 +589,11 @@ def test_delivery_mismatch_aborts_and_withholds_even_previously_seen_products(mi
     )
 
 
-def test_delivery_label_matches_the_zone_despite_other_postcodes_in_json():
+@pytest.mark.parametrize("gap", [" ", "&nbsp;", "&#160;", "&#xA0;"])
+def test_delivery_label_matches_the_zone_despite_other_postcodes_in_json(gap):
     bread = _card("B7001", "pan-de-barra", "pan de barra 250 g", "1,05 €", "ud")
-    label = _shipping("24001") + '<script type="application/json">{"zip":"28224"}</script>'
+    label = _shipping("24001").replace("Envío a", f"Env&iacute;o{gap}a")
+    label += '<script type="application/json">{"zip":"28224"}</script>'
     transport = FakeElCorteInglesTransport(
         {"/supermercado/frescos/": (200, label + _nav("1") + bread)}, (200, label)
     )

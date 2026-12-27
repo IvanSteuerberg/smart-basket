@@ -38,7 +38,7 @@ from smart_basket.navigation.sections import (
     load_sections,
     matches,
 )
-from smart_basket.photos import COPIED_SQL
+from smart_basket.photos import COPIED_SQL, USABLE_PHOTO_SQL, placeholder
 
 if TYPE_CHECKING:
     # Imported for the annotations only: `api.navigation` imports this module for its routes.
@@ -205,7 +205,7 @@ select
     count(*) as product_count,
     array_agg(cp.name) as product_names,
     (array_agg(cp.image_url order by cp.image_url !~ '{COPIED_SQL}', pc.price, cp.id)
-        filter (where cp.image_url is not null))[1] as image_url
+        filter (where {USABLE_PHOTO_SQL}))[1] as image_url
 {priced_from}
 where cp.is_active
   and cp.base_quantity is not null
@@ -362,7 +362,7 @@ canonical_cards as materialized (
         fc.family_id,
         fc.canonical_id,
         count(*) as product_count,
-        bool_or(cp.image_url is not null) as has_image
+        bool_or({USABLE_PHOTO_SQL}) as has_image
     {priced_from}
     where cp.is_active
       and cp.base_quantity is not null
@@ -386,7 +386,7 @@ best_image as materialized (
         on cp.canonical_id = bc.canonical_id
        and cp.is_active
        and cp.base_quantity is not null
-       and cp.image_url is not null
+       and {USABLE_PHOTO_SQL}
     join chosen cz on cz.chain_id = cp.chain_id
     join chain_product_zone cpz
         on cpz.chain_product_id = cp.id and cpz.zone_id = cz.zone_id and cpz.is_available
@@ -668,7 +668,7 @@ def brand_counts(rows: Iterable[CanonicalRow], limit: int = MAX_BRANDS) -> list[
 def family_image(rows: Iterable[CanonicalRow]) -> str | None:
     """The photo of the canonical with the most listed products that has one."""
     rows = list(rows)
-    with_image = [row for row in rows if row.image_url is not None]
+    with_image = [row for row in rows if row.image_url and not placeholder(row.image_url)]
     if not with_image:
         return None
     return max(with_image, key=lambda row: (row.product_count, -row.id)).image_url

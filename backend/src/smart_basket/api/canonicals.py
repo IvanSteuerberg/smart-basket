@@ -79,7 +79,7 @@ from smart_basket.navigation.service import (
     section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
-from smart_basket.photos import PhotoUrl, copied, large_photo, photo_key
+from smart_basket.photos import PhotoUrl, copied, large_photo, photo_key, placeholder
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.recommender.explanation import decimal_text
 
@@ -175,7 +175,7 @@ def _representative_photo(urls: Sequence[str | None]) -> str | None:
     when there is a choice. On a cold installation keep the first copyable URL
     so it can still be fetched on demand. Never change an individual product.
     """
-    available = list(dict.fromkeys(url for url in urls if url))
+    available = list(dict.fromkeys(url for url in urls if url and not placeholder(url)))
     if len(available) < 2:
         return available[0] if available else None
     candidates = [url for url in available if copied(url)]

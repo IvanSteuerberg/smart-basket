@@ -748,6 +748,30 @@ test("the retailer page is optional when both individual photos fail", async ({ 
   expect(visits).toBe(0);
 });
 
+test("the ECI flyer stays separate from the unverified local price", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.setFixedTime(new Date("2026-12-27T12:00:00Z"));
+  const url = "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/1216/ecisupermercado1226q2/?page=30";
+  const product: ProductDetail = {
+    id: 522, name: "Café molido", brand: null, private_label: false,
+    packaging: "250 g", image_url: null, chain: "El Corte Inglés", price: "3.20",
+    unit_price: "12.8", base_unit: "kg", base_quantity: "0.25", canonical: null,
+    alternatives: [], price_seen_at: "2026-12-23T12:00:00Z",
+    advertised_price: { price: "2.45", valid_from: "2026-12-16", valid_until: "2026-12-31", page: 30, url },
+  };
+  await mockJson(page, "**/api/products/522", product);
+  await page.goto("/#/producto/522");
+  await expect(page.getByText("3,20 €", { exact: true })).toBeVisible();
+  await expect(page.getByText("Zona de León sin confirmar")).toBeVisible();
+  await expect(page.getByText(/Península y Baleares · 2,45 € por envase/)).toBeVisible();
+  await expect(page.getByText(/Disponibilidad y envío a León sin confirmar/)).toBeVisible();
+  const link = page.getByRole("link", { name: /Ver página 30 del folleto/ });
+  await expect(link).toHaveAttribute("href", url);
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expectNoHorizontalOverflow(page);
+});
+
 test("a flyer is an optional source link, never a product photo", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const url = "https://radarsuper.com/img/s/chain-leaflets/carrefour/8157/page-019.jpg?width=1200&quality=80";

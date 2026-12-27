@@ -3,7 +3,8 @@
 import hashlib
 import json
 import os
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -20,13 +21,22 @@ _REVIEWS = text(
     """
     with latest as (
         select distinct on (chain_product_id)
-               id, chain_product_id, canonical_id, item_name, decided_at,
+               id, chain_product_id, canonical_id, item_name, decided_at, reason,
                count(*) over (partition by chain_product_id, decided_at) as simultaneous
         from catalog_entry
         where undone_at is null and chain_product_id is not null
         order by chain_product_id, decided_at desc, id desc
+    ), retries as (
+        select e.chain_product_id, max(e.decided_at) + make_interval(days => :days) as retry_at
+        from catalog_entry e join chain_product p on p.id = e.chain_product_id
+        where p.canonical_id is null and p.chain_sku not like 'flyer:%'
+          and e.undone_at is null and e.canonical_id is null and e.item_name = p.name
+          and e.decided_at > now() - make_interval(days => :days)
+        group by e.chain_product_id
     )
     select p.id, p.canonical_id, p.match_method, p.base_unit, p.stated_unit,
+           c.code as chain, p.chain_sku, p.name, cc.name as section,
+           p.base_quantity, p.pack_count, e.reason, t.retry_at,
            p.chain_sku like 'flyer:%' as flyer,
            exists (select 1 from product_match m where m.chain_product_id = p.id
                    and m.canonical_id = p.canonical_id and m.method = 'flyer') as flyer_match,
@@ -45,13 +55,15 @@ _REVIEWS = text(
            r.id as review_id, r.created_at < e.decided_at as newer,
            e.id as entry_id, e.canonical_id as original, e.item_name <> p.name as renamed,
            e.decided_at as entry_at,
-           e.decided_at > now() - make_interval(days => :days) as recent,
            e.simultaneous = 1 and proof.n = 1 and proof.matches as confirmed,
            jsonb_build_array(r.id, extract(epoch from r.created_at), r.candidates,
                p.id, p.chain_id, p.chain_sku, p.name, p.base_unit, p.stated_unit,
                p.canonical_id, e.id, e.canonical_id, extract(epoch from e.decided_at),
                proof.match_id) as evidence
     from chain_product p
+    join chain c on c.id = p.chain_id
+    left join chain_category cc on cc.id = p.chain_category_id
+    left join retries t on t.chain_product_id = p.id
     left join match_review r on r.chain_product_id = p.id and
         (case when :specific then r.id = any(:ids) else r.status = 'pending' end)
     left join latest e on e.chain_product_id = p.id
@@ -76,14 +88,14 @@ class ReviewReport:
     ids: tuple[int, ...]
     fingerprint: str
     manual: tuple[dict[str, int | str | None], ...]
-    unassigned: tuple[dict[str, int | str | None], ...]
+    unassigned: tuple[dict[str, object], ...]
 
 
 def _comparison(row: Row, routes: SplitRoutes, merges: SplitRoutes) -> str:
     if row.entry_id is None:
         return "flyer only" if row.flyer_match else "no entry"
     if row.original is None:
-        if row.canonical_id is None and not row.renamed and row.recent and not row.flyer:
+        if row.retry_at and not row.renamed:
             return "deferred"
         return "unassigned at entry"
     if row.original == row.canonical_id:
@@ -141,6 +153,57 @@ def _hold(row: Row, routes: SplitRoutes) -> str | None:
     return None
 
 
+# A matching label, even with a shared photograph, can describe several variants.
+# These references are for inspection only and never participate in reconciliation.
+_REFERENCES = text(
+    """
+    select p.id, q.id as reference_id, q.canonical_id, q.match_method,
+           q.base_quantity, q.base_unit, q.pack_count,
+           coalesce(q.image_url = nullif(p.image_url, ''), false) as same_image_url
+    from chain_product p
+    join chain_product q on q.chain_id = p.chain_id and q.name = p.name
+    join canonical_product c on c.id = q.canonical_id and c.merged_into is null
+    where p.id = any(:ids) and q.is_active and exists (
+        select 1 from chain_product_zone z where z.chain_product_id = q.id and z.is_available
+    )
+    order by p.id, q.id
+    """
+)
+
+
+def _pack(row: Row) -> dict[str, int | str | None]:
+    return {
+        "base_quantity": str(row.base_quantity) if row.base_quantity is not None else None,
+        "base_unit": row.base_unit,
+        "pack_count": row.pack_count,
+    }
+
+
+def _unassigned(row: Row, queue: str, comparison: str) -> dict[str, object]:
+    # The latest entry may be for an older name. The retry window, like load_products,
+    # depends on *any* live abstention for the current name.
+    missing = re.match(r"waiting: unknown ([\w, ]+);", row.reason or "")
+    return {
+        "product_id": row.id,
+        "chain": row.chain,
+        "sku": row.chain_sku,
+        "name": row.name,
+        "section": row.section,
+        **_pack(row),
+        "queue": queue,
+        "review_id": row.review_id,
+        "entry_id": row.entry_id,
+        "entry_at": row.entry_at.isoformat() if row.entry_at else None,
+        "comparison": comparison,
+        "entry_status": "flyer" if row.flyer else "deferred" if row.retry_at else "ready",
+        "retry_at": row.retry_at.isoformat() if row.retry_at else None,
+        "unknown_attributes": missing[1].split(", ") if missing and not row.renamed else [],
+        "possible_alternatives": bool(
+            re.search(r"\b(?:o|(?:distintas|varias) variedades)\b|\s/\s", row.name, re.I)
+        ),
+    }
+
+
 def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewReport:
     """Compare available products. A supplied batch also looks up its closed reviews."""
     routes = split_routes(session)
@@ -161,13 +224,7 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
         # A product can be waiting for another classification attempt without
         # ever having had a review. Count products separately from queue markers.
         if row.canonical_id is None:
-            unassigned[row.id] = {
-                "product_id": row.id,
-                "queue": queue,
-                "entry_id": row.entry_id,
-                "entry_at": row.entry_at.isoformat() if row.entry_at else None,
-                "comparison": comparison,
-            }
+            unassigned[row.id] = _unassigned(row, queue, comparison)
         if hold is None:
             eligible.append(row.review_id)
             digest.update(json.dumps([row.evidence, comparison], sort_keys=True).encode())
@@ -183,6 +240,20 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
                     "reason": hold,
                 }
             )
+    if unassigned:
+        references = defaultdict(list)
+        for ref in session.execute(_REFERENCES, {"ids": list(unassigned)}):
+            references[ref.id].append(
+                {
+                    "product_id": ref.reference_id,
+                    "canonical_id": ref.canonical_id,
+                    "match_method": ref.match_method,
+                    "same_image_url": ref.same_image_url,
+                    **_pack(ref),
+                }
+            )
+        for product_id, item in unassigned.items():
+            item["same_label_references"] = references[product_id]
     return ReviewReport(
         counts, tuple(eligible), digest.hexdigest(), tuple(manual), tuple(unassigned.values())
     )

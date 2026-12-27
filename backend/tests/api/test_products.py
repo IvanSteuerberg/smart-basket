@@ -17,6 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.api.recommendations import get_today
+from smart_basket.flyers.eci_source import Edition
+from smart_basket.flyers.eci_store import read_edition
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
@@ -556,6 +558,68 @@ def test_the_page_of_a_product_gets_the_original_photo_beside_the_copy(client, s
     assert details[0]["image_full_url"] == chain_photo
     assert "width=360&" in details[1]["image_url"]
     assert "width=1024&" in details[1]["image_full_url"]
+
+
+def test_eci_flyer_corroborates_only_the_published_pack(client, session):
+    chain, zone = session.execute(
+        text(
+            "select c.id, z.id from chain c join zone z on z.chain_id = c.id "
+            "where c.code = 'elcorteingles' and z.code = '24001'"
+        )
+    ).one()
+    session.execute(
+        text(
+            "insert into store (chain_id, zone_id, name, geom) values "
+            "(:chain, :zone, 'ECI', st_setsrid(st_makepoint(-5.57, 42.6), 4326)::geography)"
+        ),
+        {"chain": chain, "zone": zone},
+    )
+    pid = _product(
+        session,
+        chain_id=chain,
+        zone_id=zone,
+        chain_category_id=_chain_category(session, chain, "ECI-test", "pan_molde"),
+        sku="test-bread",
+        name="Pan de molde integral TRIGAL",
+        price="3.10",
+        quantity="0.4",
+    )
+    url = (
+        "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/"
+        "1216/ecisupermercado1226q2/"
+    )
+    edition = Edition(
+        url,
+        date(2026, 12, 16),
+        date(2027, 1, 6),
+        ("Test", "PAN DE MOLDE INTEGRAL TRIGAL 400 g. Unidad 2 ,99 € 7,48 € /kg"),
+    )
+    path = f"/api/products/{pid}"
+    client.app.dependency_overrides[get_today] = lambda: edition.valid_from
+    before = client.get(path).json()
+    assert before["advertised_price"] is None
+    assert "dry run" in read_edition(session, edition)
+    assert not _scalar(session, "select count(*) from flyer where source = 'eci-ipaper'")
+    for _ in range(2):
+        assert "1 matched (saved)" in read_edition(session, edition, apply=True)
+    assert _scalar(session, "select count(*) from flyer_offer") == 1
+    assert _scalar(session, "select count(*) from promotion where chain_id = :id", id=chain) == 0
+    after = client.get(path).json()
+    assert after["advertised_price"] == {
+        "price": "2.99",
+        "valid_from": "2026-12-16",
+        "valid_until": "2027-01-06",
+        "page": 2,
+        "url": url + "?page=2",
+    }
+    assert {**after, "advertised_price": None} == before
+    for day in (date(2026, 12, 15), date(2027, 1, 7)):
+        client.app.dependency_overrides[get_today] = lambda when=day: when
+        assert client.get(path).json()["advertised_price"] is None
+    client.app.dependency_overrides[get_today] = lambda: edition.valid_until
+    assert client.get(path).json()["advertised_price"] == after["advertised_price"]
+    session.execute(text("update chain_product set pack_count = 2 where id = :id"), {"id": pid})
+    assert client.get(path).json()["advertised_price"] is None
 
 
 def _flyer_product(session, chain):

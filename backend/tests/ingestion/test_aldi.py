@@ -6,6 +6,7 @@ import json
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from smart_basket.ingestion.aldi import (
     OFFERS_CURRENT_URL,
@@ -13,7 +14,7 @@ from smart_basket.ingestion.aldi import (
     parse_aldi_categories,
     parse_aldi_product,
 )
-from smart_basket.ingestion.base import collect
+from smart_basket.ingestion.base import OfferError, collect
 
 CATEGORY_PAYLOAD = {
     "facets": {
@@ -320,6 +321,42 @@ def test_aldi_adapter_crawls_categories_paginates_and_merges_offers():
     assert offers.category_code == "lvl1:otros/general"
     assert offers.price == Decimal("2.00")
     assert offers.base_quantity == Decimal("1.0000")
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (None, "", "transport error"),
+        (403, "denied", "HTTP 403"),
+        (503, "unavailable", "HTTP 503"),
+        (200, "<html>", "invalid JSON object"),
+        (200, "{}", "missing or invalid algoliaDataMap"),
+        (200, '{"algoliaDataMap": []}', "missing or invalid algoliaDataMap"),
+        (200, '{"algoliaDataMap": {}}', None),
+    ],
+)
+def test_weekly_offers_report_errors_once_and_keep_the_catalog(status, body, error):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            requests.append(str(request.url))
+            if status is None:
+                raise httpx.ReadTimeout(f"{OFFERS_CURRENT_URL}?private=example", request=request)
+            return httpx.Response(status, text=body)
+        if json.loads(request.content).get("hitsPerPage") == 0:
+            return httpx.Response(200, json=CRAWL_PAYLOAD)
+        return httpx.Response(200, json={"hits": [FISH], "nbPages": 1})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(AldiAdapter(client=client, delay=0.0), "all")
+
+    assert requests == [OFFERS_CURRENT_URL]
+    assert result.status == "succeeded"
+    assert result.complete is True
+    assert [product.sku for product in result.products] == ["A1"]
+    assert result.errors == (() if error is None else (OfferError(OFFERS_CURRENT_URL, error),))
+    assert any(raw.url == OFFERS_CURRENT_URL for raw in result.raw) == (error is None)
 
 
 def test_aldi_adapter_respects_max_categories_and_reports_errors():

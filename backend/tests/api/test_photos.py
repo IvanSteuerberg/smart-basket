@@ -14,12 +14,15 @@ from PIL import Image
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from smart_basket.api.photos import get_photo_store
+from smart_basket.api.canonicals import _representative_photo
+from smart_basket.api.photos import get_photo_store, photo
 from smart_basket.photos import (
+    RETRY_AFTER,
     BrowserPhotos,
     PhotoRefused,
     PhotoStore,
     PhotoUrl,
+    copied,
     large_photo,
     photo_key,
     photo_path,
@@ -29,6 +32,14 @@ from smart_basket.photos_cli import audit
 
 RADAR = "https://radarsuper.com/img/p/leche?v=5"
 ALDI = "https://prd.an-pcm.com/dam/leche.png"
+CAMERA = (
+    "https://cdn.grupoelcorteingles.es/statics/front-msh2-food-eci-es/assets/"
+    "stylesheets/public/images/no-data-image-medium.jpg"
+)
+WHITE = (
+    "https://froiz.com/cdn-cgi/imagedelivery/laxGYDNZyT04iZVpzPzryw/"
+    "c9890046-e419-4f86-f5d1-ba96fdd81300/public"
+)
 
 
 def _png(size: tuple[int, int] = (900, 600)) -> bytes:
@@ -93,6 +104,42 @@ def test_answers_name_the_copy_only_where_the_app_keeps_one():
     assert photo_path("https://radarsuper.com.evil.test/x") == "https://radarsuper.com.evil.test/x"
 
 
+def test_verified_placeholders_are_neither_shown_nor_requested(tmp_path):
+    urls = [CAMERA, CAMERA + "?new", WHITE]
+    store = PhotoStore(tmp_path)
+    for url in urls:
+        assert not copied(url)
+        assert photo_path(url) is None
+        assert large_photo(url) is None
+    assert warm(store, urls) == {}
+    rows = [("eci", 1, CAMERA), ("eci", 2, CAMERA + "?new"), ("froiz", 3, WHITE)]
+    assert audit(store, rows, decode=False)["failed_product_ids"] == {"placeholder": [1, 2, 3]}
+    for url in (CAMERA + ".new", WHITE.replace("c9890046", "99999999"), RADAR + CAMERA):
+        assert copied(url)
+        assert photo_path(url).startswith("/api/photos/")
+        assert large_photo(url) == url
+
+
+def test_a_placeholder_cannot_hide_a_real_external_alternative():
+    assert _representative_photo([CAMERA, WHITE, ALDI]) == ALDI
+    assert _representative_photo([WHITE, CAMERA, None]) is None
+    assert _representative_photo([WHITE, ALDI, RADAR]) == RADAR
+
+
+def test_decode_detects_new_blank_images_but_keeps_nearly_white_ones(tmp_path):
+    store = PhotoStore(tmp_path)
+    rows = [("a", 1, RADAR), ("a", 2, RADAR + "1")]
+    for _, number, url in rows:
+        path = store.file(photo_key(url))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = Image.new("RGB", (16, 16), "white")
+        if number == 2:
+            image.putpixel((1, 1), (255, 254, 255))
+        image.save(path, "WEBP", lossless=True)
+    assert audit(store, rows, decode=False)["totals"] == {"local": 2}
+    assert audit(store, rows, decode=True)["failed_product_ids"] == {"placeholder": [1]}
+
+
 def test_a_copy_is_small_and_white_where_the_photo_is_transparent(tmp_path):
     asked: list[str] = []
     store = _store(tmp_path, lambda _: httpx.Response(200, content=_png()), asked)
@@ -145,6 +192,27 @@ def test_not_found_is_specific_to_the_photo(tmp_path):
     urls = [f"https://froiz.com/{i}" for i in range(3)]
     assert warm(store, urls, delay=0) == {"froiz.com": (0, 3)}
     assert asked == urls
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_known_missing_original_is_not_redirected_until_retry(tmp_path, monkeypatch, status):
+    clock = Mock(return_value=100)
+    monkeypatch.setattr("smart_basket.photos.time", Mock(monotonic=clock))
+    replies = iter([httpx.Response(status), httpx.Response(200, content=_png((10, 10)))])
+    store = _store(tmp_path, lambda _: next(replies))
+    key = photo_key(RADAR)
+    assert not store.make(RADAR)
+    session = Mock()
+    response = photo(key[:2], key, session, store)
+    assert response.status_code == 404
+    assert "location" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
+    session.execute.assert_not_called()
+    assert not store.missing(photo_key(RADAR + "2"))
+    clock.return_value += RETRY_AFTER
+    assert not store.missing(key)
+    assert store.make(RADAR)
+    assert photo(key[:2], key, session, store).status_code == 200
 
 
 def test_browser_propagates_a_rate_limit(monkeypatch):

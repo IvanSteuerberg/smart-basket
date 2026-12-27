@@ -1084,7 +1084,8 @@ def test_only_a_complete_flyer_rotation_retires_undated_extras(db, tmp_path):
     assert rows(db, sql) == [("a", False), ("b", True)]
 
 
-def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_path):
+@pytest.mark.parametrize("archive_status", [None, 200, 503])
+def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_path, archive_status):
     # Option B of decision 0006: a flyer staple not seen again keeps selling at its recorded
     # reference price while the 21-day TTL holds; a temporary item drops out immediately.
     _, zone_id = seed_zone(db, chain="lidl", kind="chain", code="es")
@@ -1119,7 +1120,12 @@ def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_pat
             database_url=db.url,
         )
 
-    first = fly((*CATEGORIES, staple, turron), T1)
+    pages = (
+        (RawResponse("https://example.test/flyer", archive_status, b"flyer"),)
+        if archive_status is not None
+        else ()
+    )
+    first = fly((*CATEGORIES, *pages, staple, turron), T1)
     assert first.status == "succeeded"
     # The offer landed as a flyer promotion remembering its regular price; the temporary
     # item never gets one, so nothing can keep it alive after its flyer is gone.
@@ -1147,12 +1153,27 @@ def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_pat
 
     staple_state = state("lidl-tomate")
     assert (staple_state.is_active, staple_state.is_available) == (True, True)
-    current = scalar(
-        db,
-        "select c.price from price_current c "
-        "join chain_product p on p.id = c.chain_product_id where p.chain_sku = 'lidl-tomate'",
+    current = (
+        "select c.price, c.valid_from, c.last_seen_at, c.last_seen_run from price_current c "
+        "join chain_product p on p.id = c.chain_product_id where p.chain_sku = 'lidl-tomate'"
     )
-    assert current == D("3.48")
+    assert rows(db, current) == [(D("3.48"), T1_7, T1, first.run_id)]
+    # A subsequent rotation with an unchanged regular price is not a new sighting either.
+    assert fly((*CATEGORIES, product("900", "9.00")), T1_7.replace(day=9)).complete
+    assert rows(db, current) == [(D("3.48"), T1_7, T1, first.run_id)]
+    # Recover a legacy date that was bumped by a previous version, without guessing a run.
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "update price_current set last_seen_at = :day, last_seen_run = :run "
+                "where chain_product_id in (select id from chain_product "
+                "where chain_sku = 'lidl-tomate')"
+            ),
+            {"day": T1_7, "run": second.run_id},
+        )
+    assert fly((*CATEGORIES, product("900", "9.00")), T1_7.replace(day=10)).complete
+    expected_run = first.run_id if archive_status == 200 else None
+    assert rows(db, current) == [(D("3.48"), T1_7, T1, expected_run)]
     history = rows(
         db,
         "select h.price, h.valid_from, h.valid_to from price_history h "

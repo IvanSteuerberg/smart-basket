@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     #: Alcampo): a vision model reads each page and matches its offers to the products.
     flyer_reader_enabled: bool = False
     flyer_chains: str = "carrefour,alcampo"
+    #: A published general ECI edition. Expired issues are never shown.
+    eci_flyer_url: str = ""
     flyer_province: str = "leon"
     flyer_model: str = "claude-haiku-5-5"
     flyer_read_effort: Literal["low", "medium", "high"] = "low"

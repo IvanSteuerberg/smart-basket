@@ -775,6 +775,28 @@ def _refresh_kept_unit_price(
     )
 
 
+def _archived_flyer_run(
+    session: Session, product_id: int, zone_id: int, seen_at: datetime, price: Decimal
+) -> int | None:
+    """Recover a lost sighting only if the flyer and its archived response agree."""
+    return session.execute(
+        text(
+            "select case when count(distinct r.id) = 1 then min(r.id) end "
+            "from promotion_target pt "
+            "join promotion pr on pr.id = pt.promotion_id "
+            "join promotion_zone pz on pz.promotion_id = pr.id "
+            "join ingest_run r on r.id = pr.run_id and r.zone_id = pz.zone_id "
+            "and r.chain_id = pr.chain_id "
+            "where pt.chain_product_id = :product and pz.zone_id = :zone "
+            "and pr.applied_in_price and pr.source = 'flyer' and pr.reference_price = :price "
+            "and r.kind = 'catalog' and r.status = 'succeeded' "
+            "and exists (select 1 from raw_response rr where rr.run_id = r.id "
+            "and rr.fetched_at = :seen and rr.status_code = 200)"
+        ),
+        {"product": product_id, "zone": zone_id, "seen": seen_at, "price": price},
+    ).scalar_one()
+
+
 def _update_price(
     session: Session,
     *,
@@ -783,21 +805,31 @@ def _update_price(
     product: ProductObservation,
     run_id: int,
     observation_time: datetime,
+    retained_last_seen: datetime | None = None,
 ) -> int:
-    """Keep `price_current` current and close the old interval only when something changed."""
+    """A retained price can take effect today without a new product sighting."""
     current = session.execute(
         text(
-            "select price, price_per_unit, valid_from from price_current "
+            "select price, price_per_unit, valid_from, last_seen_at, last_seen_run "
+            "from price_current "
             "where chain_product_id = :product and zone_id = :zone"
         ),
         {"product": product_id, "zone": zone_id},
     ).one_or_none()
+    seen_at = retained_last_seen or observation_time
+    seen_run = run_id
+    if retained_last_seen is not None:
+        # Older releases refreshed the run id on every rotation.
+        if current and current.last_seen_at == seen_at and current.last_seen_run is not None:
+            seen_run = current.last_seen_run
+        else:
+            seen_run = _archived_flyer_run(session, product_id, zone_id, seen_at, product.price)
     if current is None:
         session.execute(
             text(
                 "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
                 "announced_previous_price, valid_from, last_seen_run, last_seen_at) "
-                "values (:product, :zone, :price, :unit_price, :previous, :now, :run, :now)"
+                "values (:product, :zone, :price, :unit_price, :previous, :now, :run, :seen)"
             ),
             {
                 "product": product_id,
@@ -806,30 +838,15 @@ def _update_price(
                 "unit_price": product.price_per_unit,
                 "previous": product.announced_previous_price,
                 "now": observation_time,
-                "run": run_id,
+                "run": seen_run,
+                "seen": seen_at,
             },
         )
         return 1
 
-    old_price, old_unit_price, old_from = current
-    if old_price == product.price and old_unit_price == product.price_per_unit:
-        session.execute(
-            text(
-                "update price_current set last_seen_run = :run, last_seen_at = :now, "
-                "announced_previous_price = :previous "
-                "where chain_product_id = :product and zone_id = :zone"
-            ),
-            {
-                "run": run_id,
-                "now": observation_time,
-                "product": product_id,
-                "zone": zone_id,
-                "previous": product.announced_previous_price,
-            },
-        )
-        return 0
-
-    if observation_time <= old_from:
+    old_price, old_unit_price, old_from = current[:3]
+    same_price = old_price == product.price and old_unit_price == product.price_per_unit
+    if same_price or observation_time <= old_from:
         # An observation that is not newer than the current interval cannot replace it: closing
         # the interval would make valid_to <= valid_from, and an older price would travel back in
         # time. Only the sighting is refreshed.
@@ -840,8 +857,8 @@ def _update_price(
                 "where chain_product_id = :product and zone_id = :zone"
             ),
             {
-                "run": run_id,
-                "now": observation_time,
+                "run": seen_run,
+                "now": seen_at,
                 "product": product_id,
                 "zone": zone_id,
                 "previous": product.announced_previous_price,
@@ -869,7 +886,7 @@ def _update_price(
         text(
             "update price_current set price = :price, price_per_unit = :unit_price, "
             "announced_previous_price = :previous, "
-            "valid_from = :now, last_seen_run = :run, last_seen_at = :now "
+            "valid_from = :now, last_seen_run = :run, last_seen_at = :seen "
             "where chain_product_id = :product and zone_id = :zone"
         ),
         {
@@ -879,7 +896,8 @@ def _update_price(
             "unit_price": product.price_per_unit,
             "previous": product.announced_previous_price,
             "now": observation_time,
-            "run": run_id,
+            "run": seen_run,
+            "seen": seen_at,
         },
     )
     return 1
@@ -1896,6 +1914,7 @@ def _apply_controlled_staple_retention(
                 ),
                 run_id=run_id,
                 observation_time=observation_time,
+                retained_last_seen=last_seen,
             )
         else:
             session.execute(

@@ -145,6 +145,14 @@ export interface Product {
 }
 
 export interface ProductDetail extends Product {
+  /** One advertised package in the ECI flyer, separate from the zone price. */
+  advertised_price?: {
+    price: string;
+    valid_from: string;
+    valid_until: string;
+    page: number;
+    url: string;
+  } | null;
   /** The photo as its chain publishes it, for the page of the product. */
   image_full_url?: string | null;
   /** Public item page, offered on demand if neither photo loads. */

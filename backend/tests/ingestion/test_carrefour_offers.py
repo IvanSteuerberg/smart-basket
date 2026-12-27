@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -12,10 +13,12 @@ from smart_basket.ingestion.base import OfferError, ProductObservation, RawRespo
 from smart_basket.ingestion.carrefour import CarrefourAdapter
 from smart_basket.ingestion.carrefour_offers import (
     API_PREFIX,
+    BASE_URL,
     DEFAULT_SECTIONS,
     OFFERS_HUB,
     CarrefourChallenged,
     CarrefourOffers,
+    PlaywrightCarrefourTransport,
     build_offer_index,
     carrefour_offer,
     carrefour_price,
@@ -125,6 +128,7 @@ def test_prices_and_names_are_read_as_carrefour_writes_them():
     assert carrefour_price("25 €") == D("25.00")
     assert carrefour_price("1.234,50 €") == D("1234.50")
     assert carrefour_price("") is None
+    assert carrefour_price("NaN") is None
     assert normalized_name("Té verde  limón, Nestea 33 cl.") == normalized_name(
         "te verde limon nestea 33cl"
     )
@@ -333,8 +337,8 @@ def test_a_challenge_leaves_the_catalog_without_offers():
     assert all(p.offers == () for p in products)
 
 
-@pytest.mark.parametrize("status", [401, 403, 429])
-def test_refused_hub_does_not_fall_back_to_known_sections(status):
+@pytest.mark.parametrize("status", [401, 403, 429, 503])
+def test_failed_hub_does_not_fall_back_to_known_sections(status):
     transport = FakeTransport({OFFERS_HUB: (status, "")})
     adapter = CarrefourAdapter(
         delay=0, client=_radarsuper_client(), offers=CarrefourOffers(transport)
@@ -349,6 +353,21 @@ def test_refused_hub_does_not_fall_back_to_known_sections(status):
     assert len(result.errors) == 1
     assert isinstance(result.errors[0], OfferError)
     assert result.errors[0].error == f"HTTP {status}; offers stop"
+
+
+@pytest.mark.parametrize("status", [200, 403, 503])
+def test_navigation_is_the_only_hub_request_and_preserves_its_status(status):
+    api = MagicMock()
+    with patch.dict("sys.modules", {"playwright.sync_api": api}):
+        browser = api.sync_playwright.return_value.start.return_value.chromium.launch.return_value
+        page = browser.new_context.return_value.new_page.return_value
+        page.goto.return_value.status = status
+        page.content.return_value = HUB
+        transport = PlaywrightCarrefourTransport(delay_seconds=0)
+        assert transport.fetch_text(OFFERS_HUB) == (status, HUB if status == 200 else "")
+        transport.close()
+        page.goto.assert_called_once()
+        page.evaluate.assert_not_called()
 
 
 @pytest.mark.parametrize("at_hub", [True, False])
@@ -404,6 +423,41 @@ def test_a_refused_listing_page_stops_the_offers_but_keeps_those_read():
     assert len(errors) == 1
     assert "offers stop" in errors[0].error
     assert products["aceite-de-aguacate-la-masia-250-ml-carrefour"].offers
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("bad JSON", "not a JSON listing"),
+        ('{"results": [1]}', "invalid listing items"),
+        ('{"results": {"items": {}}}', "invalid listing items"),
+        ('{"results": {"items": [null]}}', "invalid listing item"),
+        ('{"results": {"items": []}}', "invalid listing pagination"),
+        ('{"results": {"items": [], "pagination": [1]}}', "invalid listing pagination"),
+        (
+            '{"results": {"items": [], "pagination": {"total_results": "?"}}}',
+            "invalid listing pagination",
+        ),
+        (_listing([], 2), "listing ended early"),
+        (_listing([], 1), None),
+    ],
+)
+def test_broken_listing_keeps_the_catalog_and_verified_offers(body, reason):
+    page = [_item("Aceite de aguacate La Masia 250 ml", "6,89 €", ("3x2", ""))]
+    transport = FakeTransport(
+        {OFFERS_HUB: (200, HUB), _api(0): (200, _listing(page, 2)), _api(1): (200, body)}
+    )
+    adapter = CarrefourAdapter(
+        delay=0, client=_radarsuper_client(), offers=CarrefourOffers(transport)
+    )
+
+    result = collect(adapter, "0000GV")
+
+    assert transport.paths == [OFFERS_HUB, _api(0), _api(1)]
+    assert result.complete
+    assert len(result.products) == 2
+    assert [offer.kind for item in result.products for offer in item.offers] == ["nxm"]
+    assert result.errors == (() if reason is None else (OfferError(BASE_URL + _api(1), reason),))
 
 
 def test_without_sections_on_the_hub_the_known_ones_are_read_and_a_bounded_run_reads_one_page():

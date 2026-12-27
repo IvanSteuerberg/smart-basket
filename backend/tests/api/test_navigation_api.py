@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from smart_basket.navigation import service
+from tests.api.test_photos import CAMERA, WHITE
 from tests.api.test_products import _canonical, _product, _scalar
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -380,6 +381,35 @@ def test_families_of_a_section_with_count_and_photo(client, nav_catalog, nav_sec
             "count": 3,
             "image_url": IMAGE_FIRST,
         }
+    ]
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_navigation_skips_placeholders_before_ranking_photos(
+    client, session, nav_catalog, nav_sections, both
+):
+    session.execute(
+        text("update chain_product set image_url = :url where chain_sku = :sku"),
+        [
+            {"sku": "e2-natural-1", "url": CAMERA + "?new"},
+            {"sku": "e2-natural-2", "url": WHITE if both else IMAGE_SECOND},
+        ],
+    )
+    expected = IMAGE_GRIEGO if both else IMAGE_SECOND
+    sections = client.get("/api/sections").json()["sections"]
+    assert next(row for row in sections if row["key"] == SECTION)["image_url"] == expected
+    mosaic = client.get("/api/families", params={"section": SECTION}).json()
+    assert mosaic[0]["image_url"] == expected
+    family = client.get(f"/api/families/{FAMILY}").json()
+    assert family["image_url"] == expected
+    assert family["count"] == mosaic[0]["count"] == 3
+
+    canonical_id = nav_catalog.canonicals["natural_entero"]
+    detail = client.get(f"/api/canonicals/{canonical_id}").json()
+    assert detail["image_url"] == (None if both else IMAGE_SECOND)
+    assert [row["image_url"] for row in detail["products"]] == [
+        None,
+        None if both else IMAGE_SECOND,
     ]
 
 

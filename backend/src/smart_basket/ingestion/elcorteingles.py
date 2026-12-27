@@ -1,8 +1,7 @@
 """El Corte Inglés adapter: Supermercado HTML catalog via same-origin browser fetch (decision 0006).
 
-The supermarket sits behind Akamai bot protection, so `PlaywrightElCorteInglesTransport` opens
-one Chromium session on a real listing (so the Akamai cookies initialize) and replays
-same-origin `fetch()` calls for each L1 section page (`/supermercado/<l1>/`, `/2/`, ...).
+Use the public delivery selector in a fresh supermarket tab. Check each listing
+against the requested postcode, independently of the landing page and advertising.
 Parsers are pure and tested on synthetic HTML (NFR-07); prices and quantities stay `Decimal`
 (decision 0016).
 """
@@ -11,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import html as hmod
+import logging
 import os
 import re
 import sys
@@ -18,6 +18,7 @@ import time
 from collections.abc import Iterator
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
+from urllib.parse import parse_qsl
 
 from smart_basket.ingestion.base import (
     CategoryObservation,
@@ -32,6 +33,11 @@ from smart_basket.ingestion.sizes import LOOSE_PACKAGING, checked_by_unit_price,
 BASE_URL = "https://www.elcorteingles.es"
 STORE_PREFIX = "/supermercado"
 INITIAL_URL = f"{BASE_URL}{STORE_PREFIX}/alimentacion-general/"
+_DELIVERY_PATH = f"{BASE_URL}/api/food-firefly/set-delivery-cp/"
+_AD_POSTS = {
+    ("fetch", f"{BASE_URL}/gtgmetrics/gs/ccm/collect"): "measurement",
+    ("xhr", f"{BASE_URL}/api/food-firefly/retail-media/ads"): "retail media",
+}
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
 
@@ -60,10 +66,12 @@ async (u) => {
 _TOTAL_PAGES_RE = re.compile(
     r'data-lr-plp-total-pages="(\d+)"(?:[^>]*>\s*<p[^>]*>\s*\(\s*([\d.]+)\s*\))?'
 )
+_SPACE = r"(?:\s|&nbsp;|&#0*160;|&#x0*a0;)"
 _DELIVERY_RE = re.compile(
     # Shipping markup in a comment or client template is not a displayed selection.
     r"<!--.*?(?:-->|\Z)|<(?P<block>script|style|template|noscript)\b.*?(?:</(?P=block)\s*>|\Z)"
-    r"|<span\b[^>]*>\s*Envío\s+a\s*</span>\s*<span\b[^>]*>\s*(?P<zip>[0-9]{5})\s*</span>",
+    rf"|<span\b[^>]*>{_SPACE}*Env(?:í|&iacute;)o{_SPACE}+a{_SPACE}*</span>{_SPACE}*"
+    rf"<span\b[^>]*>{_SPACE}*(?P<zip>[0-9]{{5}}){_SPACE}*</span>",
     re.IGNORECASE | re.DOTALL,
 )
 _POSTCODE_LABEL = re.compile(r"^(?:tu )?c[oó]digo postal(?: de entrega)?\s*[:*]?$", re.I)
@@ -71,6 +79,8 @@ _APPLY_POSTCODE = re.compile(
     r"^(?:comprobar|aplicar|cambiar c[oó]digo postal|confirmar c[oó]digo postal)$", re.I
 )
 _DELIVERY_TIMEOUT = 4_000
+_DENIALS = (401, 403, 429)
+_LOG = logging.getLogger(__name__)
 _ITEM_SPLIT_RE = re.compile(
     r'(?=<div[^>]*class="[^"]*\bfood-product-preview-responsive__image_block\b)', re.IGNORECASE
 )
@@ -134,11 +144,19 @@ class ElCorteInglesTransport(Protocol):
 
     def open_listing(self) -> RawResponse: ...
 
+    def check_opening(self) -> None: ...
+
     def select_delivery(self, zone_code: str) -> bool: ...
 
     def fetch_html(self, path_and_query: str) -> tuple[int, bytes]: ...
 
     def close(self) -> None: ...
+
+
+class _DeliveryError(RuntimeError):
+    """Keep the request identifiable in ingest_run without any URL parameters."""
+
+    url = _DELIVERY_PATH
 
 
 class PlaywrightElCorteInglesTransport:
@@ -153,6 +171,11 @@ class PlaywrightElCorteInglesTransport:
         self._initial: RawResponse | None = None
         self._requests = 0
         self._denied: int | None = None
+        self._delivery_denied = False
+        self._stage = "opening page"
+        self._failed_ads: set[str] = set()
+        self._delivery_target: str | None = None
+        self._delivery_result: tuple[int, bool] | None = None
 
     def _headless_flag(self) -> bool:
         if self._headless is not None:
@@ -169,6 +192,7 @@ class PlaywrightElCorteInglesTransport:
             self._browser = self._playwright.chromium.launch(headless=self._headless_flag())
             context = self._browser.new_context(locale="es-ES")
             self._page = context.new_page()
+            self._stage = "opening page"
             self._page.on("response", self._observe_status)
             response = self._page.goto(
                 INITIAL_URL,
@@ -179,25 +203,77 @@ class PlaywrightElCorteInglesTransport:
                 raise RuntimeError("Initial supermarket navigation returned no HTTP response")
             self._initial = RawResponse(INITIAL_URL, response.status, response.body())
             if response.status == 200:
+                self._stage = "page setup"
                 self._page.wait_for_timeout(2500)
             return self._initial
         except Exception:
-            self.close()
+            # A failed navigation can also prevent Playwright from reading the body.
+            # Preserve the refusal for the scheduler before closing resets it.
+            try:
+                self._check_denial()
+            finally:
+                self.close()
             raise
 
     def _observe_status(self, response: Any) -> None:
+        if self._delivery_target and self._delivery_result is None:
+            path, _, query = response.url.partition("?")
+            if path == _DELIVERY_PATH and response.request.method == "GET":
+                # Only keep the status and whether a whole parameter value matches.
+                matches = any(value == self._delivery_target for _, value in parse_qsl(query))
+                self._delivery_result = (response.status, matches)
         if (
-            response.status in (401, 403, 429)
+            self._denied is None
+            and response.status in _DENIALS
             and response.request.resource_type in ("document", "xhr", "fetch")
             and response.url.startswith(f"{BASE_URL}/")
         ):
+            # The page sends two advertising POSTs before delivery selection. Each
+            # can fail independently of the grocery document. Never replay either.
+            # Redirects, rate limits and unknown failures remain fatal.
+            path = response.url.partition("?")[0]
+            ad = _AD_POSTS.get((response.request.resource_type, path))
+            if (
+                response.status == 403
+                and ad
+                and response.request.method == "POST"
+                and response.request.redirected_from is None
+            ):
+                if ad not in self._failed_ads:
+                    _LOG.warning("ECI %s POST returned HTTP 403 during %s", ad, self._stage)
+                    self._failed_ads.add(ad)
+                return
             self._denied = response.status
+            # Record when the browser observed the first refusal. A background
+            # request can finish during a later step. Never log its URL or payload.
+            if path == _DELIVERY_PATH and response.request.method == "GET":
+                self._delivery_denied = True
+                _LOG.warning(
+                    "ECI delivery postcode GET returned HTTP %d during %s (%s)",
+                    response.status,
+                    self._stage,
+                    response.request.resource_type,
+                )
+                return
+            _LOG.warning(
+                "ECI observed HTTP %d during %s (%s)",
+                response.status,
+                self._stage,
+                response.request.resource_type,
+            )
 
     def _check_denial(self) -> None:
         # A first-party denial may come from the page itself, before we request a section.
         # Keep the error for the scheduler without inventing a raw section response.
         if self._denied is not None:
+            if self._delivery_denied:
+                raise _DeliveryError(f"HTTP {self._denied}")
             raise RuntimeError(f"HTTP {self._denied}")
+
+    def check_opening(self) -> None:
+        # Check only after archiving the opening response, before interpreting
+        # its shipping label. An incomplete document may lack the label entirely.
+        self._check_denial()
 
     def select_delivery(self, zone_code: str) -> bool:
         """Use only the public postcode form in this fresh supermarket tab, at most once."""
@@ -211,9 +287,13 @@ class PlaywrightElCorteInglesTransport:
 
         if not re.fullmatch(r"[0-9]{5}", zone_code) or not ready():
             return False
+        self._stage = "delivery header"
+        self._delivery_result = None
         try:
             heading = page.locator(".food-delivery__header__wrapper__title:visible")
-            expected = re.compile(rf"^Envío\s+a\s*{zone_code}$", re.I)
+            # Playwright's regex filter uses untrimmed text, unlike inner_text().strip().
+            expected = re.compile(rf"^\s*Envío\s+a\s*{zone_code}\s*$", re.I)
+            heading.first.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
             if heading.count() != 1:
                 return False
             current = heading.inner_text(timeout=_DELIVERY_TIMEOUT).strip()
@@ -221,44 +301,230 @@ class PlaywrightElCorteInglesTransport:
                 return ready()
             if not re.fullmatch(r"Envío\s+a\s*[0-9]{5}", current, re.I):
                 return False
+            # Only decline optional cookies in this disposable, signed-out context.
+            # Do not accept consent or interact with the checkout or a user profile.
+            reject = page.get_by_role("button", name=re.compile(r"^Rechazar todas$", re.I))
+            if reject.count() == 1 and reject.evaluate(
+                """button => {
+                    if (button.form || button.closest('form')) return false;
+                    for (let p = button.parentElement; p && p !== document.body;
+                         p = p.parentElement) {
+                        if (/configurar cookies/i.test(p.innerText) &&
+                            /aceptar todas/i.test(p.innerText) &&
+                            !p.querySelector('.food-delivery')) return true;
+                    }
+                    return false;
+                }"""
+            ):
+                if not ready():
+                    return False
+                self._stage = "optional cookies"
+                reject.click(timeout=_DELIVERY_TIMEOUT)
+                reject.wait_for(state="hidden", timeout=_DELIVERY_TIMEOUT)
+            self._stage = "delivery panel"
             toggle = page.locator("button.food-delivery__header__change__toggle:visible")
-            if toggle.count() != 1 or not ready():
+            toggles = toggle.count()
+            if toggles > 1 or not ready():
                 return False
-            toggle.click(timeout=_DELIVERY_TIMEOUT)
-            form = page.locator(
-                '.food-delivery form:visible, :is(dialog, [role="dialog"])'
-                ':has-text("entrega") form:visible'
+            panel_id = (
+                toggle.get_attribute("aria-controls", timeout=_DELIVERY_TIMEOUT)
+                if toggles
+                else None
             )
+            expanded = toggles and toggle.get_attribute("aria-expanded", timeout=_DELIVERY_TIMEOUT)
+            if toggles and expanded != "true":
+                if not ready():
+                    return False
+                toggle.click(timeout=_DELIVERY_TIMEOUT)
+            if not ready():
+                return False
+            form = page.locator(
+                '.food-delivery form:visible, :is(dialog, [role="dialog"], .modal-dialog__content)'
+                ':has-text("entrega") form:visible, '
+                '.modal-dialog__content:visible:has-text("Entrega planificada") '
+                "div.set-postal-code-modal__content:visible"
+            )
+            # Desktop exposes the delivery action directly. The compact header first
+            # expands an identified panel. The separate time picker is never a match.
+            if not toggles or (
+                panel_id and re.fullmatch(r"food-delivery-panel-[a-zA-Z0-9-]+", panel_id)
+            ):
+                scope = f"#{panel_id}:visible" if toggles else ".food-delivery__header:visible"
+                change = page.locator(
+                    f".food-delivery {scope} "
+                    'button[data-fs-identifier="header.delivery.change"]:visible'
+                ).filter(has_text=re.compile(r"^\s*Cambiar entrega\s*$", re.I))
+                form.or_(change).first.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+                if form.count() == 0:
+                    if (
+                        change.count() != 1
+                        or (
+                            toggles
+                            and toggle.get_attribute("aria-expanded", timeout=_DELIVERY_TIMEOUT)
+                            != "true"
+                        )
+                        or not change.evaluate("button => !button.form && !button.closest('form')")
+                        or not ready()
+                    ):
+                        return False
+                    self._stage = "change delivery"
+                    change.click(timeout=_DELIVERY_TIMEOUT)
+                    if not ready():
+                        return False
+            self._stage = "delivery options"
+            guest = page.locator(
+                ".food-identify-user-modal__content:visible "
+                "button.food-identify-user-modal__content-link:visible"
+            ).filter(has_text=re.compile(r"^\s*Continuar sin identificarme\s*$", re.I))
+            options = page.locator(".modal-dialog__content:visible").filter(
+                has_text=re.compile(r"Elige forma de entrega", re.I)
+            )
+            next_step = form.or_(options)
+            next_step.or_(guest).first.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+            if guest.count():
+                if (
+                    guest.count() != 1
+                    or form.count() != 0
+                    or options.count() != 0
+                    or not guest.evaluate("button => !button.form && !button.closest('form')")
+                    or not ready()
+                ):
+                    return False
+                self._stage = "guest delivery"
+                guest.click(timeout=_DELIVERY_TIMEOUT)
+                if not ready():
+                    return False
+                next_step.first.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+            if options.count():
+                # Both delivery and pickup say "Elegir". Scope the button to the
+                # closest container of the exact shipping label, irrespective of order.
+                self._stage = "shipping choice"
+                shipping = options.get_by_text(re.compile(r"^\s*Envío\s*$", re.I))
+                card = shipping.locator("xpath=ancestor::*[.//button][1]")
+                choose = card.locator("button.select-delivery-type-modal__select-button:visible")
+                if (
+                    options.count() != 1
+                    or form.count()
+                    or shipping.count() != 1
+                    or card.get_by_text(re.compile(r"^\s*Recogida\s*$", re.I)).count()
+                    or choose.count() != 1
+                    or choose.inner_text(timeout=_DELIVERY_TIMEOUT).strip().lower() != "elegir"
+                    or not choose.evaluate("button => !button.form && !button.closest('form')")
+                    or not ready()
+                ):
+                    return False
+                choose.click(timeout=_DELIVERY_TIMEOUT)
+                if not ready():
+                    return False
+            self._stage = "postcode form"
             form.wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
             fields = form.locator("input:visible, select:visible, textarea:visible")
             if not ready() or fields.count() != 1:
                 return False
-            field = (
-                form.get_by_label(_POSTCODE_LABEL)
-                .or_(form.get_by_placeholder(_POSTCODE_LABEL))
-                .or_(form.locator('input[autocomplete="postal-code"]'))
-            )
-            submit = form.get_by_role("button", name=_APPLY_POSTCODE)
-            if field.count() != 1 or submit.count() != 1 or not field.is_visible():
+            controls = _postcode_controls(form)
+            if controls is None:
                 return False
-            # Never submit a sign-in, an address, a consent choice or a checkout form.
-            if not form.evaluate(
-                """form => new URL(form.action).origin === location.origin && !form.target
-                  && !form.querySelector('input[type=password], [formaction], [formtarget]')"""
-            ):
-                return False
+            field, submit, guest_widget = controls
             if not ready():
                 return False
             field.fill(zone_code, timeout=_DELIVERY_TIMEOUT)
+            if field.input_value(timeout=_DELIVERY_TIMEOUT) != zone_code or not field.evaluate(
+                "el => el.validity.valid"
+            ):
+                _LOG.warning("ECI postcode input did not retain a valid value")
+                return False
             if not ready():
                 return False
-            submit.click(timeout=_DELIVERY_TIMEOUT)
-            heading.filter(has_text=expected).wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
-            return heading.count() == 1 and ready()
+            confirmed = self._confirm_postcode(
+                submit, heading, expected, zone_code, guest_widget=guest_widget
+            )
+            return confirmed and ready()
         except Error:
             # Missing/ambiguous controls, blocked dialogs and timeouts leave prices unchanged.
-            self._check_denial()
+            if self._denied is None:
+                _LOG.warning("ECI delivery selection stopped at %s", self._stage)
             return False
+        finally:
+            # Even an early return on an absent control must preserve the scheduler's
+            # exact HTTP refusal instead of diagnosing a postcode mismatch.
+            self._check_denial()
+            if self._delivery_result is not None:
+                status, _ = self._delivery_result
+                if not 200 <= status < 300:
+                    raise _DeliveryError(f"Delivery service HTTP {status}")
+
+    def _confirm_postcode(
+        self,
+        submit: Any,
+        heading: Any,
+        expected: re.Pattern[str],
+        zone_code: str,
+        *,
+        guest_widget: bool = False,
+    ) -> bool:
+        """Check the guest request if issued, even when the heading updates early."""
+        from playwright.sync_api import Error
+
+        page = self._page
+        pending = None
+
+        def watch(request: Any) -> None:
+            nonlocal pending
+            if request.method == "GET" and request.url.partition("?")[0] == _DELIVERY_PATH:
+                pending = request
+
+        self._stage = "postcode confirmation"
+        self._delivery_target = zone_code
+        self._delivery_result = None
+        page.on("request", watch)
+        try:
+            submit.click(timeout=_DELIVERY_TIMEOUT)
+            self._check_denial()
+            if page.url != INITIAL_URL:
+                return False
+            heading.filter(has_text=expected).wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
+            self._check_denial()
+            # The guest widget can update the label before starting the GET.
+            # Traditional HTML forms need not use that endpoint.
+            if (guest_widget or pending is not None) and self._delivery_result is None:
+                page.wait_for_event(
+                    "response",
+                    predicate=lambda response: (
+                        response.request == pending
+                        if pending is not None
+                        else response.url.partition("?")[0] == _DELIVERY_PATH
+                        and response.request.method == "GET"
+                    ),
+                    timeout=_DELIVERY_TIMEOUT,
+                )
+                self._check_denial()
+                if self._delivery_result is None:
+                    return False
+            if self._delivery_result is not None and not 200 <= self._delivery_result[0] < 300:
+                return False
+        except Error:
+            self._check_denial()
+            if guest_widget and self._delivery_result is None:
+                raise _DeliveryError("Unverified delivery postcode after submission") from None
+            raise
+        finally:
+            # Inspect only the rendered heading after a refusal, without waiting,
+            # navigating or sending another request. Never log query strings.
+            self._delivery_target = None
+            state = "unavailable"
+            with contextlib.suppress(Error):
+                page.remove_listener("request", watch)
+                labels = heading.all_inner_texts()
+                if len(labels) == 1:
+                    state = "matched" if expected.fullmatch(labels[0]) else "different"
+            status, matched = self._delivery_result or (None, None)
+            _LOG.info(
+                "ECI postcode confirmation: HTTP %s, exact query value=%s, header=%s",
+                status,
+                matched,
+                state,
+            )
+        return state == "matched"
 
     def _pause(self) -> None:
         if self._requests and self._delay_seconds:
@@ -270,12 +536,20 @@ class PlaywrightElCorteInglesTransport:
             raise RuntimeError("Section requested without a successful initial navigation")
         self._check_denial()
         self._pause()
+        self._stage = "catalog listing"
         url = (
             path_and_query
             if path_and_query.startswith(("http://", "https://"))
             else f"{BASE_URL}{path_and_query}"
         )
-        status, text = self._page.evaluate(_FETCH_TEXT_JS, url)
+        try:
+            status, text = self._page.evaluate(_FETCH_TEXT_JS, url)
+        except Exception:
+            self._check_denial()
+            raise
+        if status not in _DENIALS:
+            # A parallel first-party refusal can arrive even on the last listing.
+            self._check_denial()
         return int(status), str(text).encode("utf-8")
 
     def close(self) -> None:
@@ -283,6 +557,10 @@ class PlaywrightElCorteInglesTransport:
         self._page = self._browser = self._playwright = None
         self._initial = None
         self._denied = None
+        self._delivery_denied = False
+        self._delivery_target = None
+        self._delivery_result = None
+        self._failed_ads.clear()
         if page is not None:
             with contextlib.suppress(Exception):
                 page.context.close()
@@ -292,6 +570,47 @@ class PlaywrightElCorteInglesTransport:
         if playwright is not None:
             with contextlib.suppress(Exception):
                 playwright.stop()
+
+
+def _postcode_controls(form: Any) -> tuple[Any, Any, bool] | None:
+    """Only a standalone postcode widget or a same-origin delivery form may submit."""
+    is_form = form.evaluate("el => el.tagName === 'FORM'")
+    if is_form:
+        if not form.evaluate(
+            """form => new URL(form.action).origin === location.origin && !form.target
+              && !form.querySelector('input[type=password], [form], [formaction], [formtarget]')"""
+        ):
+            return None
+        field = (
+            form.get_by_label(_POSTCODE_LABEL)
+            .or_(form.get_by_placeholder(_POSTCODE_LABEL))
+            .or_(form.locator('input[autocomplete="postal-code"]'))
+        )
+        submit = form.get_by_role("button", name=_APPLY_POSTCODE)
+    else:
+        # The guest path renders a standalone input and a JS button, without a
+        # form. "Enviar" is not a safe selector outside this particular widget.
+        if not form.evaluate(
+            """el => el.matches('div.set-postal-code-modal__content') && !el.closest('form')
+                && !el.querySelector('form, [form], [formaction], [formtarget]')
+                && !el.querySelector('input[type=password]')
+                && el.querySelectorAll('input, select, textarea').length === 1
+                && el.querySelectorAll('button').length === 1"""
+        ):
+            return None
+        label = form.locator("label.set-postal-code-modal__content__input__label:visible")
+        if label.count() != 1:
+            return None
+        caption = label.inner_text(timeout=_DELIVERY_TIMEOUT).strip().lower()
+        if caption != "indícanos tu código postal":
+            return None
+        field = form.locator('input.set-postal-code-modal__content__input__input[type="text"]')
+        submit = form.locator(
+            "button.set-postal-code-modal__content__input__button:visible"
+        ).filter(has_text=re.compile(r"^\s*Enviar\s*$", re.I))
+    if field.count() != 1 or submit.count() != 1 or not field.is_visible():
+        return None
+    return field, submit, not is_form
 
 
 def parse_eci_categories(
@@ -593,6 +912,7 @@ class ElCorteInglesAdapter:
         if initial.status_code != 200:
             yield CrawlError(initial.url, f"Initial navigation HTTP {initial.status_code}")
             return
+        self._transport.check_opening()
         initial_html = initial.body.decode("utf-8", errors="replace")
         if error := _delivery_error(
             initial_html, initial.url, zone_code, initial_transport=self._transport
@@ -613,7 +933,7 @@ class ElCorteInglesAdapter:
                 yield RawResponse(page_path, status, body)
                 if status != 200:
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
-                    if status in (401, 403, 429):
+                    if status in _DENIALS:
                         return
                     break
                 page_html = body.decode("utf-8", errors="replace")

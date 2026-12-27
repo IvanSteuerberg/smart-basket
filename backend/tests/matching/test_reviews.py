@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from smart_basket.agent.catalog_entry import RETRY_DAYS, load_products
 from smart_basket.matching.reviews import reconcile, review_report, undo_reconciliation
 
 pytestmark = pytest.mark.db
@@ -85,6 +86,71 @@ def test_unassigned_includes_deferred_products_without_a_pending_review(batch):
     assert all(item["entry_at"] for item in report.unassigned)
     assert not report.manual
     assert report.ids == (4, 5, 6, 7, 8, 9)
+
+
+def test_retry_schedule_matches_the_loader_even_when_latest_name_differs(batch):
+    batch.execute(
+        text("update chain_product set canonical_id = null, match_method = null where id <= 5")
+    )
+    batch.execute(text("update catalog_entry set canonical_id = null where chain_product_id <= 5"))
+    batch.execute(
+        text(
+            "update catalog_entry set decided_at = now() - make_interval(days => :days) "
+            "where chain_product_id = 1"
+        ),
+        {"days": RETRY_DAYS},
+    )
+    batch.execute(text("update catalog_entry set undone_at = now() where chain_product_id = 2"))
+    batch.execute(text("update chain_product set chain_sku = 'flyer:3' where id = 3"))
+    batch.execute(text("update chain_product set name = 'Renamed' where id = 4"))
+    batch.execute(
+        text(
+            "insert into catalog_entry (chain_product_id, run_id, item_name, created, model, "
+            "decided_at, reason) values (5, gen_random_uuid(), 'Old label', false, 'test', "
+            "now() + interval '1 minute', 'waiting: unknown sabor; old')"
+        )
+    )
+    rows = {item["product_id"]: item for item in review_report(batch).unassigned}
+    ready = {i for i, row in rows.items() if row["entry_status"] == "ready"}
+    assert ready == {item.product_id for item in load_products(batch)} == {1, 2, 4}
+    assert rows[3]["entry_status"] == "flyer"
+    assert rows[5]["entry_status"] == "deferred"
+    assert rows[5]["unknown_attributes"] == []
+    retry = batch.scalar(text("select now() + make_interval(days => :days)"), {"days": RETRY_DAYS})
+    assert rows[5]["retry_at"] == retry.isoformat()
+    assert all(not rows[i]["retry_at"] for i in range(1, 5))
+
+
+def test_matching_labels_and_images_never_authorize_assignment(batch):
+    batch.execute(
+        text(
+            "update chain_product set name = 'Empanada de carne o atún', "
+            "image_url = 'https://example.org/shared' where id <= 4"
+        )
+    )
+    batch.execute(
+        text(
+            "update catalog_entry set item_name = 'Empanada de carne o atún', "
+            "reason = 'waiting: unknown sabor, relleno; valores: ...' where chain_product_id <= 4"
+        )
+    )
+    batch.execute(
+        text("update chain_product set canonical_id = null, match_method = null where id = 1")
+    )
+    batch.execute(text("update catalog_entry set canonical_id = null where chain_product_id = 1"))
+    batch.execute(text("update chain_product set is_active = false where id = 3"))
+    batch.execute(
+        text("update chain_product_zone set is_available = false where chain_product_id = 4")
+    )
+    report = review_report(batch)
+    (item,) = report.unassigned
+    assert item["possible_alternatives"]
+    assert item["unknown_attributes"] == ["sabor", "relleno"]
+    (ref,) = item["same_label_references"]
+    assert ref["product_id"] == 2
+    assert ref["same_image_url"]
+    assert 1 not in report.ids
+    assert not batch.scalar(text("select canonical_id from chain_product where id = 1"))
 
 
 def test_report_close_and_undo_are_idempotent_and_preserve_evidence(batch, tmp_path):

@@ -2,7 +2,9 @@
 
 import json
 import sys
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -506,6 +508,23 @@ def test_a_department_reporting_zero_products_does_not_authorize_withdrawals():
     assert not result.complete
 
 
+@pytest.mark.parametrize("as_html", [False, True])
+@pytest.mark.parametrize("total", [6, 44])
+def test_six_rows_are_complete_only_when_the_listing_accounts_for_them(as_html, total):
+    rows = [product(str(i), "Water 1 l", "1.50") for i in range(10, 16)]
+    data = listing(rows, total=total, size=20)
+    body = embedded(data) if as_html else data
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, body)}))
+
+    result = crawl(transport)
+
+    assert result.complete is (total == 6)
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
+    if total == 44:
+        assert result.status == "partial"
+        assert "6 distinct of 44" in result.errors[0].error
+
+
 @pytest.mark.parametrize("failure", ["wrong_zone", "wrong_category", "short", "duplicate", "price"])
 def test_unverified_html_cannot_trigger_withdrawals(failure):
     items = [product("1", "Water", "1.00"), product("2", "Water", "1.50")]
@@ -530,12 +549,53 @@ def test_unverified_html_cannot_trigger_withdrawals(failure):
         assert {p.sku for p in result.products} == {"3", "4"}
 
 
-@pytest.mark.parametrize("status", [200, 403, 429])
-def test_no_retry_after_an_access_refusal(status):
-    transport = FakeDiaTransport(pages({("L2_agua", 1): (status, b"<html>Access denied</html>")}))
+def test_unknown_html_is_not_retried_or_treated_as_a_complete_listing():
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, b"<html>Access denied</html>")}))
     result = crawl(transport)
     assert result.status == "partial"
     assert sum("navigation=L2_agua" in url for url in transport.calls) == 1
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+@pytest.mark.parametrize("page", [1, 2])
+def test_listing_denial_stops_other_categories_and_prevents_withdrawals(status, page):
+    transport = FakeDiaTransport(pages({("L2_agua", page): (status, b"denied")}))
+    result = crawl(transport)
+    assert result.status == ("failed" if page == 1 else "partial")
+    assert not result.complete
+    assert len(transport.calls) == 1 + page
+    assert transport.calls[-1].endswith(f"navigation=L2_agua&page={page}")
+    assert result.raw[-1] == RawResponse(transport.calls[-1], status, b"denied")
+    assert [error.error for error in result.errors] == [f"HTTP {status}"]
+    assert {entry.sku for entry in result.products} == (set() if page == 1 else {"1", "2"})
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 503])
+@pytest.mark.parametrize("readable", [True, False])
+def test_failed_navigation_prevents_postcode_and_catalog_requests(monkeypatch, status, readable):
+    playwright = Mock()
+    browser = playwright.chromium.launch.return_value
+    page = browser.new_context.return_value.new_page.return_value
+    response = page.goto.return_value
+    response.status = status
+    response.body.return_value = b"unavailable"
+    if not readable:
+        response.body.side_effect = RuntimeError("body unavailable")
+    module = SimpleNamespace(sync_playwright=lambda: SimpleNamespace(start=lambda: playwright))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+
+    result = collect(DiaAdapter(transport=PlaywrightDiaTransport()), "24001")
+
+    assert result.status == "failed"
+    assert not result.complete
+    error = CrawlError("https://www.dia.es/", f"Initial navigation HTTP {status}")
+    assert result.errors == (error,)
+    raw = RawResponse("https://www.dia.es/", status, b"unavailable")
+    assert result.raw == ((raw,) if readable else ())
+    page.goto.assert_called_once()
+    page.evaluate.assert_not_called()
+    browser.close.assert_called_once()
+    playwright.stop.assert_called_once()
 
 
 def test_close_closes_the_injected_transport():
