@@ -36,6 +36,7 @@ from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.claude import claude_client
 from smart_basket.llm.embeddings import embedding_provider_from_settings
+from smart_basket.llm.openai import openai_provider
 from smart_basket.matching import run as run_matching
 from smart_basket.matching import sync_decisions
 from smart_basket.matching.attributes import classify_variant_tokens
@@ -427,17 +428,22 @@ def enter_products() -> None:
         return
     if not settings.catalog_entry_enabled:
         return
-    if not settings.anthropic_api_key:
-        log.warning("enter_products: ANTHROPIC_API_KEY is not set")
-        return
     try:
+        if settings.llm_provider == "openai":
+            client = openai_provider(settings, timeout=ENTRY_TIMEOUT_SECONDS)
+        elif settings.anthropic_api_key:
+            client = claude_client(settings.anthropic_api_key, ENTRY_TIMEOUT_SECONDS)
+        else:
+            log.warning("enter_products: ANTHROPIC_API_KEY is not set")
+            return
         summary = run_entry(
             session_scope,
-            claude_client(settings.anthropic_api_key, ENTRY_TIMEOUT_SECONDS),
+            client,
             model=settings.catalog_entry_model,
             escalation_model=settings.catalog_entry_escalation_model,
             effort=settings.catalog_entry_effort,
             workers=settings.catalog_entry_workers,
+            limit=settings.catalog_entry_limit,
         )
         log.info("enter_products: %s", summary.message())
         for error in summary.errors[:20]:
@@ -502,6 +508,11 @@ def refresh_bi() -> None:
         with session_scope() as session:
             report = bi_facts.refresh_bi(session, days=3)
         log.info("refresh_bi: %s", report.facts)
+        # A failed historical repair must not roll back today's successful refresh.
+        with session_scope() as session:
+            repaired = bi_facts.repair_missing_recommendations(session, report.facts.start_date)
+        if repaired:
+            log.info("Rebuilt recommendation and usage facts for %s", repaired)
     except Exception:
         log.exception("refresh_bi failed")
 

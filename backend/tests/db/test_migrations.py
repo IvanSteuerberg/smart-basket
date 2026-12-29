@@ -21,7 +21,7 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 #: The newest revision; every downgrade test comes back to it.
-HEAD = "0044"
+HEAD = "0045"
 
 
 @pytest.fixture(scope="module")
@@ -900,6 +900,33 @@ def test_embedding_model_backfill(engine):
     assert product_models[product_without] is None
 
 
+def test_openai_reservations_compete_for_one_balance(engine, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from smart_basket.db import session_scope
+    from smart_basket.llm import openai_budget as budget
+    from smart_basket.llm.base import LLMQuotaError
+
+    monkeypatch.setattr(budget, "session_scope", lambda: session_scope(URL))
+
+    def reserve():
+        try:
+            budget.adjust(Decimal("3"), Decimal("2.50"))
+        except LLMQuotaError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(reserve) for _ in range(2)]
+        assert sum(f.result() for f in futures) == 1
+    budget.adjust(Decimal("3"), Decimal("-2.50"), Decimal("0.04"))
+    with engine.connect() as c:
+        assert c.execute(text("select spent_usd, reserved_usd from openai_budget")).one() == (
+            Decimal("0.04"),
+            Decimal(0),
+        )
+
+
 def test_llm_usage_daily_view_estimates_cost(engine):
     cfg = alembic_config(URL)
     command.upgrade(cfg, "head")
@@ -914,6 +941,14 @@ def test_llm_usage_daily_view_estimates_cost(engine):
         c.execute(text(insert_sql), dict(tokens, model="deepseek-flash", error="rate limited"))
         c.execute(text(insert_sql), dict(tokens, model="unknown-model", error=None))
         c.execute(text(insert_sql), dict(tokens, model="claude-haiku-5-5", error=None))
+        c.execute(
+            text(
+                "insert into llm_usage (component, provider, model, input_tokens, "
+                "cached_input_tokens, output_tokens, thinking_tokens) values "
+                "('recommender', 'openai', 'gpt-6.1-terra', 1000000, 200000, 90000, 10000), "
+                "('watcher', 'openai', 'gpt-6-luna', 1000000, 200000, 90000, 10000)"
+            )
+        )
 
     with engine.connect() as c:
         rows = {
@@ -932,6 +967,9 @@ def test_llm_usage_daily_view_estimates_cost(engine):
     assert rows["unknown-model"].estimated_cost_usd is None
     # 0.8 * 0.10 + 0.2 * 0.01 + 0.1 * 0.50 = 0.132 (migration 0021).
     assert rows["claude-haiku-5-5"].estimated_cost_usd == Decimal("0.1320")
+    # One million input tokens triggers the long rates, including on cached input.
+    assert rows["gpt-6.1-terra"].estimated_cost_usd == Decimal("2.37")
+    assert rows["gpt-6-luna"].estimated_cost_usd == Decimal("0.239")
 
 
 def test_claude_price_downgrades_with_its_migration(engine):

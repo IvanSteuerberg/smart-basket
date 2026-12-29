@@ -97,6 +97,7 @@ from smart_basket.llm.deepseek import DeepSeekProvider
 from smart_basket.llm.embeddings import embedding_provider_from_settings
 from smart_basket.llm.gemini import GeminiProvider
 from smart_basket.llm.offline import OfflineProvider
+from smart_basket.llm.openai import openai_provider
 from smart_basket.llm.usage import install_db_usage_sink
 from smart_basket.matching import links
 from smart_basket.matching.attributes import (
@@ -1290,6 +1291,12 @@ def _entry(args: argparse.Namespace) -> int:
     if args.answers is not None:
         book = AnswerBook(args.answers)
         client: Any = book
+    elif settings.llm_provider == "openai":
+        if not settings.openai_api_key:
+            print("OPENAI_API_KEY is not set", file=sys.stderr)
+            return 2
+        install_db_usage_sink()
+        client = openai_provider(settings, timeout=ENTRY_TIMEOUT_SECONDS)
     elif not settings.anthropic_api_key:
         print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 2
@@ -1693,6 +1700,11 @@ def _llm_policy(model: str) -> LLMVerifiedCatalogPolicy:
     `LLM_PROVIDER=ollama`, the local Ollama provider is used.
     """
     settings = get_settings()
+    if model.startswith("gpt-") or settings.llm_provider == "openai":
+        if not settings.openai_api_key:
+            raise SystemExit("--policy llm with OpenAI needs OPENAI_API_KEY")
+        provider = openai_provider(settings, model=model if model.startswith("gpt-") else None)
+        return LLMVerifiedCatalogPolicy(provider, model_name=provider.model)
     if model.startswith("deepseek") or settings.llm_provider == "deepseek":
         if not settings.deepseek_api_key:
             raise SystemExit("--policy llm with DeepSeek needs DEEPSEEK_API_KEY")

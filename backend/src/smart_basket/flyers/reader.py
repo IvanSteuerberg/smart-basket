@@ -19,7 +19,7 @@ from typing import Any
 
 from smart_basket.ingestion.sizes import parse_size
 from smart_basket.llm.base import LLMError
-from smart_basket.llm.claude import complete
+from smart_basket.llm.completion import complete
 from smart_basket.stores.places import fold_words, street_key, town_key
 
 READ_SYSTEM = """Lees páginas de folletos de supermercados españoles y devuelves sus ofertas tal

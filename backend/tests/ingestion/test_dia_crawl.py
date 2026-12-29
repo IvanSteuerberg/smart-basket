@@ -532,6 +532,36 @@ def test_a_verified_html_page_returned_twice_gets_one_chance_to_advance(outcome)
         assert [error.error for error in result.errors] == ["HTTP 403"]
 
 
+@pytest.mark.parametrize("outcome", ["fixed", "wrong_zone", "refused"])
+def test_html_listing_uses_its_own_next_page_and_checks_context(outcome):
+    link = "/bebidas/agua/pag-2/c/L2_agua"
+    first = embedded(listing([product("1", "Water", "1.00")], size=1))
+    first += f'<a href="{link}">2</a>'.encode()
+    second = embedded(listing([product("2", "Water", "1.50")], size=1, page=2))
+    if outcome == "wrong_zone":
+        second = second.replace(b"24001", b"28001")
+    response = (403, b"denied") if outcome == "refused" else (200, second)
+    transport = FakeDiaTransport(pages({("L2_agua", 1): (200, first), (link, "", 1): response}))
+    result = crawl(transport)
+    assert transport.calls.count(link) == 1
+    assert result.complete is (outcome == "fixed")
+    assert ("2" in {p.sku for p in result.products}) is (outcome == "fixed")
+    if outcome == "refused":
+        assert transport.calls[-1] == link
+
+
+def test_unrelated_or_ambiguous_html_links_are_ignored():
+    from smart_basket.ingestion.dia import _next_listing_link
+
+    links = (
+        b'<a href="//other/pag-2/c/L2195"><a href="/abc/pag-2/c/L2229">'
+        b'<a href="/abc/pag-3/c/L2195"><a href="/../pag-2/c/L2195">'
+    )
+    assert _next_listing_link(links, "L2195", 2) is None
+    links += b'<a href="/abc/pag-2/c/L2195"><a href="/def/pag-2/c/L2195">'
+    assert _next_listing_link(links, "L2195", 2) is None
+
+
 def test_a_different_price_on_an_old_page_is_not_read_again():
     first = embedded(listing([product("1", "Water", "1.00")], size=1))
     changed = embedded(listing([product("1", "Water", "1.40")], size=1))

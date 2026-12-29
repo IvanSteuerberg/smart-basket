@@ -76,6 +76,18 @@ class Archive:
                 self.products.setdefault(sku, category)
 
 
+def listing_category(url: str) -> str:
+    """API listings carry a navigation key. HTML page links end in /c/<key>."""
+    parts = urlsplit(url)
+    codes = parse_qs(parts.query).get("navigation")
+    if codes:
+        return codes[0]
+    parent, separator, code = parts.path.rpartition("/c/")
+    if separator and "/pag-" in parent and code and "/" not in code:
+        return code
+    raise SystemExit("Unrecognized Dia listing URL")
+
+
 def load(since: int, run: int) -> dict[int, Archive]:
     # Do not silently add an HTML page that the historical adapter explicitly rejected.
     sql = text("""
@@ -85,7 +97,8 @@ def load(since: int, run: int) -> dict[int, Archive]:
         where c.code = 'dia' and r.kind = 'catalog' and r.id between :since and :run
           and r.zone_id = (select zone_id from ingest_run where id = :run)
           and r.status in ('succeeded', 'partial')
-          and b.status_code = 200 and b.url like '%plp-back/reduced/%'
+          and b.status_code = 200
+          and (b.url like '%plp-back/reduced/%' or b.url ~ '/pag-[0-9]+/c/[A-Za-z0-9_-]+$')
           and not exists (
               select 1 from jsonb_array_elements(r.errors) e
               where e->>'error' = 'invalid JSON' and e->>'url' = b.url
@@ -103,7 +116,7 @@ def load(since: int, run: int) -> dict[int, Archive]:
             raise SystemExit("Unexpected archive path")
         if row.id not in archives:
             archives[row.id] = Archive(row.fetched_at, row.products_seen, row.status)
-        category = parse_qs(urlsplit(row.url).query)["navigation"][0]
+        category = listing_category(row.url)
         archives[row.id].read(category, path, row.sha256)
     validate(archives, since, run)
     return archives

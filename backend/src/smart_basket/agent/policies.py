@@ -39,6 +39,7 @@ from smart_basket.llm.deepseek import DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
 from smart_basket.llm.gemini import apply_generation_limits, gemini_usage_fields
+from smart_basket.llm.openai import OpenAIProvider, openai_provider
 from smart_basket.llm.usage import LlmUsage, record_usage
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
@@ -697,6 +698,43 @@ class AnthropicChatPolicy:
         return answer[answer.find("{") : answer.rfind("}") + 1], self.model
 
 
+class OpenAIChatPolicy:
+    """The model proposes a candidate or typed orders. The executor checks both."""
+
+    name = "openai_chat"
+
+    def __init__(self, provider: OpenAIProvider) -> None:
+        self.provider = provider
+        self.model = provider.model
+
+    def choose(
+        self, state: AgentState, observation: Observation, candidates: Sequence[CandidateAction]
+    ) -> PolicyDecision:
+        schema = _choice_schema(candidates)
+        answer = self.provider.complete(
+            self.model,
+            SYSTEM_PROMPT_ES,
+            [{"role": "user", "content": render_state_es(state, observation, candidates)}],
+            schema=schema,
+            component="recommender",
+        )
+        key = _action_key(answer, "openai chat")
+        if key not in schema["properties"]["action_key"]["enum"]:
+            raise LLMError("OpenAI returned an action that was not offered")
+        return PolicyDecision(action_key=key, raw_response=answer, model_name=self.model)
+
+    def read_request(self, system: str, user: str, schema: Mapping[str, Any]) -> tuple[str, str]:
+        answer = self.provider.complete(
+            self.model,
+            system,
+            [{"role": "user", "content": user}],
+            schema=schema,
+            max_tokens=REQUEST_MAX_TOKENS,
+            component="recommender",
+        )
+        return answer, self.model
+
+
 class OllamaChatPolicy:
     """Local Ollama chat restricted to the candidate enum, with optional few-shot turns."""
 
@@ -803,6 +841,11 @@ def policy_from_settings(
             model=model_override or own_model or settings.deepseek_model,
             client=client,
         )
+    if name == "openai_chat":
+        if not settings.openai_api_key:
+            return DefaultPolicy()
+        own = model if model and model.startswith("gpt-") else None
+        return OpenAIChatPolicy(openai_provider(settings, model=own, client=client))
     if name == "anthropic_chat":
         if not settings.anthropic_api_key:
             return DefaultPolicy()

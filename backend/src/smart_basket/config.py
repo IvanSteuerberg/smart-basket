@@ -1,5 +1,6 @@
 """Application settings, read from environment variables (and an optional `.env` file)."""
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     timezone: str = "Europe/Madrid"
 
-    llm_provider: Literal["ollama", "gemini", "deepseek", "anthropic", "none"] = "ollama"
+    llm_provider: Literal["ollama", "gemini", "deepseek", "anthropic", "openai", "none"] = "ollama"
     ollama_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen3.5:0.8b"
     gemini_api_key: str | None = None
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
     #: `None` means the request keeps its current shape (both keys omitted).
     gemini_thinking_level: str | None = None
     gemini_max_output_tokens: int | None = None
+    openai_api_key: str | None = Field(default=None, repr=False)
+    openai_model: str = "gpt-6.1-terra"
+    openai_budget_usd: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    openai_effort: Literal["none", "low", "medium", "high"] = "none"
     deepseek_api_key: str | None = None
     deepseek_model: str = "deepseek-flash"
     #: Claude through the Anthropic API: thinking disabled, effort `low` unless set.
@@ -64,6 +69,8 @@ class Settings(BaseSettings):
     catalog_entry_escalation_model: str = "claude-opus-5-5"
     catalog_entry_effort: Literal["low", "medium", "high"] = "high"
     catalog_entry_workers: int = 8
+    #: Limit paid daily classifications per run. Offline review still sees every pending item.
+    catalog_entry_limit: int | None = Field(default=None, gt=0)
     #: A folder of saved answers (`answers.jsonl`) the entry agent answers from instead of the API,
     #: writing the questions it lacks to its `pending.jsonl`: batch work on the subscription.
     catalog_entry_answers: Path | None = None

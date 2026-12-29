@@ -35,7 +35,7 @@ from smart_basket.flyers.matcher import (
 )
 from smart_basket.flyers.reader import FlyerOffer, Option, price_agrees
 from smart_basket.llm.base import LLMError
-from smart_basket.llm.claude import complete
+from smart_basket.llm.completion import complete
 
 #: Canonicals shown to the model, and products shown per canonical.
 GROUPS = 12

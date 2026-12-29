@@ -401,6 +401,28 @@ where f.date_key between :start_key and :end_key
 """
 
 
+def repair_missing_recommendations(session: Session, before: date) -> list[date]:
+    """Catch older omissions outside the rolling refresh without rebuilding price history."""
+    days = session.scalars(
+        text(
+            """
+            select distinct (r.created_at at time zone 'Europe/Madrid')::date as day
+            from public.recommendation r
+            where r.created_at < (cast(:before as date)::timestamp at time zone 'Europe/Madrid')
+              and not exists (
+                  select 1 from bi.fact_recommendation f where f.recommendation_id = r.id
+              )
+            order by day
+            """
+        ),
+        {"before": before},
+    ).all()
+    for day in days:
+        refresh_recommendations(session, day, day)
+        refresh_usage_daily(session, day, day)
+    return list(days)
+
+
 def refresh_recommendations(session: Session, start_date: date, end_date: date) -> tuple[int, int]:
     """Recommendations and their lines created in the range (FR-29, FR-35)."""
     params = _range_params(start_date, end_date)

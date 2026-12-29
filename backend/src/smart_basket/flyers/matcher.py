@@ -22,7 +22,7 @@ from rapidfuzz import fuzz, process
 
 from smart_basket.flyers.reader import FlyerOffer, Option, price_agrees
 from smart_basket.llm.base import LLMError
-from smart_basket.llm.claude import complete
+from smart_basket.llm.completion import complete
 
 #: The chains' own brands as their shops write them in product names.
 OWN_BRANDS: Mapping[str, tuple[str, ...]] = {

@@ -1,4 +1,4 @@
-"""`.env.example` and `compose.yaml` name the same settings, and the example works as it is."""
+"""`.env.example` and the Compose files name the same settings, and the example works as it is."""
 
 import re
 from pathlib import Path
@@ -16,7 +16,10 @@ def _example_names() -> set[str]:
 
 
 def _compose_names() -> set[str]:
-    compose = (ROOT / "compose.yaml").read_text("utf-8")
+    compose = "\n".join(
+        (ROOT / name).read_text("utf-8")
+        for name in ("compose.yaml", "compose.rules.yaml", "compose.openai.yaml")
+    )
     return set(re.findall(r"(?<!\$)\$\{([A-Z_]+)", compose))
 
 

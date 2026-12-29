@@ -56,6 +56,7 @@ from smart_basket.llm.claude import complete as claude_complete
 from smart_basket.llm.deepseek import chat as deepseek_chat
 from smart_basket.llm.deepseek import json_instruction
 from smart_basket.llm.gemini import apply_generation_limits
+from smart_basket.llm.openai import OpenAIProvider, openai_provider
 
 SYSTEM_PROMPT_ES = (
     "Eres el vigilante de precios de un comparador de supermercados en España. Tras cada "
@@ -537,6 +538,34 @@ class AnthropicWatcherPolicy:
         )
 
 
+class OpenAIWatcherPolicy:
+    """Ask the watcher only about the actions the detector offered."""
+
+    name = "watcher_openai_chat"
+
+    def __init__(self, provider: OpenAIProvider) -> None:
+        self.provider = provider
+        self.model = provider.model
+
+    def choose(
+        self,
+        state: WatcherState,
+        observation: WatcherObservation,
+        candidates: Sequence[WatcherCandidate],
+    ) -> PolicyDecision:
+        answer = self.provider.complete(
+            self.model,
+            SYSTEM_PROMPT_ES,
+            [{"role": "user", "content": render_watcher_observation_es(observation, candidates)}],
+            schema=_watcher_schema(candidates),
+            component="watcher",
+        )
+        key, confidence = _watcher_answer(answer, candidates, "openai watcher")
+        return PolicyDecision(
+            action_key=key, confidence=confidence, raw_response=answer, model_name=self.model
+        )
+
+
 class OllamaWatcherPolicy:
     """Local Ollama chat restricted to the offered watcher keys, optional few-shot turns."""
 
@@ -650,6 +679,13 @@ def watcher_policy_from_settings(
             model=model or settings.deepseek_model,
             timeout=settings.llm_timeout_seconds,
             client=client,
+        )
+    if name == "openai_chat":
+        if not settings.openai_api_key:
+            return DefaultWatcherPolicy()
+        own = watcher_model if watcher_model and watcher_model.startswith("gpt-") else None
+        return OpenAIWatcherPolicy(
+            openai_provider(settings, model=override_model or own, client=client)
         )
     if name == "anthropic_chat":
         if not settings.anthropic_api_key:

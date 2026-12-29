@@ -49,7 +49,7 @@ from smart_basket.flyers.twins import name_score, name_words
 from smart_basket.ingestion.sizes import product_measures, size_text, states_no_size
 from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, LLMQuotaError
-from smart_basket.llm.claude import complete
+from smart_basket.llm.completion import complete
 from smart_basket.matching.characteristic_rules import extract_by_rules
 from smart_basket.matching.characteristics import (
     Characteristic,

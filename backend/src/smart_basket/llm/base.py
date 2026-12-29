@@ -57,6 +57,10 @@ def provider_from_settings(settings: Settings) -> LLMProvider | None:
     from smart_basket.llm.gemini import GeminiProvider
     from smart_basket.llm.ollama import OllamaProvider
 
+    if settings.llm_provider == "openai":
+        from smart_basket.llm.openai import openai_provider
+
+        return openai_provider(settings)
     if settings.llm_provider == "ollama":
         return OllamaProvider(
             settings.ollama_url, settings.ollama_model, timeout=settings.llm_timeout_seconds

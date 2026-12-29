@@ -19,7 +19,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from smart_basket.bi import __main__ as bi_cli
-from smart_basket.bi.facts import refresh_bi
+from smart_basket.bi.facts import refresh_bi, repair_missing_recommendations
 from smart_basket.db.migrate import alembic_config
 from smart_basket.worker import jobs
 
@@ -520,6 +520,17 @@ def test_facts_have_the_expected_numbers(session, world):
         (K2, "not_found_reported", 1),
         (K2, "recommendation_created", 1),
     ]
+
+
+def test_older_missing_recommendations_are_repaired_once(session, world):
+    refresh(session)
+    before = snapshot(session)
+    session.execute(text("delete from bi.fact_recommendation where date_key=:k"), {"k": K1})
+    session.execute(text("delete from bi.fact_usage_daily where date_key=:k"), {"k": K1})
+    assert repair_missing_recommendations(session, D1) == []
+    assert repair_missing_recommendations(session, D2) == [D1]
+    assert snapshot(session) == before
+    assert repair_missing_recommendations(session, D2) == []
 
 
 def test_refresh_twice_is_idempotent(session, world):

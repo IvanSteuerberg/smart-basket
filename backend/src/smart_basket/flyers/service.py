@@ -70,6 +70,7 @@ from smart_basket.ingestion.store import FLYER_SKU
 from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import claude_client
+from smart_basket.llm.openai import openai_provider
 from smart_basket.llm.usage import install_db_usage_sink
 from smart_basket.stores.places import fold_words
 
@@ -1444,12 +1445,15 @@ def run_refresh(
     rematch: bool = False,
 ) -> FlyerSummary:
     """One refresh against the live database and RadarSuper; raises `LLMQuotaError`."""
-    if not settings.anthropic_api_key:
+    if settings.llm_provider == "openai":
+        client = openai_provider(settings, timeout=TIMEOUT_SECONDS)
+    elif settings.anthropic_api_key:
+        client = claude_client(settings.anthropic_api_key, TIMEOUT_SECONDS)
+    else:
         raise LLMError("ANTHROPIC_API_KEY is not set")
     install_db_usage_sink()
     today = datetime.now(ZoneInfo(settings.timezone)).date()
     source = RadarSuperFlyers(Fetcher(delay=settings.ingest_delay_seconds))
-    client = claude_client(settings.anthropic_api_key, TIMEOUT_SECONDS)
     try:
         refresher = FlyerRefresher(
             session_scope, settings, client, source, today, rescope=rescope, rematch=rematch

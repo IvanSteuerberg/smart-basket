@@ -12,6 +12,14 @@ SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "check_dia_coverage.p
 coverage = runpy.run_path(str(SCRIPT))
 
 
+def test_api_and_html_pages_share_an_archive_category():
+    category = coverage["listing_category"]
+    assert category("/api/v1/plp-back/reduced/a/c/L2195?navigation=L2195&page=1") == "L2195"
+    assert category("/a/b/pag-2/c/L2195") == "L2195"
+    with pytest.raises(SystemExit, match="Unrecognized"):
+        category("/a/b/pag-2/c/")
+
+
 def _archive(day, status, products):
     return coverage["Archive"](
         datetime(2026, 12, day, tzinfo=UTC),

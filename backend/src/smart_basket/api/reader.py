@@ -27,27 +27,37 @@ _built = 0.0
 def shelf_reader(session: Session) -> ShelfReader | None:
     """The reader, or None when it is off or has no model to ask."""
     from smart_basket.llm.claude import AnthropicProvider
+    from smart_basket.llm.openai import openai_provider
 
     global _reader, _built
     settings = get_settings()
-    if not settings.line_reader or not settings.anthropic_api_key:
+    use_openai = settings.llm_provider == "openai"
+    key = settings.openai_api_key if use_openai else settings.anthropic_api_key
+    if not settings.line_reader or not key:
         return None
     with _lock:
         if _reader is None or time.monotonic() - _built > SHELVES_SECONDS:
             timeout = settings.llm_timeout_seconds
-            key, model = settings.anthropic_api_key, settings.anthropic_model
-            _reader = ShelfReader(
-                AnthropicProvider(
+            if use_openai:
+                model = settings.openai_model
+                lines = openai_provider(settings)
+                judge = openai_provider(settings, timeout=2 * timeout)
+            else:
+                model = settings.anthropic_model
+                lines = AnthropicProvider(
                     key, model, timeout, effort=settings.line_reader_effort, retries=RETRIES
-                ),
-                AnthropicProvider(
+                )
+                judge = AnthropicProvider(
                     key,
                     model,
                     2 * timeout,
                     effort=settings.line_reader_effort,
                     thinking="adaptive",
                     retries=RETRIES,
-                ),
+                )
+            _reader = ShelfReader(
+                lines,
+                judge,
                 load_shelves(session),
                 session_scope,
                 model,

@@ -286,8 +286,10 @@ class DiaAdapter:
         seen: set[str] = set()
         expected: int | None = None
         previous_html: Mapping[str, Any] | None = None
+        next_link = None
         for page in range(1, self._max_pages + 1):
-            url = _plp_url(navigation, page, path)
+            url = next_link or _plp_url(navigation, page, path)
+            next_link = None
             for attempt in range(2):
                 status, body = self._transport.fetch_json(url)
                 yield RawResponse(url, status, body)
@@ -373,6 +375,8 @@ class DiaAdapter:
                     return
                 expected = total
                 previous_html = payload if embedded else None
+                if embedded and len(seen) + len(fresh) < total:
+                    next_link = _next_listing_link(body, navigation, page + 1)
             elif "page_product_analytics" not in payload and not isinstance(
                 payload.get("plp_items"), list
             ):
@@ -384,6 +388,19 @@ class DiaAdapter:
         yield CrawlError(
             url=_plp_url(navigation, self._max_pages, path), error="listing reached the page limit"
         )
+
+
+def _next_listing_link(body: bytes, navigation: str, page: int) -> str | None:
+    """A redirected HTML listing may ignore ?page= and publish its own canonical path."""
+    suffix = f"/pag-{page}/c/{navigation}"
+    links = {
+        link
+        for link in re.findall(
+            r'(?i)\shref=["\'](/[-a-z0-9_/]+)["\']', body.decode("utf-8", "ignore")
+        )
+        if link.endswith(suffix) and "//" not in link
+    }
+    return links.pop() if len(links) == 1 else None
 
 
 def _repeated_html_page(

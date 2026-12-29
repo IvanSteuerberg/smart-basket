@@ -1,0 +1,30 @@
+# Use as the last override. Only the API and the worker receive the key.
+x-openai: &openai
+  OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in the local environment}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
+  OPENAI_BUDGET_USD: ${OPENAI_BUDGET_USD:-90}
+  OPENAI_EFFORT: ${OPENAI_EFFORT:-none}
+  ANTHROPIC_API_KEY: ""
+  LLM_PROVIDER: openai
+  AGENT_POLICY: openai_chat
+  AGENT_MODEL: ${OPENAI_AGENT_MODEL:-gpt-6.1-terra}
+  WATCHER_POLICY: openai_chat
+  WATCHER_MODEL: ${OPENAI_WATCHER_MODEL:-gpt-6-luna}
+  LINE_READER: "true"
+  MATCH_AFTER_INGEST: "false"
+  CATALOG_ENTRY_QUEUE_ONLY: "false"
+  CATALOG_ENTRY_ENABLED: "true"
+  CATALOG_ENTRY_MODEL: ${OPENAI_CATALOG_MODEL:-gpt-6.1-terra}
+  CATALOG_ENTRY_ESCALATION_MODEL: ${OPENAI_REVIEW_MODEL:-gpt-6.1-terra}
+  CATALOG_ENTRY_WORKERS: "2"
+  CATALOG_ENTRY_LIMIT: ${OPENAI_CATALOG_LIMIT:-25}
+  FLYER_READER_ENABLED: "true"
+  FLYER_MODEL: ${OPENAI_FLYER_MODEL:-gpt-6.1-terra}
+  FLYER_SCOPE_MODEL: ${OPENAI_FLYER_SCOPE_MODEL:-gpt-6.1-terra}
+  FLYER_WORKERS: "2"
+
+services:
+  api:
+    environment: *openai
+  worker:
+    environment: *openai

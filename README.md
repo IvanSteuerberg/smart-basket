@@ -92,7 +92,7 @@ scripts/
 * **Product classifier** (`backend/src/smart_basket/matching/`): new products are placed by the catalog entry agent (`CATALOG_ENTRY_ENABLED`, decision 0034). The first version was a rule-based classification of chain products into canonical products (`smart-basket-match run`). Human review decisions are reproducible across database recreations via `MATCH_DECISIONS_FILE`, which points to a JSON file stored outside the repository (under `DATA_DIR`). The decisions file is generated from existing review assignments with `smart-basket-match export-decisions <file>` and applied during migrations with `smart-basket-match sync`.
 * **Routing** (`backend/src/smart_basket/routing/`): `RoutingEngine` protocol (origin and stores in, minutes matrix out) and a Valhalla client.
 * **Rule-based preprocessor** (`backend/src/smart_basket/preprocessor/`): `Preprocessor(lexicon).preprocess(text)` turns a free-text list into items with the LLM item schema and marks the lines the LLM must interpret. The lexicon sits behind an interface; tests use the synthetic `backend/tests/fixtures/lexicon_es.json`. Rules: decision 0014.
-* **LLM providers** (`backend/src/smart_basket/llm/`): Claude, DeepSeek, Gemini and Ollama behind one protocol, chosen with `LLM_PROVIDER`; the app runs on Claude Haiku 5.5 (decision 0032). `interpret_unresolved` sends only the unresolved lines and falls back to the rules (FR-41).
+* **LLM providers** (`backend/src/smart_basket/llm/`): OpenAI, Claude, DeepSeek, Gemini and Ollama share a protocol selected by `LLM_PROVIDER`. The Compose overrides below configure the two agents and the daily readers together. `interpret_unresolved` sends only the unresolved lines and falls back to the rules (FR-41).
 
 The evaluation on the benchmark lists prints its figures with `uv run pytest tests/preprocessor -s -k benchmark`.
 
@@ -164,6 +164,25 @@ The worker's Compose health check verifies that APScheduler started and its proc
 Each step also has a command (`smart-basket-stores`, `-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them), for example `docker compose exec worker smart-basket-stores import`.
 
 Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull qwen3.5:0.8b`) and keep `ollama serve` running. The containers reach it at `OLLAMA_URL`. `LLM_PROVIDER=none` runs in rules-only mode (FR-41), which is also what happens while Ollama does not answer.
+
+### Run the agents with OpenAI
+
+The [OpenAI override](compose.openai.yaml) routes list interpretation, shelf selection, shopping decisions, catalog entry and flyer images to Terra. Luna judges the price observations. The executors still validate actions and the optimizer computes the basket. `MATCH_AFTER_INGEST` stays off to preserve the curated catalog. The overlay initially processes up to 25 catalog products per run (`OPENAI_CATALOG_LIMIT`, [workload simulation](experiments/llm-benchmark/README.md)). Extra products remain eligible. The limit counts products, not API calls. Embeddings use their own settings. The legacy Anthropic key is cleared in both services.
+
+Set `OPENAI_API_KEY` in the ignored local `.env`. Use the OpenAI override instead of the rules override, with the base file first. The preflight uses synthetic inputs. Without `--live` it checks settings only. The optional live check reserves spend in PostgreSQL and makes billable calls, including a test image. Confirm the account has enough credit and apply migration 0045 before this check. Keep the existing services running until the check succeeds.
+
+```powershell
+docker compose -f compose.yaml -f compose.openai.yaml config --quiet
+docker compose -f compose.yaml -f compose.openai.yaml build api worker
+docker compose -f compose.yaml -f compose.openai.yaml run --rm --no-deps -T api smart-basket-migrate upgrade
+docker compose -f compose.yaml -f compose.openai.yaml run --rm --no-deps -T -v "${PWD}/scripts:/qa:ro" worker python -B /qa/check_openai_agents.py --live
+```
+
+After a successful check, set `COMPOSE_FILE=compose.yaml;compose.openai.yaml` in the Windows `.env` (use a colon on Unix). Run `docker compose up -d --wait --no-deps api worker`. Restore `compose.rules.yaml` in place of the second file and recreate both services to return to rules. Avoid printing the expanded Compose configuration because it contains credentials.
+
+The [usage view](backend/src/smart_basket/db/migrations/versions/0045_openai_usage.py) estimates charges from the standard [published rates](https://developers.openai.com/api/docs/pricing), including long context above 272,000 input tokens. A model without a listed rate has a null estimate.
+
+The override uses a single cumulative `OPENAI_BUDGET_USD` allowance (default 90 USD) for the API and worker. It never renews automatically. Each request reserves the model's full input window at its uncached long rate plus the requested output ceiling. Settlement replaces the reservation with the reported token cost. Unknown model rates, unavailable storage or insufficient room stop requests. An uncertain delivery can leave a hold. Check `select spent_usd, reserved_usd from openai_budget` and reconcile with the provider before changing the allowance. This local estimate excludes other applications, account adjustments and taxes. It cannot verify the account balance.
 
 ### Run without Anthropic
 
