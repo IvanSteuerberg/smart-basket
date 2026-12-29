@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Distinguish a sales package from its contents.** All nine affected cards in Carrefour run 314 printed a final piece count alongside a structured quantity of one. Require agreement with the name parser and exclude ranges, ambiguous promotions and conflicting structured counts.
+
 * **Track I30 through verification.** The [product checklist](../docs/planes/i30-pendientes.md) records the author's standing decisions, current evidence and unresolved work. Real-user testing is optional. Retained Lidl staples passed all 17 price and date checks. Applicable Carrefour and Alcampo flyers account for 111 stored pages.
 
 * **Make reviews actionable.** Distinguish the full detector sweep from the bounded review batch. Prioritize severe new or changed observations and preserve past judgements when rules cannot improve them. Filter assigned and dormant items at review export time without deleting decisions. Validate per-pack unit prices against explicit label evidence. The read-only catalog replay found 25 corrections in 89,832 products.

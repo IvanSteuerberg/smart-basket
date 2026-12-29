@@ -283,6 +283,22 @@ def _normalize_size(
         # `"pack 3 unidades 129 g"` arrives as 3 `ud`: the weight in the name is comparable.
         if unit == "ud" and name_qty is not None and name_unit in ("kg", "l"):
             return name_unit, name_qty, max(name_pack, 1)
+        # A structured "1 ud" can describe the sale package. Prefer an explicit final
+        # count of pieces when the parser agrees, never a range or a promotional sum.
+        if (
+            unit == "ud"
+            and qty == 1
+            and unit_text in ("ud", "uds", "u", "unidad", "unidades")
+            and name_unit == "ud"
+            and name_pack == 1
+            and name_qty is not None
+            and name_qty > 1
+            and "+" not in name
+            and not piece_range_endpoint(name, name_qty)
+            and (pieces := re.search(r"\b(\d{1,3})\s*(?:uds?|unidades)\.?\s*$", name, re.I))
+            and int(pieces[1]) == name_qty
+        ):
+            return unit, name_qty, 1
         return unit, qty, max(name_pack, 1)
     return name_unit, name_qty, max(name_pack, 1)
 

@@ -253,6 +253,12 @@ def test_a_fraction_is_not_the_denominator_stored_in_the_size_field(name, size, 
         ("Filetes 6-8 uds 600 g", 8, {}, (Decimal("0.6"), "kg")),
         ("Alas 6-7 uds", 7, {"unit_price": 10, "unit_price_unit": "kg"}, (Decimal("0.5"), "kg")),
         ("Pilas 23A 2 unidades", 2, {}, (2, "ud")),
+        ("Recambio Oral-B Pro 4 ud.", 1, {}, (4, "ud")),
+        ("Compresas normal con alas 32 ud.", 1, {}, (32, "ud")),
+        ("Compresas 24 ud.", 2, {}, (2, "ud")),
+        ("Protector level 2 Tena Men 10 ud.", 1, {}, (10, "ud")),
+        ("Filetes de merluza 4 - 6 uds.", 1, {}, (1, "ud")),
+        ("Kits de limpieza 2 + 4 uds.", 1, {}, (1, "ud")),
     ],
 )
 def test_a_tray_does_not_promise_the_end_of_a_piece_range(name, size, extra, expected):
