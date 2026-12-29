@@ -2,6 +2,10 @@
 
 ## 2026-12-29
 
+* **Apply the I30 catalog batch.** Run 28508e0e corrected 34 quantities and assigned six products. The before/after journal confirms unchanged shelf prices and observation dates. The snapshot matches 105,055 assignments and 961,773 characteristic values.
+
+* **Reconcile the watcher against corrected packs.** Detector results fell from 1,640 to 1,605. Resolve the 35 vanished signals and one previously absent signal. Calculate the declared pack content with the same corrections as ingestion. The four 20 cl bottles in Lupa now show 0.8 l in both readings. The updated offline Chromium check exercises both the daily and exact-postcode modes.
+
 * **Verify the I30 follow-up deployment.** The installed API and worker packages match all 240 Python source files at 43e2e58. Docker recovered after an interrupted image export. The worker reuses the previous browser installation. Three shopping trials included ECI and the offline profile reopened. A live autonomous download still needs confirmation.
 
 * **Distinguish a sales package from its contents.** All nine affected cards in Carrefour run 314 printed a final piece count alongside a structured quantity of one. Require agreement with the name parser and exclude ranges, ambiguous promotions and conflicting structured counts.

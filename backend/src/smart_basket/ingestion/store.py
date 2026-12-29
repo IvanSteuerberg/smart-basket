@@ -42,12 +42,10 @@ from smart_basket.ingestion.quality import (
 )
 from smart_basket.ingestion.sizes import (
     comparable_size,
-    counted_pack_size,
-    labelled_size,
     one_package,
     product_measures,
-    promo_pack_size,
     size_text,
+    whole_pack_size,
 )
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
@@ -268,11 +266,7 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
     size is one package.
     """
     size = (product.base_quantity, product.base_unit, product.pack_count)
-    whole = (
-        labelled_size(product.name, size)
-        or counted_pack_size(product.name, size)
-        or promo_pack_size(product.name, size)
-    )
+    whole = whole_pack_size(product.name, size)
     if whole is not None and whole != size:
         quantity, unit, pack_count = whole
         product = replace(

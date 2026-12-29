@@ -1264,7 +1264,7 @@ _PROMO_PERCENT = re.compile(
 #: «4 x 85 g + 2 gratis»: more units of the same size.
 _PROMO_MULTIPACK = re.compile(
     rf"\b(\d+)\s*x\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\s*\+\s*(\d+)\s*"
-    rf"(?:{_PROMO_COUNT_NOUN}\b\.?\s*)?gratis\b"
+    rf"(?:(?:{_PROMO_COUNT_NOUN}|sobre)\b\.?\s*)?gratis\b"
 )
 _GIFT_SIZE = re.compile(rf"\s*{_PROMO_NUM}\s*{_PROMO_UNIT}\b")
 
@@ -1345,6 +1345,13 @@ _PROTEIN_CLAIM = re.compile(
     r"\bproteínas?\s*\((\d+(?:[.,]\d+)?)\s*g\)\s*(\d+(?:[.,]\d+)?)\s*g\.?\s*$", re.I
 )
 _GRAM_DECIMAL = re.compile(r"\b(\d{2,3}), (\d)g\.?\s*$", re.I)
+
+
+def whole_pack_size(
+    name: str, size: tuple[Decimal | None, str | None, int]
+) -> tuple[Decimal, str, int] | None:
+    """Apply the same whole-pack corrections to an observation and to independent title evidence."""
+    return labelled_size(name, size) or counted_pack_size(name, size) or promo_pack_size(name, size)
 
 
 def labelled_size(

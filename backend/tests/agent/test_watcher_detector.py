@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from smart_basket.agent.watcher_agent import WatcherObservationKind, WatcherSeverity
 from smart_basket.agent.watcher_detector import (
     _normal_in_its_segment,
+    _title_net_content,
     collect_watcher_observations,
     detect_ingest_drops,
     detect_price_jumps,
@@ -36,6 +37,22 @@ URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = [pytest.mark.db, pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")]
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("title", "unit", "total"),
+    [
+        ("Cola 20 Cl.pack-4Unds.", "l", Decimal("0.8")),
+        ("Yogur alto en proteínas (40 g) 500 g.", "kg", Decimal("0.5")),
+        ("Mantequilla 10 pastillas x 11,5 g", "kg", Decimal("0.115")),
+        ("Tortitas 123, 5g.", "kg", Decimal("0.1235")),
+        ("Pastillas de caldo 32 pastillas x 128 g.", "kg", Decimal("0.128")),
+        ("Cola 20 Cl.pack-4Unds.", "kg", None),
+        ("Sopa sobre 2x71g + 1 sobre gratis", "kg", Decimal("0.213")),
+    ],
+)
+def test_title_evidence_describes_the_whole_package(title, unit, total):
+    assert _title_net_content(title, unit) == total
 
 
 @pytest.fixture(scope="module")

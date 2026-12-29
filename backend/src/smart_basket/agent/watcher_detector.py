@@ -30,7 +30,7 @@ from smart_basket.agent.watcher_agent import (
     WatcherSeverity,
 )
 from smart_basket.config import Settings, get_settings
-from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.ingestion.sizes import parse_size, whole_pack_size
 from smart_basket.price_quality import OBSERVED_HISTORY_SQL
 
 #: Decimal step of money.
@@ -1254,7 +1254,9 @@ def _net_content(item: dict[str, Any]) -> Decimal | None:
 def _title_net_content(name: str | None, base_unit: str | None) -> Decimal | None:
     if not name or base_unit is None:
         return None
-    quantity, unit, pack = parse_dia_size(name)
+    # Compare independent title evidence with the stored size, including explicit packs.
+    parsed = parse_size(name)
+    quantity, unit, pack = whole_pack_size(name, parsed) or parsed
     if quantity is None or unit != base_unit:
         return None
     return quantity * pack

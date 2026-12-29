@@ -101,6 +101,7 @@ def test_capsule_box_count_only_combines_explicit_counts_for_alimerka():
     ("name", "expected", "pieces"),
     [
         ("Comida gatos 4 x 85 g + 2 gratis", (D("0.085"), "kg", 6), 6),
+        ("Sopa sobre 2x71g + 1 sobre gratis", (D("0.071"), "kg", 3), 3),
         ("Bombones 2 x 103 gr + 1 gratis", (D("0.103"), "kg", 3), 3),
         ("Bombones 2 x 198 gr + 1 gratis 187 g.", (D("0.583"), "kg", 1), 3),
     ],
