@@ -3,7 +3,7 @@
 After the key merges most of the catalog that still cannot be compared is a canonical with the
 products of one chain while the same product, for another chain, sits in a sibling leaf
 («Galletas» and «Galletas rellenas», «Otras especias» and «Comino») or under a synonym the
-attribute classes do not join («sin azúcares añadidos» and «sin azúcar»). Pairing canonicals
+attribute classes do not join («ensalada rusa» and «ensaladilla rusa»). Pairing canonicals
 inside one leaf never sees those, so this pass looks across leaves:
 
 1. `absorb_cases` finds, for every unlocked single-chain canonical, the nearest canonicals of
@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.agent.catalog_merge import _MIXED_UNIT, MergeGroup, MergeKind
 from smart_basket.agent.catalog_policies import _data, _product_variants
+from smart_basket.ingestion.quality import sugar_claim
 from smart_basket.llm.base import LLMError, LLMProvider
 from smart_basket.llm.usage import usage_component
 from smart_basket.matching.attributes import AttributeClasses
@@ -54,7 +55,8 @@ ABSORB_SYSTEM_ES = (
     "lista sin pensar en la marca»), o ninguno. Un candidato vale solo si quien pide X lo "
     "compraría en su lugar sin cambiar lo que pidió. Separan, y entonces el candidato no vale: "
     "el sabor, la variedad, la especie, el corte o la pieza; sin lactosa, integral, desnatado, "
-    "sin sal, sin azúcar, sin gluten, ecológico frente a convencional; el formato o la "
+    "sin sal, sin azúcar, sin gluten, ecológico frente a convencional. «Sin azúcar» y «sin "
+    "azúcares añadidos» son declaraciones diferentes. También separan el formato o la "
     "presentación (gel, cápsulas, pastillas, en polvo, líquido, spray, stick, roll-on, "
     "recambio, troceado, en rodajas, filetes, lonchas, rallado, entero); el envejecimiento o la "
     "curación (semicurado frente a curado, reserva, crianza); el número de capas; «2 en 1»; la "
@@ -62,7 +64,7 @@ ABSORB_SYSTEM_ES = (
     "va destinado; un grado, un calibre o un porcentaje; el color de un tinte. No separan: la "
     "marca, la gama o línea comercial, los reclamos de marketing (selección, gourmet, "
     "tradicional, casero, premium), el tamaño del envase, el número de unidades o el pack, los "
-    "sinónimos (sin azúcares añadidos = sin azúcar, ensalada rusa = ensaladilla rusa) y el "
+    "sinónimos (ensalada rusa = ensaladilla rusa) y el "
     "aroma o perfume de un producto de limpieza, higiene o cuidado personal. La hoja puede ser "
     "distinta: dos hojas pueden nombrar lo mismo («Comino» y «Otras especias»). Un candidato "
     "más genérico que X solo vale si lo que X añade no separa y los productos del candidato "
@@ -286,7 +288,8 @@ VERIFY_SYSTEM_ES = (
     "responder false. Separan: el sabor o un ingrediente que se nombra (con almendra, con "
     "vieira, de cabra y vaca frente a de cabra), la variedad, la especie, el corte, la pieza o "
     "la forma de la pasta (penne frente a macarrones); sin lactosa, integral, desnatado, sin "
-    "sal, sin azúcar, sin gluten, ecológico; el formato o la presentación (pulpa frente a "
+    "sal, sin azúcar, sin gluten, ecológico. Distingue «sin azúcar» de «sin azúcares añadidos». "
+    "También separan el formato o la presentación (pulpa frente a "
     "triturado, en lonchas frente a en pieza, en grano frente a para microondas, cápsulas "
     "frente a pastillas, líquido frente a en polvo); el envejecimiento o la curación; el número "
     "de capas; «2 en 1»; el sistema de cápsulas; la talla, la edad, el sexo o la raza; un "
@@ -439,6 +442,21 @@ def absorb_groups(
         for verdict in verdicts
         if verdict.target_canonical_id is not None
     }
+    if not chosen:
+        return []
+    # Guard the final write plan even when a judge was given a short sample of members.
+    claims: dict[int, set[str]] = {}
+    names = session.execute(
+        text(
+            "select id, name from canonical_product where id = any(:ids) union all "
+            "select canonical_id, name from chain_product "
+            "where canonical_id = any(:ids) and is_active"
+        ),
+        {"ids": sorted(set(chosen) | set(chosen.values()))},
+    )
+    for canonical_id, name in names:
+        if claim := sugar_claim(name):
+            claims.setdefault(canonical_id, set()).add(claim)
     targets = set(chosen.values())
     moving = {source for source in chosen if source not in targets}
     by_target: dict[int, list[int]] = {}
@@ -463,6 +481,9 @@ def absorb_groups(
     groups: list[MergeGroup] = []
     for row in sorted(rows, key=lambda row: row.id):
         sources = tuple(sorted(by_target[row.id]))
+        distinct = {v for cid in (row.id, *sources) for v in claims.get(cid, ())}
+        if len(distinct) > 1:
+            continue
         groups.append(
             MergeGroup(
                 category_id=row.category_id,

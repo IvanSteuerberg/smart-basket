@@ -144,6 +144,51 @@ def test_only_an_offer_read_today_with_a_published_end_is_written_down(chain: Ch
     assert chain.outcomes() == {"published": ("2026-11-17", None, None)}
 
 
+@pytest.mark.parametrize("historical", [False, True])
+def test_the_end_must_belong_to_the_observed_price_and_zone(chain: Chain, historical: bool) -> None:
+    day = "2026-11-13"
+    other = chain.one(
+        "insert into zone (chain_id, kind, code) values (:c, 'postal_code', '24002') returning id",
+        c=chain.id,
+    )
+    product = chain.product("scoped", "1.00", day)
+    chain.offer(product, "2026-11-18", day)
+    chain.offer(product, "2026-11-21", day)
+    chain.offer(chain.product("regular", "1.40", day), "2026-11-23", day)
+    chain.run(
+        "insert into promotion_zone (promotion_id, zone_id) "
+        "select id, case when upper(valid) = '2026-11-21' then cast(:other as bigint) "
+        "else cast(:local as bigint) end from promotion where chain_id = :chain",
+        other=other,
+        local=chain.zone,
+        chain=chain.id,
+    )
+
+    if historical:
+        assert backfill(chain.session, date(2026, 11, 24)) == 1
+    else:
+        assert record(chain.session, date(2026, 11, 13)) == 1
+    assert chain.outcomes() == {"scoped": ("2026-11-17", None, None)}
+
+
+def test_expiry_without_a_new_sighting_cannot_confirm_a_rise(chain: Chain) -> None:
+    product = chain.product("restored", "1.00", "2026-11-13")
+    chain.offer(product, "2026-11-18", "2026-11-13")
+    assert record(chain.session, date(2026, 11, 13)) == 1
+    chain.run(
+        "update price_current set price = 1.50, price_per_unit = 1.50, "
+        "valid_from = '2026-11-18 00:00+01' where chain_product_id = :p",
+        p=product,
+    )
+    assert check(chain.session, date(2026, 11, 18)) == 0
+    chain.crawl("2026-11-18", status="partial")
+    assert check(chain.session, date(2026, 11, 18)) == 0
+    chain.crawl("2026-11-19")
+    chain.now(product, "1.50", "2026-11-19")
+    assert check(chain.session, date(2026, 11, 19)) == 1
+    assert chain.outcomes()["restored"][1:] == ("rose", "1.50")
+
+
 def test_an_offer_is_compared_with_the_first_price_read_after_it(chain: Chain) -> None:
     skus = ("up", "bit", "down", "away")
     products = {sku: chain.product(sku, "1.00", "2026-11-13") for sku in skus}
@@ -171,6 +216,28 @@ def test_an_offer_is_compared_with_the_first_price_read_after_it(chain: Chain) -
         "bit": ("2026-11-17", "same", "1.03"),
         "down": ("2026-11-17", "fell", "0.80"),
         "away": ("2026-11-17", "gone", None),
+    }
+
+
+def test_an_observation_can_precede_the_run_that_imports_it(chain: Chain) -> None:
+    seen = chain.product("seen", "1.00", "2026-11-13")
+    absent = chain.product("absent", "1.00", "2026-11-13")
+    for product in (seen, absent):
+        chain.offer(product, "2026-11-18", "2026-11-13")
+    record(chain.session, date(2026, 11, 13))
+    chain.crawl("2026-11-17")
+    chain.crawl("2026-11-18")
+    chain.run(
+        "update price_current set last_seen_at = '2026-11-18 07:55+01', "
+        "last_seen_run = (select max(id) from ingest_run where zone_id = :z), "
+        "price = 1.20, price_per_unit = 1.20 where chain_product_id = :p",
+        z=chain.zone,
+        p=seen,
+    )
+    assert check(chain.session, date(2026, 11, 18)) == 2
+    assert chain.outcomes() == {
+        "seen": ("2026-11-17", "rose", "1.20"),
+        "absent": ("2026-11-17", "gone", None),
     }
 
 

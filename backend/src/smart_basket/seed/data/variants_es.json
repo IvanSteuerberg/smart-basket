@@ -22,9 +22,25 @@
    "name": "sin azúcar",
    "forms": [
     "sin azúcar",
-    "sin azucares añadidos",
+    "sin azúcares",
     "0% azúcar",
-    "zero azúcar"
+    "0% azúcares",
+    "zero azúcar",
+    "zero azúcares"
+   ],
+   "canonical": true
+  },
+  {
+   "key": "sin_azucar_anadido",
+   "name": "sin azúcares añadidos",
+   "forms": [
+    "sin azúcar añadido",
+    "sin azúcar añadida",
+    "sin azúcares añadidos",
+    "sin adición de azúcares",
+    "0% azúcar añadido",
+    "0% azúcares añadidos",
+    "zero azúcares añadidos"
    ],
    "canonical": true
   },

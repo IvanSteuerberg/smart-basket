@@ -183,6 +183,57 @@ def test_a_product_without_history_says_nothing(shop: Shop) -> None:
     assert shop.alerts() == []
 
 
+@pytest.mark.parametrize(
+    ("confirmed", "current", "expected"),
+    [(False, "1.00", None), (False, "0.80", "1.00"), (True, "1.00", "1.50")],
+)
+def test_a_temporary_price_at_midnight_is_not_an_observed_discount(
+    shop: Shop, confirmed, current, expected
+):
+    product = shop.products[0]
+    shop.set(product, current)
+    shop.before(product, "1.00", "2026-10-10", "2026-11-13 00:00+01")
+    shop.before(product, "1.50", "2026-11-13 00:00+01", "2026-11-13 05:00+00")
+    shop.offer(product, "2026-11-01", "2026-11-13", "1.00", applied=True)
+    params = {"pid": product["id"], "zone": product["zone_id"]}
+    promo = shop.session.execute(
+        text(
+            "update promotion set reference_price = 1.50 where id in "
+            "(select promotion_id from promotion_target where chain_product_id = :pid) "
+            "and upper(valid) = '2026-11-13' returning id"
+        ),
+        params,
+    ).scalar_one()
+    shop.session.execute(
+        text("insert into promotion_zone (promotion_id, zone_id) values (:promo, :zone)"),
+        {**params, "promo": promo},
+    )
+    hours = (2, 5) if confirmed else (5,)
+    for hour in hours:
+        closing = shop.session.execute(
+            text(
+                "insert into ingest_run (chain_id, zone_id, kind, started_at, finished_at, "
+                "status, products_seen) select chain_id, :zone, 'catalog', "
+                "cast(:at as timestamptz), cast(:at as timestamptz) + interval '10 min', "
+                "'succeeded', 1 from chain_product where id = :pid returning id"
+            ),
+            {**params, "at": f"2026-11-13 0{hour}:00+01"},
+        ).scalar_one()
+    shop.session.execute(
+        text(
+            "update price_history set run_id = :closing where chain_product_id = :pid "
+            "and valid_from = '2026-11-13 00:00+01'"
+        ),
+        {**params, "closing": closing},
+    )
+    signal = shop.signal(product)
+    if expected is None:
+        assert signal["drop"] is None
+        assert signal["lowest_since"] is None
+    else:
+        assert signal["drop"]["previous_price"] == expected
+
+
 def test_a_drop_to_the_lowest_price_with_the_end_of_its_offer(shop: Shop) -> None:
     product = shop.products[0]
     shop.set(product, "1.00")

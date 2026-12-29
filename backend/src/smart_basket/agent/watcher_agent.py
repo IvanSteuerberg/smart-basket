@@ -142,6 +142,7 @@ class WatcherObservation:
     `current_active_products` (int), `last_ingest_status`, `hours_since_last_ingest` (int),
     `removed_products_top_category`, `removed_products_top_category_share`,
     `category_still_listed` (bool), `segment_marker`, `segment_peer_count` (int),
+    `web_offer_prices_match` (a current web offer gives both prices of the observed drop),
     `segment_median`, `previous_seen_days` (int), `backing` (list of evidence labels found on a
     `price_spike` or `price_drop`; an empty list forbids recording a market alert).
     """

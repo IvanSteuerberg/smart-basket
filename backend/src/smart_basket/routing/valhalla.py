@@ -17,6 +17,8 @@ from smart_basket.routing.base import GeoPoint, RoutingError, StoreLocation, Tra
 
 COSTING = {TravelMode.WALK: "pedestrian", TravelMode.CAR: "auto"}
 MINUTE_STEP = Decimal("0.01")
+# The nearest car edge can be a dead end near a pedestrian square.
+ORIGIN_SEARCH_METRES = 75
 #: Valhalla encodes its route shapes with six decimals of precision.
 SHAPE_PRECISION = 6
 
@@ -114,15 +116,39 @@ class ValhallaClient:
             "units": "kilometers",
             "verbose": True,
         }
+        minutes = self._matrix(body, len(nodes))
+        if mode is TravelMode.CAR and stores:
+            outgoing = any(t is not None for t in minutes[0][1:])
+            incoming = any(row[0] is not None for row in minutes[1:])
+            if outgoing != incoming:
+                # A one-sided matrix can disagree with individual routes from the same
+                # point. Search nearby car edges only on the missing side of the origin.
+                # Preserve the measured reverse direction and all store-to-store legs.
+                side = "targets" if outgoing else "sources"
+                wider = [{**locations[0], "radius": ORIGIN_SEARCH_METRES}, *locations[1:]]
+                try:
+                    extra = self._matrix({**body, side: wider}, len(nodes))
+                except RoutingError:
+                    # Keep usable one-way trips, but don't cache a transient failure.
+                    return TravelTimes(store_ids=store_ids, minutes=minutes)
+                minutes = tuple(
+                    tuple(
+                        extra[i][j] if t is None and (j if outgoing else i) == 0 else t
+                        for j, t in enumerate(row)
+                    )
+                    for i, row in enumerate(minutes)
+                )
+        recent_matrices.put(key, minutes)
+        return TravelTimes(store_ids=store_ids, minutes=minutes)
+
+    def _matrix(self, body: dict[str, Any], size: int) -> Minutes:
         try:
             response = self._client.post("/sources_to_targets", json=body)
             response.raise_for_status()
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise RoutingError(f"valhalla matrix request failed: {exc}") from exc
-        minutes = self._parse(data, len(nodes))
-        recent_matrices.put(key, minutes)
-        return TravelTimes(store_ids=store_ids, minutes=minutes)
+        return self._parse(data, size)
 
     def route_shape(
         self, points: Sequence[GeoPoint], mode: TravelMode

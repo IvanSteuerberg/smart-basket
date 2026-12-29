@@ -22,11 +22,24 @@ log = logging.getLogger("smart_basket.worker")
 GRACE_SECONDS = 12 * 3600
 
 
+class WakeAwareScheduler(BlockingScheduler):
+    """Recheck wall time after at most a minute of awake time.
+
+    A blocking wait on a suspended host can resume with hours still on the timer.
+    Leave due jobs, grace periods and coalescing to APScheduler. A paused or empty
+    scheduler has no deadline and its regular wakeup event remains sufficient.
+    """
+
+    def _process_jobs(self) -> float | None:
+        delay = super()._process_jobs()
+        return min(delay, 60.0) if delay is not None else None
+
+
 def build_scheduler(*, catch_up: bool = False) -> BlockingScheduler:
     """The worker's jobs; `catch_up` runs the daily pipeline and the offers' end at once (a
     worker started after a missed night)."""
     tz = get_settings().timezone
-    scheduler = BlockingScheduler(
+    scheduler = WakeAwareScheduler(
         timezone=tz,
         job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": GRACE_SECONDS},
     )

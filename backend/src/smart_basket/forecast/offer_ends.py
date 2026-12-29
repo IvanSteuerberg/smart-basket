@@ -37,22 +37,23 @@ MIN_CAMPAIGN_SHARE = Decimal("0.50")
 _OPEN_SQL = """
 insert into offer_end_forecast
     (chain_product_id, zone_id, ends_on, made_on, price, price_per_unit, expected_share)
-select cp.id, pc.zone_id, offer.last_day, :today, pc.price, pc.price_per_unit,
+select cp.id, pc.zone_id, max(upper(p.valid) - 1), :today, pc.price, pc.price_per_unit,
        cast(cast(:shares as jsonb) ->> cp.chain_id::text as numeric)
-from (
-    select pt.chain_product_id, max(upper(p.valid) - 1) as last_day
-    from promotion p
-    join promotion_target pt on pt.promotion_id = p.id
-    where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
-      and p.valid @> cast(:today as date) and upper(p.valid) is not null
-    group by pt.chain_product_id
-) offer
-join chain_product cp on cp.id = offer.chain_product_id and cp.is_active
+from promotion p
+join promotion_target pt on pt.promotion_id = p.id
+join chain_product cp on cp.id = pt.chain_product_id and cp.is_active and cp.chain_id = p.chain_id
 join chain c on c.id = cp.chain_id
 join price_current pc on pc.chain_product_id = cp.id and pc.price > 0
-where offer.last_day <= cast(:today as date) + :horizon
+where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
+  and p.valid @> cast(:today as date) and upper(p.valid) is not null
+  and pc.price = p.promo_price and pc.last_seen_at >= pc.valid_from
+  and (not exists (select 1 from promotion_zone z where z.promotion_id = p.id)
+       or exists (select 1 from promotion_zone z
+                  where z.promotion_id = p.id and z.zone_id = pc.zone_id))
   and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
   and (pc.last_seen_at at time zone 'Europe/Madrid')::date = :today
+group by cp.id, pc.zone_id, pc.price, pc.price_per_unit
+having max(upper(p.valid) - 1) <= cast(:today as date) + :horizon
 on conflict (chain_product_id, zone_id, ends_on) do nothing
 """
 
@@ -68,11 +69,11 @@ with crawl as (
       and (r.started_at at time zone 'Europe/Madrid')::date <= :today
 ), due as (
     select f.id, f.chain_product_id, f.zone_id, f.price, f.price_per_unit, f.ends_on,
-           run.started_at, run.finished_at, run.status
+           run.id as run_id, run.started_at, run.finished_at, run.status
     from offer_end_forecast f
     join chain_product cp on cp.id = f.chain_product_id
     left join lateral (
-        select r.started_at, r.finished_at, r.status
+        select r.id, r.started_at, r.finished_at, r.status
         from crawl r
         where r.chain_id = cp.chain_id and r.zone_id = f.zone_id
           and (r.status = 'succeeded' or r.next is null)
@@ -85,7 +86,9 @@ with crawl as (
     select due.*, coalesce(old.price, now_.price) as later,
            coalesce(old.price_per_unit, now_.price_per_unit) as later_unit,
            (due.started_at at time zone 'Europe/Madrid')::date as read_on,
-           old.price is not null or now_.last_seen_at >= due.started_at as seen
+           -- A validated guest capture predates the worker that imported it.
+           old.price is not null or now_.last_seen_run = due.run_id
+               or now_.last_seen_at >= due.started_at as seen
     from due
     left join price_current now_ on now_.chain_product_id = due.chain_product_id
          and now_.zone_id = due.zone_id
@@ -147,6 +150,10 @@ where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
   and (p.created_at at time zone 'Europe/Madrid')::date <= upper(p.valid) - 1
   and (h.price is not null or pc.valid_from <= p.created_at + interval '1 hour')
   and coalesce(h.price, pc.price) > 0
+  and p.chain_id = cp.chain_id and p.promo_price = coalesce(h.price, pc.price)
+  and (not exists (select 1 from promotion_zone z where z.promotion_id = p.id)
+       or exists (select 1 from promotion_zone z
+                  where z.promotion_id = p.id and z.zone_id = pc.zone_id))
   and not exists (
       select 1 from ingest_run r
       where r.chain_id = cp.chain_id and r.kind = 'catalog'

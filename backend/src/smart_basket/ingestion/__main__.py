@@ -4,7 +4,13 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
 
 from smart_basket.config import Settings, get_settings
 from smart_basket.ingestion.alcampo import AlcampoAdapter
@@ -19,6 +25,7 @@ from smart_basket.ingestion.backfill import (
 from smart_basket.ingestion.base import ChainAdapter, collect
 from smart_basket.ingestion.carrefour import CarrefourAdapter
 from smart_basket.ingestion.dia import DiaAdapter
+from smart_basket.ingestion.eci_visible import EciVisibleAdapter
 from smart_basket.ingestion.elcorteingles import ElCorteInglesAdapter
 from smart_basket.ingestion.eleclerc import ELeclercAdapter
 from smart_basket.ingestion.froiz import FroizAdapter
@@ -104,6 +111,53 @@ ADAPTERS: dict[str, ChainEntry] = {
 }
 
 
+def visible_catalog(data_dir: Path, zone: str) -> EciVisibleAdapter | None:
+    """Only an absent or empty daily folder permits a live ECI read."""
+    if zone != "24001":
+        return None
+    madrid = ZoneInfo("Europe/Madrid")
+    today = datetime.now(madrid).date()
+    folder = data_dir / "eci-visible" / zone / today.isoformat()
+    try:
+        if not any(folder.iterdir()):
+            return None
+    except FileNotFoundError:
+        return None
+    adapter = EciVisibleAdapter(folder)
+    stamp = adapter.captured_at
+    if stamp is None or stamp.astimezone(madrid).date() != today:
+        raise ValueError(f"expected ECI captures from {today} in {folder}")
+    log.info("using ECI captures in %s, observed at %s", folder, stamp)
+    return adapter
+
+
+def stage_eci_captures(source: Path, data_dir: Path) -> Path:
+    """Validate a private copy and expose all eleven sections to the worker in one rename."""
+    today = datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat()
+    relative = Path("eci-visible") / "24001" / today
+    target = data_dir / relative
+    if target.exists():
+        raise ValueError(f"ECI capture folder already exists for {today}")
+    if not source.is_dir() or source.is_symlink():
+        raise ValueError("Expected a directory of ECI product fragments")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".staging-") as root:
+        staged = Path(root) / relative
+        staged.mkdir(parents=True)
+        for file in source.iterdir():
+            if file.suffix != ".json" or file.is_symlink() or not file.is_file():
+                raise ValueError("Only regular JSON fragments belong in an ECI capture")
+            copyfile(file, staged / file.name)
+        # Reuse the scheduled reader, including its Madrid date and postcode checks.
+        catalog = visible_catalog(Path(root), "24001")
+        if catalog is None or not catalog.complete:
+            raise ValueError("Expected all eleven ECI sections captured today")
+        if datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat() != today:
+            raise ValueError("Madrid date changed during ECI validation")
+        staged.rename(target)
+    return target
+
+
 def _non_negative_int(value: str) -> int:
     """Argparse type for counts that cannot be negative."""
     number = int(value)
@@ -135,7 +189,18 @@ def main(argv: list[str] | None = None) -> int:
         dest="zone",
         help="zone code (warehouse, postal code, sale point); defaults to the chain's zones",
     )
+    parser.add_argument(
+        "--require-captures",
+        action="store_true",
+        help="only use today's local ECI captures, even when the folder is missing",
+    )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--stage-captures",
+        type=Path,
+        metavar="DIR",
+        help="validate and stage today's guest ECI listings for the worker without ingesting",
+    )
     mode.add_argument(
         "--max-categories",
         type=_non_negative_int,
@@ -178,12 +243,34 @@ def main(argv: list[str] | None = None) -> int:
         help="show what --resize would fill without writing anything",
     )
     args = parser.parse_args(argv)
+    if args.require_captures and (
+        args.chain != "elcorteingles"
+        or args.max_categories is not None
+        or args.stage_captures is not None
+        or args.backfill_images
+        or args.backfill_promotions
+        or args.backfill_quality
+        or args.expire_offers
+        or args.resize
+        or args.resize_dry_run
+    ):
+        parser.error("--require-captures requires an ECI catalog run or dry run")
 
     settings = get_settings()
     logging.basicConfig(
         level=settings.log_level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if args.stage_captures is not None:
+        if args.chain != "elcorteingles" or args.zone not in (None, "24001"):
+            parser.error("--stage-captures requires elcorteingles and zone 24001")
+        try:
+            staged = stage_eci_captures(args.stage_captures, settings.data_dir)
+        except (OSError, ValueError) as exc:
+            print(f"ECI capture rejected: {exc}", file=sys.stderr)
+            return 1
+        print(f"Validated ECI files for the scheduled job in {staged}")
+        return 0
     if args.resize or args.resize_dry_run:
         summary = resize_missing_sizes(settings.database_url, dry_run=args.resize_dry_run)
         print(summary.message())
@@ -227,11 +314,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     entry = ADAPTERS[args.chain]
     zones = [args.zone] if args.zone else entry.zones(settings)
-    adapter = entry.adapter(delay=settings.ingest_delay_seconds)
+    if args.require_captures and not zones:
+        parser.error("no ECI delivery postcode configured")
+    live = None
     failed = False
-    try:
+    with ExitStack() as stack:
         for zone in zones:
             try:
+                local = (
+                    visible_catalog(settings.data_dir, zone)
+                    if args.chain == "elcorteingles"
+                    else None
+                )
+                if local is not None:
+                    if args.max_categories is not None:
+                        parser.error("ECI captures require a full run without --max-categories")
+                    adapter = local
+                    for section in local.sections:
+                        print(
+                            f"{section.slug}: {section.distinct}/{section.total} "
+                            f"fragments={section.fragments} complete={section.complete}"
+                        )
+                else:
+                    if args.require_captures:
+                        print(f"{zone}: no ECI captures for today", file=sys.stderr)
+                        failed = True
+                        continue
+                    if live is None:
+                        live = entry.adapter(delay=settings.ingest_delay_seconds)
+                        stack.callback(live.close)
+                    adapter = live
                 if args.dry_run:
                     result = collect(adapter, zone, max_categories=args.max_categories)
                     print(
@@ -240,18 +352,22 @@ def main(argv: list[str] | None = None) -> int:
                         f"errors={len(result.errors)} status={result.status} "
                         f"complete={result.complete}"
                     )
-                    failed = failed or result.status == "failed"
+                    failed |= result.status == "failed" or (
+                        local is not None and not result.complete
+                    )
                     continue
                 summary = ingest_catalog(
                     adapter,
                     zone,
                     data_dir=settings.data_dir,
                     max_categories=args.max_categories,
+                    **({"now": local.captured_at} if local is not None else {}),
                 )
                 log_ingest_summary(summary)
-                failed = failed or summary.status == "failed"
-            except IngestSetupError:
-                raise
+                failed |= summary.status == "failed" or (local is not None and not summary.complete)
+            except IngestSetupError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
             except Exception:
                 log.exception(
                     "catalog ingestion failed for zone %s of chain %s; continuing with the rest",
@@ -259,11 +375,6 @@ def main(argv: list[str] | None = None) -> int:
                     args.chain,
                 )
                 failed = True
-    except IngestSetupError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    finally:
-        adapter.close()
     return 1 if failed else 0
 
 

@@ -21,7 +21,11 @@ from sqlalchemy.orm import Session
 from smart_basket.api.unit_price import PACKAGE_QUANTITY_SQL, UNIT_PRICE_SQL
 from smart_basket.api.zones import _CHAIN_ZONE_ON_DAY
 from smart_basket.forecast.offer_ends import ChainRecord, chain_records
-from smart_basket.price_quality import ECI_ZONE_CHECK_START, FLYER_REGULAR_PRICE_SQL
+from smart_basket.price_quality import (
+    ECI_ZONE_CHECK_START,
+    FLYER_REGULAR_PRICE_SQL,
+    OBSERVED_HISTORY_SQL,
+)
 
 #: A drop is news for this long.
 DROP_DAYS = 14
@@ -64,7 +68,8 @@ left join lateral (
            min(ph.price) as lowest, max(ph.price) as highest, min(ph.valid_from) as since
     from price_history ph
     where ph.chain_product_id = cp.id and ph.zone_id = pc.zone_id
-      and not pc.is_reference
+      and not pc.is_reference and pc.last_seen_at >= pc.valid_from
+      and ({OBSERVED_HISTORY_SQL.format(alias="ph")})
       and (c.code <> 'elcorteingles' or ph.valid_from >= :eci_start)
       and (ph.price_per_unit is null or pc.price_per_unit is null or ph.price_per_unit = 0
            or pc.price_per_unit = 0

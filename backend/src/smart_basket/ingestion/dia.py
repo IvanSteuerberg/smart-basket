@@ -285,6 +285,7 @@ class DiaAdapter:
     ) -> Iterator[Observation]:
         seen: set[str] = set()
         expected: int | None = None
+        previous_html: Mapping[str, Any] | None = None
         for page in range(1, self._max_pages + 1):
             url = _plp_url(navigation, page, path)
             for attempt in range(2):
@@ -298,16 +299,19 @@ class DiaAdapter:
                 embedded = payload is None
                 if embedded:
                     payload = _embedded_listing(body)
-                # Retain the single retry only for a recognizable, empty Vike shell.
-                # An access refusal, unknown page or populated listing is never retried.
-                if not (
-                    attempt == 0
-                    and embedded
-                    and payload
-                    and payload["plp_items"] == []
+                # Some HTTP 200 pages contain only the Vike shell. Others repeat the
+                # previous HTML slice for the same postcode instead of advancing. Neither
+                # supplied a new price. Keep the same URL and at most one second read.
+                if attempt or not embedded or not payload:
+                    break
+                empty_shell = (
+                    payload["plp_items"] == []
                     and payload["total_items"] is None
                     and payload["selected_category_id"] in (None, navigation)
                     and payload["postal_code"] in (None, zone_code)
+                )
+                if not empty_shell and not _repeated_html_page(
+                    payload, previous_html, page, navigation, zone_code
                 ):
                     break
             if payload is None:
@@ -352,12 +356,23 @@ class DiaAdapter:
                 ):
                     count = len(seen) + len(fresh)
                     stated = total if type(total) is int else "unknown"
+                    pages = payload.get("pagination")
+                    number = pages.get("page_number") if isinstance(pages, Mapping) else None
+                    mismatch = (
+                        f" (requested page {page}, received {number})"
+                        if type(number) is int and number != page
+                        else ""
+                    )
                     yield CrawlError(
                         url=url,
-                        error=f"inconsistent listing or pagination: {count} distinct of {stated}",
+                        error=(
+                            f"inconsistent listing or pagination: {count} distinct of {stated}"
+                            f"{mismatch}"
+                        ),
                     )
                     return
                 expected = total
+                previous_html = payload if embedded else None
             elif "page_product_analytics" not in payload and not isinstance(
                 payload.get("plp_items"), list
             ):
@@ -369,6 +384,26 @@ class DiaAdapter:
         yield CrawlError(
             url=_plp_url(navigation, self._max_pages, path), error="listing reached the page limit"
         )
+
+
+def _repeated_html_page(
+    payload: Mapping[str, Any],
+    previous: Mapping[str, Any] | None,
+    page: int,
+    navigation: str,
+    zone_code: str,
+) -> bool:
+    """Only the complete, previously verified page can trigger a pagination re-read."""
+    if previous is None or page < 2:
+        return False
+    pagination = payload.get("pagination")
+    return (
+        isinstance(pagination, Mapping)
+        and pagination.get("page_number") == page - 1
+        and payload.get("selected_category_id") == navigation
+        and str(payload.get("postal_code")) == zone_code
+        and payload == previous
+    )
 
 
 def _page_matches(

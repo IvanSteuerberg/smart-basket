@@ -152,6 +152,30 @@ def marks_of(sessions, line):
         return {names[product_id]: mark for product_id, mark in found.by_product.items()}
 
 
+@pytest.mark.parametrize(
+    ("quantity", "unit", "packs", "size", "net", "each", "price_per_unit"),
+    [
+        ("0.33", "l", 12, "12 x 0,33 l", 3.96, 0.33, 10.80 / 3.96),
+        ("0.052", "kg", 3, "3 x 0,052 kg", 0.156, 0.052, 10.80 / 0.156),
+        ("10", "ud", 2, "2 x 10 ud", None, None, 10.80 / 20),
+        ("0.4", "kg", 1, "0,4 kg", 0.4, 0.4, 27.0),
+    ],
+)
+def test_the_price_buys_the_whole_pack(
+    sessions, quantity, unit, packs, size, net, each, price_per_unit
+):
+    with sessions() as session:
+        session.execute(
+            text("update chain_product set base_quantity = :q, base_unit = :unit, pack_count = :n"),
+            {"q": Decimal(quantity), "unit": unit, "n": packs},
+        )
+        session.execute(text("update price_current set price = 10.80"))
+        product = load_shelves(session).products[0]
+    assert (product.size, product.net, product.each) == (size, net, each)
+    assert product.unit_price == pytest.approx(price_per_unit)
+    assert product.price == Decimal("10.80")
+
+
 def test_the_products_of_a_line_are_marked_and_kept(sessions) -> None:
     lines, judge = Lines(), Judge()
     reader = reader_of(sessions, lines, judge)
@@ -207,6 +231,44 @@ def test_what_a_line_buys_says_its_type_the_next_time(sessions) -> None:
     reader.read(["gofio"])
     marks_of(sessions, "gofio")
     assert reader.read(["gofio"])[0].shelf_id is None
+
+
+def test_a_marks_change_reuses_the_line_and_refreshes_once(sessions) -> None:
+    lines, judge = Lines(), Judge()
+    reader = reader_of(sessions, lines, judge)
+    reader.read(["gofio"])
+    assert marks_of(sessions, "gofio")
+    with sessions() as session:
+        # The previous reader used the line's version for the judgments too.
+        session.execute(text("update article_reading set model = (select model from line_reading)"))
+        session.execute(text("update article_mark set mark = 0"))
+
+    reader.read(["Gofio"])
+    assert marks_of(sessions, "gofio")["Gofio bueno"] == EXPECTED
+    reader.read(["GOFIO"])
+    assert (len(lines.asked), len(judge.asked)) == (1, 2)
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_an_interrupted_refresh_keeps_old_marks_and_retries_after_the_timeout(
+    sessions, failed
+) -> None:
+    article = Article(0, "gofio", "", ("gofio",))
+    with sessions() as session:
+        pid = session.execute(text("select min(id) from chain_product")).scalar_one()
+        first = store.open_article(session, "gofio", article, "old")
+        store.save_marks(session, first, {pid: EXPECTED})
+        session.execute(text("update article_reading set judged_at = now() - interval '1 hour'"))
+        assert store.open_article(session, "gofio", article, "new") == first
+        if failed:
+            store.save_marks(session, first, None)
+        assert store.marks_for(session, ["gofio"])["gofio"].by_product == {pid: EXPECTED}
+        assert store.open_article(session, "gofio", article, "new") is None
+        session.execute(text("update article_reading set asked_at = now() - interval '11 minutes'"))
+        assert store.open_article(session, "gofio", article, "new") == first
+        store.save_marks(session, first, {pid: CLOSE})
+        assert store.marks_for(session, ["gofio"])["gofio"].by_product == {pid: CLOSE}
+        assert store.open_article(session, "gofio", article, "new") is None
 
 
 def test_another_model_reads_everything_again(sessions) -> None:

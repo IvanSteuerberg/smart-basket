@@ -46,7 +46,8 @@ from sqlalchemy.orm import Session
 from smart_basket.agent.characteristic_audit import Signature, signatures
 from smart_basket.flyers.matcher import fold
 from smart_basket.flyers.twins import name_score, name_words
-from smart_basket.ingestion.sizes import product_measures, states_no_size
+from smart_basket.ingestion.sizes import product_measures, size_text, states_no_size
+from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.claude import complete
 from smart_basket.matching.characteristic_rules import extract_by_rules
@@ -58,6 +59,7 @@ from smart_basket.matching.characteristics import (
     family_category_id,
     schema_from_db,
 )
+from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.links import name_words as stems
 from smart_basket.navigation.service import SILENT_VALUES
 from smart_basket.preprocessor.text import fold as fold_text
@@ -232,12 +234,41 @@ class EntryItem:
     section: str = ""
     product_id: int | None = None
     flyer_ref: str | None = None
+    packaging: str | None = None
 
     @property
     def unit_price(self) -> Decimal | None:
         if self.price is None or not self.quantity or not self.unit:
             return None
         return self.price / (self.quantity * max(self.pack_count, 1))
+
+    def measures(self) -> dict[str, Decimal]:
+        """Use exactly the same evidence as the comparable size writer."""
+        return product_measures(
+            self.quantity,
+            self.unit,
+            self.pack_count,
+            size_text(self.chain, self.name, self.packaging),
+            self.packaging,
+        )
+
+    @property
+    def characteristic_label(self) -> str:
+        """Keep an explicit pack count and presentation, but not the outer container.
+
+        The box or bottle describes packaging. Tablets and capsules distinguish articles.
+        Use the printed count only when the size parser confirms it for the whole product.
+        """
+        if self.chain == "elcorteingles" and self.packaging:
+            content = self.packaging.rsplit("|", 1)[-1].strip()
+            count = re.fullmatch(
+                r"([1-9]\d*)\s+(?:unidad(?:es)?|comprimidos?|c[aá]psulas?(?: blandas?)?)",
+                content,
+                re.I,
+            )
+            if count and self.measures().get("ud") == int(count[1]):
+                return f"{self.name} {content}"
+        return self.name
 
     @property
     def is_bebe_spread(self) -> bool:
@@ -392,6 +423,8 @@ class CatalogIndex:
         keys: Mapping[int, str] | None = None,
     ):
         self.cards: dict[int, Card] = {}
+        self._provisional: set[int] = set()
+        self._last_stable = 1_000_000
         self.paths = dict(paths)
         self.leaf_ids = set(leaves)
         #: Leaf id -> its level-2 family key, and leaf id -> its category key.
@@ -424,7 +457,36 @@ class CatalogIndex:
         """The category key of a leaf (`for_leaf` and `extract_by_rules` read it)."""
         return self.category_keys.get(leaf_id, "")
 
-    def add(self, card: Card) -> None:
+    def prompt_ids(self, shown: Iterable[int]) -> dict[int, int]:
+        """Only newly allocated cards need local numbers in an offline question.
+
+        A rollback consumes database sequence values. Number new cards in display
+        order, above the live ids, so the first decision and its extended version
+        share labels even when a replay allocated different database ids.
+        """
+        labels: dict[int, int] = {}
+        if self._provisional:
+            for cid in shown:
+                if cid in self._provisional and cid not in labels:
+                    labels[cid] = self._last_stable + len(labels) + 1
+        return labels
+
+    def resolve(self, answer: Answer, shown: Sequence[int]) -> Answer:
+        """Map only a displayed answer to the current transaction's card."""
+        if self._provisional and answer.decision == "ficha":
+            labels = self.prompt_ids(shown)
+            for cid, label in labels.items():
+                if label == answer.canonical_id:
+                    return replace(answer, canonical_id=cid)
+            if answer.canonical_id in labels:
+                raise LLMError("offline answer used an undisclosed database id")
+        return answer
+
+    def add(self, card: Card, *, provisional: bool = False) -> None:
+        if provisional:
+            self._provisional.add(card.id)
+        else:
+            self._last_stable = max(self._last_stable, card.id)
         self.cards[card.id] = card
         self._by_leaf[card.category_id].add(card.id)
         self._by_name[_name_key(card.name)].add(card.id)
@@ -452,10 +514,10 @@ class CatalogIndex:
         name the canonical's words (its name's and its products') hold, by the words' weight."""
         name = set(self.cards[canonical_id].words)
         weight = self._weight
-        named = sum(weight(word) for word in name)
-        held = sum(weight(word) for word in name & query) / named if named else 0.0
-        asked = sum(weight(word) for word in query)
-        shared = sum(weight(word) for word in self._text[canonical_id] & query)
+        named = math.fsum(weight(word) for word in name)
+        held = math.fsum(weight(word) for word in name & query) / named if named else 0.0
+        asked = math.fsum(weight(word) for word in query)
+        shared = math.fsum(weight(word) for word in self._text[canonical_id] & query)
         return held, shared / asked if asked else 0.0
 
     def named(self, name: str) -> list[int]:
@@ -501,8 +563,10 @@ class CatalogIndex:
             if held > 0 or shared >= SHARED:
                 fit = FIT * self._fit(numbers, cid)
                 scored.append((held + fit, shared + fit, cid))
-        by_name = [cid for *_s, cid in sorted(scored, key=lambda s: (s[0], s[1]), reverse=True)]
-        by_text = [cid for *_s, cid in sorted(scored, key=lambda s: (s[1], s[0]), reverse=True)]
+        # Use the card id to settle ties. Neither set iteration nor database
+        # row order should change the prompt between offline passes.
+        by_name = [cid for *_s, cid in sorted(scored, key=lambda s: (-s[0], -s[1], s[2]))]
+        by_text = [cid for *_s, cid in sorted(scored, key=lambda s: (-s[1], -s[0], s[2]))]
         ranked: list[int] = []
         for pair in zip(by_name, by_text, strict=False):
             for cid in pair:
@@ -579,6 +643,8 @@ def _product(item: EntryItem) -> dict[str, str]:
         "formato": _amount(item.quantity, item.unit, item.pack_count),
         "precio": _price(item.price),
     }
+    if item.packaging and len(item.measures()) > 1:
+        product["envase de la cadena"] = item.packaging
     if item.section:
         product["sección de la cadena"] = item.section
     if item.is_bebe_spread:
@@ -590,13 +656,13 @@ def _product(item: EntryItem) -> dict[str, str]:
     return product
 
 
-def _short(index: CatalogIndex, canonical_id: int, item: EntryItem) -> str:
+def _short(index: CatalogIndex, canonical_id: int, item: EntryItem, label: int) -> str:
     """A canonical in one line: its name and its products most like the item."""
     card = index.cards[canonical_id]
     query = set(name_words(item.name))
     members = sorted(card.members, key=lambda m: len(query & set(name_words(m.name))), reverse=True)
     examples = " / ".join(m.name for m in members[:SIBLING_EXAMPLES])
-    return f"ficha {canonical_id} «{card.name}»" + (f" (p. ej. {examples})" if examples else "")
+    return f"ficha {label} «{card.name}»" + (f" (p. ej. {examples})" if examples else "")
 
 
 def render(
@@ -609,12 +675,13 @@ def render(
 ) -> str:
     """The decision prompt; `more` are canonicals of leaf `leaf_id` shown in short."""
     lines = ["Producto:", json.dumps(_product(item), ensure_ascii=False), "", "Fichas parecidas:"]
+    labels = index.prompt_ids([*offered, *more])
     if not offered:
         lines.append("(ninguna)")
     for cid in offered:
         card = index.cards[cid]
         lines.append(
-            f"ficha {cid} «{card.name}» (hoja {card.category_id} "
+            f"ficha {labels.get(cid, cid)} «{card.name}» (hoja {card.category_id} "
             f"«{index.paths.get(card.category_id, '')}»)"
         )
         lines.extend(
@@ -624,7 +691,7 @@ def render(
         )
     if more:
         lines += ["", f"Las demás fichas de la hoja {leaf_id} «{index.paths.get(leaf_id, '')}»:"]
-        lines.extend(_short(index, cid, item) for cid in more)
+        lines.extend(_short(index, cid, item, labels.get(cid, cid)) for cid in more)
     lines += ["", "Hojas:"]
     lines.extend(f"hoja {leaf} «{index.paths.get(leaf, '')}»" for leaf in leaves)
     return "\n".join(lines)
@@ -632,11 +699,12 @@ def render(
 
 def render_review(item: EntryItem, index: CatalogIndex, chosen: int, others: Sequence[int]) -> str:
     card = index.cards[chosen]
+    labels = index.prompt_ids([chosen, *others])
     lines = [
         "Producto:",
         json.dumps(_product(item), ensure_ascii=False),
         "",
-        f"Ficha elegida: ficha {chosen} «{card.name}» "
+        f"Ficha elegida: ficha {labels.get(chosen, chosen)} «{card.name}» "
         f"(hoja «{index.paths.get(card.category_id, '')}»)",
     ]
     lines.extend(
@@ -645,7 +713,7 @@ def render_review(item: EntryItem, index: CatalogIndex, chosen: int, others: Seq
         for m in card.members[: PRODUCTS_SHOWN * 2]
     )
     lines += ["", "Otras fichas de su hoja y parecidas:"]
-    lines.extend(_short(index, cid, item) for cid in others)
+    lines.extend(_short(index, cid, item, labels.get(cid, cid)) for cid in others)
     if not others:
         lines.append("(ninguna)")
     return "\n".join(lines)
@@ -666,9 +734,11 @@ def render_values(
     characteristics: Sequence[Characteristic],
 ) -> str:
     """The values prompt: the product, its leaf and each characteristic's closed list."""
+    product = _product(item)
+    product["nombre"] = item.characteristic_label
     lines = [
         "Producto:",
-        json.dumps(_product(item), ensure_ascii=False),
+        json.dumps(product, ensure_ascii=False),
         "",
         f"Hoja {leaf_id} «{index.paths.get(leaf_id, '')}»:",
         "Características:",
@@ -804,14 +874,15 @@ def fits(item: EntryItem, card: Card) -> str | None:
     """Why the item cannot be one of the canonical's products: another unit, or a price per
     unit far from theirs.
 
-    A product whose name states both measures («10 uds. 52 g», «1000 ml 500 g», ADR 0029) is
+    A product whose label states both measures («10 uds. 52 g», «1000 ml 500 g», ADR 0029) is
     compared in the canonical's unit before being rejected for a unit mismatch.
     """
     units = {member.unit for member in card.members if member.unit}
     compare_unit = item.unit
     mine = item.unit_price
     if item.unit and units and item.unit not in units:
-        measures = product_measures(item.quantity, item.unit, item.pack_count, item.name)
+        # On ECI the count can appear only on the pack, with a weight supplied separately.
+        measures = item.measures()
         shared = next(
             (u for u in sorted(units) if (total := measures.get(u)) is not None and total > 0),
             None,
@@ -880,7 +951,8 @@ def check(
                     and _numbers(card.name) <= numbers
                     and fits(item, card) is None
                 ):
-                    return f"canonical {cid} «{card.name}» {NAMES_THE_ITEM}"
+                    label = index.prompt_ids(offered).get(cid, cid)
+                    return f"canonical {label} «{card.name}» {NAMES_THE_ITEM}"
         return None
     return "the model was in doubt"
 
@@ -1020,7 +1092,8 @@ def decide(
     leaves = index.leaves_for(item, offered)
     if not leaves:
         return Placement(item, None, "", "no canonical or leaf like it")
-    first = ask(client, model, render(item, index, offered, leaves), effort=effort)
+    choice = ask(client, model, render(item, index, offered, leaves), effort=effort)
+    first = index.resolve(choice, offered)
     problem = check(item, first, index, offered, leaves)
     review: Review | None = None
     if problem is None and first.decision == "ficha":
@@ -1037,7 +1110,7 @@ def decide(
         more_leaf = chosen.category_id
         more = [c for c in others if c not in offered]
         why = (
-            f"Otro catalogador respondió {first.summary()} («{first.reason}») y un revisor "
+            f"Otro catalogador respondió {choice.summary()} («{first.reason}») y un revisor "
             f"dice que no es ese artículo: «{review.reason}». Decide tú."
         )
     elif problem is None:
@@ -1045,7 +1118,7 @@ def decide(
         more_leaf = first.leaf_id
         more = [c for c in index.siblings(item, first.leaf_id) if c not in offered]
         why = (
-            f"Otro catalogador propone {first.summary()} («{first.reason}»). Una ficha nueva "
+            f"Otro catalogador propone {choice.summary()} («{first.reason}»). Una ficha nueva "
             "solo se crea si ninguna de las de arriba, entre ellas las de la hoja "
             f"{first.leaf_id}, es ya este artículo. Decide tú."
         )
@@ -1056,13 +1129,13 @@ def decide(
             more_leaf = index.cards[first.canonical_id].category_id
         more = [c for c in index.siblings(item, more_leaf) if c not in offered]
         why = (
-            f"Otro catalogador respondió {first.summary()} («{first.reason}») y una "
+            f"Otro catalogador respondió {choice.summary()} («{first.reason}») y una "
             f"comprobación lo paró: {problem}. Decide tú; si la comprobación se equivoca, dilo "
             "en el motivo."
         )
     shown = offered + more
     prompt = f"{render(item, index, offered, leaves, more, more_leaf)}\n\n{why}"
-    second = ask(client, escalation_model, prompt, effort=effort)
+    second = index.resolve(ask(client, escalation_model, prompt, effort=effort), shown)
     # Two opinions against the offered canonicals let a new one stand next to one whose name
     # the item holds: both models chose a new one, or the reviewer and the stronger model
     # refused the first one's canonical.
@@ -1180,10 +1253,13 @@ def load_index(session: Session) -> CatalogIndex:
 
 
 def load_products(
-    session: Session, *, chain: str | None = None, limit: int | None = None
+    session: Session, *, chain: str | None = None, limit: int | None = None, offline: bool = False
 ) -> list[EntryItem]:
-    """The products on sale that have no canonical, but not the flyers' (they get theirs from
-    the flyer reader)."""
+    """Unplaced shelf products, excluding recent decisions and the flyer's own items.
+
+    A batch reserved for the answer book is immediately eligible offline. The paid
+    pipeline respects its reservation for the same period as any unresolved item.
+    """
     sql = (
         "select p.id, c.code, p.name, p.packaging, p.base_quantity, p.base_unit, p.pack_count, "
         "min(pc.price) as price, coalesce(cc.name, '') as section "
@@ -1193,7 +1269,8 @@ def load_products(
         "where p.is_active and p.canonical_id is null and p.chain_sku not like 'flyer:%' "
         "and not exists (select 1 from catalog_entry e where e.chain_product_id = p.id "
         "and e.canonical_id is null and e.undone_at is null and e.item_name = p.name "
-        f"and e.decided_at > now() - interval '{RETRY_DAYS} days') "
+        + ("and e.model <> 'offline-queue' " if offline else "")
+        + f"and e.decided_at > now() - interval '{RETRY_DAYS} days') "
         + ("and c.code = :chain " if chain else "")
         + "group by p.id, c.code, cc.name order by p.id"
         + (" limit :limit" if limit else "")
@@ -1216,6 +1293,7 @@ def load_products(
                 price=row.price,
                 section=row.section,
                 product_id=row.id,
+                packaging=row.packaging,
             )
         )
     return items
@@ -1404,9 +1482,8 @@ class EntryAgent:
         family = self.index.family_of(leaf_id)
         return None if family is None else self._schema.families.get(family)
 
-    def _decide(self, item: EntryItem, also: Sequence[int] = ()) -> Placement:
-        offered = list(also) + [cid for cid in self.index.candidates(item) if cid not in also]
-        offered = offered[:CANDIDATES]
+    def _decide(self, item: EntryItem) -> Placement:
+        offered = self.index.candidates(item)
         leaves = self.index.leaves_for(item, offered)
         if not leaves:
             return Placement(item, None, "", "no canonical or leaf like it")
@@ -1414,15 +1491,7 @@ class EntryAgent:
             lookup = self._decide_lookup(item, offered, leaves)
             if lookup is not None:
                 return lookup
-        return decide(
-            self.client,
-            item,
-            self.index,
-            model=self.model,
-            escalation_model=self.escalation_model,
-            effort=self.effort,
-            also=also,
-        )
+        return self._compare(item, ())
 
     def _decide_lookup(
         self, item: EntryItem, offered: Sequence[int], leaves: Sequence[int]
@@ -1445,8 +1514,9 @@ class EntryAgent:
             characteristics,
             effort=self.effort,
         )
-        rules = extract_by_rules(item.name, leaf_key, family)
-        readings = resolve_readings(item.name, leaf_key, family, rules, read)
+        label = item.characteristic_label
+        rules = extract_by_rules(label, leaf_key, family)
+        readings = resolve_readings(label, leaf_key, family, rules, read)
         values, unknown = separating_values(family, leaf_key, readings)
         return Placement(
             item,
@@ -1517,7 +1587,12 @@ class EntryAgent:
             ]
             if near:
                 try:
-                    placement = self._decide(item, also=near)
+                    # This is an identity check against the newly available cards.
+                    # Restarting leaf selection can return a lookup with no answer,
+                    # which would silently record the leaf reason as a rejection.
+                    placement = self._compare(item, tuple(near))
+                except LLMQuotaError:
+                    raise
                 except LLMError as exc:
                     self.summary.errors.append(f"{item.name}: {exc}")
                     return None
@@ -1957,12 +2032,9 @@ class EntryAgent:
                 ).one()
                 self.index.add(Card(canonical_id, row.name, row.category_id, row.base_unit))
             return canonical_id, False
-        unit = item.unit or str(
-            session.execute(
-                text("select coalesce(base_unit, 'ud') from category where id = :id"),
-                {"id": answer.leaf_id},
-            ).scalar_one()
-        )
+        # A first member without a stated measure is one package (ADR 0029).
+        # The shelf's default cannot supply a missing weight or volume.
+        unit = item.unit or "ud"
         canonical_id = int(
             session.execute(
                 text(
@@ -1972,7 +2044,10 @@ class EntryAgent:
                 {"leaf": answer.leaf_id, "name": answer.name, "unit": unit},
             ).scalar_one()
         )
-        self.index.add(Card(canonical_id, answer.name, answer.leaf_id, unit))
+        self.index.add(
+            Card(canonical_id, answer.name, answer.leaf_id, unit),
+            provisional=isinstance(self.client, AnswerBook),
+        )
         self._created.append(canonical_id)
         return canonical_id, True
 
@@ -1980,6 +2055,7 @@ class EntryAgent:
         self, session: Session, placement: Placement, canonical_id: int, created: bool
     ) -> None:
         item = placement.item
+        quantity, unit, packs = item.quantity, item.unit, item.pack_count
         if item.product_id is not None:
             moved = session.execute(
                 text(
@@ -1996,10 +2072,19 @@ class EntryAgent:
                     ),
                     {"id": item.product_id, "canonical": canonical_id},
                 )
+                if item.unit and item.unit != self.index.cards[canonical_id].unit:
+                    # Make the accepted unit usable now, including by the next item in this run.
+                    sync_comparable_sizes(session, products=[item.product_id])
+                    quantity, unit, packs = session.execute(
+                        text(
+                            "select base_quantity, base_unit, pack_count from chain_product "
+                            "where id = :id"
+                        ),
+                        {"id": item.product_id},
+                    ).one()
         self._record(session, placement, canonical_id, created=created)
         self.index.add_member(
-            canonical_id,
-            Member(item.chain, item.name, item.quantity, item.unit, item.pack_count, item.price),
+            canonical_id, Member(item.chain, item.name, quantity, unit, packs, item.price)
         )
 
     def _record(
@@ -2044,6 +2129,47 @@ class EntryAgent:
 
 
 Sessions = Callable[[], AbstractContextManager[Session]]
+DAILY_PRODUCTS = "daily-products.json"
+
+
+def prepare_daily_entry(
+    session: Session,
+    book: AnswerBook,
+    *,
+    model: str,
+    escalation_model: str,
+    effort: str,
+    workers: int,
+) -> tuple[int, int]:
+    """Collect first questions in a new book without placing even deterministic matches."""
+    items = load_products(session)
+    if items:
+        agent = EntryAgent(
+            book,
+            load_index(session),
+            model=model,
+            escalation_model=escalation_model,
+            effort=effort,
+            workers=workers,
+        )
+        agent.load_schema(session)
+        agent.judge_ahead(session, agent.decide_all(items))
+    count = book.write_missing()
+    (book.folder / DAILY_PRODUCTS).write_text(
+        json.dumps([item.product_id for item in items]), encoding="utf-8"
+    )
+    return len(items), count
+
+
+def _entry_batch(
+    session: Session, client: Any, *, chain: str | None, limit: int | None
+) -> list[EntryItem]:
+    """Replay daily books only for their original products still eligible for daily entry."""
+    offline = isinstance(client, AnswerBook)
+    if offline and (manifest := client.folder / DAILY_PRODUCTS).is_file():
+        ids = set(json.loads(manifest.read_text(encoding="utf-8")))
+        return [i for i in load_products(session, chain=chain) if i.product_id in ids][:limit]
+    return load_products(session, chain=chain, limit=limit, offline=offline)
 
 
 def run_entry(
@@ -2064,7 +2190,7 @@ def run_entry(
     questions of one run are those of the next."""
     with sessions() as session:
         index = load_index(session)
-        items = load_products(session, chain=chain, limit=limit)
+        items = _entry_batch(session, client, chain=chain, limit=limit)
         agent = EntryAgent(
             client,
             index,
@@ -2100,22 +2226,41 @@ def undo_entry(session: Session, run_id: uuid.UUID) -> dict[str, int]:
         ),
         {"run": run_id},
     ).all()
-    products = [row.chain_product_id for row in rows if row.chain_product_id is not None]
+    # Reservations and unresolved decisions never assigned a canonical. A later
+    # run may have placed the product while this record remained in the log.
+    products = [
+        row.chain_product_id
+        for row in rows
+        if row.chain_product_id is not None and row.canonical_id is not None
+    ]
     released = 0
     if products:
-        released = session.execute(
+        removed = session.execute(
             text(
-                "update chain_product set canonical_id = null, match_method = null, "
-                "match_confidence = null where id = any(:ids) and match_method = 'entry'"
+                "update chain_product p set canonical_id = null, match_method = null, "
+                "match_confidence = null from catalog_entry e "
+                "where e.run_id = :run and e.undone_at is null and e.chain_product_id = p.id "
+                "and p.canonical_id = e.canonical_id and p.match_method = 'entry' "
+                "and not exists (select 1 from catalog_entry newer "
+                "where newer.chain_product_id = p.id and newer.id > e.id "
+                "and newer.canonical_id is not null and newer.undone_at is null) "
+                "returning p.id, p.stated_quantity is not null as converted"
             ),
-            {"ids": products},
-        ).rowcount
-        session.execute(
-            text(
-                "delete from product_match where chain_product_id = any(:ids) and method = 'entry'"
-            ),
-            {"ids": products},
-        )
+            {"run": run_id},
+        ).all()
+        released = len(removed)
+        if removed:
+            session.execute(
+                text(
+                    "delete from product_match m using catalog_entry e where e.run_id = :run "
+                    "and e.undone_at is null and e.chain_product_id = m.chain_product_id "
+                    "and m.chain_product_id = any(:ids) and m.canonical_id = e.canonical_id "
+                    "and m.method = 'entry'"
+                ),
+                {"run": run_id, "ids": [row.id for row in removed]},
+            )
+        if converted := [row.id for row in removed if row.converted]:
+            sync_comparable_sizes(session, products=converted)
     # Only the rows this run inserted go: a value that was already there (another reader's or a
     # person's) stays, whatever its source.
     session.execute(

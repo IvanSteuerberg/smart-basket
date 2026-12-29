@@ -143,6 +143,9 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
                 base_quantity, base_unit = inferred_qty, printed_unit
         if base_quantity is None or base_unit is None:
             base_quantity, base_unit = None, None
+        elif base_unit == "ud" and pack_count > 1 and base_quantity > 1:
+            # The shelf's unit may mean the box. Compare the individual capsules.
+            ppu = None
         elif ppu is not None and printed_unit != base_unit:
             # Printed per unit (`0,54 €/ud`) for a size in litres: not the price of a litre.
             ppu = None

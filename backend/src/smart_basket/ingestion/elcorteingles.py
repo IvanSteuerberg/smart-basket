@@ -1,4 +1,4 @@
-"""El Corte Inglés adapter: Supermercado HTML catalog via same-origin browser fetch (decision 0006).
+"""El Corte Inglés adapter: Supermercado catalog via browser navigation (decision 0006).
 
 Use the public delivery selector in a fresh supermarket tab. Check each listing
 against the requested postcode, independently of the landing page and advertising.
@@ -16,6 +16,7 @@ import re
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
@@ -28,7 +29,12 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
-from smart_basket.ingestion.sizes import LOOSE_PACKAGING, checked_by_unit_price, read_size
+from smart_basket.ingestion.sizes import (
+    LOOSE_PACKAGING,
+    checked_by_unit_price,
+    eci_size_name,
+    read_size,
+)
 
 BASE_URL = "https://www.elcorteingles.es"
 STORE_PREFIX = "/supermercado"
@@ -37,6 +43,12 @@ _DELIVERY_PATH = f"{BASE_URL}/api/food-firefly/set-delivery-cp/"
 _AD_POSTS = {
     ("fetch", f"{BASE_URL}/gtgmetrics/gs/ccm/collect"): "measurement",
     ("xhr", f"{BASE_URL}/api/food-firefly/retail-media/ads"): "retail media",
+}
+_REQUEST_LABELS = {
+    _DELIVERY_PATH: "delivery postcode",
+    INITIAL_URL: "initial listing",
+    f"{BASE_URL}{STORE_PREFIX}/": "supermarket home",
+    **{path: label for (_, path), label in _AD_POSTS.items()},
 }
 PRICE_STEP = Decimal("0.01")
 PER_UNIT_STEP = Decimal("0.0001")
@@ -56,13 +68,6 @@ DEFAULT_SECTIONS: tuple[tuple[str, str], ...] = (
     ("mascotas", "Mascotas"),
 )
 
-_FETCH_TEXT_JS = """
-async (u) => {
-  const r = await fetch(u, { signal: AbortSignal.timeout(30000) });
-  return [r.status, await r.text()];
-}
-"""
-
 _TOTAL_PAGES_RE = re.compile(
     r'data-lr-plp-total-pages="(\d+)"(?:[^>]*>\s*<p[^>]*>\s*\(\s*([\d.]+)\s*\))?'
 )
@@ -79,6 +84,11 @@ _APPLY_POSTCODE = re.compile(
     r"^(?:comprobar|aplicar|cambiar c[oó]digo postal|confirmar c[oó]digo postal)$", re.I
 )
 _DELIVERY_TIMEOUT = 4_000
+_CONFIRMATION_TIMEOUT = 12_000
+# Only a completed selection can return to the supermarket home. Always check
+# both the delivery response and each listing before using its prices.
+_STOREFRONT = f"{BASE_URL}{STORE_PREFIX}/"
+_CONFIRMATION_PAGES = {INITIAL_URL, _STOREFRONT}
 _DENIALS = (401, 403, 429)
 _LOG = logging.getLogger(__name__)
 _ITEM_SPLIT_RE = re.compile(
@@ -153,6 +163,27 @@ class ElCorteInglesTransport(Protocol):
     def close(self) -> None: ...
 
 
+def _refusal_label(path: str, request: Any) -> str:
+    """Describe a failed response with fixed labels, never request or session data."""
+    method = request.method
+    if method not in ("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"):
+        method = "other"
+    if path in _REQUEST_LABELS:
+        route = _REQUEST_LABELS[path]
+    elif path.startswith(f"{BASE_URL}/api/food-firefly/retail-media/"):
+        route = "other retail media"
+    elif path.startswith(f"{BASE_URL}/api/food-firefly/"):
+        route = "other food API"
+    elif path.startswith(f"{BASE_URL}/api/"):
+        route = "other API"
+    elif path.startswith(f"{BASE_URL}{STORE_PREFIX}/"):
+        route = "other supermarket"
+    else:
+        route = "other first-party"
+    redirect = "redirected " if request.redirected_from is not None else ""
+    return f"{redirect}{route} {method}"
+
+
 class _DeliveryError(RuntimeError):
     """Keep the request identifiable in ingest_run without any URL parameters."""
 
@@ -160,7 +191,7 @@ class _DeliveryError(RuntimeError):
 
 
 class PlaywrightElCorteInglesTransport:
-    """Replays same-origin HTML fetches inside one Chromium session."""
+    """Visit public listings as documents in the same guest tab as the delivery form."""
 
     def __init__(self, *, delay_seconds: float = 0.4, headless: bool | None = None) -> None:
         self._delay_seconds = delay_seconds
@@ -248,15 +279,9 @@ class PlaywrightElCorteInglesTransport:
             # request can finish during a later step. Never log its URL or payload.
             if path == _DELIVERY_PATH and response.request.method == "GET":
                 self._delivery_denied = True
-                _LOG.warning(
-                    "ECI delivery postcode GET returned HTTP %d during %s (%s)",
-                    response.status,
-                    self._stage,
-                    response.request.resource_type,
-                )
-                return
             _LOG.warning(
-                "ECI observed HTTP %d during %s (%s)",
+                "ECI %s returned HTTP %d during %s (%s)",
+                _refusal_label(path, response.request),
                 response.status,
                 self._stage,
                 response.request.resource_type,
@@ -438,7 +463,8 @@ class PlaywrightElCorteInglesTransport:
             confirmed = self._confirm_postcode(
                 submit, heading, expected, zone_code, guest_widget=guest_widget
             )
-            return confirmed and ready()
+            self._check_denial()
+            return confirmed and page.url in _CONFIRMATION_PAGES
         except Error:
             # Missing/ambiguous controls, blocked dialogs and timeouts leave prices unchanged.
             if self._denied is None:
@@ -473,6 +499,7 @@ class PlaywrightElCorteInglesTransport:
             if request.method == "GET" and request.url.partition("?")[0] == _DELIVERY_PATH:
                 pending = request
 
+        started = time.monotonic()
         self._stage = "postcode confirmation"
         self._delivery_target = zone_code
         self._delivery_result = None
@@ -480,10 +507,8 @@ class PlaywrightElCorteInglesTransport:
         try:
             submit.click(timeout=_DELIVERY_TIMEOUT)
             self._check_denial()
-            if page.url != INITIAL_URL:
+            if page.url not in _CONFIRMATION_PAGES:
                 return False
-            heading.filter(has_text=expected).wait_for(state="visible", timeout=_DELIVERY_TIMEOUT)
-            self._check_denial()
             # The guest widget can update the label before starting the GET.
             # Traditional HTML forms need not use that endpoint.
             if (guest_widget or pending is not None) and self._delivery_result is None:
@@ -495,13 +520,19 @@ class PlaywrightElCorteInglesTransport:
                         else response.url.partition("?")[0] == _DELIVERY_PATH
                         and response.request.method == "GET"
                     ),
-                    timeout=_DELIVERY_TIMEOUT,
+                    timeout=_CONFIRMATION_TIMEOUT,
                 )
                 self._check_denial()
                 if self._delivery_result is None:
                     return False
-            if self._delivery_result is not None and not 200 <= self._delivery_result[0] < 300:
-                return False
+            if self._delivery_result is not None:
+                status, matched = self._delivery_result
+                if not 200 <= status < 300 or not matched:
+                    return False
+            heading.filter(has_text=expected).wait_for(
+                state="visible", timeout=_CONFIRMATION_TIMEOUT
+            )
+            self._check_denial()
         except Error:
             self._check_denial()
             if guest_widget and self._delivery_result is None:
@@ -519,10 +550,13 @@ class PlaywrightElCorteInglesTransport:
                     state = "matched" if expected.fullmatch(labels[0]) else "different"
             status, matched = self._delivery_result or (None, None)
             _LOG.info(
-                "ECI postcode confirmation: HTTP %s, exact query value=%s, header=%s",
+                "ECI postcode confirmation: HTTP %s, exact query value=%s, header=%s, "
+                "landing=%s, elapsed_ms=%d",
                 status,
                 matched,
                 state,
+                {INITIAL_URL: "category", _STOREFRONT: "storefront"}.get(page.url, "unexpected"),
+                (time.monotonic() - started) * 1000,
             )
         return state == "matched"
 
@@ -537,20 +571,22 @@ class PlaywrightElCorteInglesTransport:
         self._check_denial()
         self._pause()
         self._stage = "catalog listing"
-        url = (
-            path_and_query
-            if path_and_query.startswith(("http://", "https://"))
-            else f"{BASE_URL}{path_and_query}"
-        )
+        if not re.fullmatch(r"/supermercado/[a-z-]+/(?:[1-9][0-9]*/)?", path_and_query):
+            raise ValueError("Expected a supermarket listing path")
+        url = f"{BASE_URL}{path_and_query}"
         try:
-            status, text = self._page.evaluate(_FETCH_TEXT_JS, url)
+            response = self._page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            if response is None or response.url != url:
+                raise RuntimeError("Unexpected ECI listing navigation")
+            status = response.status
+            body = response.body()
         except Exception:
             self._check_denial()
             raise
         if status not in _DENIALS:
             # A parallel first-party refusal can arrive even on the last listing.
             self._check_denial()
-        return int(status), str(text).encode("utf-8")
+        return status, body
 
     def close(self) -> None:
         page, browser, playwright = self._page, self._browser, self._playwright
@@ -659,20 +695,25 @@ def _section_totals(page_html: str) -> tuple[int, int] | None:
     return int(badge[1]), int((badge[2] or "").replace(".", "") or 0)
 
 
+def add_eci_product(products: dict[str, ProductObservation], product: ProductObservation) -> None:
+    """Keep the first listing category and recover a photo from a second appearance."""
+    previous = products.setdefault(product.sku, product)
+    if previous.price != product.price:
+        raise ValueError(f"Conflicting prices for {product.sku}")
+    if not previous.image_url and product.image_url:
+        products[product.sku] = replace(previous, image_url=product.image_url)
+
+
 def parse_eci_products(page_html: str, *, category_code: str) -> list[ProductObservation]:
     """Parse `.artwork.product` cards from one listing page."""
     chunks = _ITEM_SPLIT_RE.split(page_html)
     if len(chunks) < 2:
         return []
-    products: list[ProductObservation] = []
-    seen: set[str] = set()
+    products: dict[str, ProductObservation] = {}
     for chunk in chunks[1:]:
-        product = _parse_product_card(chunk, category_code)
-        if product is None or product.sku in seen:
-            continue
-        seen.add(product.sku)
-        products.append(product)
-    return products
+        if product := _parse_product_card(chunk, category_code):
+            add_eci_product(products, product)
+    return list(products.values())
 
 
 def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | None:
@@ -692,17 +733,85 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
     if price is None:
         return None
 
-    packaging = _card_packaging(chunk)
-    if _LOOSE_PRICE_RE.search(chunk) and not _closed_package(name, packaging, price):
+    stated = _UNIT_PRICE_RE.search(chunk)
+    original_m = _ORIGINAL_PRICE_RE.search(chunk)
+    return build_eci_product(
+        sku=sku,
+        name=name,
+        packaging=_card_packaging(chunk),
+        url=url,
+        category_code=category_code,
+        price=price,
+        loose=bool(_LOOSE_PRICE_RE.search(chunk)),
+        stated_price=_decimal(stated.group(1), PRICE_STEP) if stated else None,
+        stated_unit=("kg" if stated.group(2).lower() == "kg" else "l") if stated else None,
+        original=_decimal(original_m.group(1), PRICE_STEP) if original_m else None,
+        titles=[_clean_text(m.group(1)) for m in _PROMO_TITLE_RE.finditer(chunk)],
+        image_url=_card_image(chunk),
+    )
+
+
+def build_eci_product(
+    *,
+    sku: str,
+    name: str,
+    packaging: str | None,
+    url: str,
+    category_code: str,
+    price: Decimal,
+    loose: bool,
+    stated_price: Decimal | None,
+    stated_unit: str | None,
+    original: Decimal | None,
+    titles: list[str],
+    image_url: str | None,
+) -> ProductObservation:
+    """Apply the same price, promotion and pack rules to HTML and visible cards."""
+    # The 24001 pet listing puts a "/ Kg" suffix on individual accessories
+    # (including toys and LED tags), even on blisters labelled "1 Unidad".
+    pet_accessory = category_code.startswith("mascotas/") and re.search(
+        r"\b(?:juguete|luz led|dispensador para bolsas|comedero|rascador|igloo|"
+        r"bolso transportín)\b",
+        name,
+        re.I,
+    )
+    if loose and not pet_accessory and not _closed_package(name, packaging, price):
         packaging = LOOSE_PACKAGING
     base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
-    stated = _UNIT_PRICE_RE.search(chunk)
-    if stated is not None and packaging != LOOSE_PACKAGING:
+    separate_amounts = eci_size_name(name, packaging) != name
+    if not packaging and separate_amounts:
+        # The public listing can show only side dishes in the title. Require
+        # the same SKU and an explicit meat weight before those extras.
+        main = re.search(
+            rf"/{re.escape(sku)}-[\w-]*?-(?:pack|bandeja)-(\d+)-g--\d+-ml-salsa-", url, re.I
+        )
+        if main:
+            base_quantity, base_unit, pack_count = Decimal(main[1]) / 1000, "kg", 1
+    if (
+        (base_quantity, base_unit, pack_count) == (Decimal("0.02"), "kg", 1)
+        and name.casefold().startswith("tarrito de multifrutas con mango")
+        and name.casefold().endswith("hero solo")
+        and stated_unit == "kg"
+        and stated_price
+        and (price / stated_price).quantize(Decimal("0.001")) == Decimal("0.120")
+    ):
+        # The listing drops the leading 1. Both the producer and the printed
+        # unit price confirm 120 g for this jar.
+        base_quantity = Decimal("0.120")
+    # Pricing can use the gross bundle weight or the drink's mass instead of
+    # the explicit meat weight or bottle volume. Keep the primary measure.
+    # This SKU's product details and pack both state 1 kg. Its shelf unit
+    # price implies a different size and belongs to neither measure.
+    if separate_amounts or (
+        sku == "B001020677002873" and base_quantity == 1 and base_unit == "kg" and pack_count == 1
+    ):
+        stated_unit = None
+    if stated_unit is not None and packaging != LOOSE_PACKAGING:
         base_quantity, base_unit, pack_count = checked_by_unit_price(
             (base_quantity, base_unit, pack_count),
             price,
-            _decimal(stated.group(1), PRICE_STEP),
-            "kg" if stated.group(2).lower() == "kg" else "l",
+            stated_price,
+            stated_unit,
             f"{name} {packaging or ''}",
         )
     if base_quantity is None or base_unit is None or base_quantity <= 0:
@@ -713,10 +822,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         if total > 0:
             ppu = (price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
 
-    original_m = _ORIGINAL_PRICE_RE.search(chunk)
-    original = _decimal(original_m.group(1), PRICE_STEP) if original_m is not None else None
     regular = original if original is not None and original > price else None
-    titles = [_clean_text(m.group(1)) for m in _PROMO_TITLE_RE.finditer(chunk)]
     offers = tuple(
         offer
         for title in titles
@@ -734,7 +840,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         pack_count=pack_count,
         price=price,
         price_per_unit=ppu,
-        image_url=_card_image(chunk),
+        image_url=image_url,
         regular_price=regular,
         offers=offers,
     )
@@ -887,7 +993,9 @@ class ElCorteInglesAdapter:
         *,
         transport: ElCorteInglesTransport | None = None,
         delay: float = 0.4,
-        max_pages: int = 160,
+        # The 24001 grocery section alone advertised 4,210 products (176 pages).
+        # The site's page count controls normal termination, this is a safety bound.
+        max_pages: int = 500,
         sections: tuple[tuple[str, str], ...] | None = None,
     ) -> None:
         self._transport = transport or PlaywrightElCorteInglesTransport(delay_seconds=delay)
@@ -920,9 +1028,11 @@ class ElCorteInglesAdapter:
             yield error
             return
 
-        # A late denial or zone mismatch must leave the entire previous snapshot untouched.
-        pending: list[CategoryObservation | ProductObservation] = []
-        seen_skus: set[str] = set()
+        # A partial replacement would mix the old default postcode and the new
+        # delivery area. Only explicitly bounded diagnostics may be partial.
+        incomplete = False
+        pending: list[CategoryObservation] = []
+        catalog: dict[str, ProductObservation] = {}
         for l1_slug, l1_name in sections:
             path = f"{STORE_PREFIX}/{l1_slug}/"
             section_skus: set[str] = set()
@@ -932,6 +1042,7 @@ class ElCorteInglesAdapter:
                 status, body = self._transport.fetch_html(page_path)
                 yield RawResponse(page_path, status, body)
                 if status != 200:
+                    incomplete = True
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
                     if status in _DENIALS:
                         return
@@ -946,29 +1057,46 @@ class ElCorteInglesAdapter:
                     pending.extend(
                         parse_eci_categories(page_html, l1_code=l1_slug, l1_name=l1_name)
                     )
-                products = parse_eci_products(page_html, category_code=f"{l1_slug}/general")
+                try:
+                    products = parse_eci_products(page_html, category_code=f"{l1_slug}/general")
+                    for product in products:
+                        add_eci_product(catalog, product)
+                except ValueError as exc:
+                    yield CrawlError(page_path, str(exc))
+                    return
                 skus = {product.sku for product in products}
                 if not skus - section_skus:
+                    incomplete = True
                     yield CrawlError(page_path, "Empty or repeated listing page")
                     break
-                pending.extend(product for product in products if product.sku not in seen_skus)
-                seen_skus.update(skus)
                 section_skus.update(skus)
                 if not totals or totals != counts:
+                    incomplete = True
                     yield CrawlError(page_path, "Missing or inconsistent listing totals")
                     break
                 pages, advertised = totals
                 if page_num == pages:
                     # The site sometimes adds featured cards. A surplus is not a missing item.
+                    _LOG.info(
+                        "ECI %s: %d pages, %d distinct products, %d advertised",
+                        l1_slug,
+                        pages,
+                        len(section_skus),
+                        advertised,
+                    )
                     if len(section_skus) < advertised:
+                        incomplete = True
                         yield CrawlError(
                             path, f"Only {len(section_skus)} of {advertised} products found"
                         )
                     break
                 if page_num == max_pages and max_categories is None:
+                    incomplete = True
                     yield CrawlError(page_path, f"Page limit reached after {max_pages} of {pages}")
                     break
-        yield from pending
+        if not incomplete or max_categories is not None:
+            yield from pending
+            yield from catalog.values()
 
 
 def _clean_text(value: str) -> str:

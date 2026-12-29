@@ -24,8 +24,9 @@ from smart_basket.reader import store
 from smart_basket.reader.reading import (
     CLOSE,
     EXPECTED,
+    LINE_PROMPT_VERSION,
+    MARKS_VERSION,
     OTHER,
-    PROMPTS_VERSION,
     VERSION,
     Article,
     about_to_buy,
@@ -90,8 +91,8 @@ class ShelfReader:
         self._judge_model = judge_model
         self._shelves = shelves
         self._sessions = sessions
-        # What the prompts say is part of who read: a change makes everything be read again.
-        self._model = f"{model}/{PROMPTS_VERSION}"
+        self._line_version = f"{model}/{LINE_PROMPT_VERSION}"
+        self._marks_version = f"{self._line_version}/{MARKS_VERSION}"
 
     def read(
         self,
@@ -110,7 +111,7 @@ class ShelfReader:
         not answer.
         """
         with self._sessions() as session:
-            known = store.saved_lines(session, lines, self._model)
+            known = store.saved_lines(session, lines, self._line_version)
         missing = {
             number: line
             for number, line in enumerate(lines, 1)
@@ -121,7 +122,7 @@ class ShelfReader:
             fresh = self._ask(missing, hints)
             with self._sessions() as session:
                 for number, articles in fresh.items():
-                    store.save_line(session, lines[number - 1], articles, self._model)
+                    store.save_line(session, lines[number - 1], articles, self._line_version)
                     known[store.line_key(lines[number - 1])] = articles
         found = []
         for index, line in enumerate(lines):
@@ -138,7 +139,7 @@ class ShelfReader:
                 found.append((index, replace(article, line=index, text=text), article.text))
         with self._sessions() as session:
             bought = store.bought_shelves(
-                session, [article.text for _, article, _ in found], self._model
+                session, [article.text for _, article, _ in found], self._marks_version
             )
         read, rare = [], []
         for index, article, bare in found:
@@ -164,7 +165,7 @@ class ShelfReader:
             return read
         with self._sessions() as session:
             wait_for(session, rare, _RARE_SECONDS)
-            bought = store.bought_shelves(session, rare, self._model)
+            bought = store.bought_shelves(session, rare, self._marks_version)
         return [
             replace(found, shelf_id=bought.get(store.line_key(found.article.text)))
             if found.shelf_id is None and not found.article.is_open
@@ -221,7 +222,7 @@ class ShelfReader:
 
     def _start(self, article: Article, around: Sequence[ShelfProduct]) -> None:
         with self._sessions() as session:
-            claimed = store.open_article(session, article.text, article, self._model)
+            claimed = store.open_article(session, article.text, article, self._marks_version)
         if claimed is not None:
             _articles.submit(contextvars.copy_context().run, self._judge, claimed, article, around)
 

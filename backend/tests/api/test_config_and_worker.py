@@ -1,10 +1,11 @@
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 from apscheduler.events import EVENT_SCHEDULER_STARTED
+from apscheduler.schedulers.blocking import BlockingScheduler
 
 from smart_basket.config import Settings
 from smart_basket.worker import jobs
@@ -49,6 +50,53 @@ def test_worker_without_a_probe_needs_no_readiness_file():
     run_scheduler(scheduler, None)
     scheduler.start.assert_called_once_with()
     scheduler.add_listener.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("delay", "expected"), [(None, None), (0.0, 0.0), (2.5, 2.5), (18_000.0, 60.0)]
+)
+def test_a_long_wait_rechecks_the_clock_without_delaying_a_due_job(monkeypatch, delay, expected):
+    poll = Mock(return_value=delay)
+    monkeypatch.setattr(BlockingScheduler, "_process_jobs", poll)
+    scheduler = build_scheduler()
+    assert scheduler._process_jobs() == expected
+    poll.assert_called_once_with()
+
+
+def test_a_clock_jump_past_the_morning_slot_runs_the_job_once(monkeypatch):
+    # Drive the installed scheduler without waiting, changing the system clock or starting jobs.
+    from apscheduler.executors.debug import DebugExecutor
+    from apscheduler.schedulers import base
+
+    madrid = ZoneInfo("Europe/Madrid")
+    day = datetime.now(madrid) + timedelta(days=1)
+    early = day.replace(hour=1, minute=0, second=0, microsecond=0)
+    late = early.replace(hour=9, minute=45)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = early
+    monkeypatch.setattr(base, "datetime", clock)
+    calls = []
+    scheduler = build_scheduler()
+    scheduler.remove_all_jobs()
+    scheduler.add_executor(DebugExecutor(), alias="default")
+    scheduler.add_job(
+        lambda: calls.append("morning"),
+        "cron",
+        hour=jobs.PIPELINE_HOUR,
+        minute=jobs.PIPELINE_MINUTE,
+        timezone=madrid,
+    )
+    monkeypatch.setattr(scheduler, "_main_loop", lambda: None)
+    scheduler.start()
+    try:
+        assert scheduler._process_jobs() == 60.0
+        assert calls == []
+        clock.now.return_value = late
+        scheduler._process_jobs()
+        scheduler._process_jobs()
+        assert calls == ["morning"]
+    finally:
+        scheduler.shutdown()
 
 
 def test_worker_schedules_the_daily_jobs():

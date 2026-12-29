@@ -24,6 +24,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
+from smart_basket.ingestion.quality import extract_dietary_tags
 from smart_basket.ingestion.sizes import pieces_in_pack, sold_by_the_kilo
 from smart_basket.navigation.sections import (
     NavCatalog,
@@ -1132,8 +1133,11 @@ def _generic_entry(
 ) -> CatalogEntry:
     item = _origin_request(item)
     item_rows = _generic_rows(item, category, rows, brands, forms, synonyms)
+    claims = frozenset()
+    if item.family is None and item.canonical_id is None:
+        claims = _line_claims(item.text, item.variants)
     if item.marks is not None:
-        read_rows = _as_read(item.text, item.marks, rows, item_rows)
+        read_rows = _as_read(item.text, item.marks, rows, item_rows, claims=claims)
         read_rows = _respect_shelf_choice(item, read_rows, item_rows)
         # A brand the shopper chose afterwards may be on none of the products they were read.
         terms = brands.terms(item.brand) if item.brand else ()
@@ -1142,6 +1146,9 @@ def _generic_entry(
     if usual_rows := _usual_rows(item, category, item_rows, rows, brands, forms):
         # The line is then measured as the leaf it means: a pack of sliced cheese.
         item_rows, category = usual_rows, category.usual[0]
+    # The reader or a usual shelf may have offered additional products after variant matching.
+    if claims:
+        item_rows = [row for row in item_rows if _declares(row, claims)]
     if size_label := requested_diaper_size(item.category_key, item.text):
         item_rows = [row for row in item_rows if diaper_size(row["name"]) == size_label]
     canonical_id = -(index + 1)
@@ -1472,6 +1479,10 @@ def _generic_rows(
     Few shops write every nuance («fideos finos», «detergente ropa negra»): those that sell none
     said so offer what they have for the line without it, marked `near` with what it lacks.
     """
+    if item.canonical_id is None and item.family is None:
+        label = _label_request(item.text)
+        if label != item.text:
+            item = replace(item, text=label)
     item = _milk_request(item)
     found = _asked_rows(item, category, rows, brands, forms, synonyms)
     if item.canonical_id is not None or item.family is not None:
@@ -1577,6 +1588,9 @@ def _asked_rows(
             for key in _requested_variants(item)
             if not any(_contains_any((word,), terms[key].forms) for word in nothing)
         )
+        claims = requested & _CHECKED_CLAIMS
+        if claims:
+            item_rows = [row for row in item_rows if _declares(row, claims)]
         # Variants that do not change the canonical filter products by name, and before the
         # ordinary ones are chosen: light mayonnaise is not an ordinary one.
         # «Guisantes congelados» on the shelf of frozen peas asks for nothing more.
@@ -1593,7 +1607,13 @@ def _asked_rows(
         ordinary: dict[int, bool | None] = {}
         unusual: dict[int, frozenset[int] | None] = {}
         for row in item_rows:
-            groups.setdefault(row["canonical_id"], _variant_keys(row["variant_key"]))
+            keys = _variant_keys(row["variant_key"])
+            if claims:
+                # A legacy card can mix declarations. The products have already been checked.
+                if claims & _SUGAR_CLAIMS:
+                    keys -= _SUGAR_CLAIMS
+                keys |= claims
+            groups.setdefault(row["canonical_id"], keys)
             ordinary.setdefault(row["canonical_id"], row["ordinary"])
             unusual.setdefault(
                 row["canonical_id"],
@@ -2135,7 +2155,12 @@ def _telling(line: str) -> list[Token]:
 
 
 def _as_read(
-    line: str, marks: Marks, rows: _RowIndex, by_the_rules: Sequence[Mapping[str, Any]]
+    line: str,
+    marks: Marks,
+    rows: _RowIndex,
+    by_the_rules: Sequence[Mapping[str, Any]],
+    *,
+    claims: frozenset[str] | None = None,
 ) -> list[Mapping[str, Any]]:
     """The products the reader of the shelves marked for the line, the best of each shop.
 
@@ -2145,7 +2170,12 @@ def _as_read(
     down most of what they chose elsewhere: otherwise they had read the line as something else.
     """
 
+    required = _line_claims(line) if claims is None else claims
+
     def mark_of(row: Mapping[str, Any]) -> int | None:
+        # A cached score, even a unanimous one for a whole card, cannot supply a missing label.
+        if required and not _declares(row, required):
+            return 0
         own = marks.by_product.get(row["product_id"])
         if own is not None:
             return own
@@ -2901,15 +2931,49 @@ def _default_quantity(
     return small if whole or middle > _WHOLE_PIECE_TIMES * small else middle
 
 
+_SUGAR_CLAIMS = frozenset({"sin_azucar", "sin_azucar_anadido"})
+_CHECKED_CLAIMS = _SUGAR_CLAIMS | {"sin_gluten", "sin_lactosa"}
+_EXCLUDE_IN_LINE = re.compile(
+    r"\b(?:(?:mirar\s+)?(?:(?:que|q)\s+)?no\s+(?:lleve|lleva|llevar|tenga|contenga|contiene)"
+    r"|sin(?:\s+nada\s+de)?)\s+(gluten|lactosa)(?:\s+ni\s+(gluten|lactosa))?\b",
+    re.IGNORECASE,
+)
+
+
+def _label_request(text: str) -> str:
+    """Search the shelf with the wording on labels, keeping the original line for display."""
+    return _EXCLUDE_IN_LINE.sub(
+        lambda m: " ".join(f"sin {name.lower()}" for name in m.groups() if name), text
+    )
+
+
+def _line_claims(text: str, variants: tuple[str, ...] | None = None) -> frozenset[str]:
+    """The chain declarations explicitly requested by the shopper."""
+    saved = frozenset(variants or ()) & _CHECKED_CLAIMS
+    found = _CHECKED_CLAIMS.intersection(extract_dietary_tags(_label_request(text)))
+    if found & _SUGAR_CLAIMS:
+        saved -= _SUGAR_CLAIMS
+    return saved | found
+
+
+def _declares(row: Mapping[str, Any], claims: frozenset[str]) -> bool:
+    return claims.issubset(extract_dietary_tags(row["name"], row.get("packaging")))
+
+
 def _requested_variants(item: Item) -> frozenset[str]:
     """The variant keys of the line: explicit ones, or the variants its text names."""
     if item.variants is not None:
-        return frozenset(item.variants)
-    line_words = words(item.text)
-    if line_words[-1:] == (_WITHOUT,) and any(same_word(word, "cerveza") for word in line_words):
-        # «Una cerveza sin» is said of the alcohol.
-        line_words = (*line_words, "alcohol")
-    return frozenset(term.key for term in _variant_terms() if _contains_any(line_words, term.forms))
+        requested = frozenset(item.variants)
+    else:
+        line_words = words(item.text)
+        if line_words[-1:] == (_WITHOUT,) and any(same_word(w, "cerveza") for w in line_words):
+            # «Una cerveza sin» is said of the alcohol.
+            line_words = (*line_words, "alcohol")
+        requested = frozenset(
+            term.key for term in _variant_terms() if _contains_any(line_words, term.forms)
+        )
+    # Long forms include the short form. Older saved lines can also carry the old, shared key.
+    return (requested - _CHECKED_CLAIMS) | _line_claims(item.text, item.variants)
 
 
 _FRESH = "fresco"

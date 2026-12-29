@@ -217,11 +217,12 @@ _PRODUCT_COLUMNS = f"""
     ec.exact_only,
     ({VERIFIED_ZONE_SQL} and ({_PROMO_LOOKUP_SQL})) as on_promo
 """
-#: The effective category of a product: its canonical's one, else its chain category's one.
+#: A priced item can arrive before either taxonomy is mapped. Keep it searchable
+#: and viewable by ID. Section filters and alternatives still require a real link.
 _PRODUCT_CATEGORY_JOINS = """
 left join canonical_product canon on canon.id = cp.canonical_id
 left join chain_category ccat on ccat.id = cp.chain_category_id
-join category ec on ec.id = coalesce(canon.category_id, ccat.category_id)
+left join category ec on ec.id = coalesce(canon.category_id, ccat.category_id)
 """
 _PRODUCT_FROM = _ACTIVE_PRICED_PRODUCT_FROM + _PRODUCT_CATEGORY_JOINS
 
@@ -988,7 +989,8 @@ def _catalog_order_sql(order: str) -> str:
     """Id and category of every listed product, in the order of `_ORDERS[order]`."""
     select = (
         _CHAIN_ZONE
-        + f"select cp.id, ec.id as category_id, {_BY_PIECE_SQL} as by_piece"
+        # The compact sort cache uses integer arrays. Zero is outside the taxonomy.
+        + f"select cp.id, coalesce(ec.id, 0) as category_id, {_BY_PIECE_SQL} as by_piece"
         + _PRODUCT_FROM
     )
     if order != "popular":

@@ -72,6 +72,79 @@ def test_car_uses_auto_costing():
     client(handler).travel_times(ORIGIN, STORES, TravelMode.CAR)
 
 
+@pytest.mark.parametrize("side", ["sources", "targets"])
+def test_a_one_sided_car_matrix_can_recover_only_the_missing_origin_legs(side):
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        times = [[0, None, None], [100, 0, None], [150, 40, 0]]
+        if len(requests) == 2:
+            times = [[0, 120, None], [90, 0, 120], [110, 30, 0]]
+        if side == "targets":
+            times = list(zip(*times, strict=True))
+        return matrix_response(times)
+
+    engine = client(handler)
+    result = engine.travel_times(ORIGIN, STORES, TravelMode.CAR)
+    assert engine.travel_times(ORIGIN, STORES, TravelMode.CAR) == result
+    assert len(requests) == 2
+    expected = requests[0]
+    expected[side][0]["radius"] = 75
+    assert requests[1] == expected
+    matrix = result.minutes
+    if side == "targets":
+        matrix = tuple(zip(*matrix, strict=True))
+    assert matrix[0] == (D(0), D(2), None)
+    assert matrix[1] == (D("1.67"), D(0), None)
+    assert matrix[2] == (D("2.50"), D("0.67"), D(0))
+
+
+def matrix_response(times):
+    rows = [
+        [{"from_index": i, "to_index": j, "time": t} for j, t in enumerate(row)]
+        for i, row in enumerate(times)
+    ]
+    return httpx.Response(200, json={"sources_to_targets": rows})
+
+
+@pytest.mark.parametrize(
+    ("mode", "times"),
+    [
+        (TravelMode.CAR, [[0, None, 100], [100, 0, None], [None, 40, 0]]),
+        (TravelMode.CAR, [[0, None, None], [None, 0, 120], [None, 40, 0]]),
+        (TravelMode.WALK, [[0, None, None], [100, 0, 120], [150, 40, 0]]),
+    ],
+)
+def test_a_normal_or_disconnected_matrix_does_not_change_the_search(mode, times):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return matrix_response(times)
+
+    client(handler).travel_times(ORIGIN, STORES, mode)
+    assert len(requests) == 1
+
+
+def test_a_failed_origin_search_keeps_one_way_times_without_caching_the_error():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 2:
+            return httpx.Response(503)
+        return matrix_response([[0, 60, 120], [None, 0, 60], [None, 60, 0]])
+
+    engine = client(handler)
+    result = engine.travel_times(ORIGIN, STORES, TravelMode.CAR)
+    assert result.minutes[0][1] == D(1)
+    assert result.minutes[1][0] is None
+    engine.travel_times(ORIGIN, STORES, TravelMode.CAR)
+    assert len(calls) == 4
+
+
 def test_errors_become_routing_errors():
     with pytest.raises(RoutingError):
         client(lambda r: httpx.Response(500, text="boom")).travel_times(

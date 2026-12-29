@@ -373,7 +373,19 @@ class AgentHarness:
             step_started = clock()
             observation = state.observations[0]
             remaining = state.observations[1:]
+            step_policy = policy
             if (
+                self.request_handler is not None
+                and observation.kind is ObservationKind.SHOPPER_REQUEST
+                and not (state.shopper_message or "").strip()
+            ):
+                # A stale request can outlive its message. Catalog text is never a
+                # shopper instruction. Keep the remaining observations and history.
+                state = replace(state, shopper_message=None)
+                kind = ActionKind.NO_HACER_NADA
+                candidates = (CandidateAction(kind.value, kind, {}, "Sin mensaje del comprador"),)
+                step_policy = DefaultPolicy()
+            elif (
                 self.request_handler is not None
                 and observation.kind is ObservationKind.SHOPPER_REQUEST
                 and callable(getattr(policy, "read_request", None))
@@ -390,9 +402,10 @@ class AgentHarness:
                 followed += max(0, len(read_steps) - 1)
                 state = replace(state, observations=_still_open(state))
                 continue
-            candidates = self.candidate_generator(state, observation)
+            else:
+                candidates = self.candidate_generator(state, observation)
             decision, action, retries, used_default, error = self._choose(
-                policy, state, observation, candidates
+                step_policy, state, observation, candidates
             )
             if decision.model_name is not None:
                 model_name = decision.model_name

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import anthropic
 import httpx2
 import pytest
 
 from smart_basket.config import Settings
+from smart_basket.llm.answer_book import AnswerBook, MissingAnswer
 from smart_basket.llm.base import LLMError, LLMQuotaError, provider_from_settings
-from smart_basket.llm.claude import AnthropicProvider, complete, strict_schema
+from smart_basket.llm.claude import AnthropicProvider, claude_client, complete, strict_schema
 from smart_basket.llm.interpret import ITEM_SCHEMA
 from smart_basket.llm.usage import InMemoryUsageSink, set_usage_sink
 
@@ -111,6 +113,50 @@ def test_complete_failures_raise_llm_error(answer: object) -> None:
 def test_no_credit_is_a_quota_error(error: anthropic.APIStatusError) -> None:
     with pytest.raises(LLMQuotaError):
         complete(FakeClaude(error), "claude-haiku-5-5", None, [{"role": "user", "content": "x"}])
+
+
+def test_empty_balance_stops_queued_calls_without_counting_them(monkeypatch, sink):
+    sdk = FakeClaude(_status_error(400, "Your credit balance is too low"))
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: sdk)
+    monkeypatch.setattr("smart_basket.llm.claude.monotonic", lambda: 10.0)
+    client = claude_client("test", 2)
+    messages = [{"role": "user", "content": "x"}]
+    for _ in range(74):
+        with pytest.raises(LLMQuotaError):
+            complete(client, "test-model", None, messages)
+    assert len(sdk.requests) == len(sink.records) == 1
+    assert sink.records[0].error == "no credit left: HTTP 400"
+
+    # No account-global latch. Newly created clients can try independently.
+    sdk._answer = claude_message("ok")
+    assert complete(claude_client("other", 2), "test-model", None, messages) == "ok"
+    monkeypatch.setattr("smart_basket.llm.claude.monotonic", lambda: 310.0)
+    assert complete(client, "test-model", None, messages) == "ok"
+    assert len(sdk.requests) == len(sink.records) == 3
+
+
+def test_bad_request_without_billing_error_does_not_suspend_client(monkeypatch, sink):
+    sdk = FakeClaude(_status_error(400, "Invalid message"))
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: sdk)
+    client = claude_client("test", 2)
+    with pytest.raises(LLMError, match="Invalid message"):
+        complete(client, "test-model", None, [])
+    sdk._answer = claude_message("ok")
+    assert complete(client, "test-model", None, [{"role": "user", "content": "x"}]) == "ok"
+    assert len(sdk.requests) == len(sink.records) == 2
+
+
+def test_answer_book_hits_and_misses_never_count_as_anthropic_calls(
+    tmp_path: Path, sink: InMemoryUsageSink
+) -> None:
+    book = AnswerBook(tmp_path)
+    messages = [{"role": "user", "content": "Compare these products"}]
+    with pytest.raises(MissingAnswer):
+        complete(book, "claude-haiku-5-5", None, messages)
+    (key,) = book.missing
+    book.answers[key] = "same"
+    assert complete(book, "claude-haiku-5-5", None, messages) == "same"
+    assert sink.records == []
 
 
 def test_complete_records_cached_tokens_as_part_of_the_input(sink: InMemoryUsageSink) -> None:

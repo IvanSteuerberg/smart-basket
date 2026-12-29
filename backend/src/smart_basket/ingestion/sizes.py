@@ -169,7 +169,7 @@ _PRICED_BY_KILO = re.compile(r"\bel kilo\b", re.IGNORECASE)
 # (`"16 unidades de 11,5 g"`, `"6 x 60 g"`); a bare number before `de` is not a count.
 _COUNT_WORDS = (
     r"(?:unidades|unidad|unids|unid|unds|und|uds|ud|u|c[áa]psulas|caps|cap|cacitos|lavados|monodosis"
-    r"|dosis|sobres|bolsitas|rollos|recambios|filtros|piezas|pastillas|toallitas|pañales"
+    r"|dosis|sobres|bolsitas|copitas|rollos|recambios|filtros|piezas|pastillas|toallitas|pañales"
     r"|comprimidos)"
 )
 _MEASURED = re.compile(
@@ -325,6 +325,11 @@ _PACK_THEN_VOLUME = re.compile(
 # 3 unidades"`. The container before the size says the size is of one unit. Without it
 # (`"croissant 240 g. pack 6"`) the weight may be of the whole pack, and it is read per unit
 # only on request (`unit_then_pack`): `"yogur 125 g. pack 4"`, `"tomate 140 g. x 2"`.
+_CAPSULES_THEN_PACK = re.compile(
+    r"(?<![\w.,/+-])(?P<count>\d{1,3})\s*c[áa]psulas[.,]?\s+pack\s+(?:de\s+)?"
+    r"(?P<boxes>\d{1,2})\b(?![.,]\d|\s*(?:x|\+|\d))",
+    re.IGNORECASE,
+)
 _SIZE_THEN_PACK = re.compile(
     rf"(?:\b(?P<container>{_PACK_CONTAINERS})\s+(?:de\s+)?)?"
     rf"(?<![\d.,])(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>{_ANY_WEIGHT_UNIT})\b[.,]?\s*"
@@ -419,6 +424,12 @@ def parse_size(
             per_unit, weight_unit = _normalized_new_size(match.group("qty"), match.group("unit"))
             if per_unit is not None:
                 return (per_unit, weight_unit, 1 if _PACK_OF_COUNTS.search(text) else pack_count)
+        if unit_then_pack and "+" not in text:
+            capsules = _CAPSULES_THEN_PACK.search(text)
+            if capsules and int(capsules["boxes"]) == pack_count:
+                count = int(capsules["count"])
+                if count > 1 and count * pack_count <= 999:
+                    return (Decimal(count), "ud", pack_count)
     if quantity is not None:
         apart = _count_and_size_apart(text, quantity, pack_count)
         return apart if apart is not None else (quantity, unit, pack_count)
@@ -455,6 +466,8 @@ def parse_size(
 _CAN_CENTILITRES = re.compile(
     r"(\blata\W+[1-9]\d\d|\bbotella\W+(?:[27]50|330|500|700))\s*cl\b", re.IGNORECASE
 )
+#: ECI lists several 950 ml stock bottles as 950 cl. Keep larger water bottles intact.
+_STOCK_CENTILITRES = re.compile(r"(\bcaldo\b.*\bbotella\W+950)\s*cl\b", re.IGNORECASE)
 _SAFFRON_GRAMS = re.compile(r"(\bazafr[aá]n\b.*\d\s*x\s*)(\d\d)\s*g\b", re.IGNORECASE)
 _BOTTLE_MILLILITRES = re.compile(r"(\bvino\b.*\bbotella\W+75)\s*ml\b", re.IGNORECASE)
 
@@ -514,6 +527,7 @@ def _tidied(name: str) -> str:
     name = _THOUSANDS.sub(r"\1\2", name)
     name = _TINY_CENTILITRES.sub(r"\1 l", name)
     name = _CAN_CENTILITRES.sub(r"\1 ml", name)
+    name = _STOCK_CENTILITRES.sub(r"\1 ml", name)
     name = _BOTTLE_MILLILITRES.sub(r"\1 cl", name)
     name = _SAFFRON_GRAMS.sub(r"\g<1>0,\2 g", name)
     name = _FREE_EXTRA.sub(" ", name)
@@ -650,6 +664,10 @@ def _checked(
     slack = Decimal("0.03") + Decimal("0.005") / unit_price
     ratio = total / (quantity * pack_count)
     if abs(ratio - 1) <= slack:
+        return size
+    # A rounded 0.01 €/kg on a 1.5 kg bag can imply over a tonne.
+    # Neither that total nor a thousandth of it supersedes a plausible label.
+    if quantity < _PACKAGE_LIMIT and total >= _PACKAGE_LIMIT and ratio >= 900:
         return size
     if quantity >= _PACKAGE_LIMIT or ratio >= 900:
         return printed
@@ -931,8 +949,47 @@ def comparable_size(
     return (total, unit, 1)
 
 
+def eci_size_name(name: str, packaging: str | None) -> str:
+    """Keep the amount sold separate from the item's specifications and side dishes."""
+    # The capacity of a pet bowl and the length of a toy (even when ECI
+    # prints "cl" for "cm") describe a single accessory. Retain the full
+    # title for display and never turn a labelled multipack into one piece.
+    if (
+        (not packaging or re.fullmatch(r"(?:(?:envase|caja)\W+)?1\s+unidad", packaging, re.I))
+        and re.match(
+            r"(?:tolva para pienso|comedero(?: y bebedero)?|bebedero|"
+            r"plato(?: comedero| de cerámica)?) para (?:perros|gatos|pájaros|roedores)\b"
+            r"|stick para perros super flexi play & run\b",
+            name,
+            re.I,
+        )
+        and re.search(r"\d\s*(?:[mc]?l|litros?)\b", name, re.I)
+        and not re.search(r"\b(?:pack|lote|juego|set)\b|\d\s*(?:uds?|unidades)\b", name, re.I)
+        and not _MULTIPACK.search(name)
+    ):
+        return "1 unidad"
+    # A dog's weight limit and the active ingredient on a collar describe
+    # the accessory. A single leash or collar is bought by the piece.
+    if (
+        not packaging or re.fullmatch(r"(?:envase|caja)\W+1\s+unidad", packaging, re.I)
+    ) and re.search(
+        r"\bcorrea\b.*\bperros?\b.*\bhasta\s+\d+\s*kg\b"
+        r"|\d\s*g\s+collar\b.*\bperros?\b",
+        name,
+        re.I,
+    ):
+        return "1 unidad"
+    if packaging and re.search(r"\d\s*ml\b", packaging, re.I):
+        name = re.sub(r"\b\d+(?:[.,]\d+)?\s*g\s+(?:de\s+)?prote[ií]nas?\b", "", name, flags=re.I)
+    if re.search(r"\bsteak tartar\b.*\+\s*\d+\s*ml\s+salsa\b", name, re.I):
+        name = name.partition("+")[0].strip()
+    return name
+
+
 def size_text(chain_code: str, name: str, packaging: str | None) -> str:
     """The text the chain's adapter reads the size from."""
+    if chain_code == "elcorteingles":
+        name = eci_size_name(name, packaging)
     if chain_code in NAME_AND_PACKAGING and packaging:
         return f"{name} {packaging}"
     return name
@@ -952,7 +1009,10 @@ def read_size(
         packed = _pack_of_packaging_size(name, packaging)
         if packed is not None:
             return packed
-    return parse_size(size_text(chain_code, name, packaging))
+    text = size_text(chain_code, name, packaging)
+    return parse_size(
+        text, unit_then_pack=chain_code == "alimerka" and bool(_CAPSULES_THEN_PACK.search(text))
+    )
 
 
 def _pack_of_packaging_size(name: str, packaging: str | None) -> tuple[Decimal, str, int] | None:
