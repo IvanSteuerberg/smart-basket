@@ -185,10 +185,10 @@ def test_reference_reports_a_larger_pack_without_changing_checkout_totals(multic
     ]
 
 
-def test_hidden_single_store_reference_checks_only_the_packs_it_uses(multichain_world):
+def test_eci_single_store_reference_keeps_older_online_prices(multichain_world):
     world = multichain_world
     connection = world.connection
-    # ECI supplies eggs and oil in the split, both verified. Its milk is only in the
+    # ECI supplies eggs and oil in the split. Its older milk quote is only in the
     # single-store reference. Make the other single-store basket strictly more expensive.
     connection.execute(
         text("update chain set code = 'elcorteingles' where id = :id"), {"id": world.ids["dia"]}
@@ -211,11 +211,15 @@ def test_hidden_single_store_reference_checks_only_the_packs_it_uses(multichain_
         ),
         {"id": _product_row(world, "D-leche")["id"]},
     )
-    hidden = world.client.post("/api/recommendations", json=multichain_payload()).json()
-    assert hidden["stores"] == verified["stores"]
-    assert hidden["total_cost"] == "8.90"
-    assert hidden["reference_cost"] is hidden["savings"] is None
-    assert _stored(world, hidden["id"]) == {"reference_cost": None, "savings": None}
+    older = world.client.post("/api/recommendations", json=multichain_payload()).json()
+    assert older["stores"] == verified["stores"]
+    assert older["total_cost"] == "8.90"
+    assert older["reference_cost"] == "10.90"
+    assert older["savings"] == "2.00"
+    assert _stored(world, older["id"]) == {
+        "reference_cost": Decimal("10.90"),
+        "savings": Decimal("2.00"),
+    }
 
 
 def test_single_store_basket_has_no_savings(world: World) -> None:

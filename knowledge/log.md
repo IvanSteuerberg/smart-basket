@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Deploy I30 and check savings.** The web, API and worker run the online price policy. Three live read-only trials reproduced the expected mixed-store results. The ECI profile reopened offline and the worker retained its 05:07 Madrid schedule. Metabase card 56 now reports the grouping workload separately.
+
 * **Treat the two ECI destinations as one online price market.** The author accepts equivalent online quotes for 24001 and 28224. Keep the actual source label on archived pages, require one consistent source per crawl and retain the original BI facts. The live reader replayed 863 archived pages with 20,471 distinct items. In a trial with local routing ECI supplied six of eight lines. See the [I30 checks](../docs/planes/i30-compra-online.md).
 
 * **Review catalog labels and agent metrics.** Batch 348f6a20 placed 22 items, including 20 from ECI. The export matches 105,049 assignments. Report regrouped catalog groups separately from agent steps and honor HTTP retry deadlines across flyer requests.
