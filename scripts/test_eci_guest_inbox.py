@@ -63,6 +63,16 @@ class InboxTest(unittest.TestCase):
                 inbox.save(self.root, body, NOW)
         self.assertFalse(list(self.root.iterdir()))
 
+    def test_pet_weight_ranges_are_plain_text(self):
+        for label in ("Perros (< 4 kg)", "Perros (> 10 kg <25 kg)", "Perros >8 kg"):
+            data = listing(slug="mascotas")
+            data["rows"][0][1] = label
+            inbox.save(self.root, form(data), NOW)
+        for label in ("<script>", "Perros < 4 kg <img>", "Perros <4 kgx", "Perros >"):
+            data["rows"][0][1] = label
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                inbox.save(self.root, form(data), NOW)
+
     def test_dates(self):
         with patch.object(inbox, "MADRID", None):
             for stamp, day in (("2026-03-28T22:30", 28), ("2026-03-29T22:30", 30),
@@ -114,6 +124,21 @@ class InboxTest(unittest.TestCase):
         self.assertIn("agotados=1 stock_discrepante=1", self.report(folder, 1))
         (folder / "other.json").write_text(json.dumps(listing(stamp - timedelta(days=1))))
         self.assertIn("días=2", self.report(folder, 2))
+
+    def test_conflicting_stock_across_sections_is_excluded_once(self):
+        stamp = datetime(2020, 7, 1, 10, tzinfo=inbox.UTC)
+        folder = self.root / "2020-07-01"
+        for section in inbox.SECTIONS:
+            data = listing(stamp, section)
+            data["rows"][0][-1] = section != "bebidas"
+            inbox.save(self.root, form(data), stamp)
+        self.assertIn("distintos=1 disponibles=0 agotados=1 stock_discrepante=1",
+                      self.report(folder, 1))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(inbox.check(folder, exclude_conflicts=True), 0)
+            data["total"] = 2
+            inbox.save(self.root, form(data), stamp)
+            self.assertEqual(inbox.check(folder, exclude_conflicts=True), 1)
 
     def test_ephemeral_http(self):
         with inbox.Inbox(self.root, 0) as server, redirect_stderr(io.StringIO()) as logs:

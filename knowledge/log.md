@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Deploy the rules configuration and refresh León.** PRs 19 and 20 deployed to local production. Run 316 read 20,771 distinct products for 24001 and refreshed 18,784 prices. The remaining 1,987 included 12 conflicting stock indicators. The product API matched the available count. Three verified detail photos were restored. Preserve them on unchanged listings. The [inbox guide](../scripts/eci_guest_inbox.md) covers the capture and checks.
+
 * **ECI guest stock.** The delivery selector can fail before the postcode is submitted. The same guest session retained 24001. Count sold-out cards for section coverage but withhold their prices from recommendations. See [source viability](/data/source-viability.md).
 
 * **Recheck live ECI delivery selection**. The isolated Chromium probe for 24001 on the working branch opened the 28224 page (HTTP 200), separated two failed advertising POSTs and observed HTTP 403 on the delivery postcode GET at confirmation. It collected no products and had no production database access. This identifies the new failure independently of the earlier setup errors in runs 299 and 311.

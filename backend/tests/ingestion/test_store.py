@@ -1070,6 +1070,22 @@ def eci_run(db, tmp_path):
     return ingest
 
 
+@pytest.mark.parametrize(
+    "change", [{"name": "Other"}, {"packaging": "Two bottles"}, {"url": "https://example.test/2"}]
+)
+def test_eci_missing_listing_photo_keeps_only_the_same_product(db, eci_run, change):
+    url = "https://cdn.grupoelcorteingles.es/SGFM/first.jpg"
+    item = product("100", "1.20")
+    eci_run(0, replace(item, image_url=url))
+    eci_run(1, item)
+    assert photo(db) == url
+    other = "https://cdn.grupoelcorteingles.es/SGFM/new.jpg"
+    eci_run(2, replace(item, image_url=other))
+    assert photo(db) == other
+    eci_run(3, replace(item, **change))
+    assert photo(db) is None
+
+
 def test_eci_same_price_starts_a_leon_interval_only_once(db, eci_run):
     item = product("100", "1.20")
     eci_run(-1, item)

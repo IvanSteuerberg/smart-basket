@@ -40,7 +40,7 @@ AMOUNT = r"[0-9]{1,6}(?:,[0-9]{1,2})?\s*€"
 PRICE = re.compile(AMOUNT + r"(?:\s*/\s*(?:Kg|Unidad|Litro))?", re.I)
 MEASURE = re.compile(AMOUNT + r"\s*/\s*(?:[a-záéíóú]+(?: [a-záéíóú]+)*|100 (?:gr|ml)\.)", re.I)
 PRIVATE = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|https?://|@[\w-]+\.[\w.-]+|[<>]|"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|https?://|@[\w-]+\.[\w.-]+|[<>](?!\s*\d+(?:[,.]\d+)?\s*kg\b)|"
     r"(?:cookie|authorization|bearer|session(?:_?id)?|token|password|jwt|csrf|auth)\s*[:=]|\bbearer\s+",
     re.I,
 )
@@ -153,7 +153,7 @@ class Coverage:
         ), complete
 
 
-def check(directory):
+def check(directory, *, exclude_conflicts=False):
     if not directory.is_dir():
         print("Directorio inexistente")
         return 2
@@ -180,10 +180,23 @@ def check(directory):
         reports[None] = {key: Coverage() for key in SECTIONS}
     for day, sections in sorted(reports.items()):
         print(f"ECI 24001 · Madrid {day or '?'}")
+        combined = Coverage()
         for slug, coverage in sections.items():
             line, ok = coverage.report(slug)
             print(line)
+            combined.available.update(coverage.available)
+            combined.unavailable.update(coverage.unavailable)
+            if exclude_conflicts:
+                ok = coverage.totals == {len(coverage.available | coverage.unavailable)}
             complete &= ok
+        conflicts = len(combined.available & combined.unavailable)
+        print(
+            f"Catálogo: distintos={len(combined.available | combined.unavailable)} "
+            f"disponibles={len(combined.available - combined.unavailable)} "
+            f"agotados={len(combined.unavailable)} stock_discrepante={conflicts}"
+        )
+        if conflicts and not exclude_conflicts:
+            complete = False
     if errors or len(reports) > 1:
         print(f"Errores de archivo o fecha={errors}, días={len(reports)}. Revisar antes de importar.")
         return 2
@@ -291,9 +304,15 @@ def main():
     parser.add_argument("--port", type=int, default=48270)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--check", type=Path, metavar="DAY_DIRECTORY")
+    parser.add_argument(
+        "--exclude-conflicts", action="store_true",
+        help="Match the worker by counting conflicting stock as unavailable during --check",
+    )
     args = parser.parse_args()
     if args.check is not None:
-        return check(args.check)
+        return check(args.check, exclude_conflicts=args.exclude_conflicts)
+    if args.exclude_conflicts:
+        parser.error("--exclude-conflicts requires --check")
     with Inbox(args.root, args.port) as server:
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         try:

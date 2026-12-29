@@ -707,7 +707,14 @@ def _upsert_product(
             ":now, :now, true) "
             "on conflict (chain_id, chain_sku) do update set name = excluded.name, "
             "packaging = excluded.packaging, url = excluded.url, "
-            "image_url = excluded.image_url, measures = excluded.measures, "
+            # ECI sometimes omits a public detail photo from the listing. Only keep
+            # it for the same product page, label and pack, never a reused SKU.
+            "image_url = case when :eci and excluded.image_url is null "
+            "  and chain_product.image_url like 'https://cdn.grupoelcorteingles.es/SGFM/%' "
+            "  and chain_product.url = excluded.url and chain_product.name = excluded.name "
+            "  and chain_product.packaging is not distinct from excluded.packaging "
+            "  then chain_product.image_url else excluded.image_url end, "
+            "measures = excluded.measures, "
             f"base_quantity = case when {_STILL_CONVERTED} "
             "  then chain_product.base_quantity else excluded.base_quantity end, "
             f"base_unit = case when {_STILL_CONVERTED} "
@@ -740,6 +747,7 @@ def _upsert_product(
             "name": product.name,
             "packaging": product.packaging,
             "url": product.url,
+            "eci": chain_code == "elcorteingles",
             "image_url": normalize_image_url(product.image_url),
             "quantity": product.base_quantity,
             "unit": product.base_unit,
