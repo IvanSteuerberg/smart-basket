@@ -17,6 +17,7 @@ from smart_basket.ingestion.elcorteingles import (
     ElCorteInglesAdapter,
     PlaywrightElCorteInglesTransport,
     _postcode_controls,
+    _public_route,
     eci_offer,
     parse_eci_categories,
     parse_eci_products,
@@ -215,7 +216,7 @@ def test_first_party_denial_during_page_setup_keeps_the_opening_page(status, bod
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
     assert result.status == "failed"
     assert result.raw == (browser._initial,)
-    assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
+    assert result.errors == (CrawlError(f"{BASE_URL}/supermercado/", f"HTTP {status}"),)
     assert caplog.messages == [
         f"ECI supermarket home GET returned HTTP {status} during opening page (fetch)"
     ]
@@ -247,9 +248,63 @@ def test_setup_diagnostic_never_logs_unknown_paths_or_changes_refusal(
         )
     )
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
-    assert result.errors == (CrawlError("24001", "HTTP 403"),)
+    location = BASE_URL + path if path == "/api/food-firefly/retail-media/ads" else "24001"
+    assert result.errors == (CrawlError(location, "HTTP 403"),)
     assert not result.products
     assert caplog.messages == [f"ECI {label} returned HTTP 403 during page setup (xhr)"]
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "/api/food-firefly/get-delivery/",
+        "/api/food-firefly/cart/summary",
+        "/supermercado/frescos/3/",
+    ],
+)
+def test_first_safe_route_survives_without_query_or_fragment(route, caplog):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("28224").encode())
+    browser._stage = "page setup"
+    for path in (route + "?secret=example", "/api/food-firefly/set-delivery-cp/"):
+        browser._observe_status(
+            SimpleNamespace(
+                status=403,
+                url=f"{BASE_URL}{path}#secret",
+                request=SimpleNamespace(resource_type="xhr", method="GET", redirected_from=None),
+            )
+        )
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    assert result.errors == (CrawlError(BASE_URL + route, "HTTP 403"),)
+    assert f"{route} GET returned HTTP 403 during page setup" in caplog.text
+    assert "secret" not in caplog.text
+    assert not result.products
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "/api/food-firefly/user/123456",
+        "/api/food-firefly/user/private/",
+        "/api/food-firefly/cart/%2f",
+        "/api/food-firefly/cart//",
+        "/supermercado/frescos/24001/",
+        "/supermercado/frescos/product/",
+    ],
+)
+def test_dynamic_route_never_enters_history(route):
+    assert _public_route(BASE_URL + route) is None
+
+
+def test_access_denied_document_is_identified_without_logging_its_contents(caplog):
+    body = "Access Denied. You don't have permission. Reference #private-value"
+    transport = FakeElCorteInglesTransport({}, (403, body))
+    result = collect(ElCorteInglesAdapter(transport=transport), "24001")
+    assert result.errors == (CrawlError(INITIAL_URL, "Initial navigation HTTP 403"),)
+    assert f"GET {INITIAL_URL} HTTP 403" in caplog.text
+    assert "access_denied_page=True, support_reference=True" in caplog.text
+    assert "private-value" not in caplog.text
+    assert not transport.requested
 
 
 @pytest.mark.parametrize("body_error", [True, False])
@@ -348,7 +403,8 @@ def test_measurement_failure_never_hides_a_refusal(status, method, kind, path, r
         )
     )
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
-    location = f"{BASE_URL}{path.split('?')[0]}" if "set-delivery-cp" in path else "24001"
+    known = path not in {"/supermercado/entrega", "/gtgmetrics/gs/ccm/collect-more"}
+    location = f"{BASE_URL}{path.split('?')[0]}" if known else "24001"
     assert result.errors == (CrawlError(location, f"HTTP {status}"),)
     assert not result.products
     assert "private" not in caplog.text
@@ -581,7 +637,7 @@ def test_denial_while_reading_controls_is_not_a_postcode_mismatch(monkeypatch, s
 
     page.locator.return_value.count.side_effect = disappear
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
-    assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
+    assert result.errors == (CrawlError(INITIAL_URL, f"HTTP {status}"),)
     assert caplog.messages == [
         f"ECI initial listing GET returned HTTP {status} during delivery header (fetch)"
     ]

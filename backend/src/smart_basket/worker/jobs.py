@@ -24,7 +24,7 @@ from smart_basket.flyers.eci_store import refresh_eci
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
-from smart_basket.ingestion.__main__ import ADAPTERS, visible_catalog
+from smart_basket.ingestion.__main__ import ADAPTERS, eci_profile_options, visible_catalog
 from smart_basket.ingestion.carrefour import RadarSuperAdapter
 from smart_basket.ingestion.carrefour_offers import BASE_URL as CARREFOUR_OFFERS
 from smart_basket.ingestion.store import (
@@ -92,7 +92,11 @@ def _ingest_zone(
         factory = ADAPTERS[chain_code].adapter
         if chain_code == "carrefour" and CARREFOUR_OFFERS in refused:
             factory = RadarSuperAdapter
-        if chain_code == "aldi" and ALDI_OFFERS in refused:
+        if chain_code == "elcorteingles":
+            adapter = factory(
+                delay=settings.ingest_delay_seconds, **eci_profile_options(settings, zone_code)
+            )
+        elif chain_code == "aldi" and ALDI_OFFERS in refused:
             adapter = factory(delay=settings.ingest_delay_seconds, include_offers=False)
         else:
             adapter = factory(delay=settings.ingest_delay_seconds)

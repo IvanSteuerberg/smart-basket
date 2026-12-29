@@ -231,6 +231,30 @@ Se reprodujeron las 52 referencias de la cola diaria con la suscripción. Las 35
 
 Al terminar había 89.838 referencias disponibles con precio en las doce cadenas. En 89.687 constaba la observación del día y 88.584 tenían ficha común. De las 1.254 sin equivalencia, 37 seguían en la cola inmediata y 1.217 contaban con una revisión reciente sin asignación. La cola específica de 23 revisiones se solapa con estos grupos. Ninguna de las 23 tenía una coincidencia posterior que permitiera cerrarla automáticamente.
 
+### Qué quedó sin equivalencia y por qué
+
+La prueba aislada desde la portada del supermercado devolvió HTTP 200 con 28224 y, al confirmar el valor exacto 24001, HTTP 403 en el GET de entrega. La cabecera no cambió. Se descartó la entrada por la sección de alimentación como causa suficiente. Se reprodujo el paso de los 32 fragmentos reales por el receptor local en una carpeta temporal y se obtuvo el mismo catálogo.
+
+Se revisaron las referencias con otra presentación de igual nombre, los formatos de campañas anteriores y los casos apartados por un filtro de tres veces la mediana añadido en el ensayo. La regla del catálogo permite un factor de seis. Se aplicó la regla existente junto con la comprobación de la etiqueta, el envase y la unidad. Se recuperaron 31 correspondencias, 21 de ECI. Se verificaron las 105.009 asignaciones de la copia exportada.
+
+De 89.838 referencias disponibles, 88.615 tienen ficha común. De las 1.223 sin ella, 27 están en la cola inmediata y 1.196 tienen un intento sin asignación en los últimos 14 días para el mismo nombre. En 962 de estos intentos faltaba al menos un atributo diferenciador. La categoría propuesta también puede ser errónea, como en unas brocas de Aldi para las que se pedía fragancia. De las 23 revisiones específicas, 16 no contienen candidatos. Las 23 ya están incluidas en las 1.223 sin equivalencia.
+
+## Perfil de invitado de ECI en el proceso diario
+
+El worker conserva un perfil de Chromium por código postal en un volumen privado de Docker. En el ciclo de las 05:07 de Madrid abre la tienda como invitado y comprueba el destino de cada listado. Si ha caducado la selección, usa el formulario público una vez. Las capturas completas del mismo día siguen siendo una entrada opcional. Para probar una sección directamente sin leer capturas ni escribir en la base se usa `docker compose exec -T worker smart-basket-ingest elcorteingles --zone 24001 --check-eci-profile`.
+
+En la [prueba local](../../scripts/check_eci_profile.py) el primer arranque seleccionó 24001, el segundo lo recuperó sin enviar el formulario y el tercero volvió a elegirlo tras simular la caducidad. En producción, tras sustituir el contenedor se conservó el directorio con permisos 0700 y Chromium pudo reabrirlo sin conexión. La API carece del volumen.
+
+A las 15:16 del 29 de diciembre la comprobación directa se detuvo durante la carga inicial. Una petición GET de la familia `/api/food-firefly/` recibió HTTP 403 antes de que el lector introdujera 24001. El diagnóstico no identifica la ruta completa ni la causa. Esta vez no se llegó a la petición de cambio de destino. El perfil quedó creado sin una selección de León verificada. Se mantuvo la lectura 316 y la última observación de precios de las 13:48. La programación funciona de forma independiente de Codex. Sigue pendiente obtener una lectura completa directamente desde ese perfil.
+
+## Comparación de la misma página en el navegador y en producción
+
+La prueba del 29 de diciembre sobre `GET /supermercado/alimentacion-general/` devolvió 403 en el documento inicial del perfil del worker. La sesión de invitado independiente, que ya tenía seleccionado el 24001, mostró 4.219 productos. Coinciden con las 4.219 referencias distintas de esa sección en la lectura 316. Desde la portada, `GET /supermercado/` recibió también 403 en el worker. La respuesta fue una página de acceso denegado con referencia de soporte. En ambas pruebas el fallo precedió a la introducción del destino.
+
+Las 67 respuestas 403 conservadas pasaron la comprobación de integridad. Todas contenían el aviso de acceso denegado y una referencia. Ninguna contenía productos ni una etiqueta de destino. El mismo analizador extrajo 28 fichas de cada página de apertura de las lecturas 299 y 311, ambas del 28224. Al volver a leer los fragmentos de León se recuperaron las 20.771 referencias sin errores.
+
+La petición de carga de las 15:16 solo quedó identificada como GET de la familia `/api/food-firefly/`. El diagnóstico anterior descartó la ruta y el archivo de respuestas no contenía esa petición. No se puede equiparar ese fallo al que sí se identificó antes en `GET /api/food-firefly/set-delivery-cp/`. La regla que diferencia las sesiones sigue sin conocerse. El adaptador conserva la ruta de los listados y operaciones reconocidas en el historial de errores, excluye parámetros e identificadores y distingue las páginas de denegación. El [ensayo sin red](../../scripts/check_eci_profile.py) usa una operación ficticia para reproducir el fallo de carga.
+
 ## Precio anunciado y precio de tienda
 
 El [índice oficial](https://www.elcorteingles.es/catalogos-digitales/supermercado/) enlaza la [edición general](https://eci.contebio.com/catalogos/2026/eci/gc/ofertivos/supermercado/1216/) del 16 de diciembre de 2026 al 6 de enero de 2027. La portada especifica Península y Baleares y el folleto pide consultar la disponibilidad en tienda. Los enlaces de sus páginas apuntan a departamentos. No identifican referencias concretas.

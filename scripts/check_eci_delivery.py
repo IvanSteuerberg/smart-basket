@@ -136,6 +136,7 @@ def check(
     transport = PlaywrightElCorteInglesTransport(delay_seconds=0)
     adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
     try:
+        transport._context = context
         page = transport._page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", transport._observe_status)

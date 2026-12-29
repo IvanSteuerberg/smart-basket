@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import re
 import sys
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -111,6 +112,19 @@ ADAPTERS: dict[str, ChainEntry] = {
 }
 
 
+def eci_profile_options(settings: Settings, zone: str) -> dict[str, Path]:
+    """Bind the scheduled reader and manual checks to the same guest per postcode."""
+    root = settings.eci_guest_profile_root
+    if root is None:
+        return {}
+    if not root.is_absolute() or not re.fullmatch(r"[0-9]{5}", zone):
+        raise ValueError("Expected an absolute ECI guest root and a five-digit postcode")
+    profile = root / zone
+    if profile.is_symlink():
+        raise ValueError("ECI guest profile must be a dedicated directory")
+    return {"profile_dir": profile}
+
+
 def visible_catalog(data_dir: Path, zone: str) -> EciVisibleAdapter | None:
     """Only an absent or empty daily folder permits a live ECI read."""
     if zone != "24001":
@@ -196,6 +210,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
+        "--check-eci-profile",
+        action="store_true",
+        help="read one live listing with the worker guest, ignoring captures, without DB writes",
+    )
+    mode.add_argument(
         "--stage-captures",
         type=Path,
         metavar="DIR",
@@ -261,6 +280,16 @@ def main(argv: list[str] | None = None) -> int:
         level=settings.log_level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if args.check_eci_profile:
+        if (
+            args.chain != "elcorteingles"
+            or args.require_captures
+            or args.zone not in settings.elcorteingles_zone_codes
+            or settings.eci_guest_profile_root is None
+        ):
+            parser.error("profile check requires elcorteingles, a configured --zone and guest root")
+        args.dry_run = True
+        args.max_categories = 1
     if args.stage_captures is not None:
         if args.chain != "elcorteingles" or args.zone not in (None, "24001"):
             parser.error("--stage-captures requires elcorteingles and zone 24001")
@@ -320,10 +349,11 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     with ExitStack() as stack:
         for zone in zones:
+            adapter = None
             try:
                 local = (
                     visible_catalog(settings.data_dir, zone)
-                    if args.chain == "elcorteingles"
+                    if args.chain == "elcorteingles" and not args.check_eci_profile
                     else None
                 )
                 if local is not None:
@@ -340,10 +370,16 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"{zone}: no ECI captures for today", file=sys.stderr)
                         failed = True
                         continue
-                    if live is None:
-                        live = entry.adapter(delay=settings.ingest_delay_seconds)
-                        stack.callback(live.close)
-                    adapter = live
+                    if args.chain == "elcorteingles":
+                        adapter = entry.adapter(
+                            delay=settings.ingest_delay_seconds,
+                            **eci_profile_options(settings, zone),
+                        )
+                    else:
+                        if live is None:
+                            live = entry.adapter(delay=settings.ingest_delay_seconds)
+                            stack.callback(live.close)
+                        adapter = live
                 if args.dry_run:
                     result = collect(adapter, zone, max_categories=args.max_categories)
                     print(
@@ -355,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
                     failed |= result.status == "failed" or (
                         local is not None and not result.complete
                     )
+                    if args.check_eci_profile:
+                        failed |= bool(result.errors) or not result.products
                     continue
                 summary = ingest_catalog(
                     adapter,
@@ -375,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
                     args.chain,
                 )
                 failed = True
+            finally:
+                if args.chain == "elcorteingles" and adapter is not None and local is None:
+                    adapter.close()
     return 1 if failed else 0
 
 

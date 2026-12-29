@@ -2,6 +2,12 @@
 
 ## 2026-12-29
 
+* **Locate ECI denials before delivery selection.** The worker received HTTP 403 for the category document and the store home. The independent guest showed 4,219 products for 24001 in the same category, matching run 316. All 67 archived denials had zero products. Known request paths now survive in run errors without query strings. The earlier setup XHR path was not archived and the server policy is unknown.
+
+* **Persist the worker's ECI guest.** Compose isolates each postcode in a worker-only volume. A loopback store verified selection, reuse and renewal. The profile reopened offline after container replacement. The 15:16 live check stopped on a food API GET (HTTP 403) during setup before entering 24001. The path and cause remain unknown. Run 316 remains the latest catalog. The daily job runs without Codex, but this guest has yet to confirm León.
+
+* **Trace outstanding catalog work.** Run 5b72c084 restored 31 reviewed placements, including 21 from ECI. The local trial used a tighter price multiple than the catalog. Of 1,223 unassigned active products, 27 were immediately eligible and 1,196 had a recent abstention for the same name. The 23 pending reviews overlap these totals. A fresh guest test from the supermarket home page also returned 403 when submitting the exact destination. Replaying all 32 fragments through the loopback inbox reproduced run 316.
+
 * **Reconcile the second subscription batch.** The 52 eligible products yielded 35 proposals. Apply only the 15 supported by the label, quantity and unit checks, including 13 ECI items. Across the two runs all 59 stored assignments matched the reviewed targets. A read-only comparison confirmed every one of the 104,978 assignments and 961,773 characteristic values in the export. See the [I28 audit](../docs/planes/i28-fiabilidad-catalogo.md).
 
 * **Deploy the rules configuration and refresh León.** PRs 19 and 20 deployed to local production. Run 316 read 20,771 distinct products for 24001 and refreshed 18,784 prices. The remaining 1,987 included 12 conflicting stock indicators. The product API matched the available count. Three verified detail photos were restored. Preserve them on unchanged listings. The [inbox guide](../scripts/eci_guest_inbox.md) covers the capture and checks.

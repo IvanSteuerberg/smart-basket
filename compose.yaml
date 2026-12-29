@@ -126,6 +126,10 @@ services:
       context: ./backend
       target: worker
     shm_size: "1gb"
+    volumes:
+      - ingest-data:/data
+      - photo-data:/photos
+      - eci-guest:/eci-guest
     # A restarted container may reuse the scheduler's PID before the new jobs are ready.
     tmpfs:
       - /run/smart-basket:uid=10001,mode=0700,size=65536
@@ -138,6 +142,7 @@ services:
       # An exec process does not inherit the export inside with-xvfb. Point
       # manual catalog checks at the same worker display as the scheduler.
       DISPLAY: ":99"
+      ECI_GUEST_PROFILE_ROOT: /eci-guest
       WORKER_READY_FILE: /run/smart-basket/worker.pid
     healthcheck:
       test: ["CMD-SHELL", 'test -s "$$WORKER_READY_FILE" && kill -0 "$$(cat "$$WORKER_READY_FILE")"']
@@ -218,5 +223,6 @@ services:
 volumes:
   db-data:
   ingest-data:
+  eci-guest:
   photo-data:
   routing-data:

@@ -18,6 +18,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import parse_qsl
 
@@ -170,6 +171,121 @@ class ElCorteInglesTransport(Protocol):
     def close(self) -> None: ...
 
 
+# Never log query strings, identifiers, dynamic route segments or arbitrary paths.
+_FOOD_API = f"{BASE_URL}/api/food-firefly/"
+_ROUTE_WORDS = frozenset(
+    [
+        "ad",
+        "ads",
+        "available",
+        "availability",
+        "basket",
+        "cart",
+        "categories",
+        "category",
+        "check",
+        "checkout",
+        "context",
+        "cp",
+        "current",
+        "customer",
+        "data",
+        "delivery",
+        "details",
+        "discounts",
+        "favorites",
+        "food",
+        "get",
+        "guest",
+        "header",
+        "home",
+        "info",
+        "is",
+        "list",
+        "location",
+        "login",
+        "media",
+        "menu",
+        "methods",
+        "mini",
+        "minicart",
+        "mode",
+        "offers",
+        "order",
+        "orders",
+        "pickup",
+        "postal",
+        "product",
+        "products",
+        "promotions",
+        "recommendations",
+        "retail",
+        "search",
+        "service",
+        "session",
+        "settings",
+        "shipping",
+        "slots",
+        "status",
+        "stock",
+        "store",
+        "stores",
+        "summary",
+        "time",
+        "times",
+        "type",
+        "user",
+        "validation",
+        "zone",
+    ]
+)
+
+
+def _public_route(path: str) -> str | None:
+    """Only emit known routes or grocery operations composed of fixed public words."""
+    if path in _REQUEST_LABELS:
+        return path
+    if path.startswith(_FOOD_API):
+        parts = path.removeprefix(_FOOD_API).removesuffix("/").split("/")
+        if (
+            1 <= len(parts) <= 4
+            and len(path) < 140
+            and all(word in _ROUTE_WORDS for part in parts for word in part.split("-"))
+        ):
+            return path
+    if path.startswith(_STOREFRONT):
+        section, separator, page = path.removeprefix(_STOREFRONT).partition("/")
+        if (
+            separator
+            and section in dict(DEFAULT_SECTIONS)
+            and re.fullmatch(r"(?:[1-9][0-9]{0,2}/)?", page)
+        ):
+            return path
+    return None
+
+
+def _report_refusal_document(raw: RawResponse) -> None:
+    """Distinguish a server denial page from a failed postcode check without logging bodies."""
+    if raw.status_code not in _DENIALS:
+        return
+    body = raw.body[:16384].lower()
+    denied = b"access denied" in body and b"you don't have permission" in body
+    url = f"{BASE_URL}{raw.url}" if raw.url.startswith("/") else raw.url
+    _LOG.warning(
+        "ECI GET %s HTTP %d: access_denied_page=%s, support_reference=%s",
+        _public_route(url) or "listing",
+        raw.status_code,
+        denied,
+        denied and b"reference" in body,
+    )
+
+
+class _RequestRefused(RuntimeError):
+    def __init__(self, status: int, url: str | None) -> None:
+        super().__init__(f"HTTP {status}")
+        self.url = url
+
+
 def _refusal_label(path: str, request: Any) -> str:
     """Describe a failed response with fixed labels, never request or session data."""
     method = request.method
@@ -177,6 +293,8 @@ def _refusal_label(path: str, request: Any) -> str:
         method = "other"
     if path in _REQUEST_LABELS:
         route = _REQUEST_LABELS[path]
+    elif public := _public_route(path):
+        route = public.removeprefix(BASE_URL)
     elif path.startswith(f"{BASE_URL}/api/food-firefly/retail-media/"):
         route = "other retail media"
     elif path.startswith(f"{BASE_URL}/api/food-firefly/"):
@@ -200,7 +318,15 @@ class _DeliveryError(RuntimeError):
 class PlaywrightElCorteInglesTransport:
     """Visit public listings as documents in the same guest tab as the delivery form."""
 
-    def __init__(self, *, delay_seconds: float = 0.4, headless: bool | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        delay_seconds: float = 0.4,
+        headless: bool | None = None,
+        profile_dir: Path | None = None,
+    ) -> None:
+        self._profile_dir = profile_dir
+        self._context: Any = None
         self._delay_seconds = delay_seconds
         self._headless = headless
         self._playwright: Any = None
@@ -209,7 +335,7 @@ class PlaywrightElCorteInglesTransport:
         self._initial: RawResponse | None = None
         self._requests = 0
         self._denied: int | None = None
-        self._delivery_denied = False
+        self._denied_url: str | None = None
         self._stage = "opening page"
         self._failed_ads: set[str] = set()
         self._delivery_target: str | None = None
@@ -227,9 +353,25 @@ class PlaywrightElCorteInglesTransport:
 
         self._playwright = sync_playwright().start()
         try:
-            self._browser = self._playwright.chromium.launch(headless=self._headless_flag())
-            context = self._browser.new_context(locale="es-ES")
-            self._page = context.new_page()
+            chromium = self._playwright.chromium
+            if self._profile_dir is None:
+                self._browser = chromium.launch(headless=self._headless_flag())
+                self._context = self._browser.new_context(locale="es-ES")
+                self._page = self._context.new_page()
+            else:
+                # Chromium owns the exclusive profile lock. Never remove its lock or
+                # fall back to another identity on an open failure.
+                self._profile_dir.mkdir(mode=0o700, exist_ok=True)
+                try:
+                    self._context = chromium.launch_persistent_context(
+                        user_data_dir=str(self._profile_dir),
+                        headless=self._headless_flag(),
+                        locale="es-ES",
+                    )
+                except Exception:
+                    raise RuntimeError("ECI guest profile unavailable or in use") from None
+                pages = self._context.pages
+                self._page = pages[0] if pages else self._context.new_page()
             self._stage = "opening page"
             self._page.on("response", self._observe_status)
             response = self._page.goto(
@@ -269,7 +411,7 @@ class PlaywrightElCorteInglesTransport:
             # The page sends two advertising POSTs before delivery selection. Each
             # can fail independently of the grocery document. Never replay either.
             # Redirects, rate limits and unknown failures remain fatal.
-            path = response.url.partition("?")[0]
+            path = response.url.partition("?")[0].partition("#")[0]
             ad = _AD_POSTS.get((response.request.resource_type, path))
             if (
                 response.status == 403
@@ -284,8 +426,7 @@ class PlaywrightElCorteInglesTransport:
             self._denied = response.status
             # Record when the browser observed the first refusal. A background
             # request can finish during a later step. Never log its URL or payload.
-            if path == _DELIVERY_PATH and response.request.method == "GET":
-                self._delivery_denied = True
+            self._denied_url = _public_route(path)
             _LOG.warning(
                 "ECI %s returned HTTP %d during %s (%s)",
                 _refusal_label(path, response.request),
@@ -298,9 +439,7 @@ class PlaywrightElCorteInglesTransport:
         # A first-party denial may come from the page itself, before we request a section.
         # Keep the error for the scheduler without inventing a raw section response.
         if self._denied is not None:
-            if self._delivery_denied:
-                raise _DeliveryError(f"HTTP {self._denied}")
-            raise RuntimeError(f"HTTP {self._denied}")
+            raise _RequestRefused(self._denied, self._denied_url)
 
     def check_opening(self) -> None:
         # Check only after archiving the opening response, before interpreting
@@ -333,7 +472,7 @@ class PlaywrightElCorteInglesTransport:
                 return ready()
             if not re.fullmatch(r"Envío\s+a\s*[0-9]{5}", current, re.I):
                 return False
-            # Only decline optional cookies in this disposable, signed-out context.
+            # Only decline optional cookies in this dedicated, signed-out context.
             # Do not accept consent or interact with the checkout or a user profile.
             reject = page.get_by_role("button", name=re.compile(r"^Rechazar todas$", re.I))
             if reject.count() == 1 and reject.evaluate(
@@ -596,17 +735,17 @@ class PlaywrightElCorteInglesTransport:
         return status, body
 
     def close(self) -> None:
-        page, browser, playwright = self._page, self._browser, self._playwright
-        self._page = self._browser = self._playwright = None
+        context, browser, playwright = self._context, self._browser, self._playwright
+        self._page = self._context = self._browser = self._playwright = None
         self._initial = None
         self._denied = None
-        self._delivery_denied = False
+        self._denied_url = None
         self._delivery_target = None
         self._delivery_result = None
         self._failed_ads.clear()
-        if page is not None:
+        if context is not None:
             with contextlib.suppress(Exception):
-                page.context.close()
+                context.close()
         if browser is not None:
             with contextlib.suppress(Exception):
                 browser.close()
@@ -1009,13 +1148,16 @@ class ElCorteInglesAdapter:
         self,
         *,
         transport: ElCorteInglesTransport | None = None,
+        profile_dir: Path | None = None,
         delay: float = 0.4,
         # The 24001 grocery section alone advertised 4,210 products (176 pages).
         # The site's page count controls normal termination, this is a safety bound.
         max_pages: int = 500,
         sections: tuple[tuple[str, str], ...] | None = None,
     ) -> None:
-        self._transport = transport or PlaywrightElCorteInglesTransport(delay_seconds=delay)
+        self._transport = transport or PlaywrightElCorteInglesTransport(
+            delay_seconds=delay, profile_dir=profile_dir
+        )
         self._max_pages = max_pages
         self._sections = DEFAULT_SECTIONS if sections is None else sections
 
@@ -1035,10 +1177,16 @@ class ElCorteInglesAdapter:
         initial = self._transport.open_listing()
         yield initial
         if initial.status_code != 200:
+            _report_refusal_document(initial)
             yield CrawlError(initial.url, f"Initial navigation HTTP {initial.status_code}")
             return
         self._transport.check_opening()
         initial_html = initial.body.decode("utf-8", errors="replace")
+        _LOG.info(
+            "ECI opening delivery=%s requested=%s",
+            eci_delivery_postcode(initial_html),
+            zone_code,
+        )
         if error := _delivery_error(
             initial_html, initial.url, zone_code, initial_transport=self._transport
         ):
@@ -1057,8 +1205,10 @@ class ElCorteInglesAdapter:
             for page_num in range(1, max_pages + 1):
                 page_path = path if page_num == 1 else f"{path}{page_num}/"
                 status, body = self._transport.fetch_html(page_path)
-                yield RawResponse(page_path, status, body)
+                listing = RawResponse(page_path, status, body)
+                yield listing
                 if status != 200:
+                    _report_refusal_document(listing)
                     incomplete = True
                     yield CrawlError(url=page_path, error=f"HTTP {status}")
                     if status in _DENIALS:

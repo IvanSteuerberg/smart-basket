@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     lupa_zones: str = "24001"
     froiz_zones: str = "24001"
     elcorteingles_zones: str = "24001"
+    #: Dedicated Chromium storage, mounted only in the worker, outside shared ingestion data.
+    eci_guest_profile_root: Path | None = None
     aldi_zones: str = "all"
     lidl_zones: str = "all"
     eleclerc_zones: str = "all"
