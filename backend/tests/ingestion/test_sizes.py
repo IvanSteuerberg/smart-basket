@@ -13,6 +13,7 @@ from smart_basket.ingestion.sizes import (
     counted_pack_size,
     grade_numbers,
     has_sized_pack,
+    labelled_size,
     parse_measures,
     parse_size,
     product_measures,
@@ -22,6 +23,67 @@ from smart_basket.ingestion.sizes import (
     sold_by_the_kilo,
     states_no_size,
 )
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "old", "qty", "count"),
+    [
+        ("Mantequilla 10 pastillas x 11,5 g", "kg", "0.0115", "0.0115", 10),
+        ("Mantequilla pack de 10 porciones de 11,5 g.", "kg", "0.0115", "0.0115", 10),
+        ("Ketchup bolsitas 12 u 10 g", "kg", "0.010", "0.010", 12),
+        ("Bebida de té al melocotón 6 uds. 330 ml.", "l", "0.33", "0.33", 6),
+        ("Cerveza frigopack 10 latas 33 cl", "l", "0.33", "0.33", 10),
+        ("Cervezas pack 12 uds, de 33 cl.", "l", "0.33", "0.33", 12),
+        ("Cerveza lata 33 Cl X 10 Unds", "l", "0.33", "0.33", 10),
+        ("Néctar Pack-6 Un X 200Ml", "l", "0.2", "0.2", 6),
+        ("Caja de 6 botella de vino tinto 75 cl.", "l", "0.75", "0.75", 6),
+        ("Yogur alto en proteínas (40 g) 500 g.", "kg", "0.04", "0.5", 1),
+        ("Tortitas 123, 5g.", "kg", "0.005", "0.1235", 1),
+    ],
+)
+def test_label_repair_is_idempotent(name, unit, old, qty, count):
+    fixed = labelled_size(name, (D(old), unit, 1))
+    assert fixed == (D(qty), unit, count)
+    assert labelled_size(name, fixed) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "old"),
+    [
+        ("MAGGI Cubitos de caldo 32 pastillas x 128 g.", "kg", "0.128"),
+        ("Barritas 10 uds 50 g.", "kg", "0.050"),
+        ("Ketchup bolsitas 12 u 10 g + 2 gratis", "kg", "0.01"),
+        ("Ketchup bolsitas 12 u 10 g 120 g", "kg", "0.01"),
+        ("Ketchup bolsitas 12 u 10 g", "kg", "0.12"),
+        ("Complejo vitamínico pack 12 uds. 120 ml", "l", "0.12"),
+        ("Tabletas 40 g proteínas (20 g) 180 g", "kg", "0.02"),
+        ("Yogur alto en proteínas (40 g) 500 g.", "kg", "0.25"),
+    ],
+)
+def test_label_repair_requires_consistent_unit_evidence(name, unit, old):
+    assert labelled_size(name, (D(old), unit, 1)) is None
+
+
+def test_ingestion_reprices_pack_without_changing_sale_price():
+    from smart_basket.ingestion.base import ProductObservation
+    from smart_basket.ingestion.store import _quality_checked
+
+    original = ProductObservation(
+        "item",
+        "Ketchup bolsitas 12 u 10 g",
+        None,
+        None,
+        "sauces",
+        D("0.01"),
+        "kg",
+        1,
+        D("1.89"),
+        D("189"),
+    )
+    fixed = _quality_checked(original)
+    assert fixed.price == original.price
+    assert fixed.price_per_unit == D("15.75")
+    assert _quality_checked(fixed) == fixed
 
 
 def test_capsule_box_count_only_combines_explicit_counts_for_alimerka():

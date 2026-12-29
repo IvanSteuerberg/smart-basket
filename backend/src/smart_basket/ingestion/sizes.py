@@ -1322,6 +1322,73 @@ def _same_count(first: str | None, second: str | None) -> bool:
     return bool(units.match(first) and units.match(second)) or first[:4] == second[:4]
 
 
+# Some adapters supply a single unit even when the name specifies the whole pack.
+# Bare "N uds Q g" normally states the TOTAL. Require a per-piece marker for weight.
+_PORTIONS = re.compile(
+    r"\b(?:bolsitas\s+(\d{1,2})\s+u|(\d{1,2})\s+(?:pastillas\s+x|porciones\s+de))"
+    r"\s*(\d+(?:[.,]\d+)?)\s*g\b",
+    re.I,
+)
+_DRINK_PACK = re.compile(
+    r"\b(?:(?:frigo)?pack[ -](?:de )?|(?:bebida de té|zumo de frutas)\b[^\d+]*"
+    r"|\bcervezas?\b[^\d+]*)"
+    r"(\d{1,2})\s+(?:un\s+x|uds,\s*de|latas|bot\.\s*x|uds\.?)\s*"
+    r"(\d+(?:[.,]\d+)?)\s*(ml|cl)\b",
+    re.I,
+)
+_DRINK_TAIL = re.compile(
+    r"\b(?:lata\s+)?(\d+(?:[.,]\d+)?)\s*(ml|cl)\.?\s*(?:pack-|x\s*)"
+    r"(\d{1,2})\s*unds\b",
+    re.I,
+)
+_PROTEIN_CLAIM = re.compile(
+    r"\bproteínas?\s*\((\d+(?:[.,]\d+)?)\s*g\)\s*(\d+(?:[.,]\d+)?)\s*g\.?\s*$", re.I
+)
+_GRAM_DECIMAL = re.compile(r"\b(\d{2,3}), (\d)g\.?\s*$", re.I)
+
+
+def labelled_size(
+    name: str, size: tuple[Decimal | None, str | None, int]
+) -> tuple[Decimal, str, int] | None:
+    """Repair a single misread measure, never a conflicting, composite or already totalled size."""
+    quantity, unit, pack = size
+    if not name or pack != 1 or quantity is None or unit not in ("kg", "l") or "+" in name:
+        return None
+    if unit == "kg":
+        claim = _PROTEIN_CLAIM.search(name)
+        if claim and not _MEASURE.search(name[: claim.start()]):
+            weight, _ = _normalized_new_size(claim[2], "g")
+            if quantity == _normalized_new_size(claim[1], "g")[0] and weight and weight > quantity:
+                return weight, unit, 1
+        decimal = _GRAM_DECIMAL.search(name)
+        if (
+            decimal
+            and quantity == Decimal(decimal[2]) / 1000
+            and not _MEASURE.search(name[: decimal.start()])
+        ):
+            return Decimal(f"{decimal[1]}.{decimal[2]}") / 1000, unit, 1
+    if len(_MEASURE.findall(name)) != 1:
+        return None
+    reading = None
+    if unit == "kg" and (portion := _PORTIONS.search(name)):
+        # Stock cubes often print the entire box weight after "N pastillas x".
+        if portion[2] and not re.search(r"\b(?:mantequilla|pasta almendra)\b", name, re.I):
+            return None
+        reading = _sized_pack(portion[3], "g", portion[1] or portion[2])
+    elif unit == "l":
+        if (drink := _DRINK_PACK.search(name)) and re.search(
+            r"\b(?:bebida de té|zumo de frutas|cervezas?|latas|bot\.|un\s+x)", name, re.I
+        ):
+            reading = _sized_pack(drink[2], drink[3], drink[1])
+        elif case := re.search(
+            r"\bcaja de (\d{1,2}) botellas? de vino\b[^\d]+75\s*cl\.?$", name, re.I
+        ):
+            reading = _sized_pack("75", "cl", case[1])
+        elif tail := _DRINK_TAIL.search(name):
+            reading = _sized_pack(tail[1], tail[2], tail[3])
+    return reading if reading and reading[:2] == size[:2] else None
+
+
 _COUNTED_PACK = re.compile(
     r"(?<![\w.,])(?P<outer>\d{1,2})\s+(?:paquetes|unidades|uds\.?)\s+de\s+"
     r"(?P<inner>\d{1,3})\s*(?:unidades|uds?|lavados|dosis|toallitas|pastillas|cápsulas)\b",

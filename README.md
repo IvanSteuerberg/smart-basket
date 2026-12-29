@@ -1,5 +1,7 @@
 # Smart Basket
 
+**Current work** · [I30 product checklist](docs/planes/i30-pendientes.md). Read and update it when resuming product work. A deployment alone does not close the iteration.
+
 Business Intelligence and semantic recommendation engine for grocery shopping: given a shopping list, it proposes the combination of products and supermarkets that minimizes total cost and travel time, including equivalences between national brands and private labels.
 
 > **Status (2026-12-24):** working end to end for the city of León. Twelve chains are read every day (about 92,000 products on sale and 58 stores), and a written list comes back as a basket with its stores, prices and route. See the [implementation status](knowledge/architecture/system-overview.md#implementation-status) and the [future lines](knowledge/requirements/scope.md#future-lines).

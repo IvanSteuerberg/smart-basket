@@ -2,6 +2,10 @@
 
 ## 2026-12-29
 
+* **Track I30 through verification.** The [product checklist](../docs/planes/i30-pendientes.md) records the author's standing decisions, current evidence and unresolved work. Real-user testing is optional. Retained Lidl staples passed all 17 price and date checks. Applicable Carrefour and Alcampo flyers account for 111 stored pages.
+
+* **Make reviews actionable.** Distinguish the full detector sweep from the bounded review batch. Prioritize severe new or changed observations and preserve past judgements when rules cannot improve them. Filter assigned and dormant items at review export time without deleting decisions. Validate per-pack unit prices against explicit label evidence. The read-only catalog replay found 25 corrections in 89,832 products.
+
 * **Deploy I30 and check savings.** The web, API and worker run the online price policy. Three live read-only trials reproduced the expected mixed-store results. The ECI profile reopened offline and the worker retained its 05:07 Madrid schedule. Metabase card 56 now reports the grouping workload separately.
 
 * **Treat the two ECI destinations as one online price market.** The author accepts equivalent online quotes for 24001 and 28224. Keep the actual source label on archived pages, require one consistent source per crawl and retain the original BI facts. The live reader replayed 863 archived pages with 20,471 distinct items. In a trial with local routing ECI supplied six of eight lines. See the [I30 checks](../docs/planes/i30-compra-online.md).

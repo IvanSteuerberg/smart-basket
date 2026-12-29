@@ -11,7 +11,7 @@ limit=None, observations=None)` returns a dict with the keys `run_id` (UUID or N
 and `dry_run`.
 `policy=None` resolves the policy with `watcher_policy_from_settings(settings)`;
 `observations=None` collects them with `collect_watcher_observations`. When it collects, it
-sweeps the whole catalog, classifies the first `limit` observations and resolves every open
+sweeps the catalog, prioritizes new evidence within the limit and resolves every open
 anomaly the full sweep no longer fires; observations passed in are classified as given and
 never resolve anything.
 """
@@ -22,6 +22,7 @@ import json
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
@@ -63,6 +64,8 @@ values
 on conflict (anomaly_kind, chain_id, (coalesce(product_id, 0)))
 where status = 'open'
 do update set
+    zone_id = excluded.zone_id,
+    canonical_id = excluded.canonical_id,
     classification = excluded.classification,
     severity = excluded.severity,
     observed_value = excluded.observed_value,
@@ -78,6 +81,8 @@ returning id, (xmax = 0) as inserted
 
 _DISMISS_OPEN = """
 update price_anomaly set
+    zone_id = :zone_id,
+    canonical_id = :canonical_id,
     status = 'dismissed',
     classification = :classification,
     severity = :severity,
@@ -113,6 +118,14 @@ limit 1
 
 _REFRESH_DISMISSED = """
 update price_anomaly set
+    zone_id = :zone_id,
+    canonical_id = :canonical_id,
+    observed_value = :observed_value,
+    baseline_value = :baseline_value,
+    delta_pct = :delta_pct,
+    severity = :severity,
+    summary = :summary,
+    policy_name = :policy_name,
     last_seen_at = now(),
     evidence_json = cast(:evidence as jsonb),
     run_id = :run_id
@@ -233,6 +246,85 @@ def build_db_watcher_executors(
     return executors
 
 
+def _stored_price(value: Decimal | None) -> Decimal | None:
+    """Compare at the precision PostgreSQL uses for price_anomaly."""
+    return value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) if value is not None else None
+
+
+def _review_batch(
+    session: Session,
+    observations: Sequence[WatcherObservation],
+    limit: int,
+    *,
+    rules_only: bool,
+) -> list[WatcherObservation]:
+    """Prioritize new evidence, then rotate prior reviews oldest first.
+
+    Repeating the fallback rules cannot improve an unchanged judgement. It
+    would replace the model's decisions with escalations during an outage.
+    """
+    if limit <= 0 or not observations:
+        return []
+    prior = {
+        (row.anomaly_kind, row.chain_id, row.product_id or 0): row
+        for row in session.execute(
+            text("""
+            select distinct on (anomaly_kind, chain_id, coalesce(product_id, 0))
+                anomaly_kind, chain_id, product_id, severity, observed_value, baseline_value,
+                zone_id, canonical_id, evidence_json, status, last_seen_at, model_name,
+                classification
+            from price_anomaly
+            where status in ('open', 'dismissed', 'acknowledged')
+            order by anomaly_kind, chain_id, coalesce(product_id, 0),
+                     (status='open') desc, last_seen_at desc, id desc
+        """)
+        )
+    }
+    pending = []
+    for index, item in enumerate(observations):
+        chain_id = item.chain_id
+        if chain_id is None:
+            chain_id = _chain_id_for_code(session, item.chain_code.strip())
+        previous = prior.get((item.kind.value, chain_id, item.product_id or 0))
+        evidence = {
+            **item.to_dict()["details"],
+            "product_name": item.product_name,
+            "canonical_name": item.canonical_name,
+        }
+        unchanged = (
+            previous is not None
+            and previous.severity == item.severity.value
+            and previous.observed_value == _stored_price(item.observed_value)
+            and previous.baseline_value == _stored_price(item.baseline_value)
+            and previous.zone_id == item.zone_id
+            and previous.canonical_id == item.canonical_id
+            and previous.evidence_json == evidence
+        )
+        severity = {"critical": 0, "high": 1, "medium": 2, "low": 3}[item.severity.value]
+        if previous is None:
+            priority = (0, severity, 0, index)
+        elif not unchanged:
+            # Nearby peer prices and counts drift daily. A fallback escalation
+            # alone should not erase a prior judgement about an unchanged price.
+            same_product = (
+                previous.severity == item.severity.value
+                and previous.observed_value == _stored_price(item.observed_value)
+                and previous.zone_id == item.zone_id
+                and previous.canonical_id == item.canonical_id
+                and previous.evidence_json.get("product_name") == item.product_name
+            )
+            if rules_only and same_product and previous.classification != "needs_review":
+                continue
+            priority = (0, severity, 1, previous.last_seen_at.timestamp())
+        elif previous.status != "open" or rules_only:
+            continue
+        else:
+            unjudged = previous.classification == "needs_review" and not previous.model_name
+            priority = (1 if unjudged else 2, previous.last_seen_at.timestamp(), 0, index)
+        pending.append((priority, item))
+    return [item for _, item in sorted(pending, key=lambda pair: pair[0])[:limit]]
+
+
 def run_watcher_agent(
     session: Session,
     *,
@@ -250,7 +342,7 @@ def run_watcher_agent(
     anomalies deduplicated by kind, chain and product; false positives handled explicitly),
     joins the `confidence` and `model_name` of the trace step afterwards and, on a collected
     sweep, resolves every open anomaly the full catalog no longer fires, even when only the
-    first `limit` observations were classified. The caller owns the transaction and commits.
+    selected batch was classified. The caller owns the transaction and commits.
     """
     active_settings = settings if settings is not None else get_settings()
     chosen_policy = policy if policy is not None else watcher_policy_from_settings(active_settings)
@@ -263,7 +355,12 @@ def run_watcher_agent(
                 session, active_settings, chain_code=chain_code, limit=None, stats=stats
             )
         )
-        collected = full[: max(effective_limit, 0)]
+        collected = _review_batch(
+            session,
+            full,
+            effective_limit,
+            rules_only=isinstance(chosen_policy, DefaultWatcherPolicy),
+        )
         detected = len(full)
     else:
         collected = list(observations)

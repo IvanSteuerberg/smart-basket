@@ -9,6 +9,8 @@ Engineering knowledge for Smart Basket, structured as an [Open Knowledge Format]
 
 ## Product
 
+* [Current product work and outstanding checks](../docs/planes/i30-pendientes.md) - I30 remains open. Update this checklist as work is verified.
+
 * [Vision](/product/vision.md) - Problem, value proposition and users of Smart Basket.
 * [Glossary](/product/glossary.md) - Domain and technical terms used across the project.
 * [Competitors](/product/competitors.md) - Grocery list and price-comparison apps in Spain and the gap Smart Basket fills.

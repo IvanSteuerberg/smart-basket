@@ -375,7 +375,11 @@ def _drop_review(session: Session, product_id: int) -> None:
 def pending_reviews(
     session: Session, sections: dict[int, str] | None = None
 ) -> tuple[ReviewItem, ...]:
-    """The reviews still waiting for a human decision."""
+    """Return actionable reviews only. Keep dormant records for returning products.
+
+    The first import of a catalog may not have any zone records yet. Once
+    availability is tracked, the product must be on sale in at least one zone.
+    """
     paths = section_paths(session) if sections is None else sections
     return tuple(
         ReviewItem(
@@ -393,7 +397,10 @@ def pending_reviews(
                 "select mr.chain_product_id, mr.candidates, cp.chain_sku, cp.name, "
                 "  cp.chain_category_id "
                 "from match_review mr join chain_product cp on cp.id = mr.chain_product_id "
-                "where mr.status = 'pending' order by mr.chain_product_id"
+                "where mr.status = 'pending' and cp.is_active and cp.canonical_id is null "
+                "and not exists (select 1 from chain_product_zone z "
+                "where z.chain_product_id=cp.id group by z.chain_product_id "
+                "having not bool_or(z.is_available)) order by mr.chain_product_id"
             )
         ).mappings()
     )

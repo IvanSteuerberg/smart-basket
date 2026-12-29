@@ -1,5 +1,7 @@
 # I30 · Comparación de la compra online y trazabilidad de ECI
 
+La I30 permanece abierta. El [seguimiento de pendientes](i30-pendientes.md) distingue lo publicado, las comprobaciones pendientes y las pruebas opcionales.
+
 ## Criterio de producto del 29 de diciembre
 
 Por indicación del autor se considera que la compra online de El Corte Inglés tiene los mismos precios para 24001 y 28224. Es una hipótesis del proyecto. No se ha medido una igualdad de precios entre ambos destinos ni se presupone que los precios de tienda física sean idénticos.

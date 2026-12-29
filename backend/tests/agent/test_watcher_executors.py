@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 
@@ -660,3 +660,64 @@ def test_a_rule_decided_anomaly_keeps_no_model_name(world):
     assert rows["ingest_drop"].classification == "market_event"
     assert rows["ingest_drop"].model_name is None
     assert trace.get_run(world.session, summary["run_id"]).model_name == "fake-model"
+
+
+def test_bounded_sweep_advances_without_erasing_decisions(world, monkeypatch):
+    known = _observation(world, product=0)
+    fresh = _observation(world, product=1)
+    _run(world, ["registrar_alerta"], [known])
+    candidates = [known, fresh]
+    monkeypatch.setattr(
+        watcher_executors, "collect_watcher_observations", lambda *a, **k: candidates
+    )
+    settings = _settings(watcher_max_observations=1)
+    fallback = watcher_executors.DefaultWatcherPolicy()
+    result = run_watcher_agent(world.session, policy=fallback, settings=settings)
+    assert result["written"] == 1
+    assert result["detected"] == 2
+    assert run_watcher_agent(world.session, policy=fallback, settings=settings)["observations"] == 0
+    candidates[0] = _observation(world, product=0, details={"peer_count": 25})
+    assert run_watcher_agent(world.session, policy=fallback, settings=settings)["observations"] == 0
+    assert (
+        world.session.scalar(
+            text("select count(*) from price_anomaly where classification='market_event'")
+        )
+        == 1
+    )
+    candidates[0] = _observation(world, product=0, severity=WatcherSeverity.HIGH)
+    assert run_watcher_agent(world.session, policy=fallback, settings=settings)["refreshed"] == 1
+
+
+def test_sweep_uses_db_precision_and_handles_changed_dismissals(world):
+    original = replace(_observation(world), baseline_value=Decimal("5.00555"))
+    _run(world, ["marcar_falso_positivo"], [original])
+    batch = watcher_executors._review_batch
+    assert batch(world.session, [original], 1, rules_only=True) == []
+    changed = replace(original, observed_value=Decimal("10.55"))
+    assert batch(world.session, [changed], 1, rules_only=False) == [changed]
+    _run(world, ["marcar_falso_positivo"], [changed])
+    assert batch(world.session, [changed], 1, rules_only=False) == []
+
+
+def test_changed_critical_observation_precedes_new_low_risk(world):
+    original = _observation(world)
+    _run(world, ["escalar_revision"], [original])
+    low = _observation(world, product=1, severity=WatcherSeverity.LOW)
+    critical = replace(original, severity=WatcherSeverity.CRITICAL)
+    assert watcher_executors._review_batch(world.session, [low, critical], 1, rules_only=True) == [
+        critical
+    ]
+
+
+def test_review_batch_prioritizes_unseen_high_risk_and_rotates_reviews(world):
+    first = _observation(world, product=0)
+    high = _observation(world, product=1, severity=WatcherSeverity.HIGH)
+    batch = watcher_executors._review_batch
+    assert batch(world.session, [first, high], 1, rules_only=True) == [high]
+    _run(world, ["escalar_revision", "escalar_revision"], [first, high])
+    world.session.execute(
+        text("update price_anomaly set last_seen_at=now()-interval '2 days' where product_id=:id"),
+        {"id": high.product_id},
+    )
+    assert batch(world.session, [first, high], 1, rules_only=False) == [high]
+    assert batch(world.session, [first, high], 0, rules_only=False) == []

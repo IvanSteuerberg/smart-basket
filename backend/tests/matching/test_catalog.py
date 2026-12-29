@@ -872,3 +872,21 @@ def test_the_rules_leave_a_new_product_of_a_regrouped_canonical_to_the_agent(cat
     assert result.summary.assigned == 0
     assert assignment(catalog.session, "M4")["canonical_id"] is None
     assert count(catalog.session, "canonical_product") == canonicals
+
+
+def test_export_skips_assigned_and_dormant_reviews_without_deleting_them(catalog, tmp_path):
+    run(catalog.session)
+    session = catalog.session
+    path = tmp_path / "review.json"
+    session.execute(text("update chain_product set is_active=false where chain_sku='M5'"))
+    session.execute(
+        text(
+            "update chain_product set canonical_id=(select canonical_id from chain_product "
+            "where chain_sku='M1'),match_method='rule' where chain_sku='M7'"
+        )
+    )
+    assert export_review(session, path) == 1
+    assert json.loads(path.read_text(encoding="utf-8"))[0]["sku"] == "M8"
+    session.execute(text("update chain_product set is_active=true where chain_sku='M5'"))
+    assert export_review(session, path) == 2
+    assert session.scalar(text("select count(*) from match_review where status='pending'")) == 3
