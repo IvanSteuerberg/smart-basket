@@ -1,8 +1,8 @@
 # I28 · Fiabilidad del catálogo de León
 
-**27 de diciembre de 2026 · Iteración 28**
+**27 a 29 de diciembre de 2026 · Iteración 28**
 
-La [I27](i27-repetir-compra.md) llegó a producción desde [la PR 16](https://github.com/IvanSteuerberg/smart-basket/pull/16), en `2b5f91a`. La I28 conserva las doce cadenas. El Corte Inglés sigue en el catálogo, en las preferencias y en el cálculo de las compras. Los cambios de la I28 se han probado en local.
+La [I27](i27-repetir-compra.md) llegó a producción desde [la PR 16](https://github.com/IvanSteuerberg/smart-basket/pull/16), en `2b5f91a`. La I28 conserva las doce cadenas. El Corte Inglés sigue en el catálogo, en las preferencias y en el cálculo de las compras. La I28 se desplegó desde las [PR 17](https://github.com/IvanSteuerberg/smart-basket/pull/17) y [18](https://github.com/IvanSteuerberg/smart-basket/pull/18). La lectura 291 se aplicó en producción desde un proceso temporal. Los cambios posteriores de ingesta y búsqueda se probaron en la rama `fix/eci-guest-catalog`.
 
 ## El Corte Inglés
 
@@ -28,7 +28,192 @@ Se verificaron las huellas y el contenido de las 5.299 respuestas archivadas de 
 
 Hubo once respuestas HTTP 403 de secciones en cada una de las lecturas del 1 y el 11 de diciembre (123 y 160), antes del viaje del día 23. Se repitieron el 24, 25 y 26 (248, 260, 272 y 277). El adaptador de esas fechas usaba la zona para guardar los datos y nunca enviaba el código a la tienda. No se puede atribuir todo el historial al viaje ni al código introducido hoy. Tampoco se conoce la ruta concreta de la denegación de las 12:41.
 
-El lector registra por separado los dos POST publicitarios solo cuando coinciden la ruta, el método, el tipo de petición y el estado 403, sin redirecciones. No reenvía ninguna petición. Mantiene la parada ante otros 403 del sitio en documentos, XHR y fetch y ante un 401 o 429. Si falla la entrega o el código de cualquier listado difiere, descarta todas las observaciones pendientes. Para confirmar la recuperación completa falta una lectura con 24001 en las páginas de las once secciones.
+El lector registra por separado los dos POST publicitarios solo cuando coinciden la ruta, el método, el tipo de petición y el estado 403, sin redirecciones. No reenvía ninguna petición. Mantiene la parada ante otros 403 del sitio en documentos, XHR y fetch y ante un 401 o 429. Si falla la entrega o el código de cualquier listado difiere, descarta todas las observaciones pendientes. Más tarde se completaron las once secciones en el navegador de invitado.
+
+## Ingesta de León del 27 de diciembre
+
+En la misma sesión de invitado que aceptó el 24001 se leyeron los listados visibles de las once secciones. En cada tramo se comprobó la cabecera de entrega y se contrastaron el número anunciado y las referencias distintas. Al reanudar, las últimas 24 referencias coincidieron con las primeras del tramo siguiente. Se guardaron 29 fragmentos de datos de producto sin credenciales ni datos de sesión.
+
+| Sección | Referencias distintas | Páginas |
+| --- | ---: | ---: |
+| Frescos | 2.588 | 108 |
+| Alimentación General | 4.210 | 176 |
+| Desayunos, dulces y pan | 3.556 | 149 |
+| Lácteos | 809 | 34 |
+| Congelados | 510 | 22 |
+| Nutrición y bienestar | 1.115 | 47 |
+| Bebidas | 2.966 | 124 |
+| Bebés | 276 | 12 |
+| Cuidado personal y belleza | 1.395 | 59 |
+| Droguería y limpieza | 1.307 | 55 |
+| Mascotas | 2.159 | 90 |
+| **Total por sección** | **20.891** | **876** |
+
+Al eliminar 102 apariciones compartidas entre secciones quedaron 20.789 referencias, todas con precio y sin importes contradictorios para una misma referencia. La ejecución 291 terminó a las 15:01 con cero errores. Se usó como hora común la primera captura, a las 14:20 en León. La operación se hizo desde un proceso temporal con la base y el volumen de producción. El cambio del lector diario está en la rama de trabajo y queda por comprobar su primer recorrido desatendido.
+
+De las 20.471 disponibles el día 23 se repiten 15.204. Entre estas, 12.820 conservan el importe y 2.384 lo cambian. La comparación entre zonas no permite atribuir los cambios al paso del tiempo. Se incorporaron 5.119 referencias nuevas y volvieron 466 antiguas. Las 5.267 ausentes dejaron de ofrecerse sin borrar su historial. Entre ellas estaban las cuatro que acababan de clasificarse. Se iniciaron intervalos de precio de León aun cuando coincidía el importe.
+
+Al terminar la lectura había 15.641 referencias con equivalencia para la comparación y 5.148 por clasificar. La consulta de catálogo en la rama permite encontrar una referencia por nombre o cadena aunque no tenga todavía equivalencia ni sección común. Las alternativas siguen exigiendo correspondencia. De nueve fotos ausentes se recuperaron tres a partir de las fichas de los propios productos. Se recuperaron las 5.571 copias que faltaban en la caché. Las 20.783 referencias que ofrecían URL de imagen tienen copia local y se conservaron las seis sin imagen de origen.
+
+La comprobación posterior cotejó los 20.789 códigos, importes y fechas con los fragmentos. Las 15.670 referencias que ya tenían histórico comenzaron un intervalo de León. El contador de la cadena en producción devuelve 20.789 y el listado instalado, 15.641. Contra la misma base en modo de lectura, la consulta corregida devuelve 20.789, y la ficha de una referencia sin equivalencia devuelve cero alternativas.
+
+Conforme a la decisión 0034, se preparó un lote de clasificación sin recurrir a la API de pago. Una referencia ya tenía una revisión reciente. Las otras 5.147 dieron lugar a 5.141 preguntas distintas de primera ronda. Quedaron reservadas para el libro de respuestas con la marca `offline-queue`, sin asignación, durante el plazo habitual de 14 días si el nombre se mantiene. El proceso de la rama con `--answers` puede leerlas inmediatamente. La reserva de esta lectura se identifica por `37066da2-8b87-4593-8688-d02200970eb7`. Al comprobar ambas colas se encontraron 5.147 referencias en la de trabajo por lotes y cero en la de pago para ECI.
+
+Al generar dos veces las preguntas iniciales variaron 26 de las 5.141 listas de opciones. En 18 cambió el orden y en ocho también el conjunto ofrecido. Se estabilizó la suma de pesos de las palabras y se desempata por el identificador de ficha. Se conserva cada respuesta por la pregunta exacta. Las preguntas que cambian se vuelven a evaluar. Al retirar una reserva, la orden de deshacer debe conservar cualquier clasificación posterior.
+
+En el primer lote, 51 rechazos tenían como explicación el texto de una elección de categoría. Al aparecer una ficha nueva durante la ejecución se reiniciaba la búsqueda de categoría en vez de comparar identidades. La respuesta de categoría no incluía la decisión de unir o crear una ficha. Se reabrieron las 51 revisiones con coincidencia literal y se mantuvieron las asignaciones válidas. En la siguiente simulación, con la misma selección de 418 equivalencias, dejaron de constar como rechazos otras 211 elecciones de categoría. Cada caso debe superar la comparación con la ficha nueva.
+
+En siete fichas nuevas, la única referencia se vendía por envase sin indicar peso ni volumen. La ficha heredaba el kilo o el litro de la categoría, incluso en accesorios de acuario. Se corrigieron las siete unidades y la inicialización de fichas nuevas. En la prueba del recomendador, una bandeja para gato, un termocalentador y un faro decorativo se cubrieron con un envase de cada uno por 115,55 euros.
+
+El libro de respuestas local compartía el transporte de la API. El registro de uso anotaba tanto consultas resueltas localmente como preguntas pendientes. Se apartaron en una copia verificable las 105.733 anotaciones generadas por este lote, todas con cero tokens. En la vista de BI del día 27 quedaron las 299 peticiones de Haiku y 12 de Opus realizadas para la entrada de catálogo antes de las 06:32. Se conservaron los 1.054.639 tokens de entrada, 189.305 de salida y 0,652926 dólares de coste estimado. El transporte distingue ahora el libro local de las peticiones a un proveedor.
+
+La captura de León se fechó a las 14:20:40 y su importación empezó a las 14:59:03. Las 20.789 observaciones preceden al proceso que las guardó. Para comprobar bajas y ofertas vencidas también se tienen en cuenta la zona y el identificador de la lectura. Al comparar ambas versiones en modo de lectura, el vigilante instalado proponía cuatro bajadas, tres subidas y 25 posibles reducciones de contenido. Todas comparaban con la zona anterior. El de la rama dejó esas comparaciones fuera y conservó el histórico.
+
+El 28 se cerraron las 415 revisiones que faltaban. Se asignaron 163 referencias a fichas existentes, se crearon 249 y tres quedaron sin asignar. La ejecución final `0b6f7336-69fe-4f65-929b-955c4f96d01c` terminó sin errores. Al descontar las revisiones repetidas, el libro reunió 5.145 decisiones finales, 3.887 asignaciones y 1.258 casos sin asociación. Otros tres artículos se habían revisado por separado. De los 5.148 iniciales se incorporaron 3.890. Quedaron 1.019 con datos insuficientes y 239 sin una unión segura. Se verificaron ambas colas de ECI vacías. Los casos sin asignación conservan la revisión y el plazo habitual si el nombre sigue igual.
+
+En producción, 19.531 de las 20.789 referencias de León tienen equivalencia. La versión instalada solo lista esas 19.531. Con la misma base, la rama muestra las 20.789 al ordenar por nombre, popularidad o precio. La búsqueda de «Hummus paté de garbanzos LA CUNA» devolvió su ficha por 5,90 euros sin ofrecer sustitutos. Los 20.789 códigos y precios y las fechas siguen coincidiendo con la captura.
+
+En el lote aparecieron cuatro botellas de caldo que el supermercado anunciaba como «950 cl». El fabricante indica 950 ml en los caldos de [ave con sofrito](https://elpaeller.com/products/caldo-de-ave-a-lena-con-sofrito), [pollo y verduras](https://elpaeller.com/products/caldo-de-pollo-y-verduras-a-lena), [verduras](https://elpaeller.com/products/caldo-de-verduras-a-lena-con-sofrito) y [buey](https://elpaeller.com/products/caldo-de-buey-a-lena-caja-6-uds-copia). Al comparar las dos versiones del lector sobre el catálogo archivado cambiaron únicamente las cuatro botellas. Se ajustaron la cantidad y el precio por litro en producción. Se mantuvieron el texto de la tienda, los importes de venta de 4,35 y 7,19 euros y la fecha de la lectura.
+
+Se contrastó el tamaño leído con el precio por kilo o litro del listado. Algunas ratios extremas provenían de errores en el precio unitario publicado. Se conservaron las cantidades de los envases cuando deducirlas del precio unitario habría supuesto centenares de kilos. Se repararon once formatos adicionales en producción. Cuatro batidos indicaban 17 o 35 g de proteína y sus botellas contenían 250 o 500 ml. En dos tartares se tomó el peso de la carne (160 y 170 g) que aparecía antes de los complementos. En el [tarrito de mango de Hero](https://latiendahero.es/products/tarrito-hero-solo-bio-multifrutas-con-mango) se confirmaron los 120 g del fabricante con el precio unitario del listado. Otras cuatro referencias recuperaron el peso impreso en el envase. El ensayo sobre las 20.789 referencias limitó los efectos de este segundo ajuste a las once previstas. Se conservaron los precios de venta y las fechas de las once observaciones actuales y los siete intervalos anteriores. Se recalculó el precio por unidad de medida de seis intervalos y el séptimo ya era correcto.
+
+En la prueba de compra se pidió un paquete de nueve latas de 33 cl y una bandeja de alcachofas de 190 g. La ficha de [Coca-Cola Light](https://www.elcorteingles.es/supermercado/B001018622500991-coca-cola-light-refresco-de-cola-sin-azucar-sin-calorias-pack-9-latas-33-cl/) indicaba 8,65 € por litro. Al añadir el paquete, la cesta vacía pasó a 8,65 € y volvió a cero al retirarlo. El recomendador calculó 8,65 € por 2,97 litros y 3,75 € por las [alcachofas](https://www.elcorteingles.es/supermercado/B001018021801289-alsur-alcachofas-a-la-parrilla-en-mitades-bandeja-190-g-neto-escurrido/). El plan de prueba costó 12,40 € en una tienda y no dejó líneas sin cubrir. No se cursó un pedido ni se registró una compra.
+
+Al comprobar las asignaciones se detectó una correa cuyo peso correspondía al límite del perro y siete collares que declaraban la cantidad de un componente. Se revisó la lectura por unidad. En producción cinco ya se comparaban por pieza y en los otros tres cambió el precio unitario. Las ocho referencias dejaron de ofrecer el peso como medida alternativa. La comparación de la última versión con la de los caldos encontró únicamente los once ajustes anteriores y estos ocho accesorios.
+
+En otra comprobación se encontraron 16 accesorios para mascotas vendidos por unidad. Los comederos, platos, tolvas y bebederos indicaban su capacidad. El palo de juego Super Flexi indicaba «27,50 cl» y las otras dos variantes, 27,50 cm. Las 16 direcciones de producto terminaban en `-1-unidad/`. La comparación de lecturas difirió solo en esas 16 referencias. Se repararon sus medidas y el precio por unidad de venta y se actualizaron cuatro fichas exclusivas de ECI. Los precios de venta y las fechas permanecieron iguales. Una prueba con el juguete, el bebedero de 100 ml y la tolva de 1,6 l devolvió una pieza de cada por 20,00 euros.
+
+El reconciliador cerró 36 revisiones verificadas con su registro de deshacer. De las 33 de ECI, 31 ya contaban con asignación e historial concordante. Las dos restantes se resolvieron al comprobar las presentaciones. El [panettone Lindt](https://www.elcorteingles.es/supermercado/B001020677002873-lindt-panettone-de-chocolate-estuche-1-kg/) declara 1 kg en el envase y 1.000 g netos en la ficha. El precio unitario mostrado implicaba 750 g. Las copitas de mojito de Nordwik se venden en estuches de cuatro, con 380 ml en ECI y [4 × 70 g en Alcampo](https://www.compraonline.alcampo.es/products/nordwik-copitas-de-sorbete-de-helado-de-mojito-4-x-70-g/741648). Se conservan las medidas originales y se compara por número de copitas. Al solicitar cuatro, la API devolvió un estuche por 4,15 euros en ECI y otro por 3,99 en Alcampo en dos pruebas separadas. Además se corrigió el nombre de la ficha exclusiva de los [polvorones con pepitas de chocolate](https://www.elcorteingles.es/supermercado/B001020619400623-dona-jimena-polvorones-con-pepitas-de-chocolate-estuche-250-g/). La almendra aparecía entre las posibles trazas. Las otras tres revisiones cerradas eran dos quesos de Aldi y un pan de Alcampo.
+
+Tras el ajuste de las medidas se pidió un litro de batido de chocolate y 320 g de tartar en el modo de prueba. El recomendador seleccionó dos botellas de 500 ml por 8,30 euros y dos bandejas de 160 g por 22,43 euros. Aplicó la segunda bandeja a 7,48 euros. La cesta sumó 30,73 euros en una tienda y cubrió las cantidades exactas.
+
+Tras los cambios de ingesta, cola de clasificación y búsqueda pasaron las 5.294 pruebas del servidor, las verificaciones de Ruff y los ocho casos de Chromium sin red.
+
+El proceso diario arranca a las 05:07 de Madrid. Con la rama de trabajo y la escritura desactivada, el proceso leyó las 20.789 referencias de los 29 fragmentos del día sin contactar con la tienda. Si no existen capturas del día, se abre el navegador de invitado. La prueba con archivos no verifica la próxima selección del código postal en una sesión nueva.
+
+El 28 se ensayó la preparación de una lectura mediante `--stage-captures` (instrucciones en el [README](../../README.md)). La orden valida una copia en el volumen del proceso diario y la deja disponible con un cambio de nombre del directorio. Se reprodujo el día 27 en un contenedor sin red ni base de datos. El proceso recibió las 20.789 referencias con la hora de la primera observación y rechazó una segunda carga. Con el reloj del día 28 rechazó los mismos archivos por antigüedad. La obtención de esos archivos desde una sesión de invitado sigue siendo independiente de la tarea programada.
+
+Los dos lectores conservan una foto que falte en la primera aparición de un producto y esté en la segunda. Ambos interrumpen la lectura completa ante dos precios de venta diferentes para la misma referencia.
+
+Hay dos problemas independientes. El proceso automático recibió el 403 durante la selección del destino, antes de pedir el catálogo. En una lectura aceptada, el límite de 160 páginas habría omitido los últimos 370 productos de Alimentación General. El nuevo lector recorre las páginas anunciadas dentro de un límite de seguridad de 500, navega por los documentos de la tienda y descarta la lectura completa si falla una sección. La web y el proceso automático partieron de sesiones distintas. Falta evidencia para explicar por qué el servidor trató de forma distinta la selección de entrega.
+
+## Comprobaciones del 28 de diciembre
+
+### Marca Bebé y selección por etiqueta
+
+Se corrigieron en producción ocho referencias agrupadas en seis fichas que figuraban en alimentación infantil. Siete fotos confirmaron la marca de los tarros de fruta para untar de 230 g. La octava referencia es el surtido de E.Leclerc y conserva «Mermelada 0% (varias variedades)» sin elegir una fruta. Se revisó el uso del producto en la familia de destino y se recalcularon sus filtros. Se comprobó primero la reversión de la operación. Tras aplicarla se compararon las filas de precios y de asignación con la copia previa. Se mantuvieron los importes, las fechas y las equivalencias de producto.
+
+Al revisar las etiquetas se encontró que la extracción agrupaba «sin azúcar» y «sin azúcares añadidos». La [Comisión Europea](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en) distingue esas dos declaraciones. En la lectura previa a la corrección de los tarros había 1.531 referencias disponibles de once cadenas con la segunda indicación etiquetadas como la primera. El recuento corresponde al campo de la base de datos. El filtro general de la interfaz ofrece otras opciones.
+
+En la rama se distinguen ambas declaraciones en la ingesta, las variantes de la lista, la comprobación de fusiones de fichas y la elección de artículos. Para los requisitos explícitos de azúcar, gluten o lactosa, se vuelve a revisar el nombre o envase que declara la tienda antes de aceptar una propuesta guardada. Un nombre genérico de la ficha no demuestra que todos sus productos lo declaren.
+
+Se reprodujeron 110 peticiones con las 12 zonas y 11 categorías de la base real, sin guardar compras. Las 33 comparaciones entre frases equivalentes devolvieron los mismos identificadores. «Jamón cocido (mirar q no lleve lactosa)» recuperó los mismos 50 nombres que «jamón cocido sin lactosa» y «sin gluten ni lactosa» recuperó siete. Para mermelada, de 99 nombres que antes podían responder a «sin azúcar», cinco llevaban esa declaración. «Sin azúcares añadidos» recuperó otros 53. Estos recuentos se refieren a los nombres de las opciones, sin inferir propiedades nutricionales de los productos. Los cambios de código se ensayaron en local.
+
+### Coste de las consultas y fiabilidad del lector
+
+La [comparación de modelos](../../experiments/llm-benchmark/README.md) reproduce las respuestas de las suscripciones y calcula distintos consumos. El lector de estanterías está activo en la API y consulta primero las lecturas anteriores. En una hora de pruebas del 25 de diciembre coincidieron 48 líneas nuevas con 13 llamadas para interpretarlas, 120 para valorar los productos y 58 para comprobar la selección. La simulación permite separar esas lecturas de las que ya están guardadas y de la vía de interpretación anterior.
+
+### Envases de El Corte Inglés y orden de las alternativas
+
+En la segunda revisión se cotejaron 57 diferencias de unidad con el texto del envase. Diez referencias tenían datos suficientes para pedir otra valoración de la asociación y dos quedaron pendientes por diferencias de formato o composición. Se ensayó la reversión antes de asociar las otras ocho en producción. Los importes de venta y sus fechas no cambiaron. Los seis huevos de 6,90 € se comparan a 1,15 € por unidad y los 15 empapadores de 6,79 € a 0,4527 € por unidad. Así, en la lectura 291 se pudieron asociar 3.898 de las 5.148 referencias iniciales. De las 20.789 en venta, 19.539 tenían ficha y 1.250 seguían sin equivalencia fiable.
+
+En el lector de la rama se corrigió el cálculo que ordena productos antes de enviarlos a valorar. Se dividía el precio del paquete por la cantidad de una sola pieza. Doce latas de 33 cl por 10,80 € pasaron de 32,73 a 2,73 €/l. Se comprobó el cálculo para los 7.229 paquetes de las doce cadenas sobre 90.493 referencias. En 7.206 el precio unitario publicado y el calculado coinciden al admitir el redondeo a céntimos. En los otros 23 la diferencia máxima fue del 2,87 %. Se conservaron los precios publicados. En 13 de 14 búsquedas varió el conjunto de candidatos. Este recuento no determina qué cesta fue mejor.
+
+Al repetir la prueba con las mismas 1.026 opciones y sus nuevos formatos, cambiaron 21 de los 29 grupos de entrada. Tras la comprobación de etiquetas y una última revisión de Terra, la media de las 16 líneas fue 0,9643 con Terra y 0,9370 con Luna. La comparación incluye la variabilidad de una lectura nueva. La versión local diferencia el texto ya interpretado de las notas de sus productos. Así se pueden renovar las notas la próxima vez que se pida un artículo sin repetir la lectura de la línea.
+
+### Comparación de precios y promociones
+
+A las 04:20, antes de la lectura de la mañana, se reprodujeron los mismos 134 saltos de precio con las dos versiones del vigilante. La comparación de precios y movimientos exige ahora la misma ficha, unidad y cantidad total. Se descartan las zonas sin disponibilidad y se cuenta también a las cadenas que mantuvieron el precio. En el paquete de doce latas de Heineken de 33 cl por 10,89 €, la mediana de referencia pasó de 1,85 € a 9,35 € al comparar solo los 3,96 litros. Las cadenas con movimientos en la misma dirección pasaron de cuatro a una.
+
+Cambiaron los indicios en 104 de los 134 casos. En quince desapareció la opción de alertar. En las 104 parejas, Terra pasó de proponer 52 alertas a 40 y Luna de 53 a 40. También se retiraron once atribuciones de promoción al precio anterior que se basaban en el solapamiento de fechas pese a que el importe anunciado era otro. En 27 descuentos se confirmaron los dos precios con una promoción del mismo producto y zona, vigente tanto en la fecha de observación como en la de comprobación.
+
+Con estas últimas pruebas, Terra y Luna propusieron las mismas 48 alertas, 71 revisiones y quince descartes en los 134 casos. Se modificaron las pruebas disponibles tras ver los primeros resultados. La coincidencia en esta muestra no mide los aciertos en casos nuevos. No se publicaron alertas. La [simulación](../../experiments/llm-benchmark/README.md) separa ahora las consultas escritas del antiguo menú de acciones y permite sustituir los consumos de las mañanas con una consulta de solo lectura.
+
+## Comprobaciones del 29 de diciembre
+
+### Resultado de las ofertas anunciadas
+
+Se cotejó la [lista publicada el 24](../prediccion-precios/2026-12-24.csv) con las referencias, precios, fechas y proporciones esperadas de la base. Coincidieron las 1.473 filas. De las que vencían el día 27 se compararon los siguientes precios. El criterio publicado exige una subida de al menos el 5 %.
+
+| Cadena | Publicadas | Comparables | Subieron | Sin cambio relevante | Retiradas o con formato distinto |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Aldi | 102 | 34 | 27 | 7 | 68 |
+| Froiz | 12 | 12 | 0 | 12 | 0 |
+| Gadis | 2 | 1 | 1 | 0 | 1 |
+
+En Aldi subió el 79,4 % de las comparables, frente al 74,6 % previsto. En Froiz el resultado quedó por debajo del umbral de fallo del 50 %. La muestra de doce no alcanza el mínimo de 30 para silenciar los avisos de una cadena. En Gadis una sola comparación no permite generalizar. Las cuatro ofertas de Gadis posteriores a la publicación suman tres subidas y un precio estable y se dejan fuera del recuento anterior.
+
+### Precios temporales y rebajas
+
+Al vencer la oferta, el calendario restablece el precio habitual sin renovar la fecha de observación. En 76 de las 120 previsiones que vencían el día 27 había ocurrido así antes de la primera lectura. El aguacate Dole de Froiz se vio a 3,99 € antes y después. Entre medianoche y las 05:23 constó el precio de referencia de 5,49 €. La API anterior mostraba una rebaja de 5,49 a 3,99 €.
+
+En la versión local, una referencia de medianoche que sustituye la primera lectura de la zona se conserva en el historial y queda fuera de las comparaciones. Para los periodos antiguos, la comprobación de lecturas intermedias se hace por cadena y zona. En 63 fichas de la muestra se pasó de 27 señales de rebaja a cinco. En 19 de las 22 retiradas coincidían los importes observados antes y después. En el vigilante, el filtro de vigencia y disponibilidad también retiró el supuesto salto del rulo de queso fresco con papaya de Lidl y dos anomalías de precio por unidad antes de la ingesta.
+
+### Proceso diario
+
+El día 28 terminaron once de las doce lecturas. El Corte Inglés devolvió HTTP 403 durante la carga inicial y se mantuvo el catálogo de León de la ejecución 291. Carrefour incorporó 10.453 referencias, con un HTTP 403 en las ofertas y un producto omitido por nombre o precio no válido. El proceso terminó a las 06:28. La mañana del 29 el servicio seguía vivo, pero faltaba la ejecución prevista. Tras comprobar la marca y la base de datos se reinició únicamente el trabajador a las 09:46. El código local limita la espera del programador entre comprobaciones del reloj. Se mantiene la hora programada y el margen de doce horas.
+
+### Rutas desde el centro de León
+
+Desde el punto de prueba (42,5987, −5,5703) la matriz de Valhalla en coche daba catorce regresos y ninguna salida. Al pedir los trayectos por separado se obtenían las catorce salidas. En la rama local, cuando falta un sentido entero, se repite la consulta de la matriz ampliando a 75 m la búsqueda de vías en ese extremo del origen. Solo se rellenan los tiempos ausentes que devuelve el motor. Se recuperaron las catorce salidas y se conservaron los regresos, los trayectos entre tiendas y las rutas a pie. La prueba de compra con cuatro referencias sumó 28,48 € en El Corte Inglés, Froiz y Alcampo.
+
+### Segunda página de DIA
+
+En la lectura 304 la categoría L2229 declaró 22 productos. La segunda página devolvió HTTP 200 con el mismo contenido de la primera, incluida su numeración. Las dos referencias esperadas también figuraban en otras categorías y se actualizaron por esa vía. La lectura quedó parcial con 5.320 productos y ocho referencias anteriores conservadas.
+
+El adaptador local permite una única repetición de la petición a la misma URL si coinciden categoría, código postal y contenido de la página HTML anterior. La reproducción con los datos del 29 señaló la página equivocada y mantuvo 20 de 22. Con una segunda página válida de control se recuperaron los 22. Un rechazo HTTP detiene la lectura de la categoría.
+
+### Fallo de ECI antes del formulario
+
+Las ejecuciones 299 y 311 registraron un HTTP 403 en una petición XHR durante la preparación de la página, antes de abrir el selector. El 24001 del error guardado corresponde al destino de la tarea. En estas dos ejecuciones el lector aún no había enviado el código. Los mensajes de producción no permiten recuperar la ruta rechazada. El rechazo del 27 tras enviar el código fue distinto y sí identificó la petición de entrega.
+
+El 29 a las 13 h se repitió la prueba de 24001 con Chromium y el código de la rama en un contenedor aislado de la base de datos. La portada devolvió HTTP 200 para 28224. El lector separó dos POST publicitarios fallidos y registró HTTP 403 en el GET de `/api/food-firefly/set-delivery-cp/` durante la confirmación. Se recogieron cero productos. La prueba identifica la petición rechazada, pero no la causa de la respuesta ni el motivo de los fallos anteriores.
+
+El diagnóstico local registra el método, la fase, el tipo de petición y si hubo redirección. Usa nombres fijos para las rutas conocidas y agrupa el resto por servicio. Omite direcciones, parámetros y cuerpos. No se amplían las excepciones para publicidad ni se reintentan denegaciones. La segunda respuesta de atención al cliente se refería a una aplicación móvil. Sigue sin haber una explicación técnica de la web.
+
+### Comprobación independiente de la vigilancia
+
+Se cerraron los criterios antes de la comparación. Al acabar las doce lecturas quedaban 139 movimientos en la ventana del detector y once precios recién cambiados. Se excluyó una referencia ya examinada. Las diez restantes se presentaron por separado a Terra y Luna, con el texto del vigilante y sin decisiones anteriores. Hubo nueve subidas y una bajada.
+
+Ambos propusieron cuatro alertas y seis revisiones. Las cuatro alertas se refieren a merluza. Se cotejaron los diez precios con sus intervalos anteriores y el respaldo de cada alerta con los movimientos de otras cadenas. Dos alertas proceden de una misma pareja de artículos de Gadis y Froiz. La muestra no incluye una rebaja respaldada por ambos precios de la promoción. La coincidencia no acredita la precisión y el ensayo no publicó avisos.
+
+### Presupuesto y fallo de saldo
+
+El proveedor de producción rechazó las 74 peticiones iniciales de catálogo por falta de saldo. No se contabiliza la mañana como ejecución gratuita ni se usa para rebajar la estimación. El cliente de la rama recuerda el rechazo durante cinco minutos. Las peticiones que ya estaban en curso pueden terminar y las que aún no salieron fallan localmente, sin registrar llamadas ficticias. Cada cliente nuevo parte sin ese estado.
+
+Las cuatro mañanas completas anteriores sumaron 332 decisiones de catálogo. En el [simulador](../../experiments/llm-benchmark/README.md) se sustituyó el trabajo de catálogo de cada día por una cantidad fija de productos, usando el mayor coste medio por producto de esas mañanas. El escenario a 31 días mantiene 25 peticiones escritas y 25 líneas nuevas al día, 100 renovaciones en el mes, margen del 10 % en entrada y del 25 % en salida. Luna se ocupa de variaciones de precio y Terra del resto. Con el máximo diario observado para las demás tareas y una ejecución extra del vigilante, 74 productos diarios supondrían 124,47 USD y 25 supondrían 83,63 USD. El límite de 90 USD del ensayo se alcanza entre 32 y 33. Se trata de una simulación sin cambios de proveedor ni activación de crédito.
+
+### Ensayo local de las 74 referencias
+
+Las 74 propuestas que el proveedor no llegó a procesar se reprodujeron con el libro de respuestas de la decisión 0034. Las rondas de clasificación y revisión con Astra 6.3 reunieron 224 respuestas, incluidas las preguntas iniciales y las que cambiaron al aparecer nuevas fichas o ajustar el formato. Las escrituras del ensayo se limitaron a tablas temporales y se deshicieron. De los 74 productos, 37 encajaron en fichas existentes y 19 dieron lugar a propuestas de ficha nueva. Diecisiete quedaron sin un atributo necesario y una paleta ibérica se vendía por peso mientras la ficha comparaba unidades. El resultado es una propuesta para revisión y no se incorporó al catálogo activo.
+
+En Alimerka la etiqueta de un café indicaba 16 cápsulas por caja y tres cajas. Antes se dividían 10,99 € entre tres y la oferta se descartaba por la diferencia con el precio habitual de una cápsula. Tras dividir entre 48 se obtuvo 0,2290 € por cápsula y se recuperó la equivalencia del espresso intenso. Se conserva el precio del lote.
+
+### Ritmo de lectura de folletos
+
+En la mañana del día 28 el mismo proveedor sirvió 103 documentos en 39 minutos con 33 respuestas HTTP 429. Las 101 imágenes se descargaron sin ese aviso. La versión local deja al menos 25 segundos entre documentos tras detectar el límite en la misma sesión, incluso al cambiar de cadena. Se descuenta el tiempo consumido en la imagen y en otras tareas. Se mantuvieron los controles de vigencia y los reintentos acotados del lector. Es una medida ensayada con respuestas simuladas, pendiente de verificar en uso diario.
+
+### Cierre de la mañana del día 29
+
+El proceso recuperado acabó a las 11:29 de Madrid. La auditoría de las lecturas 304 a 315 registró tres fuentes en paralelo como máximo, sin repeticiones. En 38 minutos y 46 segundos se completaron diez catálogos, DIA quedó parcial y ECI falló. Carrefour completó el listado con dos incidencias. Se omitió un precio o nombre inválido y su consulta de ofertas devolvió HTTP 403. Se revisaron 19 folletos y se conservaron 87 páginas con la misma imagen. Un folleto de Carrefour y otro de Alcampo no se pudieron completar por HTTP 429. Se cotejaron tres previsiones del día 28 y se anotaron trece nuevas. Subió la de Froiz y una de las dos de Gadis.
+
+Al cierre había 91.843 referencias disponibles con precio. De ellas 70.798 se habían observado en el catálogo, 105 procedían de folletos con fecha del día y 20.940 conservaban una fecha anterior, incluidas las 20.789 de ECI. Había 90.421 referencias con ficha y 1.422 sin ella. De estas últimas, 74 estaban listas para clasificación y 1.348 en espera de revisión posterior. En la cola de revisión específica figuraban 33 casos, nueve ya concordantes y 24 sin resolver. Se verificaron 88.306 copias locales de imágenes, 2.774 enlaces externos, 759 referencias sin origen y cuatro sin copia en Alimerka.
+
+La falta de saldo también afectó a las 200 decisiones del vigilante. Las reglas de respaldo propusieron 191 revisiones, ocho posibles errores de promoción y una alerta de ingesta. No se repitió la ejecución. La alerta comparaba los productos leídos con una mediana de lecturas y los llamaba productos activos. La versión local identifica la lectura fallida sin presentar el catálogo conservado como una baja del 100 %.
+
+Siete descuentos sospechosos de ECI pertenecían a artículos retirados. La versión local exige que el artículo siga activo y descarta ofertas que solo afecten a zonas donde conste que ya no está disponible. Queda el saco de pienso Eukanuba de 12 kg. El fragmento de mascotas del día 27 recoge 10,15 €, precio anterior de 49,99 € y 0,85 €/kg. Los importes son coherentes entre sí y se mantienen con su fecha original. La exportación del catálogo activo coincidió en 104.919 asignaciones y 961.310 valores de características, incluido el surtido retirado.
+
+## Funcionamiento temporal sin la API de Anthropic
+
+Se preparó [una configuración opcional](../../compose.rules.yaml) para interpretar listas y vigilar precios mediante reglas mientras se espera la clave de OpenAI. Se ensayó la lectura de leche, arroz, huevos y manzanas con sus cantidades. Las ediciones conversacionales, la selección de productos mediante un modelo y la lectura visual de folletos pierden esa asistencia. El cálculo de la cesta y el lector independiente del folleto de El Corte Inglés se mantienen.
+
+Después de la ingesta, esta configuración genera un lote de preguntas sobre las referencias que siguen sin clasificar. La suscripción se usa en una sesión local supervisada. La prueba en modo de solo lectura recuperó las 74 preguntas iniciales del día 29 y las 74 coincidieron con respuestas guardadas. Se comprobó que la repetición conserva la revisión en curso. El [procedimiento](../../README.md#run-without-anthropic) permite revisar el resultado antes de aplicar cambios. La configuración quedó pendiente de activación.
+
+## Comparación con DeepSeek Flash en Go 2
+
+En las 16 líneas de compra y 1.026 opciones del ensayo de selección, con los envases corregidos y la revisión final de Terra, la puntuación media por línea fue 0,9643 con Terra, 0,9370 con Luna y 0,8948 con DeepSeek. Este último aceptó 14 opciones rechazadas por la referencia, frente a ocho en cada una de las otras dos rutas. La medida compara las mejores opciones por cadena y da crédito parcial en los empates. El ensayo conserva los mismos candidatos y no mide la recuperación de productos.
+
+En la [prueba de precios](../../experiments/llm-benchmark/README.md) los tres modelos propusieron las mismas cuatro alertas. DeepSeek descartó la subida de las sardinillas de Alcampo como probable fin de promoción, sin confirmación documental. Terra y Luna la remitieron a revisión. El ensayo se hizo fuera de producción.
 
 ## Precio anunciado y precio de tienda
 
@@ -88,7 +273,7 @@ Tras las correcciones de entrega, promociones y fechas de los folletos pasaron l
 
 Se reprodujeron dos problemas en Chromium sin red. Con HTTP 200 y la misma zona, los espacios exteriores en «Envío a 24001» hacían fallar el selector. Al quitarlos se aceptaba el precio. También se comprobó que la cabecera podía cambiar antes de recibir el resultado de la petición. El lector tolera los espacios exteriores y espera la respuesta pendiente antes de consultar el catálogo.
 
-El [ensayo del selector](../../scripts/check_eci_delivery.py) reproduce seis casos en Chromium sin red. Los dos POST publicitarios fallan en todos. Con HTTP 403 en el cambio de zona, tanto con la cabecera original como con 24001 anticipado, no se pide ninguna sección. Un HTTP 503 se registra como fallo del servicio y se distingue de una discrepancia de zona. Con HTTP 200 y un listado de 28224 se descarta el precio. Con HTTP 200 y un listado de 24001 se acepta tanto si el código se muestra antes de la respuesta como si aparece después. La cobertura se comprobó aparte en la web como invitado.
+El [ensayo del selector](../../scripts/check_eci_delivery.py) reproduce ocho casos en Chromium sin red. Incluye la vuelta a la portada del supermercado y la discrepancia entre el código del campo y el de la petición. Los dos POST publicitarios fallan en todos. Con HTTP 403 en el cambio de zona, tanto con la cabecera original como con 24001 anticipado, no se pide ninguna sección. Un HTTP 503 se registra como fallo del servicio y se distingue de una discrepancia de zona. Con HTTP 200 y un listado de 28224 se descarta el precio. Con HTTP 200 y un listado de 24001 se acepta tanto si el código se muestra antes de la respuesta como si aparece después. La cobertura se comprobó aparte en la web como invitado.
 
 ## Comparación a cualquier hora
 

@@ -1,0 +1,52 @@
+{
+  "05c829ef623767b53b85775e83930e53854611fc142d4fc038c031baff53c605": {
+    "action_key": "escalar_revision",
+    "confidence": 0.62,
+    "rationale": "Subida del 67,8 % (2,95 → 4,95 €) en escacho sin otra cadena comparable ni respaldo alguno. Creíble pero insuficiente: revisar."
+  },
+  "3062fd92d55fd695d67105f054ee5e940c6bbb09c96b9b9d1cbe62ab0989ae50": {
+    "action_key": "escalar_revision",
+    "confidence": 0.58,
+    "rationale": "Subida del 41 % sin respaldo; el nuevo precio (0,86× mediana) sigue por debajo de sus pares y el anterior era 0,61×. Cifras creíbles pero sin pruebas: revisar."
+  },
+  "36de188f11229aad0b897658bec2ad264c2c785deab66643c9307de19a217832": {
+    "action_key": "registrar_alerta",
+    "confidence": 0.85,
+    "rationale": "Subida del 68,44 % en merluza de pincho al corte corroborada: la cadena comparable se movió en el mismo sentido."
+  },
+  "9eec332a142f36360a3b9e77f21280b0897db3d279a1fe876d20b369ead84c3f": {
+    "action_key": "registrar_alerta",
+    "confidence": 0.88,
+    "rationale": "Subida del 59,17 % corroborada: 2 de 3 cadenas comparadas subieron en el mismo sentido y el precio queda en 1,29× la mediana de sus pares."
+  },
+  "a966d4e19b74dd8f0306f80c1f6dac47b951fcac4a8159f9cbd9994eb66083db": {
+    "action_key": "escalar_revision",
+    "confidence": 0.6,
+    "rationale": "Subida de 20 € (+53,5 %) en cochinillo sin ninguna prueba ni cadenas comparables; las cifras no son imposibles pero no hay respaldo."
+  },
+  "b492c9acf5333907d4e0e9171fda5a21e37803a4e273c62abad02f6820ae6559": {
+    "action_key": "marcar_falso_positivo",
+    "confidence": 0.68,
+    "rationale": "El precio nuevo (2,63 €) coincide con la mediana de sus pares (2,58 €); el anterior (1,50 €) era anómalamente bajo, probable promoción. Vuelve a su precio habitual."
+  },
+  "d5a6c0e836159fbddb43ed1801c7189702cecafd3a0d8530a15937ee989e7eb6": {
+    "action_key": "registrar_alerta",
+    "confidence": 0.85,
+    "rationale": "Subida del 53,67 % en merluza volanta respaldada por otra cadena que se movió en el mismo sentido; el cambio es coherente con el mercado."
+  },
+  "d97af4e69ee4e9ac2604a4967d10ea27573ee6dd652a13db40452364838984cd": {
+    "action_key": "escalar_revision",
+    "confidence": 0.62,
+    "rationale": "Subida del 68,64 % (16,90 → 28,50 €) en merluza volanta al corte sin cadena comparable ni prueba alguna que la respalde."
+  },
+  "db460a9933892943e933f9f5c56f0df8cffcd8f365761e949cfd3e60ada1b8fa": {
+    "action_key": "escalar_revision",
+    "confidence": 0.6,
+    "rationale": "Bajada del 40 % creíble pero sin ninguna prueba: la única cadena comparable no se movió y no hay folleto ni precio anterior anunciado. Señal insuficiente."
+  },
+  "e965719964bba522bd7ba01e81ec4b9507e93fa3da967f6cc59b0cca73c5ddbd": {
+    "action_key": "registrar_alerta",
+    "confidence": 0.85,
+    "rationale": "Subida del 50,21 % en merluza volanta respaldada por la única cadena comparable, que se movió en el mismo sentido."
+  }
+}
