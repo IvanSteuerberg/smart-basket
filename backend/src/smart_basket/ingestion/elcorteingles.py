@@ -91,8 +91,15 @@ _STOREFRONT = f"{BASE_URL}{STORE_PREFIX}/"
 _CONFIRMATION_PAGES = {INITIAL_URL, _STOREFRONT}
 _DENIALS = (401, 403, 429)
 _LOG = logging.getLogger(__name__)
+_ARTWORK_RE = re.compile(r'<div\b[^>]*\sclass="artwork\s+product(?:\s[^"]*)?"[^>]*>', re.I)
 _ITEM_SPLIT_RE = re.compile(
     r'(?=<div[^>]*class="[^"]*\bfood-product-preview-responsive__image_block\b)', re.IGNORECASE
+)
+_SOLD_OUT_RE = re.compile(
+    r"""<[\w-]+\b[^>]*\sclass\s*=\s*["'](?:[^"']*\s)?"""
+    r"""food-product-preview-responsive__status_flow(?:\s[^"']*)?["'][^>]*>"""
+    rf"(?:{_SPACE}|<[\w!-][^>]*>)*Agotado{_SPACE}+temporalmente\b",
+    re.I,
 )
 _LINK_RE = re.compile(
     r'<a[^>]*class="[^"]*food-product-preview-responsive__description[^"]*"[^>]*'
@@ -696,23 +703,30 @@ def _section_totals(page_html: str) -> tuple[int, int] | None:
 
 
 def add_eci_product(products: dict[str, ProductObservation], product: ProductObservation) -> None:
-    """Keep the first listing category and recover a photo from a second appearance."""
+    """Keep the first category and any photo, but require stock in every appearance."""
     previous = products.setdefault(product.sku, product)
     if previous.price != product.price:
         raise ValueError(f"Conflicting prices for {product.sku}")
-    if not previous.image_url and product.image_url:
-        products[product.sku] = replace(previous, image_url=product.image_url)
+    if previous is not product:
+        products[product.sku] = replace(
+            previous,
+            image_url=previous.image_url or product.image_url,
+            price_is_current=previous.price_is_current and product.price_is_current,
+        )
 
 
 def parse_eci_products(page_html: str, *, category_code: str) -> list[ProductObservation]:
     """Parse `.artwork.product` cards from one listing page."""
-    chunks = _ITEM_SPLIT_RE.split(page_html)
-    if len(chunks) < 2:
-        return []
     products: dict[str, ProductObservation] = {}
-    for chunk in chunks[1:]:
-        if product := _parse_product_card(chunk, category_code):
-            add_eci_product(products, product)
+    # A status above the image belongs to this artwork, never to the preceding SKU.
+    # Some fragments have only the inner image blocks, without the outer artwork.
+    for index, block in enumerate(_ARTWORK_RE.split(page_html)):
+        prefix, *chunks = _ITEM_SPLIT_RE.split(block)
+        if index and chunks:
+            chunks[0] = prefix + chunks[0]
+        for chunk in chunks:
+            if product := _parse_product_card(chunk, category_code):
+                add_eci_product(products, product)
     return list(products.values())
 
 
@@ -748,6 +762,7 @@ def _parse_product_card(chunk: str, category_code: str) -> ProductObservation | 
         original=_decimal(original_m.group(1), PRICE_STEP) if original_m else None,
         titles=[_clean_text(m.group(1)) for m in _PROMO_TITLE_RE.finditer(chunk)],
         image_url=_card_image(chunk),
+        available=_SOLD_OUT_RE.search(chunk) is None,
     )
 
 
@@ -765,6 +780,7 @@ def build_eci_product(
     original: Decimal | None,
     titles: list[str],
     image_url: str | None,
+    available: bool = True,
 ) -> ProductObservation:
     """Apply the same price, promotion and pack rules to HTML and visible cards."""
     # The 24001 pet listing puts a "/ Kg" suffix on individual accessories
@@ -843,6 +859,7 @@ def build_eci_product(
         image_url=image_url,
         regular_price=regular,
         offers=offers,
+        price_is_current=available,
     )
 
 
