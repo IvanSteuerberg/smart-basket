@@ -150,6 +150,15 @@ def _jump(observation: WatcherObservation) -> list[str]:
         proofs = [_BACKING_ES[code] for code in backing if code in _BACKING_ES]
         facts.append("Pruebas del cambio: " + ("; ".join(proofs) if proofs else "ninguna") + ".")
         if (
+            observation.kind is WatcherObservationKind.PRICE_DROP
+            and "web_offer" in backing
+            and details.get("web_offer_prices_match") is True
+        ):
+            facts.append(
+                "La oferta web vigente de ese producto en esa zona confirma los dos precios. "
+                f"El habitual es {_eur(old)} y el rebajado es {_eur(new)}."
+            )
+        if (
             observation.kind is WatcherObservationKind.PRICE_SPIKE
             and "web_offer" in backing
             and not details.get("previous_was_promo")

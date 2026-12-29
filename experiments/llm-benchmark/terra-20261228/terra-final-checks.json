@@ -1,0 +1,147 @@
+{
+  "03f44ea6ff35373e796725f7e3e3b076a582ffc5abeec79eb419513183531911": {
+    "returned": []
+  },
+  "11f81b61de4d6864b1c5f86f8e88d36973c617e5d045d4697500ea6dc3990fc7": {
+    "returned": []
+  },
+  "1a1ea56796176e2c99d4790e24030c49fc648dcf9af34f3a12bec96ac2b9a85e": {
+    "returned": []
+  },
+  "1e68ab7089e0970ea9b19b5e11b08c78605c3c0fb4bd0c23eccd71ccf2caf7d7": {
+    "returned": []
+  },
+  "39029a17f27e555255fe71f1d19c0a65158f5bdce9aa9dff07a0c6ca12f66f32": {
+    "returned": [
+      {
+        "number": 8,
+        "product": "Galletas María integrales",
+        "why": "Son integrales, no las clásicas."
+      }
+    ]
+  },
+  "4d5b16d233cdfcfcb6dfdd5bbc5c89f52bcdf6555d922fdc1c7ad46ddbcdcf7e": {
+    "returned": []
+  },
+  "5276fdb515012a1a5a108d7eb02348ec21ab82e0052ff02747ceda23e2fb77ca": {
+    "returned": [
+      {
+        "number": 8,
+        "product": "Arroz largo Sos",
+        "why": "No es marca blanca."
+      }
+    ]
+  },
+  "5332f10ea54a06479434b65aed036b379fec74ac015595344aa948d0f1e1b7b7": {
+    "returned": []
+  },
+  "680a1eb6123b1bc1db1506b1c27dc945ceaf060cce8080a99b45e6f9114b58c8": {
+    "returned": [
+      {
+        "number": 9,
+        "product": "Pomada para proteger la zona del pañal Mitosyl",
+        "why": "Cuesta varias veces más que las demás."
+      }
+    ]
+  },
+  "6f5386d963376a975790f3517a5b1597fa2695685b09c6bc4a79ad86ff6834e6": {
+    "returned": []
+  },
+  "73fb730b7cc71b0785f4696671fb8becb68dbb9f5a1b61bb05ae14574a617bd9": {
+    "returned": []
+  },
+  "8c55fd54f34147d581f0a2ed232d5e214b2e1289d884ba204af07de11be5d801": {
+    "returned": []
+  },
+  "8ee1ceee62dc88d9574edf0a77609f5da68adfb5f0dfe4e516afb3e7d9d45226": {
+    "returned": []
+  },
+  "93d77ca70defe92692a4c2faceaccbe97cd43fa847a9f5cc7976dcac2e44a01d": {
+    "returned": [
+      {
+        "number": 8,
+        "product": "Arroz largo Sos",
+        "why": "No es marca blanca."
+      }
+    ]
+  },
+  "97161dca6b14c10a8038464a9e8cf98bc8fecf8d135dd974797d33b9ac66840f": {
+    "returned": []
+  },
+  "99f5e3ad721671dda90f0bea8de5f03761c86dbf46e22c99ecb658097fe1a00a": {
+    "returned": []
+  },
+  "9a239e5c88621fa30e99dd7e793b4d014bdc29e2fa373a20b297db9091c3bdc3": {
+    "returned": []
+  },
+  "a0d0403baecce8bca77e200a90ee181de1c61f9fc95aa09ff557fd8c8e511870": {
+    "returned": [
+      {
+        "number": 4,
+        "product": "Yogur Alteza Cremoso Desnatado Natural Edulcorado",
+        "why": "Está edulcorado."
+      }
+    ]
+  },
+  "a5e210ce01449b46a964cb5e8bb5a16e6805ffa58fb7f383e13742de5a3e2032": {
+    "returned": []
+  },
+  "b3c777451e42d04427332127ef143eac0460048b771d99df3465ff160441f8c4": {
+    "returned": []
+  },
+  "bab8908f3581a69a79a9c4739bc774e39ab1d3693ed05b9b61c0e4f46d693694": {
+    "returned": [
+      {
+        "number": 1,
+        "product": "Berlina IFA ELIGES hoops classic",
+        "why": "No indica glaseado."
+      }
+    ]
+  },
+  "c3dbdc6e5f5e4238f40773285d2f9b656e46ac26b657f4a8cb98436d809aedf8": {
+    "returned": []
+  },
+  "c67697687979227443d3522c94c50e2bf3dbefbdab89a56e8b622cda8ca017db": {
+    "returned": []
+  },
+  "cb2bec419a4948e34d6d83ced9583f9a5c56188717c408fe6c219b59d5f92b3a": {
+    "returned": []
+  },
+  "cbbb4697e4e30787dd14527d45eeb762350b9dadbb5e8cf1e0755c577c6c38b8": {
+    "returned": []
+  },
+  "dc08bab873049052d3e94f6e622a374e5786620b6495489fa2f03228a31e0fa2": {
+    "returned": []
+  },
+  "eeb0fbc24586a7b5fd664b9507aaca9f1bcd9dbe7e06df1fa9de5a8ebadc6070": {
+    "returned": [
+      {
+        "number": 6,
+        "product": "Jamón de pavo Hacendado",
+        "why": "Es jamón de pavo, no pechuga."
+      },
+      {
+        "number": 7,
+        "product": "Jamón de pavo finas lonchas",
+        "why": "Es jamón de pavo, no pechuga."
+      }
+    ]
+  },
+  "f6edb350e4f6019a9ad48604806b3c82cd6a4a444b96190d3166ccf59125e850": {
+    "returned": []
+  },
+  "fde13f2d72959dcf9a3393695232303f1ebecb04184937c4ceb679a2926b18bc": {
+    "returned": [
+      {
+        "number": 9,
+        "product": "Pechuga De Pavo Adobada Bienestar",
+        "why": "Está adobada."
+      },
+      {
+        "number": 10,
+        "product": "Pechuga De Pavo Adobada",
+        "why": "Está adobada."
+      }
+    ]
+  }
+}

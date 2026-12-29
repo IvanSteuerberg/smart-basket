@@ -1,0 +1,21 @@
+# Optional local mode for the API and daily job. Use after compose.yaml.
+# Existing lists, prices and matches remain in PostgreSQL.
+x-local-rules: &local-rules
+  ANTHROPIC_API_KEY: ""
+  LLM_PROVIDER: none
+  AGENT_POLICY: default
+  WATCHER_POLICY: default
+  LINE_READER: "false"
+  CATALOG_ENTRY_ENABLED: "false"
+  FLYER_READER_ENABLED: "false"
+
+services:
+  api:
+    environment: *local-rules
+  worker:
+    environment:
+      <<: *local-rules
+      CATALOG_ENTRY_QUEUE_ONLY: "true"
+      CATALOG_ENTRY_MODEL: codex/gpt-6.3-astra
+      CATALOG_ENTRY_ESCALATION_MODEL: codex/gpt-6.3-astra-review
+      CATALOG_ENTRY_EFFORT: medium

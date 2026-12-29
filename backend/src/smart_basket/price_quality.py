@@ -11,6 +11,36 @@ ECI_ZONE_CHECK_START = datetime(2026, 12, 26, 23, tzinfo=UTC)
 FRESH_HOURS = 48
 FRESH_PRICE_SQL = f"(pc.last_seen_at >= current_timestamp - interval '{FRESH_HOURS} hours')"
 
+# expire_offers can restore the advertised regular price at local midnight. When
+# the first crawl after expiry immediately replaces it, this interval is useful
+# for shelf history but cannot serve as evidence of a rise, drop or low. Keep a
+# regular price that survived a prior reading. The alias comes from static SQL.
+OBSERVED_HISTORY_SQL = """
+case when ({alias}.valid_from at time zone 'Europe/Madrid')::time <> time '00:00'
+     then true
+     else not exists (
+        select 1
+        from ingest_run closing
+        join promotion_target target on target.chain_product_id = {alias}.chain_product_id
+        join promotion expired on expired.id = target.promotion_id
+        join promotion_zone scope on scope.promotion_id = expired.id
+        where closing.id = {alias}.run_id and closing.kind = 'catalog'
+          and closing.zone_id = {alias}.zone_id and closing.chain_id = expired.chain_id
+          and closing.started_at >= {alias}.valid_from
+          and expired.applied_in_price and expired.reference_price = {alias}.price
+          and scope.zone_id = {alias}.zone_id
+          and upper(expired.valid) = ({alias}.valid_from at time zone 'Europe/Madrid')::date
+          and not exists (
+              select 1 from ingest_run earlier
+              where earlier.chain_id = closing.chain_id and earlier.zone_id = closing.zone_id
+                and earlier.kind = 'catalog' and earlier.status in ('succeeded', 'partial')
+                and earlier.products_seen > 0 and earlier.started_at >= {alias}.valid_from
+                and earlier.started_at < closing.started_at
+          )
+     )
+end
+"""
+
 # Legacy E.Leclerc and Carrefour rows record credit for a later purchase as an
 # immediate discount. Exclude the two labels emitted by those adapters until the
 # next full rotation replaces them. Other loyalty discounts still apply (ADR 0033).

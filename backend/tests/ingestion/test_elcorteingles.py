@@ -209,14 +209,47 @@ def test_first_party_denial_during_page_setup_keeps_the_opening_page(status, bod
         SimpleNamespace(
             status=status,
             url=f"{BASE_URL}/supermercado/?private=example",
-            request=SimpleNamespace(resource_type="fetch"),
+            request=SimpleNamespace(resource_type="fetch", method="GET", redirected_from=None),
         )
     )
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
     assert result.status == "failed"
     assert result.raw == (browser._initial,)
     assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
-    assert caplog.messages == [f"ECI observed HTTP {status} during opening page (fetch)"]
+    assert caplog.messages == [
+        f"ECI supermarket home GET returned HTTP {status} during opening page (fetch)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "redirect", "label"),
+    [
+        ("/api/food-firefly/retail-media/ads", "POST", True, "redirected retail media POST"),
+        ("/api/food-firefly/retail-media/ads/private", "POST", False, "other retail media POST"),
+        ("/api/food-firefly/private", "GET", False, "other food API GET"),
+        ("/api/private", "PRIVATE", False, "other API other"),
+        ("/supermercado/private", "GET", False, "other supermarket GET"),
+    ],
+)
+def test_setup_diagnostic_never_logs_unknown_paths_or_changes_refusal(
+    path, method, redirect, label, caplog
+):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._stage = "page setup"
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("28224").encode())
+    browser._observe_status(
+        SimpleNamespace(
+            status=403,
+            url=f"{BASE_URL}{path}?private=24001",
+            request=SimpleNamespace(
+                resource_type="xhr", method=method, redirected_from=Mock() if redirect else None
+            ),
+        )
+    )
+    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    assert result.errors == (CrawlError("24001", "HTTP 403"),)
+    assert not result.products
+    assert caplog.messages == [f"ECI {label} returned HTTP 403 during page setup (xhr)"]
 
 
 @pytest.mark.parametrize("body_error", [True, False])
@@ -241,7 +274,9 @@ def test_first_refusal_survives_an_unreadable_body_or_a_200_default_zone(
                 SimpleNamespace(
                     status=status,
                     url=f"{BASE_URL}/private-path?private=value",
-                    request=SimpleNamespace(resource_type="xhr"),
+                    request=SimpleNamespace(
+                        resource_type="xhr", method="POST", redirected_from=None
+                    ),
                 )
             )
         if body_error:
@@ -256,7 +291,7 @@ def test_first_refusal_survives_an_unreadable_body_or_a_200_default_zone(
     assert len(result.raw) == int(not body_error)
     assert result.errors == (CrawlError("24001", "HTTP 403"),)
     phase = "opening page" if body_error else "page setup"
-    assert caplog.messages == [f"ECI observed HTTP 403 during {phase} (xhr)"]
+    assert caplog.messages == [f"ECI other first-party POST returned HTTP 403 during {phase} (xhr)"]
     page.goto.assert_called_once()
     page.locator.assert_not_called()
     page.evaluate.assert_not_called()
@@ -448,6 +483,46 @@ def test_delivery_diagnostic_checks_whole_parameter_values(query, expected):
     assert browser._delivery_result == (200, expected)
 
 
+@pytest.mark.parametrize(
+    ("landing", "sent", "accepted"),
+    [
+        (INITIAL_URL, "24001", True),
+        (BASE_URL + "/supermercado/", "24001", True),
+        (BASE_URL + "/supermercado/", "28224", False),
+        (BASE_URL + "/supermercado/pedidos/", "24001", False),
+        ("https://example.org/supermercado/", "24001", False),
+    ],
+)
+def test_confirmed_guest_return_requires_exact_delivery_and_landing(
+    monkeypatch, landing, sent, accepted
+):
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
+    browser = PlaywrightElCorteInglesTransport()
+    page = browser._page = Mock(url=INITIAL_URL)
+    heading, submit = Mock(), Mock()
+    heading.all_inner_texts.return_value = ["Envío a 24001"]
+
+    def confirm(**_):
+        page.url = landing
+        browser._observe_status(
+            SimpleNamespace(
+                status=200,
+                url=f"{BASE_URL}/api/food-firefly/set-delivery-cp/?test={sent}",
+                request=SimpleNamespace(resource_type="xhr", method="GET"),
+            )
+        )
+
+    submit.click.side_effect = confirm
+    assert (
+        browser._confirm_postcode(
+            submit, heading, re.compile("Envío a 24001"), "24001", guest_widget=True
+        )
+        is accepted
+    )
+    submit.click.assert_called_once()
+    page.goto.assert_not_called()
+
+
 @pytest.mark.parametrize("status", [200, 403, 500])
 def test_optimistic_header_waits_for_the_delivery_request(monkeypatch, status):
     monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(Error=TimeoutError))
@@ -459,6 +534,7 @@ def test_optimistic_header_waits_for_the_delivery_request(monkeypatch, status):
     request = SimpleNamespace(
         method="GET",
         resource_type="xhr",
+        redirected_from=None,
         url=f"{BASE_URL}/api/food-firefly/set-delivery-cp/?x=24001",
     )
 
@@ -498,7 +574,7 @@ def test_denial_while_reading_controls_is_not_a_postcode_mismatch(monkeypatch, s
             SimpleNamespace(
                 status=status,
                 url=INITIAL_URL,
-                request=SimpleNamespace(resource_type="fetch"),
+                request=SimpleNamespace(resource_type="fetch", method="GET", redirected_from=None),
             )
         )
         return 0
@@ -506,9 +582,26 @@ def test_denial_while_reading_controls_is_not_a_postcode_mismatch(monkeypatch, s
     page.locator.return_value.count.side_effect = disappear
     result = collect(ElCorteInglesAdapter(transport=browser), "24001")
     assert result.errors == (CrawlError("24001", f"HTTP {status}"),)
-    assert caplog.messages == [f"ECI observed HTTP {status} during delivery header (fetch)"]
+    assert caplog.messages == [
+        f"ECI initial listing GET returned HTTP {status} during delivery header (fetch)"
+    ]
     page.evaluate.assert_not_called()
     page.locator.return_value.click.assert_not_called()
+
+
+def test_live_listings_only_navigate_to_the_requested_section():
+    browser = PlaywrightElCorteInglesTransport(delay_seconds=0)
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
+    page = browser._page = Mock(url=INITIAL_URL)
+    with pytest.raises(ValueError, match="listing path"):
+        browser.fetch_html("https://elsewhere.example/supermercado/frescos/")
+    page.goto.assert_not_called()
+    page.goto.return_value = SimpleNamespace(status=200, url=INITIAL_URL)
+    with pytest.raises(RuntimeError, match="navigation"):
+        browser.fetch_html("/supermercado/frescos/2/")
+    page.goto.assert_called_once_with(
+        f"{BASE_URL}/supermercado/frescos/2/", wait_until="domcontentloaded", timeout=60_000
+    )
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -517,18 +610,20 @@ def test_denial_during_the_final_listing_withholds_all_prices(failed):
     browser._initial = RawResponse(INITIAL_URL, 200, _shipping("24001").encode())
     page = browser._page = Mock(url=INITIAL_URL)
 
-    def listing(script, url):
+    def listing(url, **kwargs):
         if url.endswith("/lacteos/"):
             browser._denied = 429
             if failed:
                 raise TimeoutError
-        return 200, _shipping("24001") + _nav("1", count=1) + REAL_CARD
+        body = (_shipping("24001") + _nav("1", count=1) + REAL_CARD).encode()
+        return SimpleNamespace(status=200, url=url, body=lambda: body)
 
-    page.evaluate.side_effect = listing
+    page.goto.side_effect = listing
     sections = (("frescos", "Frescos"), ("lacteos", "Lácteos"))
     result = collect(ElCorteInglesAdapter(transport=browser, sections=sections), "24001")
     assert result.errors == (CrawlError("24001", "HTTP 429"),)
-    assert page.evaluate.call_count == 2
+    assert page.goto.call_count == 2
+    page.evaluate.assert_not_called()
     assert not result.categories
     assert not result.products
 
@@ -657,10 +752,77 @@ def test_incomplete_listing_never_retires_unseen_products(second, reason):
     )
     adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
     result = collect(adapter, "24001")
-    assert result.status == "partial"
+    assert result.status == "failed"
+    assert not result.products
+    assert not result.categories
     assert not result.complete
     assert len(result.raw) == 3
     assert result.errors[0].error.startswith(reason)
+
+
+def test_leon_section_can_exceed_the_old_160_page_limit():
+    path = "/supermercado/alimentacion-general/"
+    items = 4210
+    pages = {
+        (path if n == 1 else f"{path}{n}/"): (
+            200,
+            _shipping("24001")
+            + _nav("176", count=items)
+            + "".join(
+                _card(f"B{i}", "pan", "Pan", "1 €", "ud")
+                for i in range((n - 1) * 24, min(n * 24, items))
+            ),
+        )
+        for n in range(1, 177)
+    }
+    transport = FakeElCorteInglesTransport(pages, (200, _shipping("24001")))
+    adapter = ElCorteInglesAdapter(
+        transport=transport, sections=(("alimentacion-general", "Alimentación General"),)
+    )
+    result = collect(adapter, "24001")
+    assert result.complete
+    assert not result.errors
+    assert len(result.products) == items
+    assert transport.requested == list(pages)
+
+
+@pytest.mark.parametrize("same_page", [True, False])
+def test_conflicting_prices_withhold_the_catalog_even_for_featured_cards(same_page):
+    first, second = "/supermercado/frescos/", "/supermercado/bebes/"
+    card = _card("B7", "papilla", "Papilla", "2,00 €", "100 g")
+    other = card.replace("2,00 €", "2,30 €")
+    header = _shipping("24001") + _nav("1")
+    transport = FakeElCorteInglesTransport(
+        {first: (200, header + card + (other if same_page else "")), second: (200, header + other)}
+    )
+    adapter = ElCorteInglesAdapter(
+        transport=transport, delay=0, sections=(("frescos", "Fresh"), ("bebes", "Baby"))
+    )
+    result = collect(adapter, "24001")
+    path = first if same_page else second
+    assert result.errors == (CrawlError(path, "Conflicting prices for B7"),)
+    assert not result.complete
+    assert not result.products
+    assert not result.categories
+
+
+def test_repeated_card_in_another_section_contributes_its_photo_only():
+    card = _card("B7", "papilla", "Papilla", "2,00 €", "100 g")
+    header = _shipping("24001") + _nav("1")
+    photo = "https://cdn.example.com/B7.jpg"
+    transport = FakeElCorteInglesTransport(
+        {
+            "/supermercado/frescos/": (200, header + card.replace(photo, "")),
+            "/supermercado/bebes/": (200, header + card),
+        }
+    )
+    adapter = ElCorteInglesAdapter(
+        transport=transport, delay=0, sections=(("frescos", "Fresh"), ("bebes", "Baby"))
+    )
+    result = collect(adapter, "24001")
+    assert result.complete
+    (item,) = result.products
+    assert (item.category_code, item.image_url) == ("frescos/general", photo)
 
 
 def test_truncated_section_is_not_a_complete_catalog():
@@ -672,7 +834,9 @@ def test_truncated_section_is_not_a_complete_catalog():
         transport=transport, max_pages=1, sections=(("frescos", "Fresh"),)
     )
     result = collect(adapter, "24001")
-    assert result.status == "partial"
+    assert result.status == "failed"
+    assert not result.products
+    assert not result.categories
     assert not result.complete
     assert result.errors == (CrawlError(path, "Page limit reached after 1 of 2"),)
 
@@ -789,8 +953,10 @@ def test_elcorteingles_adapter_respects_max_categories_and_handles_http_errors()
     )
     failing = ElCorteInglesAdapter(transport=failing_transport, delay=0.0, sections=sections)
     result = collect(failing, "24009")
-    assert result.status == "partial"
-    assert [p.sku for p in result.products] == ["B8001"]
+    assert result.status == "failed"
+    assert not result.products
+    assert not result.categories
+    assert failing_transport.requested == ["/supermercado/frescos/", "/supermercado/bebes/"]
     crawl_error = next(e for e in result.errors if isinstance(e, CrawlError))
     assert crawl_error.url == "/supermercado/frescos/"
 

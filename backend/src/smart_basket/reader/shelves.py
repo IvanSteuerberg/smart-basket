@@ -75,7 +75,7 @@ class ShelfProduct:
 
 def _size(quantity: Decimal, unit: str, packs: int | None) -> str:
     shown = f"{quantity.normalize():f}".replace(".", ",")
-    return f"{shown} {unit}" + (f" en {packs}" if packs and packs > 1 else "")
+    return (f"{packs} x " if packs and packs > 1 else "") + f"{shown} {unit}"
 
 
 def _content(line_words: Iterable[str]) -> list[str]:
@@ -283,23 +283,25 @@ def load_shelves(session: Session) -> Shelves:
     def rank(ordinary: bool | None, particular: bool) -> int:
         return 2 if particular else 0 if ordinary else 1
 
-    return Shelves(
-        ShelfProduct(
-            row.id,
-            row.chain_id,
-            row.name,
-            _size(row.base_quantity, row.base_unit, row.pack_count),
-            row.canonical_id,
-            row.article,
-            row.category_id,
-            row.shelf,
-            rank(row.ordinary, row.particular),
-            row.price,
-            float(row.price / row.base_quantity),
-            None if row.base_unit == "ud" else float(row.base_quantity),
-            None
-            if row.base_unit == "ud"
-            else float(row.base_quantity) / max(1, row.pack_count or 1),
+    products = []
+    for row in session.execute(_PRODUCTS_SQL):
+        # The price buys the entire pack. The quantity is that of one of its pieces.
+        total = row.base_quantity * max(1, row.pack_count or 1)
+        products.append(
+            ShelfProduct(
+                row.id,
+                row.chain_id,
+                row.name,
+                _size(row.base_quantity, row.base_unit, row.pack_count),
+                row.canonical_id,
+                row.article,
+                row.category_id,
+                row.shelf,
+                rank(row.ordinary, row.particular),
+                row.price,
+                float(row.price / total),
+                None if row.base_unit == "ud" else float(total),
+                None if row.base_unit == "ud" else float(row.base_quantity),
+            )
         )
-        for row in session.execute(_PRODUCTS_SQL)
-    )
+    return Shelves(products)

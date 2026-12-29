@@ -521,6 +521,21 @@ def test_the_canonical_of_a_product_says_whether_its_category_has_shades(client,
     assert not any(others)
 
 
+def test_priced_product_remains_visible_while_its_category_is_pending(client, session, catalog):
+    session.execute(text("update chain_category set category_id = null where code = 'T-PLATANO'"))
+    item = catalog.products["platano-3"]
+    assert item in {p["id"] for p in _items(client)}
+    assert item in {p["id"] for p in _items(client, chain="mercadona")}
+    assert item in {p["id"] for p in _items(client, q="temporada")}
+    assert item not in {p["id"] for p in _items(client, section="fruta_verdura")}
+    detail = client.get(f"/api/products/{item}").json()
+    assert detail["canonical"] is None
+    assert detail["alternatives"] == []
+    assert catalog.products["platano-1"] in {
+        p["id"] for p in _items(client, section="fruta_verdura")
+    }
+
+
 def test_product_detail_lists_the_cheapest_alternatives(client, catalog):
     response = client.get(f"/api/products/{catalog.products['platano-2']}")
     assert response.status_code == 200

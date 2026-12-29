@@ -24,6 +24,17 @@ from smart_basket.ingestion.sizes import (
 )
 
 
+def test_capsule_box_count_only_combines_explicit_counts_for_alimerka():
+    name = "Café espresso 16 cápsulas. pack de 3"
+    parsed = read_size("alimerka", name, None)
+    assert parsed == (D(16), "ud", 3)
+    assert product_measures(*parsed, name) == {"ud": 48}
+    assert read_size("dia", name, None) == (D(1), "ud", 3)
+    assert read_size("alimerka", "Café intensidad 7 cápsulas pack 3", None) == (D(1), "ud", 3)
+    assert read_size("alimerka", "Café 16+4 cápsulas pack 3", None) != (D(4), "ud", 3)
+    assert read_size("alimerka", "Café 160 g. pack 3", None)[1] == "kg"
+
+
 @pytest.mark.parametrize(
     ("name", "expected", "pieces"),
     [
@@ -902,6 +913,77 @@ def test_a_can_in_centilitres_and_a_wine_in_millilitres_are_slips() -> None:
     assert parse_size("Cerveza de trigo botella | 500 cl") == (D("0.5"), "l", 1)
     assert parse_size("Refresco de cola botella | 200 cl") == (D(2), "l", 1)
     assert parse_size("Azafrán molido estuche 4x40 g") == (D("0.0004"), "kg", 4)
+
+
+@pytest.mark.parametrize(
+    ("name", "packaging"),
+    [
+        ("Correa extensible para perros talla S hasta 15 kg", None),
+        ("1,304 g collar medicamentoso para perros grandes", "Envase | 1 Unidad"),
+        ("4,50 g + 2,03 g collar medicamentoso para perros > 8 kg", "Caja | 1 Unidad"),
+        ("1 g collar para perros de razas grandes", None),
+        ("Stick para perros Super Flexi Play & Run 27,50 cl GLORIA", None),
+        ("Tolva para pienso para perros y gatos con capacidad de 1,6 l", None),
+        ("Comedero para gatos doble multicolor 350 ml", None),
+        ("Comedero y bebedero para pájaros con capacidad 130 ml", None),
+        ("Plato de cerámica para roedores medidas 8x8x3,5 cm 180 ml", None),
+        ("Plato comedero para gatos 310 ml", "Caja | 1 Unidad"),
+        ("Plato para gatos Safari Fish 200 ml", "1 Unidad"),
+        ("Bebedero para roedores antigoteo capacidad 100 ml", None),
+    ],
+)
+def test_a_single_pet_accessory_is_purchased_by_the_piece(name: str, packaging: str | None) -> None:
+    size = read_size("elcorteingles", name, packaging)
+    assert size == (D(1), "ud", 1)
+    assert product_measures(*size, size_text("elcorteingles", name, packaging)) == {"ud": 1}
+
+
+def test_pet_accessories_do_not_hide_multipacks_or_the_contents_of_other_products() -> None:
+    for name, pack in (
+        ("Comedero para gatos pack 2 de 350 ml", None),
+        ("Plato para gatos 2 x 200 ml", None),
+        ("Bebedero para roedores 100 ml", "Caja | 2 Unidades"),
+        ("Stick para perros de pollo", "Bolsa | 50 G"),
+        ("Limpiador de comedero para gatos 100 ml", None),
+        ("Plato para gatos con atún", "Envase | 85 G"),
+        ("Barreño gris granito 12 litros", None),
+    ):
+        assert size_text("elcorteingles", name, pack) == f"{name} {pack or ''}".strip()
+
+
+def test_sorbet_cups_share_a_count_without_converting_weight_to_volume() -> None:
+    assert parse_measures("Sorbete de mojito 4 copitas NORDWIK Estuche | 380 Ml") == {
+        "ud": D(4),
+        "l": D("0.38"),
+    }
+    assert parse_measures("Copitas de sorbete de mojito 4 x 70 g") == {
+        "ud": D(4),
+        "kg": D("0.28"),
+    }
+
+
+def test_nutrient_claims_do_not_make_a_second_measure_for_a_bottle() -> None:
+    name = "Bebida de vainilla 17 g de proteínas 26 vitaminas"
+    packaging = "Botella | 250 ml"
+    text = size_text("elcorteingles", name, packaging)
+    assert parse_measures(text) == {"l": D("0.25")}
+    assert read_size("elcorteingles", "Crema 35 g de proteínas", "Tarrina | 500 g")[1] == "kg"
+
+
+def test_an_implausible_unit_price_never_scales_a_plausible_quantity() -> None:
+    size = D("1.5"), "kg", 1
+    assert checked_by_unit_price(size, D("18.19"), D("0.01"), "kg") == size
+
+
+def test_stock_bottles_mislabelled_in_centilitres() -> None:
+    for size in ("950 Cl", "950 ml", "95 cl"):
+        assert read_size("elcorteingles", "Caldo de ave", f"Botella | {size}") == (
+            D("0.95"),
+            "l",
+            1,
+        )
+    assert parse_size("Agua mineral botella | 950 cl") == (D("9.5"), "l", 1)
+    assert parse_size("Caldo de ave botella | 1 l") == (D("1"), "l", 1)
 
 
 @pytest.mark.parametrize(

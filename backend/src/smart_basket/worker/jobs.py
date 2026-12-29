@@ -2,6 +2,7 @@
 
 import json
 import logging
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 
 from smart_basket import stores
-from smart_basket.agent.catalog_entry import ENTRY_TIMEOUT_SECONDS, run_entry
+from smart_basket.agent.catalog_entry import ENTRY_TIMEOUT_SECONDS, prepare_daily_entry, run_entry
 from smart_basket.agent.catalog_executors import run_catalog_agent
 from smart_basket.agent.catalog_gate import GatedCatalogPolicy, load_auto_tau
 from smart_basket.agent.catalog_merge import follow_merges
@@ -23,7 +24,7 @@ from smart_basket.flyers.eci_store import refresh_eci
 from smart_basket.flyers.service import chains_setting, sync_flyer_products
 from smart_basket.flyers.service import run_refresh as run_flyer_refresh
 from smart_basket.forecast.offer_ends import refresh as refresh_offer_ends
-from smart_basket.ingestion.__main__ import ADAPTERS
+from smart_basket.ingestion.__main__ import ADAPTERS, visible_catalog
 from smart_basket.ingestion.carrefour import RadarSuperAdapter
 from smart_basket.ingestion.carrefour_offers import BASE_URL as CARREFOUR_OFFERS
 from smart_basket.ingestion.store import (
@@ -31,6 +32,7 @@ from smart_basket.ingestion.store import (
     ingest_catalog,
     log_ingest_summary,
 )
+from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, provider_from_settings
 from smart_basket.llm.claude import claude_client
 from smart_basket.llm.embeddings import embedding_provider_from_settings
@@ -73,6 +75,18 @@ def _ingest_zone(
             "chain %s, zone %s: skipping denied catalog host %s", chain_code, zone_code, source
         )
         return None
+    if chain_code == "elcorteingles":
+        try:
+            local = visible_catalog(settings.data_dir, zone_code)
+            if local is not None:
+                summary = ingest_catalog(
+                    local, zone_code, data_dir=settings.data_dir, now=local.captured_at
+                )
+                log_ingest_summary(summary)
+                return True if summary.complete else None
+        except Exception:
+            log.exception("ECI capture import failed for %s; no live read or retry", zone_code)
+            return None
     adapter = None
     try:
         factory = ADAPTERS[chain_code].adapter
@@ -367,13 +381,46 @@ def pipeline_missed(now: datetime, settings: Settings | None = None) -> bool:
         return True
 
 
+def _queue_daily_entry(settings: Settings) -> None:
+    root = settings.data_dir / "catalog-review"
+    day = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
+    target = root / day
+    if target.exists():
+        log.info("Keeping existing catalog review for %s", day)
+        return
+    root.mkdir(parents=True, exist_ok=True)
+    # Publish both files together. Never read or overwrite an operator's in-progress answers.
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        folder = Path(tmp) / day
+        with session_scope() as session:
+            session.execute(text("set transaction isolation level repeatable read, read only"))
+            products, questions = prepare_daily_entry(
+                session,
+                AnswerBook(folder),
+                model=settings.catalog_entry_model,
+                escalation_model=settings.catalog_entry_escalation_model,
+                effort=settings.catalog_entry_effort,
+                workers=settings.catalog_entry_workers,
+            )
+        if products:
+            folder.rename(target)
+        log.info("Catalog review %s: %d products, %d questions", day, products, questions)
+
+
 def enter_products() -> None:
     """Place the products a crawl brought without a canonical in the catalog (decision 0034).
 
-    Off unless `CATALOG_ENTRY_ENABLED`; the decisions are written to a report in the data
+    Queue-only mode exports questions for review. Otherwise, when CATALOG_ENTRY_ENABLED
+    is set, the decisions are written to a report in the data
     folder for sampling, and a failure is logged and the pipeline goes on (NFR-09).
     """
     settings = get_settings()
+    if settings.catalog_entry_queue_only:
+        try:
+            _queue_daily_entry(settings)
+        except Exception:
+            log.exception("Catalog question export failed; other jobs keep running")
+        return
     if not settings.catalog_entry_enabled:
         return
     if not settings.anthropic_api_key:

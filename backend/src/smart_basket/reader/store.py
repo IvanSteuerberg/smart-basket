@@ -135,12 +135,14 @@ def open_article(session: Session, line: str, article: Article, model: str) -> i
             "  line = excluded.line, means = excluded.means, names = excluded.names, "
             "  musts = excluded.musts, brand = excluded.brand, piece = excluded.piece, "
             "  large = excluded.large, model = excluded.model "
-            "where (article_reading.failed "
-            f"       or article_reading.asked_at < now() - interval '{RETRY}'"
-            "       or article_reading.model <> excluded.model) "
-            "  and (article_reading.judged_at is null "
-            f"      or article_reading.judged_at < now() - interval '{RENEW}' "
-            "       or article_reading.model <> excluded.model) "
+            "where article_reading.model <> excluded.model "
+            # A failed first judgment can be made on the next request. If older marks still
+            # serve, allow time for a slow or interrupted refresh before requesting it again.
+            "  or (article_reading.failed and article_reading.judged_at is null) "
+            f"  or (article_reading.asked_at < now() - interval '{RETRY}' "
+            "      and (article_reading.judged_at is null "
+            "           or article_reading.judged_at < article_reading.asked_at "
+            f"          or article_reading.judged_at < now() - interval '{RENEW}')) "
             # One the model had skipped was judged by its bare words: now it is known what it is.
             "  or (article_reading.names = '{}' and excluded.names <> '{}') "
             "returning id"

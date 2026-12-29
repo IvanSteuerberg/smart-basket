@@ -1,8 +1,8 @@
 """Persistence shared by every chain adapter: runs, products and change-only prices (0006, 0007).
 
 The chain and the zone come from the seed loader; the adapter only provides observations. The
-price stays in `price_current` until the next run sees another value, and only then is the old
-interval closed in `price_history`.
+price stays in `price_current` until the value or the verified delivery zone changes. The old
+interval is then closed in `price_history`.
 
 The run is bookkept across three transactions (open, persist, close) so a failure while
 persisting still leaves an `ingest_run` row with a final status.
@@ -48,6 +48,7 @@ from smart_basket.ingestion.sizes import (
     promo_pack_size,
     size_text,
 )
+from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
 log = logging.getLogger("smart_basket.ingestion")
 
@@ -419,6 +420,47 @@ def _persist(
     """Write the crawl in one transaction: prices changed, errors and the final status."""
     _lock_zone(session, zone_id)
 
+    # A local ECI capture can reach the worker after a fresher live read. Reject
+    # the whole replay under the zone lock, before even changing names or stock.
+    eci_catalog = chain_code == "elcorteingles" and retention_policy == "live_sync"
+    if eci_catalog and result.products:
+        if not result.complete:
+            error = "An incomplete ECI catalog cannot replace a delivery zone"
+            return 0, [{"url": zone_code, "error": error}], "failed"
+        already_seen = session.scalar(
+            text(
+                "select exists (select 1 from chain_product_zone z "
+                "join chain_product p on p.id = z.chain_product_id "
+                "where z.zone_id = :zone and z.last_seen >= :observed "
+                "and p.chain_sku not like :flyer)"
+            ),
+            {"zone": zone_id, "observed": observation_time, "flyer": f"{FLYER_SKU}%"},
+        )
+        if already_seen:
+            error = "An ECI catalog observation at this time or later already exists"
+            return 0, [{"url": zone_code, "error": error}], "failed"
+
+    # Before this date ECI served 28224 under the same database zone as León.
+    verified_eci = eci_catalog and result.complete and observation_time >= ECI_ZONE_CHECK_START
+    if verified_eci:
+        previous = _available_count(
+            session, chain_id=chain_id, zone_id=zone_id, exclude_flyers=True
+        )
+        if previous:
+            # Match the global guard's denominator (previously available plus
+            # additions), but check it before any product or price is changed.
+            overlap = session.scalar(
+                text(
+                    "select count(*) from chain_product p join chain_product_zone z "
+                    "on p.id = z.chain_product_id where z.zone_id = :zone "
+                    "and p.chain_id = :chain and z.is_available and p.chain_sku = any(:skus)"
+                ),
+                {"zone": zone_id, "chain": chain_id, "skus": [p.sku for p in result.products]},
+            )
+            combined = previous + len(result.products) - (overlap or 0)
+            if len(result.products) < combined * MIN_SEEN_SHARE:
+                error = f"only {len(result.products)} of {combined} ECI products seen"
+                return 0, [{"url": zone_code, "error": error}], "partial"
     _upsert_categories(session, chain_id, result.categories)
     category_ids = dict(
         session.execute(
@@ -459,6 +501,7 @@ def _persist(
             product=product,
             run_id=run_id,
             observation_time=observation_time,
+            verified_eci=verified_eci,
         )
         regular = web_offer_decision(product).reference_price
         if retention_policy == "controlled_staples":
@@ -528,7 +571,9 @@ def _persist(
     errors = [{"url": error.url, "error": error.error} for error in result.errors]
     status = result.status
     if result.complete or (result.status == "succeeded" and not result.products):
-        available = _available_count(session, chain_id=chain_id, zone_id=zone_id)
+        available = _available_count(
+            session, chain_id=chain_id, zone_id=zone_id, exclude_flyers=verified_eci
+        )
         if result.complete and retention_policy == "controlled_staples":
             # Weekly flyers rotate their products by design, so the seen-share cutoff does not
             # apply: unseen staples keep selling at their recorded reference price while the
@@ -542,7 +587,11 @@ def _persist(
             )
         elif result.complete and len(result.products) >= available * MIN_SEEN_SHARE:
             held = _mark_unavailable(
-                session, chain_id=chain_id, zone_id=zone_id, observation_time=observation_time
+                session,
+                chain_id=chain_id,
+                zone_id=zone_id,
+                observation_time=observation_time,
+                verified_eci=verified_eci,
             )
             for name, seen, total in held:
                 errors.append(
@@ -581,14 +630,22 @@ def _lock_zone(session: Session, zone_id: int) -> None:
     )
 
 
-def _available_count(session: Session, *, chain_id: int, zone_id: int) -> int:
+def _available_count(
+    session: Session, *, chain_id: int, zone_id: int, exclude_flyers: bool = False
+) -> int:
     return session.execute(
         text(
             "select count(*) from chain_product_zone z "
             "join chain_product p on p.id = z.chain_product_id "
-            "where p.chain_id = :chain and z.zone_id = :zone and z.is_available"
+            "where p.chain_id = :chain and z.zone_id = :zone and z.is_available "
+            "and (not :exclude_flyers or p.chain_sku not like :flyer)"
         ),
-        {"chain": chain_id, "zone": zone_id},
+        {
+            "chain": chain_id,
+            "zone": zone_id,
+            "exclude_flyers": exclude_flyers,
+            "flyer": f"{FLYER_SKU}%",
+        },
     ).scalar_one()
 
 
@@ -806,6 +863,7 @@ def _update_price(
     run_id: int,
     observation_time: datetime,
     retained_last_seen: datetime | None = None,
+    verified_eci: bool = False,
 ) -> int:
     """A retained price can take effect today without a new product sighting."""
     current = session.execute(
@@ -846,7 +904,9 @@ def _update_price(
 
     old_price, old_unit_price, old_from = current[:3]
     same_price = old_price == product.price and old_unit_price == product.price_per_unit
-    if same_price or observation_time <= old_from:
+    # Equal amounts across delivery zones still start distinct intervals.
+    changed_zone = verified_eci and old_from < ECI_ZONE_CHECK_START
+    if (same_price and not changed_zone) or observation_time <= old_from:
         # An observation that is not newer than the current interval cannot replace it: closing
         # the interval would make valid_to <= valid_from, and an older price would travel back in
         # time. Only the sighting is refreshed.
@@ -900,7 +960,7 @@ def _update_price(
             "seen": seen_at,
         },
     )
-    return 1
+    return int(not same_price)
 
 
 def _archived_runs(
@@ -976,7 +1036,12 @@ def _store_raw_response(
 
 
 def _mark_unavailable(
-    session: Session, *, chain_id: int, zone_id: int, observation_time: datetime
+    session: Session,
+    *,
+    chain_id: int,
+    zone_id: int,
+    observation_time: datetime,
+    verified_eci: bool = False,
 ) -> list[tuple[str, int, int]]:
     """After a trusted complete run: mark unseen products unavailable and deactivate them.
 
@@ -985,6 +1050,10 @@ def _mark_unavailable(
     `MIN_CATEGORY_SEEN_SHARE` of them keeps its unseen products available while they were seen
     within `CATEGORY_HOLD`; those categories are returned as (name, seen, available).
     """
+    # A sparse category can retain recent observations only from the same zone.
+    hold_from = observation_time - CATEGORY_HOLD
+    if verified_eci:
+        hold_from = max(hold_from, ECI_ZONE_CHECK_START)
     held = session.execute(
         text(
             "select p.chain_category_id as category, max(cc.name) as name, "
@@ -997,6 +1066,8 @@ def _mark_unavailable(
             "group by p.chain_category_id "
             "having count(*) >= :min_size "
             "and count(*) filter (where z.last_seen >= :observed) < count(*) * :share "
+            "and (not :verified or "
+            "bool_or(z.last_seen >= :hold_from and z.last_seen < :observed)) "
             "order by p.chain_category_id"
         ),
         {
@@ -1005,6 +1076,8 @@ def _mark_unavailable(
             "observed": observation_time,
             "min_size": MIN_CATEGORY_SIZE,
             "share": MIN_CATEGORY_SEEN_SHARE,
+            "verified": verified_eci,
+            "hold_from": hold_from,
         },
     ).all()
     session.execute(
@@ -1023,7 +1096,7 @@ def _mark_unavailable(
             "zone": zone_id,
             "observed": observation_time,
             "held": [row.category for row in held],
-            "hold_from": observation_time - CATEGORY_HOLD,
+            "hold_from": hold_from,
         },
     )
     session.execute(

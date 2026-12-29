@@ -253,6 +253,50 @@ def test_the_variant_set_is_a_superset_when_no_exact_match_exists(world):
     }
 
 
+def test_sugar_claims_are_checked_per_product_even_on_a_shared_card(world):
+    free = "Yogur sin azúcar"
+    no_added = "Yogur sin azúcares añadidos"
+    for sku, label in [("Y1", free), ("Y2", no_added)]:
+        world.connection.execute(
+            text("update chain_product set name=:name where chain_sku=:sku"),
+            {"name": label, "sku": sku},
+        )
+    assert names(entry(world, free, "yogur", unit="ud")) == {free}
+    assert names(entry(world, no_added, "yogur", unit="ud")) == {no_added}
+    saved = entry(world, "yogur sin azúcar añadido", "yogur", unit="ud", variants=("sin_azucar",))
+    assert names(saved) == {no_added}
+    assert names(entry(world, "yogur", "yogur", unit="ud", variants=("sin_azucar",))) == {free}
+    assert names(entry(world, "yogur", "yogur", unit="ud", accept="any")) == {
+        free,
+        no_added,
+        "Yogur sabor fresa Hacendado",
+    }
+
+
+def test_missing_sugar_claim_does_not_fall_back_to_another_variant(world):
+    world.connection.execute(
+        text("update chain_product set name='Yogur sin azúcar añadido' where chain_sku='Y1'")
+    )
+    assert not names(entry(world, "Yogur sin azúcar", "yogur", unit="ud", accept="any"))
+    world.connection.execute(
+        text("update chain_product set packaging='Sin azúcares' where chain_sku='Y2'")
+    )
+    result = entry(world, "Yogur sin azúcar", "yogur", unit="ud", accept="any")
+    assert names(result) == {"Yogur griego Hacendado"}
+
+
+def test_natural_exclusions_reach_the_same_products_as_the_label(world):
+    world.connection.execute(
+        text("update chain_product set name='Yogur sin gluten sin lactosa' where chain_sku='Y1'")
+    )
+    for line in [
+        "yogur (mirar q no lleve lactosa)",
+        "yogur que no contenga gluten",
+        "yogur sin gluten ni lactosa",
+    ]:
+        assert names(entry(world, line, "yogur", unit="ud")) == {"Yogur sin gluten sin lactosa"}
+
+
 def test_a_variant_no_product_carries_leaves_no_candidates(world):
     # "eco" is a canonical variant and nothing in the leaf carries it.
     assert names(entry(world, "huevos eco", "huevos", "12", "ud")) == set()

@@ -372,6 +372,19 @@ def test_simulated_order_and_mode_transitions() -> None:
     assert comparison.state.alternatives_shown[0]["mode"] == "car"
 
 
+def test_simulated_brand_edits_do_not_leave_the_old_brand_in_the_next_turn() -> None:
+    engine = build_simulated_executors()[ActionKind.CAMBIAR_MARCA].engine
+    line = LineState(index=0, raw_text="tomate frito Orlando", brand="Orlando", brand_pinned=True)
+    state = AgentState(lines=(line,))
+    released = engine.set_brand(state, 0, None).lines[0]
+    assert (released.raw_text, released.brand) == ("tomate frito", None)
+    assert not released.brand_pinned
+    changed = engine.set_brand(state, 0, "Solís").lines[0]
+    assert (changed.raw_text, changed.brand) == ("tomate frito", "Solís")
+    assert changed.brand_pinned
+    assert state.lines[0] == line
+
+
 def test_simulated_edits_lines_and_quantities() -> None:
     state = _base_state()
     quantity_key = _key_for(state, _SHOPPER, ActionKind.MODIFICAR_CANTIDAD)

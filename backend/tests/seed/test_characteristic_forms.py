@@ -1,5 +1,6 @@
 """Forms of the shipped characteristics schema that would read a value into most product names."""
 
+from smart_basket.matching.characteristic_rules import extract_by_rules
 from smart_basket.matching.characteristics import load_schema
 from smart_basket.preprocessor.text import fold
 from smart_basket.seed import DEFAULT_DATA_DIR
@@ -29,6 +30,15 @@ GENERIC = frozenset(
         "auténtica",
     )
 )
+
+
+def test_both_vitamins_in_the_label_count_in_either_order():
+    family = load_schema(DEFAULT_DATA_DIR / "characteristics_es.json").families["parafarmacia"]
+    for label in ("Vitamina K2 y vitamina D3", "Vitamina D3 y vitamina K2"):
+        values = extract_by_rules(label, "vitaminas", family)
+        assert values["composicion"].value == "vitamina_d3_k2"
+    single = extract_by_rules("Vitamina D3", "vitaminas", family)
+    assert single["composicion"].value == "vitamina_d3"
 
 
 def test_no_generic_word_is_a_form_of_a_value_that_is_not_ordinary():

@@ -84,6 +84,15 @@ def test_a_misread_comma_and_the_proofs_of_a_jump() -> None:
     assert "Pruebas del cambio: ninguna." in _facts(Kind.PRICE_DROP, "1", "2", backing=[])
 
 
+def test_only_a_confirmed_web_offer_states_both_prices() -> None:
+    facts = _facts(
+        Kind.PRICE_DROP, "1.49", "2.99", backing=["web_offer"], web_offer_prices_match=True
+    )
+    assert "El habitual es 2,99 € y el rebajado es 1,49 €" in facts
+    for details in ({"backing": ["web_offer"]}, {"backing": [], "web_offer_prices_match": True}):
+        assert "confirma los dos precios" not in _facts(Kind.PRICE_DROP, "1.49", "2.99", **details)
+
+
 def test_the_usual_price_is_recognized() -> None:
     promo = {"previous_was_promo": True, "regular_price_before_promo": "2.69"}
     assert "la promoción ha terminado" in _facts(Kind.PRICE_SPIKE, "2.79", "1.79", **promo)

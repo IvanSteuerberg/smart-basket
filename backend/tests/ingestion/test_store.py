@@ -10,7 +10,7 @@ import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 from functools import partial
 from pathlib import Path
@@ -38,6 +38,7 @@ from smart_basket.ingestion.alcampo import AlcampoAdapter
 from smart_basket.ingestion.base import OfferObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.gadis import parse_gadis_products
+from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.worker import jobs
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -1047,6 +1048,83 @@ def test_postal_code_adapter_ingests_the_matching_zone_kind(db, tmp_path):
     assert (summary.chain_code, summary.zone_code) == ("dia", "24001")
     stored = rows(db, "select status from ingest_run where chain_id = :chain", chain=chain_id)
     assert [record.status for record in stored] == ["succeeded"]
+
+
+@pytest.fixture
+def eci_run(db, tmp_path):
+    seed_zone(db, chain="elcorteingles", kind="postal_code", code="24001")
+
+    class PostalCodeAdapter(FakeAdapter):
+        zone_kind = "postal_code"
+
+    def ingest(days, *items):
+        adapter = PostalCodeAdapter((*CATEGORIES, *items), chain_code="elcorteingles")
+        return ingest_catalog(
+            adapter,
+            "24001",
+            data_dir=tmp_path,
+            now=ECI_ZONE_CHECK_START + timedelta(days=days),
+            database_url=db.url,
+        )
+
+    return ingest
+
+
+def test_eci_same_price_starts_a_leon_interval_only_once(db, eci_run):
+    item = product("100", "1.20")
+    eci_run(-1, item)
+    first = eci_run(0, item)
+    second = eci_run(1, item)
+    assert first.complete
+    assert second.complete
+    assert first.prices_changed == second.prices_changed == 0
+    assert rows(db, "select price, valid_from, valid_to from price_history") == [
+        (D("1.20"), ECI_ZONE_CHECK_START - timedelta(days=1), ECI_ZONE_CHECK_START)
+    ]
+    assert rows(db, "select price, valid_from, last_seen_run from price_current") == [
+        (D("1.20"), ECI_ZONE_CHECK_START, second.run_id)
+    ]
+
+
+@pytest.mark.parametrize("days", [0, 1])
+def test_eci_rejects_replayed_catalog_before_changing_products_or_stock(db, eci_run, days):
+    current = eci_run(1, product("100", "1.20"))
+    replay = eci_run(days, product("200", "0.95"))
+    assert replay.status == "failed"
+    assert replay.prices_changed == 0
+    assert rows(db, "select chain_sku, is_active from chain_product") == [("100", True)]
+    assert rows(db, "select is_available, last_seen from chain_product_zone") == [
+        (True, ECI_ZONE_CHECK_START + timedelta(days=1))
+    ]
+    assert scalar(db, "select last_seen_run from price_current") == current.run_id
+
+
+def test_eci_flyer_products_neither_block_nor_count_toward_web_coverage(db, eci_run):
+    eci_run(1, product("flyer:1", "1.20"), product("flyer:2", "1.30"))
+    assert eci_run(0, product("100", "1.10")).complete
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 3
+
+
+def test_eci_sparse_section_only_retains_products_from_the_verified_zone(db, eci_run):
+    aisle = [product(str(i), "1.00") for i in range(12)]
+    rest = [product(f"B{i}", "1.00", category="112") for i in range(16)]
+    eci_run(-1, *aisle, *rest)
+    # Neither a partial crawl nor one below the global threshold can retire the old aisle.
+    assert eci_run(0, CrawlError("/", "incomplete")).status == "failed"
+    assert eci_run(0, product("100", "3.00"), CrawlError("/", "incomplete")).status == "failed"
+    assert eci_run(1, product("0", "7.00"), product("new", "2.00")).status == "partial"
+    assert scalar(db, "select count(*) from price_current where price != 1.00") == 0
+    assert scalar(db, "select count(*) from chain_product") == 28
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 28
+    assert eci_run(2, *aisle[:4], *rest).complete
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 20
+    assert scalar(db, "select count(*) from chain_product where is_active") == 20
+    # After the switch the normal one-week hold still protects a sparse León aisle.
+    assert eci_run(3, *aisle, *rest).complete
+    held = eci_run(4, *aisle[:4], *rest)
+    assert held.complete
+    assert held.errors
+    assert scalar(db, "select count(*) from chain_product_zone where is_available") == 28
 
 
 def test_adapter_without_zone_kind_looks_the_zone_up_as_a_warehouse(db, tmp_path):

@@ -150,11 +150,17 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
 
     units: dict[int, str] = {}
     unit_updates: list[dict[str, Any]] = []
+    # A single assignment should only read the target card, not the entire catalog.
+    restrict = "" if products is None else " where c.id = any(:targets)"
+    params = {}
+    if products is not None:
+        params["targets"] = sorted({r.canonical_id for r in rows if r.canonical_id is not None})
     for canonical in session.execute(
         text(
             "select c.id, c.base_unit, c.merged_into, l.base_unit as leaf_unit "
-            "from canonical_product c join category l on l.id = c.category_id"
-        )
+            "from canonical_product c join category l on l.id = c.category_id" + restrict
+        ),
+        params,
     ):
         unit = canonical.base_unit
         if canonical.merged_into is None and products is None:

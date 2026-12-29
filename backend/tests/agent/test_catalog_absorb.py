@@ -199,6 +199,23 @@ def test_groups_never_chain_or_move_a_target(db: World) -> None:
     assert groups[0].cross_leaf
 
 
+@pytest.mark.parametrize("hidden", ["canonical", "member", "other_source"])
+def test_absorption_rejects_conflicting_sugar_claims(db: World, hidden: str) -> None:
+    target = add_canonical(db, "Leche sin azúcar" if hidden == "canonical" else "Leche")
+    source = add_canonical(db, "Leche sin azúcares añadidos")
+    add_product(db, "one", "Leche sin azúcares añadidos", canonical_id=source)
+    name = "Leche sin azúcar" if hidden == "member" else "Leche"
+    add_product(db, "two", name, canonical_id=target)
+    sources = [source]
+    if hidden == "other_source":
+        sources.append(add_canonical(db, "Leche zero azúcar"))
+    verdicts = [
+        AbsorbVerdict(AbsorbCase(cid, ((target, 0.9),)), target, (target,), ("yes",))
+        for cid in sources
+    ]
+    assert absorb_groups(db.session, classes(), verdicts) == []
+
+
 def test_cross_leaf_absorption_moves_into_the_target_leaf_and_undoes(db: World) -> None:
     other_chain = second_chain(db)
     leaf = second_leaf(db)

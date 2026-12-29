@@ -2,7 +2,12 @@
 
 from datetime import date
 
-from smart_basket.flyers.radarsuper import parse_index, parse_page, parse_range
+import httpx
+import pytest
+
+from smart_basket.flyers import radarsuper
+from smart_basket.flyers.radarsuper import RadarSuperFlyers, parse_index, parse_page, parse_range
+from smart_basket.ingestion.http import Fetcher, FetchError
 
 TODAY = date(2026, 12, 11)
 
@@ -82,6 +87,42 @@ def test_a_page_gives_its_picture_page_count_and_printed_dates() -> None:
         "https://radarsuper.com/img/s/chain-leaflets/alcampo/1/page-003.jpg?width=1200&quality=80"
     )
     assert (page.valid_from, page.valid_until) == (date(2026, 12, 1), date(2026, 12, 14))
+
+
+@pytest.mark.parametrize("retries", [0, 1])
+def test_pace_documents_across_chains_after_a_rate_limit(monkeypatch, retries):
+    now = 0.0
+    calls = []
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    def handle(request):
+        calls.append(now)
+        if len(calls) == 2:
+            return httpx.Response(429, headers={"Retry-After": "9"})
+        return httpx.Response(200, text="ok")
+
+    monkeypatch.setattr(radarsuper, "monotonic", lambda: now)
+    monkeypatch.setattr(radarsuper, "sleep", advance)
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        reader = RadarSuperFlyers(Fetcher(client, delay=0, retries=retries, sleep=advance))
+        reader.index("carrefour", "leon", TODAY)
+        if retries:
+            reader.page("carrefour", "offers", 1, TODAY)
+            assert calls == [0, 0, 9]
+        else:
+            with pytest.raises(FetchError, match="HTTP 429"):
+                reader.page("carrefour", "offers", 1, TODAY)
+            assert calls == [0, 0]
+        start = now
+        reader.picture(f"{radarsuper.BASE_URL}/img/s/chain-leaflets/1.jpg")
+        advance(4)
+        reader.index("alcampo", "leon", TODAY)
+        advance(30)
+        reader.page("alcampo", "offers", 1, TODAY)
+        assert calls[-3:] == [start, start + 25, start + 55]
 
 
 def test_a_page_without_a_picture_says_so() -> None:

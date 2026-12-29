@@ -35,6 +35,19 @@ SAMPLE_GRID = """
 """
 
 
+def test_capsules_per_box_use_the_complete_pack_for_the_unit_price():
+    grid = (
+        SAMPLE_GRID.replace("SANDWICH PAVO 200 G.", "CAFÉ INTENSO 16 CÁPSULAS PACK 3")
+        .replace("2.99", "10.99")
+        .replace("2,99", "10,99")
+        .replace("14,95 &#8364;/kg", "3,66 &#8364;/ud")
+    )
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert product.price == Decimal("10.99")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (16, "ud", 3)
+    assert product.price_per_unit == Decimal("0.2290")
+
+
 def test_parse_alimerka_categories_extracts_l1_and_l2():
     cats = parse_alimerka_categories(SAMPLE_HOME)
     assert [(c.code, c.name, c.parent_code) for c in cats] == [

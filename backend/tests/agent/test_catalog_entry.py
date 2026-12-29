@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal as D
 from types import SimpleNamespace
 from typing import Any
@@ -27,16 +28,19 @@ from smart_basket.agent.catalog_entry import (
     EntryItem,
     Member,
     Placement,
+    _entry_batch,
     check,
     decide,
     fits,
     load_index,
     load_products,
+    prepare_daily_entry,
     render,
     undo_entry,
 )
 from smart_basket.db.migrate import alembic_config
 from smart_basket.llm.answer_book import AnswerBook, MissingAnswer
+from smart_basket.llm.base import LLMError
 from smart_basket.matching.catalog import PROTECTED_METHODS
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -161,6 +165,15 @@ def test_assorted_jam_cannot_acquire_a_flavour_or_an_infant_label_on_escalation(
     assert "does not specify a variety" in placement.note
 
 
+def test_tied_cards_always_give_the_same_offline_prompt() -> None:
+    cards = [Card(32, "Pizza especial", 11, "kg"), Card(31, "Pizza especial", 10, "kg")]
+    product = item("Pizza especial MARCA 400 g")
+    for order in (cards, cards[::-1]):
+        index = CatalogIndex(order, LEAVES, LEAVES)
+        assert index.candidates(product) == [31, 32]
+        assert index.leaves_for(product, index.candidates(product))[:2] == [10, 11]
+
+
 def test_candidates_come_by_their_names_and_by_their_products_names() -> None:
     index = catalog()
 
@@ -240,6 +253,59 @@ def test_an_answer_book_writes_down_what_it_lacks_and_answers_it_next_time(tmp_p
 
     assert placed.answer.canonical_id == 100
     assert placed.model == "haiku"
+
+
+def test_offline_answer_survives_reallocated_ids_only_for_the_same_question(tmp_path):
+    pizza = item("Pizza trufada de alcachofa MARCA 400 g")
+    book = AnswerBook(tmp_path)
+
+    def evaluate(cid: int, name: str = "Pizza trufada de alcachofa"):
+        index = catalog()
+        index.add(Card(cid, name, 11, "kg", [member(name, "3.20")]), provisional=True)
+        return decide(
+            book, pizza, index, model="haiku", escalation_model="opus", effort="high", also=[cid]
+        )
+
+    def save(response: dict) -> str:
+        ((key, pending),) = book.missing.items()
+        book.answers[key] = json.dumps(response)
+        book.missing.clear()
+        return pending["prompt"]
+
+    with pytest.raises(MissingAnswer):
+        evaluate(500)
+    prompt = save(answer("ficha", 1_000_001))
+    assert "ficha 1000001 «Pizza trufada de alcachofa»" in prompt
+    assert "ficha 101 «Pizza trufada»" in prompt
+    with pytest.raises(MissingAnswer):
+        evaluate(720)
+    assert "Ficha elegida: ficha 1000001" in save(review(same=False))
+    with pytest.raises(MissingAnswer):
+        evaluate(890)
+    assert "respondió ficha 1000001" in save(answer("ficha", 1_000_001))
+    result = evaluate(950)
+    assert result.answer.canonical_id == 950
+    assert result.model == "opus"
+    with pytest.raises(MissingAnswer):
+        evaluate(960, "Pizza trufada de setas")
+
+
+def test_offline_card_numbers_keep_product_text_and_permanent_ids():
+    index = catalog()
+    original = 1_000_001
+    index.add(Card(original, "Pizza de ficha 702", 11, "kg"))
+    index.add(Card(702, "Pizza de setas", 11, "kg"), provisional=True)
+    index.add(Card(801, "Pizza de cuatro quesos", 11, "kg"), provisional=True)
+    shown = [702, original, 801]
+    prompt = render(item("Pizza ficha 702"), index, shown, [11])
+    assert '"nombre": "Pizza ficha 702"' in prompt
+    assert "ficha 1000001 «Pizza de ficha 702»" in prompt
+    assert "ficha 1000002 «Pizza de setas»" in prompt
+    assert "ficha 1000003 «Pizza de cuatro quesos»" in prompt
+    assert index.resolve(Answer("ficha", original, 0, "", ""), shown).canonical_id == original
+    assert index.resolve(Answer("ficha", 1_000_003, 0, "", ""), shown).canonical_id == 801
+    with pytest.raises(LLMError, match="undisclosed"):
+        index.resolve(Answer("ficha", 702, 0, "", ""), shown)
 
 
 def test_the_leaves_offered_are_the_candidates_and_those_the_name_holds() -> None:
@@ -497,6 +563,30 @@ def test_a_package_assumed_for_a_product_without_a_size_does_not_say_how_it_is_s
     assert (york.quantity, york.unit) == (None, None)
 
 
+def test_only_a_new_card_uses_the_package_when_its_first_item_has_no_measure(
+    session: Session,
+) -> None:
+    ids = _seed(session)
+    session.execute(
+        text(
+            "update chain_product set name = 'Pizza tartufina MARCA', packaging = null, "
+            "base_quantity = 1, base_unit = 'ud', pack_count = 1 where id = :id"
+        ),
+        {"id": ids["tartufina"]},
+    )
+    items = {entry.product_id: entry for entry in load_products(session)}
+    agent = EntryAgent(FakeClient(), load_index(session), model="haiku", escalation_model="opus")
+    new = Answer("nueva", 0, ids["gourmet"], "Pizza tartufina", "New article")
+    product = items[ids["tartufina"]]
+    assert product.unit is None
+    created = agent.place(session, Placement(product, new, "opus", new.reason))
+    assert created is not None
+    assert agent.index.cards[created].unit == "ud"
+    query = text("select base_unit from canonical_product where id = :id")
+    assert session.execute(query, {"id": created}).scalar_one() == "ud"
+    assert agent.index.cards[ids["canonical"]].unit == "kg"
+
+
 def test_the_agent_joins_creates_and_shares_a_new_canonical_and_a_run_is_undone(
     session: Session,
 ) -> None:
@@ -571,6 +661,87 @@ def test_an_empty_leaf_is_not_offered_next_to_the_namesake_that_sells(session: S
     assert alone in offered
 
 
+def test_daily_book_limits_replays_to_still_eligible_products(session: Session, tmp_path):
+    _seed(session)
+    before = load_products(session)
+    assert len(before) > 1
+    item = before[0]
+    session.execute(
+        text(
+            "insert into catalog_entry (run_id, chain_product_id, item_name, created, model) "
+            "values (gen_random_uuid(), :product, :name, false, 'offline-queue')"
+        ),
+        {"product": item.product_id, "name": item.name},
+    )
+    book = AnswerBook(tmp_path)
+    products, questions = prepare_daily_entry(
+        session, book, model="first", escalation_model="review", effort="medium", workers=1
+    )
+    assert products == len(before) - 1
+    assert questions == len(book.missing) > 0
+    assert load_products(session) == before[1:]
+    session.execute(
+        text("update catalog_entry set undone_at = now() where model = 'offline-queue'")
+    )
+    assert load_products(session) == before
+    assert _entry_batch(session, AnswerBook(tmp_path), chain=None, limit=1) == before[1:2]
+    assert _entry_batch(session, AnswerBook(tmp_path / "other"), chain=None, limit=None) == before
+    session.execute(
+        text("update chain_product set is_active = false where id = :id"),
+        {"id": before[1].product_id},
+    )
+    assert _entry_batch(session, book, chain=None, limit=None) == before[2:]
+
+
+def test_reserved_products_only_enter_the_offline_batch(session: Session) -> None:
+    _seed(session)
+    before = load_products(session)
+    item = before[0]
+    session.execute(
+        text(
+            "insert into catalog_entry (run_id, chain_product_id, item_name, created, model) "
+            "values (gen_random_uuid(), :product, :name, false, 'offline-queue')"
+        ),
+        {"product": item.product_id, "name": item.name},
+    )
+    assert load_products(session) == before[1:]
+    assert load_products(session, offline=True) == before
+    session.execute(
+        text("update catalog_entry set undone_at = now() where model = 'offline-queue'")
+    )
+    assert load_products(session) == before
+
+
+def test_releasing_a_reservation_preserves_the_later_match(session: Session) -> None:
+    ids = _seed(session)
+    york = next(entry for entry in load_products(session) if "york" in entry.name)
+    reservation = session.execute(
+        text(
+            "insert into catalog_entry (run_id, chain_product_id, item_name, created, model) "
+            "values (gen_random_uuid(), :product, :name, false, 'offline-queue') returning run_id"
+        ),
+        {"product": york.product_id, "name": york.name},
+    ).scalar_one()
+    index = load_index(session)
+    client = FakeClient(haiku=[answer("ficha", ids["canonical"]), review(same=True)])
+    agent = EntryAgent(client, index, model="haiku", escalation_model="opus", workers=1)
+    placement = decide(client, york, index, model="haiku", escalation_model="opus", effort="high")
+    assert agent.place(session, placement) == ids["canonical"]
+
+    assert undo_entry(session, reservation) == {"released": 0, "dropped": 0}
+    assert (
+        session.execute(
+            text(
+                "select p.canonical_id from chain_product p join product_match m "
+                "on m.chain_product_id = p.id and m.canonical_id = p.canonical_id "
+                "where p.id = :product and m.method = 'entry'"
+            ),
+            {"product": york.product_id},
+        ).scalar_one()
+        == ids["canonical"]
+    )
+
+
 def test_a_product_left_out_is_recorded_and_not_asked_again_for_a_while(session: Session) -> None:
     _seed(session)
     index = load_index(session)
@@ -586,6 +757,7 @@ def test_a_product_left_out_is_recorded_and_not_asked_again_for_a_while(session:
     assert placed is None
     assert agent.summary.unplaced == 1
     assert york.name not in {entry.name for entry in load_products(session)}
+    assert york.name not in {entry.name for entry in load_products(session, offline=True)}
 
 
 def test_a_new_canonical_named_like_an_empty_one_of_its_leaf_takes_that_one(
@@ -656,6 +828,117 @@ def test_a_second_new_canonical_in_a_leaf_is_shown_the_run_s_first_whatever_its_
     assert agent.place(session, placements[1]) == made
     assert f"ficha {made} «Pizza trufada gourmet»" in client.prompts[-2][1]
     assert agent.summary.created == 1
+
+
+def test_the_entry_agent_compares_and_writes_the_count_on_an_eci_pack(session: Session) -> None:
+    ids = _seed(session)
+    pid, target = ids["york"], ids["canonical"]
+    session.execute(text("update chain set code = 'elcorteingles'"))
+    session.execute(text("update canonical_product set name = 'Huevos', base_unit = 'ud'"))
+    session.execute(
+        text(
+            "update chain_product set name = 'Huevos camperos estuche 6 ud', "
+            "base_unit = 'ud', base_quantity = 6 where id = :id"
+        ),
+        {"id": ids["known"]},
+    )
+    session.execute(
+        text(
+            "update chain_product set name = 'Huevos de gallinas criadas en libertad', "
+            "packaging = 'Estuche | 6 Unidades', base_quantity = 0.35 where id = :id"
+        ),
+        {"id": pid},
+    )
+    zone = _insert(
+        session,
+        "insert into zone (chain_id, code, name, kind) select id, 'z', 'Z', 'chain' from chain",
+    )
+    session.execute(
+        text(
+            "insert into price_current (chain_product_id, zone_id, price, price_per_unit, "
+            "valid_from) values (:id, :zone, 4.20, 12, now())"
+        ),
+        {"id": pid, "zone": zone},
+    )
+    index = load_index(session)
+    eggs = next(p for p in load_products(session) if p.product_id == pid)
+    assert eggs.packaging == "Estuche | 6 Unidades"
+    assert eggs.characteristic_label == "Huevos de gallinas criadas en libertad 6 Unidades"
+    shown = json.loads(render(eggs, index, [target], []).splitlines()[1])
+    assert shown["envase de la cadena"] == eggs.packaging
+    assert fits(eggs, index.cards[target]) is None
+    agent = EntryAgent(FakeClient(), index, model="haiku", escalation_model="opus")
+    yes = Answer("ficha", target, 0, "", "Same format")
+    assert agent.place(session, Placement(eggs, yes, "haiku", yes.reason)) == target
+
+    def state():
+        return session.execute(
+            text(
+                "select p.base_unit, p.base_quantity, p.stated_unit, p.stated_quantity, "
+                "pc.price, pc.price_per_unit from chain_product p join price_current pc "
+                "on pc.chain_product_id = p.id where p.id = :id"
+            ),
+            {"id": pid},
+        ).one()
+
+    assert state() == ("ud", 6, "kg", D("0.35"), D("4.20"), D("0.70"))
+    assert index.cards[target].members[-1].unit_price == D("0.70")
+    assert undo_entry(session, agent.summary.run_id) == {"released": 1, "dropped": 0}
+    assert state() == ("kg", D("0.35"), None, None, D("4.20"), D("12"))
+
+
+def test_undoing_an_older_assignment_does_not_remove_a_later_one(session: Session) -> None:
+    ids = _seed(session)
+    food = next(p for p in load_products(session) if p.product_id == ids["york"])
+    entry = EntryAgent(FakeClient(), load_index(session), model="haiku", escalation_model="opus")
+    target = ids["canonical"]
+    answer = Answer("ficha", target, 0, "", "Reviewed")
+    assert entry.place(session, Placement(food, answer, "haiku", answer.reason)) == target
+    session.execute(
+        text(
+            "insert into catalog_entry (run_id, chain_product_id, item_name, created, model, "
+            "canonical_id) values (gen_random_uuid(), :pid, :name, false, 'later', :target)"
+        ),
+        {"pid": food.product_id, "name": food.name, "target": target},
+    )
+    assert undo_entry(session, entry.summary.run_id) == {"released": 0, "dropped": 0}
+    current = session.execute(
+        text(
+            "select p.canonical_id from chain_product p join product_match m "
+            "on m.chain_product_id = p.id and m.canonical_id = p.canonical_id "
+            "where p.id = :pid and m.method = 'entry'"
+        ),
+        {"pid": food.product_id},
+    ).scalar_one()
+    assert current == target
+
+
+def test_characteristics_use_confirmed_contents_and_keep_the_original_title() -> None:
+    vitamins = EntryItem(
+        "elcorteingles", "Multivitamínico", D("0.0375"), "kg", packaging="Bote | 30 Comprimidos"
+    )
+    assert vitamins.characteristic_label == "Multivitamínico 30 Comprimidos"
+    assert vitamins.name == "Multivitamínico"
+    other = replace(vitamins, packaging="Caja | 30 Cápsulas")
+    assert other.characteristic_label == "Multivitamínico 30 Cápsulas"
+    assert replace(vitamins, packaging="Bote | 25 g").characteristic_label == vitamins.name
+    assert replace(vitamins, unit="ud", quantity=D("6")).characteristic_label == vitamins.name
+    assert replace(vitamins, chain="otra").characteristic_label == vitamins.name
+
+
+def test_a_secondary_pack_count_still_has_to_pass_the_price_guard() -> None:
+    card = Card(99, "Empapador para perro", 10, "ud", [member("Empapador", "6.79", "15", "ud")])
+    counted = EntryItem(
+        "elcorteingles",
+        "Empapadores para perros 60x60 cm",
+        D("0.7"),
+        "kg",
+        price=D("6.79"),
+        packaging="Caja | 15 Unidades",
+    )
+    assert fits(counted, card) is None
+    assert fits(replace(counted, packaging=None), card) == "sold by kg, the canonical by ud"
+    assert "€/ud" in str(fits(replace(counted, price=D("100")), card))
 
 
 def test_fits_uses_secondary_measure_from_name_when_units_differ() -> None:

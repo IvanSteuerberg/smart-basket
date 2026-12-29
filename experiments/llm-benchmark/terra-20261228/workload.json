@@ -1,0 +1,128 @@
+{
+  "mornings": {
+    "2026-12-25": {
+      "catalog_entry": {
+        "calls": 102,
+        "input": 378872,
+        "output": 70997
+      },
+      "watcher": {
+        "calls": 200,
+        "input": 392709,
+        "output": 20206,
+        "price_changes": {
+          "calls": 191,
+          "input": 375902,
+          "output": 19347
+        }
+      }
+    },
+    "2026-12-26": {
+      "catalog_entry": {
+        "calls": 51,
+        "input": 134472,
+        "output": 39533
+      },
+      "watcher": {
+        "calls": 200,
+        "input": 503071,
+        "output": 19841,
+        "price_changes": {
+          "calls": 143,
+          "input": 361131,
+          "output": 14138
+        }
+      }
+    },
+    "2026-12-27": {
+      "catalog_entry": {
+        "calls": 311,
+        "input": 1054639,
+        "output": 189305
+      },
+      "flyer_matcher": {
+        "calls": 17,
+        "input": 53173,
+        "output": 18370
+      },
+      "flyer_reader": {
+        "calls": 4,
+        "input": 21916,
+        "output": 3296
+      },
+      "flyer_scope": {
+        "calls": 2,
+        "input": 18519,
+        "output": 1558
+      },
+      "flyer_twins": {
+        "calls": 8,
+        "input": 26221,
+        "output": 7930
+      },
+      "watcher": {
+        "calls": 200,
+        "input": 503270,
+        "output": 19704,
+        "price_changes": {
+          "calls": 145,
+          "input": 365947,
+          "output": 14380
+        }
+      }
+    }
+  },
+  "extra_watcher": {
+    "calls": 1900,
+    "input": 4652497,
+    "output": 202361,
+    "price_changes": {
+      "calls": 282,
+      "input": 712122,
+      "output": 28083
+    }
+  },
+  "reader_sample": {
+    "start": "2026-12-25T20:00:00+01:00",
+    "end_exclusive": "2026-12-25T21:00:00+01:00",
+    "new_lines": 48,
+    "new_articles": 53,
+    "usage": {
+      "reader_lines": {"calls": 13, "input": 41418, "output": 8269},
+      "reader_judge": {"calls": 120, "input": 365239, "output": 158761},
+      "reader_check": {"calls": 58, "input": 99419, "output": 31032}
+    }
+  },
+  "other_calls": {
+    "reader_lines": {
+      "calls": 119,
+      "input": 309533,
+      "output": 76222
+    },
+    "reader_judge": {
+      "calls": 1063,
+      "input": 3356424,
+      "output": 1420966
+    },
+    "reader_check": {
+      "calls": 58,
+      "input": 99419,
+      "output": 31032
+    },
+    "recommender_typed": {
+      "calls": 4,
+      "input": 32463,
+      "output": 668
+    },
+    "recommender": {
+      "calls": 198,
+      "input": 347525,
+      "output": 4111
+    },
+    "interpret": {
+      "calls": 458,
+      "input": 307298,
+      "output": 50676
+    }
+  }
+}

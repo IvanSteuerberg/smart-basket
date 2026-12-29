@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     #: the flyer items no chain sells online, placed by a model with code guards; what the
     #: guards stop goes to the stronger model.
     catalog_entry_enabled: bool = False
+    #: Export the daily questions for supervised review. Takes precedence over live entry.
+    catalog_entry_queue_only: bool = False
     catalog_entry_model: str = "claude-haiku-5-5"
     catalog_entry_escalation_model: str = "claude-opus-5-5"
     catalog_entry_effort: Literal["low", "medium", "high"] = "high"

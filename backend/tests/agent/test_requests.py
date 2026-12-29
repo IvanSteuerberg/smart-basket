@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from smart_basket.agent.actions import ActionKind, CandidateAction
-from smart_basket.agent.core import AgentHarness, HarnessConfig, RunResult
+from smart_basket.agent.core import AgentHarness, DefaultPolicy, HarnessConfig, RunResult
 from smart_basket.agent.executors import (
     answer_applier,
     build_simulated_executors,
@@ -88,6 +88,54 @@ def _add(text: str, quantity: float = 0, unit: str = "") -> dict[str, Any]:
 
 def _texts(state: AgentState) -> list[str]:
     return [line.raw_text for line in state.lines]
+
+
+@pytest.mark.parametrize("message", [None, "", "  \t\n"])
+def test_empty_request_never_reads_the_catalog_as_a_message(message: str | None) -> None:
+    reader = Reader([_add("mostaza")])
+    event = Observation(kind=ObservationKind.SHOPPER_REQUEST, summary="Producto de catálogo")
+    state = _state(
+        "pan",
+        shopper_message=message,
+        observations=(event,),
+        history=({"turn": 1, "message": "añade pan"},),
+        buyer_summary="Pan añadido.",
+        steps_taken=1,
+    )
+    result = AgentHarness(request_handler=follow_request).run(
+        state, reader, build_simulated_executors(chains=tuple(CHAINS))
+    )
+    assert result.status is RunStatus.COMPLETED
+    assert reader.prompts == []
+    assert result.model_name is None
+    assert len(result.steps) == 1
+    assert result.steps[0].chosen_action == "no_hacer_nada"
+    assert not result.steps[0].used_default
+    assert result.steps[0].error is None
+    assert result.state == replace(
+        state, steps_taken=2, shopper_message=None, observations=(), status=RunStatus.COMPLETED
+    )
+
+
+def test_stale_request_does_not_consume_a_later_observation() -> None:
+    event = Observation(kind=ObservationKind.SHOPPER_REQUEST, summary="Sin mensaje")
+    following = Observation(kind=ObservationKind.NEAR_TIE, summary="Dos opciones")
+    seen = []
+
+    class RecordingReader(Reader):
+        def choose(self, state: Any, observation: Any, candidates: Any) -> Any:
+            seen.append(observation)
+            return DefaultPolicy().choose(state, observation, candidates)
+
+    reader = RecordingReader()
+    result = AgentHarness(request_handler=follow_request).run(
+        _state("pan", observations=(event, following)),
+        reader,
+        build_simulated_executors(chains=tuple(CHAINS)),
+    )
+    assert reader.prompts == []
+    assert seen == [following]
+    assert [step.step_number for step in result.steps] == [1, 2]
 
 
 def test_everything_a_message_asks_is_done_with_a_step_for_each_order() -> None:

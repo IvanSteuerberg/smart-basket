@@ -133,7 +133,21 @@ A new database has no products, prices or stores: they come with the first daily
 
 The daily job reads up to three independent catalog sources at once. Set `INGEST_PARALLEL_SOURCES` to 1, 2 or 3 to adjust this limit. Zones of a single chain run in sequence, as do Carrefour and Alcampo because they share a catalog host. Each reader keeps its request delay. A catalog denial stops the remaining zones on that host. After all readers finish, the worker retries transient failures once and skips denied sources and unverified ECI postcodes.
 
-El Corte Inglés must show the requested delivery postcode on every listing. If the opening page shows another default, the reader can try the public postcode form once in a fresh tab. A missing control or an unconfirmed change leaves the previous snapshot untouched. A repeated page, inconsistent count or truncated section prevents automatic delisting.
+El Corte Inglés must show the requested delivery postcode on every listing. If the opening page shows another default, the reader can try the public postcode form once in a fresh tab. A missing control or an unconfirmed change leaves the previous snapshot untouched. A repeated page, inconsistent count or truncated section discards the whole catalog update.
+
+A complete guest capture can also feed the scheduled El Corte Inglés job. The worker looks in `$DATA_DIR/eci-visible/24001/YYYY-MM-DD/` for the current Madrid date. Each UTF-8 JSON fragment contains `zone`, `section`, `total`, `count`, `rows`, `url` and an ISO 8601 observation time `at` with offset. Each row holds the public product URL, name, packaging, displayed selling and previous prices, displayed unit price, offer labels and optional image URL. Store only visible product data. Never copy a signed-in profile, headers or cookies. Keep the files outside the daily folder until all sections are complete.
+
+To queue one guest capture for the scheduled job, put only the current day's public JSON fragments in a local directory (here `data/eci-inbox`). From the repository root in PowerShell, run
+
+```powershell
+docker compose run --rm --no-deps -T -v "${PWD}/data/eci-inbox:/inbox:ro" worker smart-basket-ingest elcorteingles --zone 24001 --stage-captures /inbox
+```
+
+This checks a private copy and publishes the folder with a single rename in the worker's data volume. It rejects a previous date, an incomplete section, conflicting prices and a second upload for the day. Staging never contacts the store or writes prices. The daily task consumes the files on its next run **on that Madrid date**.
+
+Run `docker compose exec -T worker smart-basket-ingest elcorteingles --zone 24001 --require-captures --dry-run` to validate all eleven sections without opening the shop or changing prices. Omit `--dry-run` to import. The first capture time dates the batch. The worker rejects earlier or repeated observations and conflicting prices. An invalid or partial capture stops this run. Only an absent or empty daily directory selects the normal guest browser. The job does not create an interactive capture or reuse a previous day's files.
+
+For a large offline classification batch (decision 0034), a reservation in `catalog_entry` with `model='offline-queue'`, `created=false`, and no canonical keeps the same product and name out of the paid nightly queue for the existing 14-day retry period. It represents a pending item and assigns no match. `smart-basket-catalog-agent entry --chain elcorteingles --answers DIR --dry-run` sees these items immediately and writes missing questions to `DIR/pending.jsonl`. Other recent decisions still apply. Once the batch is processed, assigned products leave both queues. Use `smart-basket-catalog-agent undo-entry --run-id UUID` with the reservation's run id on this version to release it early. The command keeps any matches made after a reservation or an unresolved decision.
 
 The worker shares its Xvfb display with manual commands run through `docker compose exec worker`. The guest selector waits for the postcode response even if the header changes first. The reader records an access denial for delivery separately from two advertising POST failures. It stops on a refused delivery or catalog request and keeps the previous observation dates. Run `scripts/check_eci_delivery.py` in the worker image with networking disabled to replay the guest dialog and synthetic responses.
 
@@ -146,6 +160,22 @@ The worker's Compose health check verifies that APScheduler started and its proc
 Each step also has a command (`smart-basket-stores`, `-ingest`, `-flyers`, `-forecast`, `-watcher`, `-bi`, `-photos`; `--help` explains them), for example `docker compose exec worker smart-basket-stores import`.
 
 Ollama: install it on the host, pull the model in `OLLAMA_MODEL` (`ollama pull qwen3.5:0.8b`) and keep `ollama serve` running. The containers reach it at `OLLAMA_URL`. `LLM_PROVIDER=none` runs in rules-only mode (FR-41), which is also what happens while Ollama does not answer.
+
+### Run without Anthropic
+
+The optional [Compose override](compose.rules.yaml) runs the list interpreter, shopping agent and price watcher on rules. It clears the Anthropic key inside both services, disables the model-based shelf reader and pauses the vision reader for new flyers. Ingestion, expiry of old offers, the separate ECI edition reader and basket optimization keep running. Complex free text and conversational edits lose model assistance. Embedding settings are independent.
+
+Check the configuration with `docker compose -f compose.yaml -f compose.rules.yaml config --quiet`. To activate with the worker code in this branch, use `docker compose -f compose.yaml -f compose.rules.yaml up -d --build --no-deps api worker`. Keep both files on subsequent Compose updates. Running `docker compose -f compose.yaml up -d --no-deps api worker` returns to the base settings, including any provider configured in `.env`.
+
+After ingestion the worker uses a read-only transaction to prepare the day's eligible products in `/data/catalog-review/YYYY-MM-DD` (Madrid date). It skips an empty batch and keeps an existing folder on reruns. This step neither invokes Codex nor applies classifications. The subscription is for supervised work outside the services. Keep login credentials out of the containers.
+
+1. Copy the day's folder locally with `docker compose cp worker:/data/catalog-review/YYYY-MM-DD ./data/`. Keep its `daily-products.json` beside `pending.jsonl`. The manifest limits replay to those products still eligible and keeps reserved batches separate.
+2. Review the questions in a local Codex session. Save one JSON object per line in `answers.jsonl` with the original `key` and a `text` string containing the answer in the requested format. The model labels in the override identify the two review stages and form part of each question key.
+3. From PowerShell, replay the local copy. Replace the date throughout. This updates the local pending questions and report. Repeat after answering any follow-up questions. Review the report before applying any matches in a separate run.
+
+```powershell
+docker compose -f compose.yaml -f compose.rules.yaml run --rm --no-deps -T -v "${PWD}/data/YYYY-MM-DD:/review" worker smart-basket-catalog-agent entry --answers /review --dry-run --report /review/report.json
+```
 
 ### Metabase dashboards
 

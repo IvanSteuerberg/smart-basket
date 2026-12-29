@@ -500,6 +500,49 @@ def test_a_mixed_listing_requires_every_page_and_counts_each_item_once():
     assert not repeated.complete
 
 
+@pytest.mark.parametrize("outcome", ["fixed", "repeated", "refused"])
+def test_a_verified_html_page_returned_twice_gets_one_chance_to_advance(outcome):
+    first = embedded(listing([product("1", "Water", "1.00")], size=1))
+    second = embedded(listing([product("2", "Water", "1.50")], size=1, page=2))
+    transport = FakeDiaTransport(
+        pages({("L2_agua", 1): (200, first), ("L2_agua", 2): (200, first)})
+    )
+    original = transport.fetch_json
+    replies = {"fixed": (200, second), "repeated": (200, first), "refused": (403, b"denied")}
+
+    def respond(url):
+        again = url.endswith("navigation=L2_agua&page=2") and url in transport.calls
+        usual = original(url)
+        return replies[outcome] if again else usual
+
+    transport.fetch_json = respond
+    result = crawl(transport)
+    calls = [u for u in transport.calls if "navigation=L2_agua" in u]
+    assert len(calls) == 3
+    assert calls[1] == calls[2]
+    assert result.complete is (outcome == "fixed")
+    if outcome == "fixed":
+        assert sorted(p.sku for p in result.products) == ["1", "2", "3", "4"]
+        assert result.errors == ()
+    elif outcome == "repeated":
+        assert "requested page 2, received 1" in result.errors[0].error
+        assert sorted(p.sku for p in result.products) == ["1", "3", "4"]
+    else:
+        assert transport.calls[-1] == calls[-1]
+        assert [error.error for error in result.errors] == ["HTTP 403"]
+
+
+def test_a_different_price_on_an_old_page_is_not_read_again():
+    first = embedded(listing([product("1", "Water", "1.00")], size=1))
+    changed = embedded(listing([product("1", "Water", "1.40")], size=1))
+    transport = FakeDiaTransport(
+        pages({("L2_agua", 1): (200, first), ("L2_agua", 2): (200, changed)})
+    )
+    result = crawl(transport)
+    assert not result.complete
+    assert sum("navigation=L2_agua" in url for url in transport.calls) == 2
+
+
 def test_a_department_reporting_zero_products_does_not_authorize_withdrawals():
     transport = FakeDiaTransport(pages({("L2_agua", 1): (200, listing([], total=0))}))
     result = crawl(transport)

@@ -19,8 +19,10 @@ from smart_basket.llm.usage import usage_component
 from smart_basket.preprocessor.text import fold, same_word, words
 from smart_basket.reader.shelves import ShelfProduct
 
-#: Raise it when a prompt below changes, or a rule of the marks: the kept ones are made again.
-PROMPTS_VERSION = 21
+#: Changing how a list is interpreted also invalidates the dependent product judgments.
+LINE_PROMPT_VERSION = 21
+#: Changes to product selection, presentation, judgment or review leave the list reusable.
+MARKS_VERSION = 1
 
 UNITS = ("ud", "kg", "g", "l", "ml")
 #: How a line says how much to buy.

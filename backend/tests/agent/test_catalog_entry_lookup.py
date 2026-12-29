@@ -23,8 +23,10 @@ from smart_basket.agent.catalog_entry import (
     ENTRY_SYSTEM,
     LEAF_SYSTEM,
     VALUES_SYSTEM,
+    Answer,
     EntryAgent,
     EntryItem,
+    Placement,
     load_index,
     resolve_readings,
     undo_entry,
@@ -676,6 +678,29 @@ def test_when_every_candidate_name_is_taken_the_item_waits(session: Session) -> 
     assert "waiting: name clash" in reason
     for canonical_id in taken.values():
         assert str(canonical_id) in reason
+
+
+def test_a_new_card_recheck_cannot_be_mistaken_for_an_unresolved_lookup(session: Session) -> None:
+    ids = _seed(session)
+    first = ids["product"]("20", "Pizza de jamón barbacoa MARCA 400 g")
+    second = ids["product"]("21", "Pizza de jamón barbacoa OTRA 400 g")
+    client = FakeClient(haiku=[])
+    agent = _agent(client, load_index(session), schema_from_db(session))
+    answer = Answer("nueva", 0, ids["pizza_jamon"], "Pizza de jamón barbacoa", "new")
+    # Two name-based decisions were made before either product was placed.
+    a = Placement(_item(first, "Pizza de jamón barbacoa MARCA 400 g"), answer, "opus", "new")
+    b = Placement(_item(second, "Pizza de jamón barbacoa OTRA 400 g"), answer, "opus", "new")
+    made = agent.place(session, a)
+    assert made is not None
+    client.answers["haiku"] += [
+        {"decision": "ficha", "ficha": made, "hoja": 0, "nombre": "", "motivo": "same"},
+        {"mismo": "si", "motivo": "reviewed"},
+    ]
+
+    assert agent.place(session, b) == made
+    assert _systems(client)[0] == ENTRY_SYSTEM
+    assert f"ficha {made} «Pizza de jamón barbacoa»" in client.prompts[0][1]
+    assert (agent.summary.created, agent.summary.joined, agent.summary.unplaced) == (1, 1, 0)
 
 
 def test_after_a_name_clash_the_next_item_joins_the_new_canonical(session: Session) -> None:

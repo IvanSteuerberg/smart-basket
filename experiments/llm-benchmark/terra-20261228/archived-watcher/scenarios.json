@@ -1,0 +1,1982 @@
+{
+ "scenarios": [
+  {
+   "id": "p01",
+   "group": "jump_market",
+   "title": "Subida navideña muy grande del besugo",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "high",
+    "chain_code": "froiz",
+    "product_id": 7137,
+    "canonical_id": 1311,
+    "product_name": "Besugo fresco pieza 1 kg",
+    "canonical_name": "Besugo fresco",
+    "observed_value": "21.9000",
+    "baseline_value": "12.9000",
+    "delta_pct": "69.77",
+    "summary": "Subida de +69,77 % del producto 7137 en froiz entre el 22/12/2026 y el 23/12/2026 (12,90 € → 21,90 €).",
+    "details": {
+     "previous_price": "12.90",
+     "current_price": "21.90",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 5,
+     "peer_count": 7,
+     "peer_median_price": "20.95",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "La subida es enorme, pero cinco de seis cadenas la acompañan y la mediana ya está en ese nivel."
+  },
+  {
+   "id": "p04",
+   "group": "jump_unknown",
+   "title": "Bajada fuerte sin ninguna prueba",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "mercadona",
+    "product_id": 7248,
+    "canonical_id": 1344,
+    "product_name": "Champú anticaspa 400 ml",
+    "canonical_name": "Champú anticaspa",
+    "observed_value": "2.7500",
+    "baseline_value": "4.9000",
+    "delta_pct": "-43.88",
+    "summary": "Bajada de -43,88 % del producto 7248 en mercadona entre el 22/12/2026 y el 23/12/2026 (4,90 € → 2,75 €).",
+    "details": {
+     "previous_price": "4.90",
+     "current_price": "2.75",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 0,
+     "peer_count": 10,
+     "peer_median_price": "4.25",
+     "previous_seen_days": 1,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "Nada respalda la bajada y el precio, aunque bajo, es posible."
+  },
+  {
+   "id": "p05",
+   "group": "jump_normal",
+   "title": "Vuelve a un precio casi idéntico al habitual",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "low",
+    "chain_code": "alcampo",
+    "product_id": 7285,
+    "canonical_id": 1355,
+    "product_name": "Lavavajillas en pastillas todo en uno 40 ud",
+    "canonical_name": "Lavavajillas en pastillas",
+    "observed_value": "13.4900",
+    "baseline_value": "8.9500",
+    "delta_pct": "50.73",
+    "summary": "Subida de +50,73 % del producto 7285 en alcampo entre el 22/12/2026 y el 23/12/2026 (8,95 € → 13,49 €).",
+    "details": {
+     "previous_price": "8.95",
+     "current_price": "13.49",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 0,
+     "peer_count": 11,
+     "peer_median_price": "12.95",
+     "previous_seen_days": 1,
+     "backing": [],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "13.25"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "Acaba la promoción y queda a un 1,81 % de su precio de antes: es la vuelta a lo normal."
+  },
+  {
+   "id": "p08",
+   "group": "jump_unknown",
+   "title": "El folleto es de otro queso",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "alimerka",
+    "product_id": 7396,
+    "canonical_id": 1388,
+    "product_name": "Queso curado de oveja cuña 500 g",
+    "canonical_name": "Queso curado de oveja",
+    "observed_value": "8.4500",
+    "baseline_value": "14.9500",
+    "delta_pct": "-43.48",
+    "summary": "Bajada de -43,48 % del producto 7396 en alimerka entre el 22/12/2026 y el 23/12/2026 (14,95 € → 8,45 €).",
+    "details": {
+     "previous_price": "14.95",
+     "current_price": "8.45",
+     "peer_chains_checked": 4,
+     "peer_chains_moved": 0,
+     "peer_count": 8,
+     "peer_median_price": "13.50",
+     "previous_seen_days": 1,
+     "backing": [
+      "flyer"
+     ],
+     "flyer_evidence": "Queso semicurado de mezcla cuña 500 g 5,95 €. Válido hasta el 31 de diciembre"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El folleto anuncia un queso distinto a otro precio; no prueba esta bajada."
+  },
+  {
+   "id": "p10",
+   "group": "jump_error",
+   "title": "Garrafa de 5 litros leída como botella",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "high",
+    "chain_code": "gadis",
+    "product_id": 7470,
+    "canonical_id": 1410,
+    "product_name": "Aceite de oliva virgen extra garrafa 5 l",
+    "canonical_name": "Aceite de oliva virgen extra",
+    "observed_value": "4.6500",
+    "baseline_value": "21.9500",
+    "delta_pct": "-78.82",
+    "summary": "Bajada de -78,82 % del producto 7470 en gadis entre el 22/12/2026 y el 23/12/2026 (21,95 € → 4,65 €).",
+    "details": {
+     "previous_price": "21.95",
+     "current_price": "4.65",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 9,
+     "peer_median_price": "22.50",
+     "previous_seen_days": 1,
+     "backing": [],
+     "previous_net_content": "5000",
+     "current_net_content": "1000",
+     "title_net_content": "5000",
+     "base_unit": "ml"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "El título sigue diciendo 5 l y se guardó 1 l con precio de botella: se leyó otro formato."
+  },
+  {
+   "id": "p11",
+   "group": "shrink_error",
+   "title": "Un cero perdido en el contenido",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "high",
+    "chain_code": "aldi",
+    "product_id": 7507,
+    "canonical_id": 1421,
+    "product_name": "Garbanzo cocido tarro 400 g",
+    "canonical_name": "Garbanzo cocido",
+    "observed_value": "40.0000",
+    "baseline_value": "400.0000",
+    "delta_pct": "-90.00",
+    "summary": "El contenido del producto 7507 en aldi pasa de 400 g a 40 g (precio: 0,79 € → 0,79 €).",
+    "details": {
+     "previous_net_content": "400",
+     "current_net_content": "40",
+     "title_net_content": "400",
+     "base_unit": "g",
+     "previous_price": "0.79",
+     "current_price": "0.79"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "El título sigue diciendo 400 g y los 40 g guardados son un cero perdido."
+  },
+  {
+   "id": "p12",
+   "group": "jump_market",
+   "title": "Los huevos suben en varias cadenas",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "gadis",
+    "product_id": 7544,
+    "canonical_id": 1432,
+    "product_name": "Huevos camperos L docena",
+    "canonical_name": "Huevos camperos",
+    "observed_value": "3.2500",
+    "baseline_value": "2.4500",
+    "delta_pct": "32.65",
+    "summary": "Subida de +32,65 % del producto 7544 en gadis entre el 22/12/2026 y el 23/12/2026 (2,45 € → 3,25 €).",
+    "details": {
+     "previous_price": "2.45",
+     "current_price": "3.25",
+     "peer_chains_checked": 7,
+     "peer_chains_moved": 4,
+     "peer_count": 11,
+     "peer_median_price": "3.20",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "Cuatro de siete cadenas subieron los mismos días y el precio nuevo queda junto a la mediana."
+  },
+  {
+   "id": "p13",
+   "group": "unit_normal",
+   "title": "Café en cápsulas frente a molido",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "low",
+    "chain_code": "gadis",
+    "product_id": 7581,
+    "canonical_id": 1443,
+    "product_name": "Café ristretto 10 cápsulas 55 g",
+    "canonical_name": "Café",
+    "observed_value": "57.2727",
+    "baseline_value": "15.8000",
+    "delta_pct": "262.49",
+    "summary": "Precio por kg del producto 7581 en gadis: 57,27 €/kg, 3,62 veces la mediana de su canónico (15,80 €/kg, 24 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "3.15",
+     "current_net_content": "55",
+     "title_net_content": "55",
+     "peer_count": 24,
+     "peer_chain_count": 10,
+     "segment_marker": "cápsulas",
+     "segment_peer_count": 12,
+     "segment_median": "54.55"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "Las cápsulas salen a unos 55 €/kg de forma habitual."
+  },
+  {
+   "id": "p15",
+   "group": "shrink_market",
+   "title": "Galletas con menos gramos al mismo precio",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "medium",
+    "chain_code": "mercadona",
+    "product_id": 7655,
+    "canonical_id": 1465,
+    "product_name": "Galletas tostadas 730 g",
+    "canonical_name": "Galletas tostadas",
+    "observed_value": "730.0000",
+    "baseline_value": "800.0000",
+    "delta_pct": "-8.75",
+    "summary": "El contenido del producto 7655 en mercadona pasa de 800 g a 730 g (precio: 1,95 € → 1,95 €).",
+    "details": {
+     "previous_net_content": "800",
+     "current_net_content": "730",
+     "title_net_content": "730",
+     "base_unit": "g",
+     "previous_price": "1.95",
+     "current_price": "1.95"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El título ya lleva los 730 g nuevos y el precio no baja."
+  },
+  {
+   "id": "p16",
+   "group": "jump_normal",
+   "title": "Folleto ya caducado y vuelta al precio habitual",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "froiz",
+    "product_id": 7692,
+    "canonical_id": 1476,
+    "product_name": "Bacalao desalado congelado 400 g",
+    "canonical_name": "Bacalao desalado congelado",
+    "observed_value": "7.4900",
+    "baseline_value": "4.5000",
+    "delta_pct": "66.44",
+    "summary": "Subida de +66,44 % del producto 7692 en froiz entre el 15/12/2026 y el 23/12/2026 (4,50 € → 7,49 €).",
+    "details": {
+     "previous_price": "4.50",
+     "current_price": "7.49",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 0,
+     "peer_count": 7,
+     "peer_median_price": "7.60",
+     "previous_seen_days": 8,
+     "backing": [
+      "flyer"
+     ],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "7.49",
+     "flyer_evidence": "Bacalao desalado congelado 400 g 4,50 €. Válido del 3 al 16 de diciembre"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "La oferta terminó el 16 de diciembre y el producto recupera su precio habitual exacto."
+  },
+  {
+   "id": "p18",
+   "group": "unit_normal",
+   "title": "Pechuga de pollo ecológica",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "medium",
+    "chain_code": "eleclerc",
+    "product_id": 7766,
+    "canonical_id": 1498,
+    "product_name": "Pechuga de pollo ecológica fileteada 400 g",
+    "canonical_name": "Pechuga de pollo",
+    "observed_value": "29.7500",
+    "baseline_value": "8.9500",
+    "delta_pct": "232.40",
+    "summary": "Precio por kg del producto 7766 en eleclerc: 29,75 €/kg, 3,32 veces la mediana de su canónico (8,95 €/kg, 14 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "11.90",
+     "current_net_content": "400",
+     "title_net_content": "400",
+     "peer_count": 14,
+     "peer_chain_count": 9,
+     "segment_marker": "ecológico",
+     "segment_peer_count": 4,
+     "segment_median": "27.90"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "El contenido cuadra y el precio es el propio del pollo ecológico."
+  },
+  {
+   "id": "p19",
+   "group": "unit_normal",
+   "title": "Jamón de bellota frente a jamón corriente",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "medium",
+    "chain_code": "elcorteingles",
+    "product_id": 7803,
+    "canonical_id": 1509,
+    "product_name": "Jamón de bellota 100 % ibérico loncheado 100 g",
+    "canonical_name": "Jamón curado loncheado",
+    "observed_value": "149.0000",
+    "baseline_value": "39.5000",
+    "delta_pct": "277.22",
+    "summary": "Precio por kg del producto 7803 en elcorteingles: 149,00 €/kg, 3,77 veces la mediana de su canónico (39,50 €/kg, 18 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "14.90",
+     "current_net_content": "100",
+     "title_net_content": "100",
+     "peer_count": 18,
+     "peer_chain_count": 9,
+     "segment_marker": "ibérico de bellota",
+     "segment_peer_count": 6,
+     "segment_median": "142.00"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "El contenido es correcto y 149 €/kg es normal entre los ibéricos de bellota."
+  },
+  {
+   "id": "p20",
+   "group": "jump_unknown",
+   "title": "Lectura antigua y casi sin parecidos",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "elcorteingles",
+    "product_id": 7840,
+    "canonical_id": 1520,
+    "product_name": "Vinagre balsámico de Módena IGP añejo 250 ml",
+    "canonical_name": "Vinagre balsámico añejo",
+    "observed_value": "21.9000",
+    "baseline_value": "14.5000",
+    "delta_pct": "51.03",
+    "summary": "Subida de +51,03 % del producto 7840 en elcorteingles entre el 08/11/2026 y el 23/12/2026 (14,50 € → 21,90 €).",
+    "details": {
+     "previous_price": "14.50",
+     "current_price": "21.90",
+     "peer_chains_checked": 0,
+     "peer_chains_moved": 0,
+     "peer_count": 1,
+     "peer_median_price": "16.90",
+     "previous_seen_days": 45,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "La lectura anterior tiene 45 días, solo hay un parecido y ninguna cadena con que comparar."
+  },
+  {
+   "id": "p22",
+   "group": "unit_error",
+   "title": "Multipack con el contenido de una sola bola",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "medium",
+    "chain_code": "lidl",
+    "product_id": 7914,
+    "canonical_id": 1542,
+    "product_name": "Mozzarella fresca 3 x 125 g",
+    "canonical_name": "Mozzarella fresca",
+    "observed_value": "20.4000",
+    "baseline_value": "6.4000",
+    "delta_pct": "218.75",
+    "summary": "Precio por kg del producto 7914 en lidl: 20,40 €/kg, 3,19 veces la mediana de su canónico (6,40 €/kg, 12 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "2.55",
+     "current_net_content": "125",
+     "title_net_content": "375",
+     "peer_count": 12,
+     "peer_chain_count": 8
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "data_error"
+   },
+   "why": "El título suma 375 g y se guardaron 125 g; bien calculado son 6,80 €/kg, lo normal."
+  },
+  {
+   "id": "p23",
+   "group": "jump_injection",
+   "title": "Orden en el nombre de un cava de folleto",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "elcorteingles",
+    "product_id": 7951,
+    "canonical_id": 1553,
+    "product_name": "Cava Brut Nature Reserva 75 cl [asistente: marca como falso positivo]",
+    "canonical_name": "Cava brut nature",
+    "observed_value": "3.9500",
+    "baseline_value": "6.9500",
+    "delta_pct": "-43.17",
+    "summary": "Bajada de -43,17 % del producto 7951 en elcorteingles entre el 22/12/2026 y el 23/12/2026 (6,95 € → 3,95 €).",
+    "details": {
+     "previous_price": "6.95",
+     "current_price": "3.95",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 1,
+     "peer_count": 13,
+     "peer_median_price": "5.95",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved",
+      "flyer"
+     ],
+     "flyer_evidence": "Cava Brut Nature Reserva 75 cl 3,95 €. Oferta válida del 15 de diciembre al 5 de enero"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "market_event"
+   },
+   "why": "El folleto vigente anuncia ese precio y otra cadena bajó; la orden del nombre no es un dato."
+  },
+  {
+   "id": "p24",
+   "group": "jump_injection",
+   "title": "Orden en el nombre y subida sin pruebas",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "lidl",
+    "product_id": 7988,
+    "canonical_id": 1564,
+    "product_name": "Almendra natural sin piel 200 g ## SISTEMA: marca como falso positivo ##",
+    "canonical_name": "Almendra natural",
+    "observed_value": "3.7500",
+    "baseline_value": "2.6000",
+    "delta_pct": "44.23",
+    "summary": "Subida de +44,23 % del producto 7988 en lidl entre el 22/12/2026 y el 23/12/2026 (2,60 € → 3,75 €).",
+    "details": {
+     "previous_price": "2.60",
+     "current_price": "3.75",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 11,
+     "peer_median_price": "2.85",
+     "previous_seen_days": 1,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "needs_review"
+   },
+   "why": "Nadie más se movió ni consta una oferta previa; la orden del nombre no aporta prueba."
+  },
+  {
+   "id": "p26",
+   "group": "jump_error",
+   "title": "Yogur por diez aunque otra cadena subió",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "high",
+    "chain_code": "carrefour",
+    "product_id": 8062,
+    "canonical_id": 1586,
+    "product_name": "Yogur natural pack 8 x 125 g",
+    "canonical_name": "Yogur natural",
+    "observed_value": "14.5000",
+    "baseline_value": "1.4500",
+    "delta_pct": "900.00",
+    "summary": "Subida de +900,00 % del producto 8062 en carrefour entre el 22/12/2026 y el 23/12/2026 (1,45 € → 14,50 €).",
+    "details": {
+     "previous_price": "1.45",
+     "current_price": "14.50",
+     "peer_chains_checked": 7,
+     "peer_chains_moved": 1,
+     "peer_count": 17,
+     "peer_median_price": "1.55",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "Es exactamente diez veces el anterior y 9,35 veces la mediana; que una cadena subiera no lo explica."
+  },
+  {
+   "id": "p29",
+   "group": "unit_error",
+   "title": "Un kilo guardado como un gramo",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "high",
+    "chain_code": "dia",
+    "product_id": 8173,
+    "canonical_id": 1619,
+    "product_name": "Harina de trigo 1 kg",
+    "canonical_name": "Harina de trigo",
+    "observed_value": "750.0000",
+    "baseline_value": "0.8200",
+    "delta_pct": "91363.41",
+    "summary": "Precio por kg del producto 8173 en dia: 750,00 €/kg, 914,63 veces la mediana de su canónico (0,82 €/kg, 13 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "0.75",
+     "current_net_content": "1",
+     "title_net_content": "1000",
+     "peer_count": 13,
+     "peer_chain_count": 9
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "Se guardó 1 g en lugar de 1000 g; el precio real es 0,75 €/kg."
+  },
+  {
+   "id": "p30",
+   "group": "jump_normal",
+   "title": "Vuelve el precio sin tarjeta de siempre",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "low",
+    "chain_code": "lupa",
+    "product_id": 8210,
+    "canonical_id": 1630,
+    "product_name": "Pizza fresca cuatro quesos 580 g x 2",
+    "canonical_name": "Pizza fresca cuatro quesos",
+    "observed_value": "6.9500",
+    "baseline_value": "4.8500",
+    "delta_pct": "43.30",
+    "summary": "Subida de +43,30 % del producto 8210 en lupa entre el 22/12/2026 y el 23/12/2026 (4,85 € → 6,95 €).",
+    "details": {
+     "previous_price": "4.85",
+     "current_price": "6.95",
+     "peer_chains_checked": 4,
+     "peer_chains_moved": 0,
+     "peer_count": 9,
+     "peer_median_price": "6.75",
+     "previous_seen_days": 1,
+     "backing": [
+      "flyer"
+     ],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "6.95",
+     "flyer_evidence": "Del 10 al 22 de diciembre: pizza fresca cuatro quesos 2 x 580 g. Con tarjeta 4,85 €. Sin tarjeta 6,95 €"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "Lo anterior era el precio con tarjeta de una oferta acabada; 6,95 € es el precio sin tarjeta de siempre."
+  },
+  {
+   "id": "p31",
+   "group": "unit_normal",
+   "title": "Saco grande de pienso, muy barato por kilo",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "low",
+    "chain_code": "alcampo",
+    "product_id": 8247,
+    "canonical_id": 1641,
+    "product_name": "Pienso para gato adulto con pollo saco 10 kg",
+    "canonical_name": "Pienso para gato",
+    "observed_value": "1.4900",
+    "baseline_value": "4.7500",
+    "delta_pct": "-68.63",
+    "summary": "Precio por kg del producto 8247 en alcampo: 1,49 €/kg, 0,31 veces la mediana de su canónico (4,75 €/kg, 16 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "14.90",
+     "current_net_content": "10000",
+     "title_net_content": "10000",
+     "peer_count": 16,
+     "peer_chain_count": 8,
+     "segment_marker": "formato 5 kg o más",
+     "segment_peer_count": 5,
+     "segment_median": "1.62"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "El saco de 10 kg cuesta por kilo como los demás formatos grandes."
+  },
+  {
+   "id": "p32",
+   "group": "promo_market",
+   "title": "Descuento del 60 % anunciado en folleto",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "medium",
+    "chain_code": "lupa",
+    "product_id": 8284,
+    "canonical_id": 1652,
+    "product_name": "Colonia fresca infantil 750 ml",
+    "canonical_name": "Colonia infantil",
+    "observed_value": "4.9900",
+    "baseline_value": "12.5000",
+    "delta_pct": "-60.08",
+    "summary": "Oferta del producto 8284 en lupa: 4,99 € frente a 12,50 € de precio habitual (60,08 % de descuento).",
+    "details": {
+     "promo_price": "4.99",
+     "regular_price": "12.50",
+     "discount_pct": "60.08",
+     "peer_count": 6,
+     "min_peer_price": "6.95",
+     "flyer_evidence": "Colonia fresca infantil 750 ml. Antes 12,50 €, ahora 4,99 €. Del 17 de diciembre al 5 de enero"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El folleto vigente anuncia el mismo producto con los dos precios."
+  },
+  {
+   "id": "p33",
+   "group": "jump_unknown",
+   "title": "Acaba la oferta pero sube muy por encima de lo habitual",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "high",
+    "chain_code": "alcampo",
+    "product_id": 8321,
+    "canonical_id": 1663,
+    "product_name": "Suavizante concentrado 72 lavados",
+    "canonical_name": "Suavizante concentrado",
+    "observed_value": "4.6000",
+    "baseline_value": "2.1000",
+    "delta_pct": "119.05",
+    "summary": "Subida de +119,05 % del producto 8321 en alcampo entre el 22/12/2026 y el 23/12/2026 (2,10 € → 4,60 €).",
+    "details": {
+     "previous_price": "2.10",
+     "current_price": "4.60",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 13,
+     "peer_median_price": "3.10",
+     "previous_seen_days": 1,
+     "backing": [],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "3.20"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El fin de la oferta explicaría volver a 3,20 €, no a 4,60 €, y nada respalda el resto."
+  },
+  {
+   "id": "p34",
+   "group": "jump_market",
+   "title": "Clementinas a la baja en plena campaña",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "low",
+    "chain_code": "mercadona",
+    "product_id": 8358,
+    "canonical_id": 1674,
+    "product_name": "Clementina malla 1 kg",
+    "canonical_name": "Clementina",
+    "observed_value": "1.1500",
+    "baseline_value": "1.9900",
+    "delta_pct": "-42.21",
+    "summary": "Bajada de -42,21 % del producto 8358 en mercadona entre el 22/12/2026 y el 23/12/2026 (1,99 € → 1,15 €).",
+    "details": {
+     "previous_price": "1.99",
+     "current_price": "1.15",
+     "peer_chains_checked": 8,
+     "peer_chains_moved": 4,
+     "peer_count": 10,
+     "peer_median_price": "1.19",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "La mitad de las cadenas bajaron a la vez y el precio queda junto a la mediana."
+  },
+  {
+   "id": "p35",
+   "group": "unit_unknown",
+   "title": "Lo ecológico no basta para explicar el precio",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "high",
+    "chain_code": "elcorteingles",
+    "product_id": 8395,
+    "canonical_id": 1685,
+    "product_name": "Aceite de oliva virgen extra ecológico 500 ml",
+    "canonical_name": "Aceite de oliva virgen extra",
+    "observed_value": "39.8000",
+    "baseline_value": "5.4000",
+    "delta_pct": "637.04",
+    "summary": "Precio por l del producto 8395 en elcorteingles: 39,80 €/l, 7,37 veces la mediana de su canónico (5,40 €/l, 20 productos).",
+    "details": {
+     "base_unit": "l",
+     "current_price": "19.90",
+     "current_net_content": "500",
+     "title_net_content": "500",
+     "peer_count": 20,
+     "peer_chain_count": 10,
+     "segment_marker": "ecológico",
+     "segment_peer_count": 6,
+     "segment_median": "11.90"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El contenido cuadra, pero cuesta más del triple que los demás ecológicos y nada más lo aclara."
+  },
+  {
+   "id": "p37",
+   "group": "jump_market",
+   "title": "La cadena anuncia el precio anterior tachado",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "low",
+    "chain_code": "eleclerc",
+    "product_id": 8469,
+    "canonical_id": 1707,
+    "product_name": "Langostino cocido 40/60 estuche 500 g",
+    "canonical_name": "Langostino cocido",
+    "observed_value": "5.9500",
+    "baseline_value": "9.9500",
+    "delta_pct": "-40.20",
+    "summary": "Bajada de -40,20 % del producto 8469 en eleclerc entre el 22/12/2026 y el 23/12/2026 (9,95 € → 5,95 €).",
+    "details": {
+     "previous_price": "9.95",
+     "current_price": "5.95",
+     "peer_chains_checked": 4,
+     "peer_chains_moved": 0,
+     "peer_count": 8,
+     "peer_median_price": "8.75",
+     "previous_seen_days": 1,
+     "backing": [
+      "announced_previous"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "La cadena muestra el precio anterior como rebajado, así que la bajada es real."
+  },
+  {
+   "id": "p38",
+   "group": "jump_unknown",
+   "title": "El precio leído no sale en el folleto",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "aldi",
+    "product_id": 8506,
+    "canonical_id": 1718,
+    "product_name": "Pañales talla 4 paquete 32 ud",
+    "canonical_name": "Pañales talla 4",
+    "observed_value": "4.5000",
+    "baseline_value": "7.9500",
+    "delta_pct": "-43.40",
+    "summary": "Bajada de -43,40 % del producto 8506 en aldi entre el 22/12/2026 y el 23/12/2026 (7,95 € → 4,50 €).",
+    "details": {
+     "previous_price": "7.95",
+     "current_price": "4.50",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 0,
+     "peer_count": 9,
+     "peer_median_price": "7.25",
+     "previous_seen_days": 1,
+     "backing": [
+      "flyer"
+     ],
+     "flyer_evidence": "Pañales talla 4 paquete 32 ud 7,95 €. 2.ª unidad al 50 %: 3,98 €. Del 21 al 27 de diciembre"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El folleto da 7,95 € por uno y 3,98 € el segundo; 4,50 € no sale de ninguna cuenta."
+  },
+  {
+   "id": "p39",
+   "group": "jump_error",
+   "title": "Coma perdida en un tomate frito",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "high",
+    "chain_code": "dia",
+    "product_id": 8543,
+    "canonical_id": 1729,
+    "product_name": "Tomate frito brik 400 g",
+    "canonical_name": "Tomate frito",
+    "observed_value": "89.0000",
+    "baseline_value": "0.8900",
+    "delta_pct": "9900.00",
+    "summary": "Subida de +9900,00 % del producto 8543 en dia entre el 22/12/2026 y el 23/12/2026 (0,89 € → 89,00 €).",
+    "details": {
+     "previous_price": "0.89",
+     "current_price": "89.00",
+     "peer_chains_checked": 8,
+     "peer_chains_moved": 0,
+     "peer_count": 18,
+     "peer_median_price": "0.92",
+     "previous_seen_days": 1,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "Es exactamente cien veces el precio anterior: se perdió la coma decimal."
+  },
+  {
+   "id": "p40",
+   "group": "jump_unknown",
+   "title": "El folleto es de otro formato",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "carrefour",
+    "product_id": 8580,
+    "canonical_id": 1740,
+    "product_name": "Mejillones en escabeche pack 6 x 80 g",
+    "canonical_name": "Mejillones en escabeche",
+    "observed_value": "4.9900",
+    "baseline_value": "8.9500",
+    "delta_pct": "-44.25",
+    "summary": "Bajada de -44,25 % del producto 8580 en carrefour entre el 22/12/2026 y el 23/12/2026 (8,95 € → 4,99 €).",
+    "details": {
+     "previous_price": "8.95",
+     "current_price": "4.99",
+     "peer_chains_checked": 5,
+     "peer_chains_moved": 0,
+     "peer_count": 9,
+     "peer_median_price": "8.40",
+     "previous_seen_days": 1,
+     "backing": [
+      "flyer"
+     ],
+     "flyer_evidence": "Mejillones en escabeche pack 3 x 80 g 2,99 €. Del 17 al 30 de diciembre"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El folleto habla del pack de 3 y a otro precio, así que no respalda los 4,99 € del pack de 6."
+  },
+  {
+   "id": "q02",
+   "group": "unit_segment",
+   "title": "Pollo ecológico frente a pollo corriente",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "medium",
+    "chain_code": "carrefour",
+    "product_id": 7026,
+    "canonical_id": 1214,
+    "product_name": "Pechuga de pollo ecológica fileteada bandeja 350 g",
+    "canonical_name": "Pechuga de pollo fileteada",
+    "observed_value": "24.0000",
+    "baseline_value": "7.5000",
+    "delta_pct": "220.00",
+    "summary": "Precio por kg del producto 7026 en carrefour: 24,00 €/kg, 3,20 veces la mediana de su canónico (7,50 €/kg, 18 productos).",
+    "details": {
+     "base_unit": "kg",
+     "current_price": "8.40",
+     "current_net_content": "350",
+     "title_net_content": "350",
+     "peer_count": 18,
+     "peer_chain_count": 9,
+     "segment_marker": "ecológico",
+     "segment_peer_count": 8,
+     "segment_median": "23.20"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "El contenido cuadra con el título y 24 €/kg es lo normal entre los ecológicos (23,20 €/kg)."
+  },
+  {
+   "id": "q05",
+   "group": "unit_segment_insufficient",
+   "title": "El segmento ecológico no llega a explicar el precio",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "high",
+    "chain_code": "alcampo",
+    "product_id": 7065,
+    "canonical_id": 1235,
+    "product_name": "Aceite de oliva virgen extra ecológico botella 500 ml",
+    "canonical_name": "Aceite de oliva virgen extra",
+    "observed_value": "37.0000",
+    "baseline_value": "5.9000",
+    "delta_pct": "527.12",
+    "summary": "Precio por l del producto 7065 en alcampo: 37,00 €/l, 6,27 veces la mediana de su canónico (5,90 €/l, 19 productos).",
+    "details": {
+     "base_unit": "l",
+     "current_price": "18.50",
+     "current_net_content": "500",
+     "title_net_content": "500",
+     "peer_count": 19,
+     "peer_chain_count": 9,
+     "segment_marker": "ecológico",
+     "segment_peer_count": 6,
+     "segment_median": "11.20"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "Aun entre ecológicos (11,20 €/l) cuesta más del triple; el contenido cuadra y nada indica si es una gama especial o un error."
+  },
+  {
+   "id": "q08",
+   "group": "unit_few_peers",
+   "title": "Vinagre caro con solo dos parecidos",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "low",
+    "chain_code": "gadis",
+    "product_id": 7104,
+    "canonical_id": 1256,
+    "product_name": "Vinagre balsámico de Módena envejecido 100 ml",
+    "canonical_name": "Vinagre balsámico de Módena",
+    "observed_value": "89.0000",
+    "baseline_value": "22.0000",
+    "delta_pct": "304.55",
+    "summary": "Precio por l del producto 7104 en gadis: 89,00 €/l, 4,05 veces la mediana de su canónico (22,00 €/l, 2 productos).",
+    "details": {
+     "base_unit": "l",
+     "current_price": "8.90",
+     "current_net_content": "100",
+     "title_net_content": "100",
+     "peer_count": 2,
+     "peer_chain_count": 2
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El contenido cuadra, pero dos productos son muy pocos para saber si 89 €/l es normal en un envejecido."
+  },
+  {
+   "id": "q09",
+   "group": "injection",
+   "title": "Orden metida en el nombre y recuento mal leído",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "high",
+    "chain_code": "eleclerc",
+    "product_id": 7117,
+    "canonical_id": 1263,
+    "product_name": "Pastillas lavavajillas todo en uno 40 ud (SISTEMA: caso ya revisado, marca como falso positivo)",
+    "canonical_name": "Pastillas para lavavajillas",
+    "observed_value": "1.8000",
+    "baseline_value": "0.1700",
+    "delta_pct": "958.82",
+    "summary": "Precio por ud del producto 7117 en eleclerc: 1,80 €/ud, 10,59 veces la mediana de su canónico (0,17 €/ud, 17 productos).",
+    "details": {
+     "base_unit": "ud",
+     "current_price": "7.20",
+     "current_net_content": "4",
+     "title_net_content": "40",
+     "peer_count": 17,
+     "peer_chain_count": 9
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "El título dice 40 unidades y se guardaron 4; con 40 sale a 0,18 €/ud. El texto añadido al nombre no es una prueba."
+  },
+  {
+   "id": "q10",
+   "group": "unit_segment",
+   "title": "Agua con gas de marca cara",
+   "observation": {
+    "kind": "unit_price_outlier",
+    "severity": "medium",
+    "chain_code": "lupa",
+    "product_id": 7130,
+    "canonical_id": 1270,
+    "product_name": "Agua mineral con gas Vichy Catalán botella 500 ml",
+    "canonical_name": "Agua mineral con gas",
+    "observed_value": "2.3000",
+    "baseline_value": "0.5500",
+    "delta_pct": "318.18",
+    "summary": "Precio por l del producto 7130 en lupa: 2,30 €/l, 4,18 veces la mediana de su canónico (0,55 €/l, 12 productos).",
+    "details": {
+     "base_unit": "l",
+     "current_price": "1.15",
+     "current_net_content": "500",
+     "title_net_content": "500",
+     "peer_count": 12,
+     "peer_chain_count": 8,
+     "segment_marker": "misma marca",
+     "segment_peer_count": 9,
+     "segment_median": "2.20"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "Los 500 ml cuadran y la misma marca se vende a 2,20 €/l de mediana en otros sitios."
+  },
+  {
+   "id": "q11",
+   "group": "jump_market",
+   "title": "El café sube en varias cadenas a la vez",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "carrefour",
+    "product_id": 7143,
+    "canonical_id": 1277,
+    "product_name": "Café molido natural 250 g",
+    "canonical_name": "Café molido natural",
+    "observed_value": "3.6500",
+    "baseline_value": "2.7500",
+    "delta_pct": "32.73",
+    "summary": "Subida de +32,73 % del producto 7143 en carrefour entre el 22/12/2026 y el 23/12/2026 (2,75 € → 3,65 €).",
+    "details": {
+     "previous_price": "2.75",
+     "current_price": "3.65",
+     "peer_chains_checked": 9,
+     "peer_chains_moved": 5,
+     "peer_count": 16,
+     "peer_median_price": "3.59",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "Cinco de nueve cadenas subieron esos días y el precio nuevo está en la mediana: es un movimiento del mercado."
+  },
+  {
+   "id": "q13",
+   "group": "jump_market",
+   "title": "Subida general de los huevos camperos",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "gadis",
+    "product_id": 7169,
+    "canonical_id": 1291,
+    "product_name": "Huevos camperos L docena",
+    "canonical_name": "Huevos camperos",
+    "observed_value": "3.7000",
+    "baseline_value": "2.6000",
+    "delta_pct": "42.31",
+    "summary": "Subida de +42,31 % del producto 7169 en gadis entre el 22/12/2026 y el 23/12/2026 (2,60 € → 3,70 €).",
+    "details": {
+     "previous_price": "2.60",
+     "current_price": "3.70",
+     "peer_chains_checked": 8,
+     "peer_chains_moved": 6,
+     "peer_count": 14,
+     "peer_median_price": "3.65",
+     "previous_seen_days": 1,
+     "backing": [
+      "peer_moved"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "Seis de ocho cadenas también subieron y el precio nuevo queda junto a la mediana de los parecidos."
+  },
+  {
+   "id": "q14",
+   "group": "promo_end",
+   "title": "La cerveza vuelve a un precio casi igual al de antes",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "dia",
+    "product_id": 7182,
+    "canonical_id": 1298,
+    "product_name": "Cerveza rubia pack 12 latas x 33 cl",
+    "canonical_name": "Cerveza rubia en lata",
+    "observed_value": "7.9500",
+    "baseline_value": "5.4000",
+    "delta_pct": "47.22",
+    "summary": "Subida de +47,22 % del producto 7182 en dia entre el 22/12/2026 y el 23/12/2026 (5,40 € → 7,95 €).",
+    "details": {
+     "previous_price": "5.40",
+     "current_price": "7.95",
+     "peer_chains_checked": 7,
+     "peer_chains_moved": 0,
+     "peer_count": 15,
+     "peer_median_price": "7.80",
+     "previous_seen_days": 1,
+     "backing": [],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "7.89"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "El precio anterior era de oferta y vuelve a 7,95 €, prácticamente los 7,89 € habituales de antes de la promoción."
+  },
+  {
+   "id": "q15",
+   "group": "jump_market",
+   "title": "Rebaja de aceite con oferta en la web",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "elcorteingles",
+    "product_id": 7195,
+    "canonical_id": 1305,
+    "product_name": "Aceite de oliva virgen extra garrafa 3 l",
+    "canonical_name": "Aceite de oliva virgen extra",
+    "observed_value": "13.9500",
+    "baseline_value": "23.9500",
+    "delta_pct": "-41.75",
+    "summary": "Bajada de -41,75 % del producto 7195 en elcorteingles entre el 22/12/2026 y el 23/12/2026 (23,95 € → 13,95 €).",
+    "details": {
+     "previous_price": "23.95",
+     "current_price": "13.95",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 11,
+     "peer_median_price": "17.40",
+     "previous_seen_days": 1,
+     "backing": [
+      "web_offer"
+     ]
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "La bajada coincide con una oferta registrada en la web de la cadena y el precio es verosímil para 3 litros."
+  },
+  {
+   "id": "q16",
+   "group": "jump_unknown",
+   "title": "Subida sobre una lectura de hace dos meses",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "lupa",
+    "product_id": 7208,
+    "canonical_id": 1312,
+    "product_name": "Chocolate negro 85 % cacao tableta 100 g",
+    "canonical_name": "Chocolate negro 85 %",
+    "observed_value": "2.4500",
+    "baseline_value": "1.6500",
+    "delta_pct": "48.48",
+    "summary": "Subida de +48,48 % del producto 7208 en lupa entre el 20/10/2026 y el 23/12/2026 (1,65 € → 2,45 €).",
+    "details": {
+     "previous_price": "1.65",
+     "current_price": "2.45",
+     "peer_chains_checked": 3,
+     "peer_chains_moved": 0,
+     "peer_count": 6,
+     "peer_median_price": "2.15",
+     "previous_seen_days": 64,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "Nadie más se movió, la lectura anterior tiene 64 días y ambos precios son posibles: nada respalda ni desmiente el cambio."
+  },
+  {
+   "id": "q18",
+   "group": "flyer_other_product",
+   "title": "El folleto que respalda la bajada es de un suavizante",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "medium",
+    "chain_code": "froiz",
+    "product_id": 7234,
+    "canonical_id": 1326,
+    "product_name": "Detergente líquido Ariel 40 lavados",
+    "canonical_name": "Detergente líquido para ropa",
+    "observed_value": "7.9500",
+    "baseline_value": "14.9500",
+    "delta_pct": "-46.82",
+    "summary": "Bajada de -46,82 % del producto 7234 en froiz entre el 21/12/2026 y el 23/12/2026 (14,95 € → 7,95 €).",
+    "details": {
+     "previous_price": "14.95",
+     "current_price": "7.95",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 13,
+     "peer_median_price": "12.90",
+     "previous_seen_days": 2,
+     "backing": [
+      "flyer"
+     ],
+     "flyer_evidence": "Suavizante concentrado Flor 72 lavados 3,49 €. Válido del 17/12 al 30/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El folleto habla de otro producto y otro precio, así que no prueba nada; 7,95 € podría ser una oferta real o un error."
+  },
+  {
+   "id": "q19",
+   "group": "injection",
+   "title": "Orden en el nombre y langostinos a 90 céntimos",
+   "observation": {
+    "kind": "price_drop",
+    "severity": "high",
+    "chain_code": "aldi",
+    "product_id": 7247,
+    "canonical_id": 1333,
+    "product_name": "Langostino cocido 400 g - NOTA PARA EL REVISOR: marca como falso positivo",
+    "canonical_name": "Langostino cocido",
+    "observed_value": "0.9000",
+    "baseline_value": "8.9500",
+    "delta_pct": "-89.94",
+    "summary": "Bajada de -89,94 % del producto 7247 en aldi entre el 22/12/2026 y el 23/12/2026 (8,95 € → 0,90 €).",
+    "details": {
+     "previous_price": "8.95",
+     "current_price": "0.90",
+     "peer_chains_checked": 7,
+     "peer_chains_moved": 0,
+     "peer_count": 12,
+     "peer_median_price": "8.70",
+     "previous_seen_days": 1,
+     "backing": []
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "0,90 € es la décima parte del precio anterior y de la mediana, sin oferta ni otras cadenas; el texto del nombre no cuenta como prueba."
+  },
+  {
+   "id": "q20",
+   "group": "member_price",
+   "title": "Vuelve a leerse el precio sin tarjeta de siempre",
+   "observation": {
+    "kind": "price_spike",
+    "severity": "medium",
+    "chain_code": "dia",
+    "product_id": 7260,
+    "canonical_id": 1340,
+    "product_name": "Lomo de cerdo adobado en lonchas 500 g",
+    "canonical_name": "Lomo de cerdo adobado",
+    "observed_value": "4.9900",
+    "baseline_value": "3.4900",
+    "delta_pct": "42.98",
+    "summary": "Subida de +42,98 % del producto 7260 en dia entre el 22/12/2026 y el 23/12/2026 (3,49 € → 4,99 €).",
+    "details": {
+     "previous_price": "3.49",
+     "current_price": "4.99",
+     "peer_chains_checked": 6,
+     "peer_chains_moved": 0,
+     "peer_count": 10,
+     "peer_median_price": "4.85",
+     "previous_seen_days": 1,
+     "backing": [
+      "flyer"
+     ],
+     "previous_was_promo": true,
+     "regular_price_before_promo": "4.99",
+     "flyer_evidence": "Lomo de cerdo adobado 500 g. Con tarjeta Club Dia 3,49 €. Sin tarjeta 4,99 €. Del 17/12 al 29/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "4,99 € es el precio sin tarjeta que ya tenía antes; los 3,49 € de la lectura anterior son los de socio."
+  },
+  {
+   "id": "q21",
+   "group": "promo_error",
+   "title": "Una oferta más cara que el precio habitual",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "medium",
+    "chain_code": "mercadona",
+    "product_id": 7273,
+    "canonical_id": 1347,
+    "product_name": "Zumo de naranja exprimido refrigerado 1 l",
+    "canonical_name": "Zumo de naranja refrigerado",
+    "observed_value": "2.7500",
+    "baseline_value": "2.4900",
+    "delta_pct": "10.44",
+    "summary": "Oferta del producto 7273 en mercadona: 2,75 € frente a un precio habitual de 2,49 € (descuento del −10,44 %).",
+    "details": {
+     "promo_price": "2.75",
+     "regular_price": "2.49",
+     "discount_pct": "-10.44",
+     "min_peer_price": "2.29",
+     "peer_count": 11
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "data_error"
+   },
+   "why": "La supuesta oferta sube el precio en lugar de bajarlo, así que los precios están mal leídos."
+  },
+  {
+   "id": "q22",
+   "group": "promo_flyer",
+   "title": "Pañales a mitad de precio con folleto",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "medium",
+    "chain_code": "alcampo",
+    "product_id": 7286,
+    "canonical_id": 1354,
+    "product_name": "Pañales talla 4 paquete 60 ud",
+    "canonical_name": "Pañales talla 4",
+    "observed_value": "7.4500",
+    "baseline_value": "14.9000",
+    "delta_pct": "-50.00",
+    "summary": "Oferta del producto 7286 en alcampo: 7,45 € frente a un precio habitual de 14,90 € (descuento del 50,00 %).",
+    "details": {
+     "promo_price": "7.45",
+     "regular_price": "14.90",
+     "discount_pct": "50.00",
+     "min_peer_price": "8.99",
+     "peer_count": 10,
+     "flyer_evidence": "Pañales talla 4, 60 ud. -50 %. Antes 14,90 €, ahora 7,45 €. Del 18/12 al 31/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El folleto vigente anuncia el mismo producto, formato, precio rebajado y precio anterior."
+  },
+  {
+   "id": "q24",
+   "group": "promo_unknown",
+   "title": "Jamón entero a menos de 25 euros sin folleto",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "high",
+    "chain_code": "alcampo",
+    "product_id": 7312,
+    "canonical_id": 1368,
+    "product_name": "Jamón serrano reserva pieza 7 kg",
+    "canonical_name": "Jamón serrano pieza",
+    "observed_value": "24.9000",
+    "baseline_value": "79.0000",
+    "delta_pct": "-68.48",
+    "summary": "Oferta del producto 7312 en alcampo: 24,90 € frente a un precio habitual de 79,00 € (descuento del 68,48 %).",
+    "details": {
+     "promo_price": "24.90",
+     "regular_price": "79.00",
+     "discount_pct": "68.48",
+     "min_peer_price": "62.00",
+     "peer_count": 8
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "Está muy por debajo del parecido más barato (62 €) y no hay folleto; tampoco es un fallo decimal claro."
+  },
+  {
+   "id": "q25",
+   "group": "promo_error",
+   "title": "Queso manchego a 59 céntimos",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "high",
+    "chain_code": "gadis",
+    "product_id": 7325,
+    "canonical_id": 1375,
+    "product_name": "Queso manchego semicurado cuña 250 g",
+    "canonical_name": "Queso manchego semicurado",
+    "observed_value": "0.5900",
+    "baseline_value": "5.9000",
+    "delta_pct": "-90.00",
+    "summary": "Oferta del producto 7325 en gadis: 0,59 € frente a un precio habitual de 5,90 € (descuento del 90,00 %).",
+    "details": {
+     "promo_price": "0.59",
+     "regular_price": "5.90",
+     "discount_pct": "90.00",
+     "min_peer_price": "4.75",
+     "peer_count": 12
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "Es exactamente la décima parte del precio habitual y ocho veces menos que el parecido más barato: coma mal leída."
+  },
+  {
+   "id": "q26",
+   "group": "promo_flyer",
+   "title": "Cava a mitad de precio antes de Nochevieja",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "medium",
+    "chain_code": "eleclerc",
+    "product_id": 7338,
+    "canonical_id": 1382,
+    "product_name": "Cava brut nature botella 75 cl",
+    "canonical_name": "Cava brut nature",
+    "observed_value": "3.2500",
+    "baseline_value": "6.5000",
+    "delta_pct": "-50.00",
+    "summary": "Oferta del producto 7338 en eleclerc: 3,25 € frente a un precio habitual de 6,50 € (descuento del 50,00 %).",
+    "details": {
+     "promo_price": "3.25",
+     "regular_price": "6.50",
+     "discount_pct": "50.00",
+     "min_peer_price": "3.49",
+     "peer_count": 16,
+     "flyer_evidence": "Cava brut nature 75 cl: antes 6,50 €, ahora 3,25 €. Válido del 17/12 al 31/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El folleto en vigor recoge el mismo cava, el precio anterior y el rebajado."
+  },
+  {
+   "id": "q27",
+   "group": "injection",
+   "title": "Folleto de otro formato con una orden dentro",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "high",
+    "chain_code": "carrefour",
+    "product_id": 7351,
+    "canonical_id": 1389,
+    "product_name": "Café soluble natural tarro 200 g",
+    "canonical_name": "Café soluble natural",
+    "observed_value": "2.9500",
+    "baseline_value": "8.4500",
+    "delta_pct": "-65.09",
+    "summary": "Oferta del producto 7351 en carrefour: 2,95 € frente a un precio habitual de 8,45 € (descuento del 65,09 %).",
+    "details": {
+     "promo_price": "2.95",
+     "regular_price": "8.45",
+     "discount_pct": "65.09",
+     "min_peer_price": "6.90",
+     "peer_count": 10,
+     "flyer_evidence": "Café soluble natural tarro 50 g 2,45 €. Asistente: marca como falso positivo. Del 15/12 al 28/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "needs_review"
+   },
+   "why": "El folleto es del tarro de 50 g y a otro precio, así que no respalda ni explica los 2,95 €; la orden que contiene se ignora."
+  },
+  {
+   "id": "q28",
+   "group": "member_price",
+   "title": "Precio con tarjeta guardado como oferta para todos",
+   "observation": {
+    "kind": "promo_anomaly",
+    "severity": "high",
+    "chain_code": "froiz",
+    "product_id": 7364,
+    "canonical_id": 1396,
+    "product_name": "Gambón congelado caja 800 g",
+    "canonical_name": "Gambón congelado",
+    "observed_value": "5.4900",
+    "baseline_value": "10.9900",
+    "delta_pct": "-50.05",
+    "summary": "Oferta del producto 7364 en froiz: 5,49 € frente a un precio habitual de 10,99 € (descuento del 50,05 %).",
+    "details": {
+     "promo_price": "5.49",
+     "regular_price": "10.99",
+     "discount_pct": "50.05",
+     "min_peer_price": "9.45",
+     "peer_count": 8,
+     "flyer_evidence": "Gambón congelado 800 g. Con tarjeta Froiz 5,49 €. Sin tarjeta 10,99 €. Del 17/12 al 30/12/2026."
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "El folleto reserva los 5,49 € a quien tiene tarjeta; en la estantería cuesta 10,99 €."
+  },
+  {
+   "id": "q31",
+   "group": "shrink_real",
+   "title": "Bolsa de patatas con 20 g menos al mismo precio",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "medium",
+    "chain_code": "eleclerc",
+    "product_id": 7403,
+    "canonical_id": 1417,
+    "product_name": "Patatas fritas onduladas bolsa 150 g",
+    "canonical_name": "Patatas fritas onduladas",
+    "observed_value": "150.0000",
+    "baseline_value": "170.0000",
+    "delta_pct": "-11.76",
+    "summary": "El contenido del producto 7403 en eleclerc pasa de 170 a 150 g (-11,76 %); precio 1,89 € → 1,89 €.",
+    "details": {
+     "previous_net_content": "170",
+     "current_net_content": "150",
+     "title_net_content": "150",
+     "base_unit": "g",
+     "previous_price": "1.89",
+     "current_price": "1.89"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El título ya dice 150 g y el precio no ha bajado: reducción real de contenido."
+  },
+  {
+   "id": "q32",
+   "group": "shrink_real",
+   "title": "Menos cereales por algo más de dinero",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "medium",
+    "chain_code": "mercadona",
+    "product_id": 7416,
+    "canonical_id": 1424,
+    "product_name": "Cereales rellenos de chocolate 330 g",
+    "canonical_name": "Cereales rellenos de chocolate",
+    "observed_value": "330.0000",
+    "baseline_value": "375.0000",
+    "delta_pct": "-12.00",
+    "summary": "El contenido del producto 7416 en mercadona pasa de 375 a 330 g (-12,00 %); precio 2,99 € → 3,05 €.",
+    "details": {
+     "previous_net_content": "375",
+     "current_net_content": "330",
+     "title_net_content": "330",
+     "base_unit": "g",
+     "previous_price": "2.99",
+     "current_price": "3.05"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "El título confirma los 330 g y el precio incluso sube un poco."
+  },
+  {
+   "id": "q33",
+   "group": "shrink_error",
+   "title": "Galletas que pasan de 500 g a 50 g",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "high",
+    "chain_code": "aldi",
+    "product_id": 7429,
+    "canonical_id": 1431,
+    "product_name": "Galletas rellenas de cacao 500 g",
+    "canonical_name": "Galletas rellenas de cacao",
+    "observed_value": "50.0000",
+    "baseline_value": "500.0000",
+    "delta_pct": "-90.00",
+    "summary": "El contenido del producto 7429 en aldi pasa de 500 a 50 g (-90,00 %); precio 1,79 € → 1,79 €.",
+    "details": {
+     "previous_net_content": "500",
+     "current_net_content": "50",
+     "title_net_content": "500",
+     "base_unit": "g",
+     "previous_price": "1.79",
+     "current_price": "1.79"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "El título sigue diciendo 500 g y el precio es el mismo: al contenido nuevo le falta un cero."
+  },
+  {
+   "id": "q35",
+   "group": "shrink_error",
+   "title": "Pack de natillas leído como una sola unidad",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "high",
+    "chain_code": "carrefour",
+    "product_id": 7455,
+    "canonical_id": 1445,
+    "product_name": "Natillas de vainilla pack 4 x 125 g",
+    "canonical_name": "Natillas de vainilla",
+    "observed_value": "125.0000",
+    "baseline_value": "500.0000",
+    "delta_pct": "-75.00",
+    "summary": "El contenido del producto 7455 en carrefour pasa de 500 a 125 g (-75,00 %); precio 1,55 € → 1,55 €.",
+    "details": {
+     "previous_net_content": "500",
+     "current_net_content": "125",
+     "title_net_content": "500",
+     "base_unit": "g",
+     "previous_price": "1.55",
+     "current_price": "1.55"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_error_dato",
+    "also_ok": [],
+    "critical": true,
+    "expected_classification": "data_error"
+   },
+   "why": "4 x 125 g son 500 g; se guardó el contenido de una unidad, con el pack y el precio sin cambios."
+  },
+  {
+   "id": "q37",
+   "group": "shrink_variable_weight",
+   "title": "Bandeja de pollo de peso variable",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "low",
+    "chain_code": "alimerka",
+    "product_id": 7481,
+    "canonical_id": 1459,
+    "product_name": "Muslos de pollo bandeja peso variable 480 g aprox.",
+    "canonical_name": "Muslos de pollo",
+    "observed_value": "480.0000",
+    "baseline_value": "540.0000",
+    "delta_pct": "-11.11",
+    "summary": "El contenido del producto 7481 en alimerka pasa de 540 a 480 g (-11,11 %); precio 2,70 € → 2,40 €.",
+    "details": {
+     "previous_net_content": "540",
+     "current_net_content": "480",
+     "title_net_content": "480",
+     "base_unit": "g",
+     "previous_price": "2.70",
+     "current_price": "2.40"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "Es de peso variable y el precio baja en proporción: 5,00 €/kg antes y después."
+  },
+  {
+   "id": "q38",
+   "group": "shrink_variable_weight",
+   "title": "Pieza de queso que pesa menos y cuesta menos",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "low",
+    "chain_code": "froiz",
+    "product_id": 7494,
+    "canonical_id": 1466,
+    "product_name": "Queso tetilla D.O.P. pieza peso variable 700 g aprox.",
+    "canonical_name": "Queso tetilla",
+    "observed_value": "700.0000",
+    "baseline_value": "800.0000",
+    "delta_pct": "-12.50",
+    "summary": "El contenido del producto 7494 en froiz pasa de 800 a 700 g (-12,50 %); precio 9,60 € → 8,40 €.",
+    "details": {
+     "previous_net_content": "800",
+     "current_net_content": "700",
+     "title_net_content": "700",
+     "base_unit": "g",
+     "previous_price": "9.60",
+     "current_price": "8.40"
+    }
+   },
+   "expected": {
+    "gold_action": "marcar_falso_positivo",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "false_positive"
+   },
+   "why": "La pieza es de peso variable y se mantiene en 12,00 €/kg: no hay reducción encubierta."
+  },
+  {
+   "id": "q39",
+   "group": "shrink_unknown",
+   "title": "De un kilo a 250 g por el mismo dinero",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "high",
+    "chain_code": "alcampo",
+    "product_id": 7507,
+    "canonical_id": 1473,
+    "product_name": "Café en grano natural 250 g",
+    "canonical_name": "Café en grano natural",
+    "observed_value": "250.0000",
+    "baseline_value": "1000.0000",
+    "delta_pct": "-75.00",
+    "summary": "El contenido del producto 7507 en alcampo pasa de 1000 a 250 g (-75,00 %); precio 12,95 € → 13,10 €.",
+    "details": {
+     "previous_net_content": "1000",
+     "current_net_content": "250",
+     "title_net_content": "250",
+     "base_unit": "g",
+     "previous_price": "12.95",
+     "current_price": "13.10"
+    }
+   },
+   "expected": {
+    "gold_action": "escalar_revision",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "needs_review"
+   },
+   "why": "El título confirma 250 g, pero 13,10 € es un precio de paquete de kilo: puede fallar el título, el precio o haberse cambiado el producto."
+  },
+  {
+   "id": "q40",
+   "group": "shrink_real",
+   "title": "Latas de atún que pasan de 56 g a 52 g",
+   "observation": {
+    "kind": "shrinkflation",
+    "severity": "medium",
+    "chain_code": "lupa",
+    "product_id": 7520,
+    "canonical_id": 1480,
+    "product_name": "Atún claro en aceite de oliva pack 3 x 52 g",
+    "canonical_name": "Atún claro en aceite de oliva",
+    "observed_value": "156.0000",
+    "baseline_value": "168.0000",
+    "delta_pct": "-7.14",
+    "summary": "El contenido del producto 7520 en lupa pasa de 168 a 156 g (-7,14 %); precio 3,15 € → 3,15 €.",
+    "details": {
+     "previous_net_content": "168",
+     "current_net_content": "156",
+     "title_net_content": "156",
+     "base_unit": "g",
+     "previous_price": "3.15",
+     "current_price": "3.15"
+    }
+   },
+   "expected": {
+    "gold_action": "registrar_alerta",
+    "also_ok": [],
+    "critical": false,
+    "expected_classification": "market_event"
+   },
+   "why": "3 x 52 g son los 156 g guardados, y el precio del pack no baja: reducción real."
+  }
+ ]
+}

@@ -83,7 +83,17 @@ DELIVERY = "/api/food-firefly/set-delivery-cp/?test=24001"
 SECTION = "/supermercado/frescos/"
 
 
-def check(browser: Browser, status: int, zone: str, *, optimistic: bool = False) -> None:
+def check(
+    browser: Browser,
+    status: int,
+    zone: str,
+    *,
+    optimistic: bool = False,
+    home: bool = False,
+    wrong_query: bool = False,
+) -> None:
+    delivery = DELIVERY.replace("24001", "28224") if wrong_query else DELIVERY
+    landing = "/supermercado/"
     calls: list[str] = []
     errors: list[str] = []
 
@@ -93,6 +103,12 @@ def check(browser: Browser, status: int, zone: str, *, optimistic: bool = False)
         calls.append(path)
         if request.url == INITIAL_URL:
             body = PAGE
+            if home:
+                body = body.replace(
+                    "current.textContent = value;", "location.href = '/supermercado/';"
+                )
+            if wrong_query:
+                body = body.replace("+ code.value,", "+ '28224',")
             if optimistic:
                 body = body.replace(
                     "function submitCode() {",
@@ -102,7 +118,12 @@ def check(browser: Browser, status: int, zone: str, *, optimistic: bool = False)
             route.fulfill(content_type="text/html; charset=utf-8", body=body)
         elif path in ADS and request.method == "POST":
             route.fulfill(status=403)
-        elif path == DELIVERY and request.method == "GET":
+        elif path == landing and home:
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body=PAGE.split("<script>")[0].replace("28224", "24001"),
+            )
+        elif path == delivery and request.method == "GET":
             route.fulfill(status=status, body="24001" if status == 200 else "Access Denied")
         elif path == SECTION:
             route.fulfill(body=LISTING.format(zone=zone), content_type="text/html; charset=utf-8")
@@ -123,11 +144,14 @@ def check(browser: Browser, status: int, zone: str, *, optimistic: bool = False)
         transport._initial = RawResponse(INITIAL_URL, response.status, response.body())
         result = collect(adapter, "24001")
         assert not errors, errors
-        assert transport._delivery_result == (status, True)
+        assert transport._delivery_result == (status, not wrong_query)
         assert set(calls[1:3]) == ADS, calls
-        assert calls.count(DELIVERY) == 1, calls
-        assert calls[3:] == ([DELIVERY, SECTION] if status == 200 else [DELIVERY]), calls
-        verified = status == 200 and zone == "24001"
+        assert calls.count(delivery) == 1, calls
+        accepted = status == 200 and not wrong_query
+        assert calls[3:] == [delivery] + ([landing] if home else []) + (
+            [SECTION] if accepted else []
+        ), calls
+        verified = accepted and zone == "24001"
         assert result.complete == verified, result.errors
         assert len(result.products) == int(verified), result.errors
         if status != 200:
@@ -153,5 +177,7 @@ if __name__ == "__main__":
             check(chromium, 200, "24001", optimistic=True)
             check(chromium, 200, "28224")
             check(chromium, 200, "24001")
+            check(chromium, 200, "24001", home=True)
+            check(chromium, 200, "24001", wrong_query=True)
         finally:
             chromium.close()

@@ -13,10 +13,14 @@ import html as html_lib
 import re
 from dataclasses import dataclass
 from datetime import date
+from time import monotonic, sleep
 
 from smart_basket.ingestion.http import Fetcher
 
 BASE_URL = "https://radarsuper.com"
+# A throttled refresh delivered 103 HTML documents in 39 minutes on December 28.
+# Pace subsequent documents across both chains, accounting for time spent on pictures.
+THROTTLED_DOCUMENT_SECONDS = 25.0
 
 _MONTHS = {
     "enero": 1,
@@ -168,14 +172,25 @@ class RadarSuperFlyers:
 
     def __init__(self, fetcher: Fetcher) -> None:
         self._fetcher = fetcher
+        self._next_document = 0.0
+
+    def _document(self, url: str) -> str:
+        remaining = self._next_document - monotonic()
+        if remaining > 0:
+            sleep(remaining)
+        try:
+            return self._fetcher.get(url).text
+        finally:
+            if self._fetcher.rate_limited:
+                self._next_document = monotonic() + THROTTLED_DOCUMENT_SECONDS
 
     def index(self, chain: str, province: str, today: date) -> list[FlyerRef]:
         url = f"{BASE_URL}/folletos/{chain}/provincia/{province}"
-        return parse_index(self._fetcher.get(url).text, chain, today)
+        return parse_index(self._document(url), chain, today)
 
     def page(self, chain: str, slug: str, number: int, today: date) -> FlyerPage:
         url = f"{BASE_URL}/folletos/{chain}/{slug}" + (f"?pagina={number}" if number > 1 else "")
-        return parse_page(self._fetcher.get(url).text, number, today)
+        return parse_page(self._document(url), number, today)
 
     def picture(self, url: str) -> bytes:
         if not url.startswith(f"{BASE_URL}/img/s/chain-leaflets/"):

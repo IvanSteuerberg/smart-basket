@@ -46,6 +46,7 @@ class Fetcher:
         self._backoff = backoff
         self._sleep = sleep
         self._requests = 0
+        self.rate_limited = False
 
     def close(self) -> None:
         self._client.close()
@@ -64,6 +65,7 @@ class Fetcher:
             except httpx.HTTPError as exc:
                 raise FetchError(url, str(exc)) from exc
             if response.status_code == 429:
+                self.rate_limited = True
                 if attempt == self._retries:
                     raise FetchError(url, "HTTP 429")
                 self._wait(attempt, rate_limited=True, retry_after=_retry_after(response))

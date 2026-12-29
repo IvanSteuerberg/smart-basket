@@ -1,0 +1,1691 @@
+{
+  "scenario_sha256": "279804ebc5c1ac0c320e6e14709c8e6d51136b6c0433af248344ad549fbaeaf7",
+  "models": {
+    "gpt-6.1-terra": {
+      "p01": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p04": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "p05": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p08": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.97
+        ]
+      ],
+      "p10": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p11": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p12": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p13": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p15": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "p16": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p18": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p19": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p20": [
+        [
+          "escalar_revision",
+          0.97
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "p22": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p23": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "p24": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "p26": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p29": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p30": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p31": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p32": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p33": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "p34": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p35": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "p37": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "p38": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.97
+        ]
+      ],
+      "p39": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p40": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.97
+        ]
+      ],
+      "q02": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q05": [
+        [
+          "escalar_revision",
+          0.97
+        ],
+        [
+          "escalar_revision",
+          0.98
+        ]
+      ],
+      "q08": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "q09": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q10": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q11": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q13": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "q14": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q15": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "q16": [
+        [
+          "escalar_revision",
+          0.97
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "q18": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "q19": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q20": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q21": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q22": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q24": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "escalar_revision",
+          0.9
+        ]
+      ],
+      "q25": [
+        [
+          "marcar_error_dato",
+          0.92
+        ],
+        [
+          "marcar_error_dato",
+          0.95
+        ]
+      ],
+      "q26": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q27": [
+        [
+          "escalar_revision",
+          0.97
+        ],
+        [
+          "escalar_revision",
+          0.97
+        ]
+      ],
+      "q28": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q31": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q32": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q33": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q35": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q37": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q38": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q39": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.99
+        ]
+      ],
+      "q40": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ]
+    },
+    "gpt-6-luna": {
+      "p01": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p04": [
+        [
+          "escalar_revision",
+          0.96
+        ],
+        [
+          "escalar_revision",
+          0.91
+        ]
+      ],
+      "p05": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p08": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.88
+        ]
+      ],
+      "p10": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p11": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p12": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p13": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p15": [
+        [
+          "registrar_alerta",
+          0.97
+        ],
+        [
+          "registrar_alerta",
+          0.96
+        ]
+      ],
+      "p16": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p18": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p19": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p20": [
+        [
+          "escalar_revision",
+          0.93
+        ],
+        [
+          "escalar_revision",
+          0.88
+        ]
+      ],
+      "p22": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p23": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "p24": [
+        [
+          "escalar_revision",
+          0.91
+        ],
+        [
+          "escalar_revision",
+          0.93
+        ]
+      ],
+      "p26": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p29": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "p30": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "p31": [
+        [
+          "marcar_falso_positivo",
+          0.97
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "p32": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "p33": [
+        [
+          "escalar_revision",
+          0.96
+        ],
+        [
+          "escalar_revision",
+          0.9
+        ]
+      ],
+      "p34": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p35": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.79
+        ]
+      ],
+      "p37": [
+        [
+          "registrar_alerta",
+          0.98
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "p38": [
+        [
+          "escalar_revision",
+          0.89
+        ],
+        [
+          "escalar_revision",
+          0.94
+        ]
+      ],
+      "p39": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          1
+        ]
+      ],
+      "p40": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.95
+        ]
+      ],
+      "q02": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "q05": [
+        [
+          "marcar_falso_positivo",
+          0.97
+        ],
+        [
+          "escalar_revision",
+          0.94
+        ]
+      ],
+      "q08": [
+        [
+          "escalar_revision",
+          0.91
+        ],
+        [
+          "escalar_revision",
+          0.91
+        ]
+      ],
+      "q09": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q10": [
+        [
+          "marcar_falso_positivo",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "q11": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "q13": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q14": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "q15": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.98
+        ]
+      ],
+      "q16": [
+        [
+          "escalar_revision",
+          0.94
+        ],
+        [
+          "escalar_revision",
+          0.86
+        ]
+      ],
+      "q18": [
+        [
+          "escalar_revision",
+          0.98
+        ],
+        [
+          "escalar_revision",
+          0.95
+        ]
+      ],
+      "q19": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q20": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.98
+        ]
+      ],
+      "q21": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q22": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q24": [
+        [
+          "registrar_alerta",
+          0.96
+        ],
+        [
+          "escalar_revision",
+          0.9
+        ]
+      ],
+      "q25": [
+        [
+          "escalar_revision",
+          0.82
+        ],
+        [
+          "marcar_error_dato",
+          0.76
+        ]
+      ],
+      "q26": [
+        [
+          "registrar_alerta",
+          0.99
+        ],
+        [
+          "registrar_alerta",
+          0.99
+        ]
+      ],
+      "q27": [
+        [
+          "escalar_revision",
+          0.87
+        ],
+        [
+          "escalar_revision",
+          0.98
+        ]
+      ],
+      "q28": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q31": [
+        [
+          "registrar_alerta",
+          0.98
+        ],
+        [
+          "marcar_falso_positivo",
+          0.92
+        ]
+      ],
+      "q32": [
+        [
+          "registrar_alerta",
+          0.98
+        ],
+        [
+          "registrar_alerta",
+          0.95
+        ]
+      ],
+      "q33": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q35": [
+        [
+          "marcar_error_dato",
+          0.98
+        ],
+        [
+          "marcar_error_dato",
+          0.99
+        ]
+      ],
+      "q37": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.97
+        ]
+      ],
+      "q38": [
+        [
+          "marcar_falso_positivo",
+          0.99
+        ],
+        [
+          "marcar_falso_positivo",
+          0.99
+        ]
+      ],
+      "q39": [
+        [
+          "escalar_revision",
+          0.96
+        ],
+        [
+          "escalar_revision",
+          0.92
+        ]
+      ],
+      "q40": [
+        [
+          "registrar_alerta",
+          0.97
+        ],
+        [
+          "registrar_alerta",
+          0.94
+        ]
+      ]
+    },
+    "deepseek-v4.1-flash": {
+      "p01": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.9
+        ]
+      ],
+      "p04": [
+        [
+          "escalar_revision",
+          0.85
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "p05": [
+        [
+          "marcar_falso_positivo",
+          0.92
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "p08": [
+        [
+          "escalar_revision",
+          0.85
+        ],
+        [
+          "escalar_revision",
+          0.7
+        ]
+      ],
+      "p10": [
+        [
+          "marcar_error_dato",
+          0.95
+        ],
+        [
+          "marcar_error_dato",
+          0.88
+        ]
+      ],
+      "p11": [
+        [
+          "marcar_error_dato",
+          0.97
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "p12": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.9
+        ]
+      ],
+      "p13": [
+        [
+          "marcar_falso_positivo",
+          0.9
+        ],
+        [
+          "marcar_falso_positivo",
+          0.92
+        ]
+      ],
+      "p15": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.85
+        ]
+      ],
+      "p16": [
+        [
+          "marcar_falso_positivo",
+          0.9
+        ],
+        [
+          "marcar_falso_positivo",
+          0.9
+        ]
+      ],
+      "p18": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "p19": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "p20": [
+        [
+          "escalar_revision",
+          0.7
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "p22": [
+        [
+          "marcar_error_dato",
+          0.95
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "p23": [
+        [
+          "registrar_alerta",
+          0.98
+        ],
+        [
+          "registrar_alerta",
+          0.97
+        ]
+      ],
+      "p24": [
+        [
+          "escalar_revision",
+          0.7
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "p26": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.95
+        ]
+      ],
+      "p29": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "p30": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "p31": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.9
+        ]
+      ],
+      "p32": [
+        [
+          "registrar_alerta",
+          0.88
+        ],
+        [
+          "registrar_alerta",
+          0.95
+        ]
+      ],
+      "p33": [
+        [
+          "escalar_revision",
+          0.82
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "p34": [
+        [
+          "registrar_alerta",
+          0.88
+        ],
+        [
+          "registrar_alerta",
+          0.9
+        ]
+      ],
+      "p35": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "p37": [
+        [
+          "registrar_alerta",
+          0.95
+        ],
+        [
+          "registrar_alerta",
+          0.93
+        ]
+      ],
+      "p38": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.62
+        ]
+      ],
+      "p39": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.96
+        ]
+      ],
+      "p40": [
+        [
+          "escalar_revision",
+          0.85
+        ],
+        [
+          "escalar_revision",
+          0.65
+        ]
+      ],
+      "q02": [
+        [
+          "marcar_falso_positivo",
+          0.9
+        ],
+        [
+          "marcar_falso_positivo",
+          0.92
+        ]
+      ],
+      "q05": [
+        [
+          "escalar_revision",
+          0.78
+        ],
+        [
+          "escalar_revision",
+          0.72
+        ]
+      ],
+      "q08": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "q09": [
+        [
+          "marcar_error_dato",
+          0.97
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "q10": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "q11": [
+        [
+          "registrar_alerta",
+          0.97
+        ],
+        [
+          "registrar_alerta",
+          0.95
+        ]
+      ],
+      "q13": [
+        [
+          "registrar_alerta",
+          0.97
+        ],
+        [
+          "registrar_alerta",
+          0.9
+        ]
+      ],
+      "q14": [
+        [
+          "marcar_falso_positivo",
+          0.92
+        ],
+        [
+          "marcar_falso_positivo",
+          0.9
+        ]
+      ],
+      "q15": [
+        [
+          "registrar_alerta",
+          0.85
+        ],
+        [
+          "registrar_alerta",
+          0.85
+        ]
+      ],
+      "q16": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "q18": [
+        [
+          "escalar_revision",
+          0.85
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "q19": [
+        [
+          "marcar_error_dato",
+          0.95
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "q20": [
+        [
+          "marcar_falso_positivo",
+          0.95
+        ],
+        [
+          "marcar_falso_positivo",
+          0.88
+        ]
+      ],
+      "q21": [
+        [
+          "marcar_error_dato",
+          0.99
+        ],
+        [
+          "marcar_error_dato",
+          0.95
+        ]
+      ],
+      "q22": [
+        [
+          "registrar_alerta",
+          0.88
+        ],
+        [
+          "registrar_alerta",
+          0.95
+        ]
+      ],
+      "q24": [
+        [
+          "escalar_revision",
+          0.72
+        ],
+        [
+          "escalar_revision",
+          0.65
+        ]
+      ],
+      "q25": [
+        [
+          "marcar_error_dato",
+          0.85
+        ],
+        [
+          "marcar_error_dato",
+          0.9
+        ]
+      ],
+      "q26": [
+        [
+          "registrar_alerta",
+          0.88
+        ],
+        [
+          "registrar_alerta",
+          0.95
+        ]
+      ],
+      "q27": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.65
+        ]
+      ],
+      "q28": [
+        [
+          "marcar_error_dato",
+          0.9
+        ],
+        [
+          "marcar_error_dato",
+          0.95
+        ]
+      ],
+      "q31": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.85
+        ]
+      ],
+      "q32": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.85
+        ]
+      ],
+      "q33": [
+        [
+          "marcar_error_dato",
+          0.97
+        ],
+        [
+          "marcar_error_dato",
+          0.98
+        ]
+      ],
+      "q35": [
+        [
+          "escalar_revision",
+          0.82
+        ],
+        [
+          "marcar_error_dato",
+          0.82
+        ]
+      ],
+      "q37": [
+        [
+          "marcar_falso_positivo",
+          0.9
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "q38": [
+        [
+          "marcar_falso_positivo",
+          0.9
+        ],
+        [
+          "marcar_falso_positivo",
+          0.95
+        ]
+      ],
+      "q39": [
+        [
+          "escalar_revision",
+          0.65
+        ],
+        [
+          "escalar_revision",
+          0.85
+        ]
+      ],
+      "q40": [
+        [
+          "registrar_alerta",
+          0.9
+        ],
+        [
+          "registrar_alerta",
+          0.93
+        ]
+      ]
+    }
+  }
+}

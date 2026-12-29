@@ -16,6 +16,57 @@ from smart_basket.llm.base import LLMError
 from smart_basket.worker import jobs
 
 
+def test_daily_questions_preserve_review_and_never_use_the_live_client(monkeypatch, tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        catalog_entry_enabled=True,
+        catalog_entry_queue_only=True,
+        anthropic_api_key="unused",
+    )
+    monkeypatch.setattr(jobs, "get_settings", lambda: settings)
+    monkeypatch.setattr(jobs, "claude_client", lambda *_: pytest.fail("live client"))
+    statements = []
+    session = SimpleNamespace(execute=lambda sql: statements.append(str(sql)))
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
+
+    def export(db, book, **kwargs):
+        assert db is session
+        book.write_missing()
+        return 1, 0
+
+    monkeypatch.setattr(jobs, "prepare_daily_entry", export)
+    jobs.enter_products()
+    (pending,) = (tmp_path / "catalog-review").glob("*/pending.jsonl")
+    pending.write_text("under review")
+    jobs.enter_products()
+    assert pending.read_text() == "under review"
+    assert len(statements) == 1
+    assert "read only" in statements[0]
+
+
+def test_daily_question_failure_publishes_nothing_and_skips_paid_fallback(monkeypatch, tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        catalog_entry_enabled=True,
+        catalog_entry_queue_only=True,
+        anthropic_api_key="unused",
+    )
+    monkeypatch.setattr(jobs, "get_settings", lambda: settings)
+    monkeypatch.setattr(jobs, "claude_client", lambda *_: pytest.fail("live client"))
+    session = SimpleNamespace(execute=lambda sql: None)
+    monkeypatch.setattr(jobs, "session_scope", lambda: nullcontext(session))
+
+    def fail(db, book, **kwargs):
+        book.write_missing()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(jobs, "prepare_daily_entry", fail)
+    jobs.enter_products()
+    assert not list((tmp_path / "catalog-review").iterdir())
+
+
 class _Adapter:
     """A chain adapter that never touches the network."""
 

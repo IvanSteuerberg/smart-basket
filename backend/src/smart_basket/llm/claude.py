@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from time import monotonic
 from typing import Any
 
 import anthropic
 
+from smart_basket.llm.answer_book import AnswerBook
 from smart_basket.llm.base import LLMError, LLMQuotaError
 from smart_basket.llm.usage import LlmUsage, current_component, record_usage, timed
 
@@ -38,12 +40,25 @@ _UNSUPPORTED_KEYWORDS = frozenset(
 )
 
 
-def claude_client(api_key: str, timeout: float, retries: int = 1) -> anthropic.Anthropic:
+class ClaudeClient:
+    """Share a short billing pause across calls using this SDK client.
+
+    The work pool may already have calls in flight. Once one reports an empty
+    balance, queued work fails locally. A new job gets a fresh client and a
+    long-lived client can recover after a top-up.
+    """
+
+    def __init__(self, sdk: anthropic.Anthropic) -> None:
+        self.messages = sdk.messages
+        self.retry_after = 0.0
+
+
+def claude_client(api_key: str, timeout: float, retries: int = 1) -> ClaudeClient:
     """An SDK client that retries once: the agents have their own retry and time budget.
 
     Who asks for many things at once wants more `retries`: some are refused until others end.
     """
-    return anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=retries)
+    return ClaudeClient(anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=retries))
 
 
 def strict_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -96,7 +111,7 @@ def _is_quota(exc: anthropic.APIStatusError) -> bool:
 
 
 def complete(
-    client: anthropic.Anthropic,
+    client: ClaudeClient | anthropic.Anthropic | AnswerBook,
     model: str,
     system: str | None,
     messages: Sequence[Mapping[str, Any]],
@@ -112,6 +127,8 @@ def complete(
     `thinking` is `disabled` (the agents) or `adaptive`, for a judgement worth a few hundred
     tokens of reasoning (matching a flyer offer to products).
     """
+    if isinstance(client, ClaudeClient) and monotonic() < client.retry_after:
+        raise LLMQuotaError("anthropic: no credit left (recent refusal on this client)")
     output_config: dict[str, Any] = {"effort": effort}
     if schema is not None:
         output_config["format"] = {"type": "json_schema", "schema": strict_schema(schema)}
@@ -140,6 +157,9 @@ def complete(
         except anthropic.APIStatusError as exc:
             error = f"{type(exc).__name__}: HTTP {exc.status_code}"
             if _is_quota(exc):
+                error = f"no credit left: HTTP {exc.status_code}"
+                if isinstance(client, ClaudeClient):
+                    client.retry_after = monotonic() + 300
                 raise LLMQuotaError(f"anthropic: no credit left ({exc.status_code})") from exc
             raise LLMError(f"anthropic request failed: {exc}") from exc
         except anthropic.APIConnectionError as exc:
@@ -152,16 +172,18 @@ def complete(
             error = type(exc).__name__
             raise
         finally:
-            record_usage(
-                LlmUsage(
-                    component=component or current_component(),
-                    provider="anthropic",
-                    model=model,
-                    latency_ms=elapsed(),
-                    error=error,
-                    **tokens,
+            # A local answer or a question queued for later made no provider call.
+            if not isinstance(client, AnswerBook):
+                record_usage(
+                    LlmUsage(
+                        component=component or current_component(),
+                        provider="anthropic",
+                        model=model,
+                        latency_ms=elapsed(),
+                        error=error,
+                        **tokens,
+                    )
                 )
-            )
     if not text.strip():
         raise LLMError("anthropic returned empty content")
     return text

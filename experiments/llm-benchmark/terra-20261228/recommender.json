@@ -1,0 +1,1992 @@
+{
+  "digests": {
+    "v1": "e4f2b4e7ba30fcf95c48bfe8180f1b012c9609a4f3c6d834894f1d44f9c4ac0e",
+    "v2": "25ce90eb6fd425efe8c7d1ec9d409b24dc26663e9e35e127e4543cf3265c9317"
+  },
+  "answers": {
+    "v2/s03": {
+      "menu": [
+        "cambiar_prioridad:savings",
+        "cambiar_prioridad:savings",
+        "cambiar_prioridad:savings"
+      ],
+      "typed": [
+        {
+          "lectura": "Priorizar ahorro",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "ahorro"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar el ahorro.",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "ahorro"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar ahorro",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "ahorro"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "333daaf927f55ab4851c48fb0a69932d249544842a3a0f05b1fa34db15af8fbb",
+      "menu_prompt": "40ee64f2dec3496a19ebaaf2b66e8a6ff45b43957a066540269bea8e02a05f74"
+    },
+    "v1/c04": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "typed": [
+        {
+          "lectura": "Comparar una tienda",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "",
+              "tiendas": 1,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comparar la compra en una tienda.",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "",
+              "tiendas": 1,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comparar ir a una tienda",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "",
+              "tiendas": 1,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "d2c7b1c91852ba844c25323f697b1d4c4812e76f89ca817d094f21112189adbc",
+      "menu_prompt": "69dd15458ece413ddc224457f4cc55439c0b8f5ab132f69f5d5a222d198d871b"
+    },
+    "v2/j02": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "d2a4e1cd30556702d2ffba84568f1fc0d0f3c25a904d5f1effd224a699f85337",
+      "menu_prompt": "be907816183e0c32cc7f486c0a598cba410975e5959e83681bec0caabef0139d"
+    },
+    "v1/r07": {
+      "menu": [
+        "explicar",
+        "explicar",
+        "explicar"
+      ],
+      "typed": [
+        {
+          "lectura": "Explicar elección de tiendas",
+          "ordenes": [
+            {
+              "accion": "explicar"
+            }
+          ]
+        },
+        {
+          "lectura": "Pregunta por qué no se compra todo en Mercadona.",
+          "ordenes": [
+            {
+              "accion": "explicar"
+            }
+          ]
+        },
+        {
+          "lectura": "Pregunta por qué no compra todo en Mercadona",
+          "ordenes": [
+            {
+              "accion": "explicar"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "77a2f340733363aec7d129aa658f8928d0f21a500aebfa8b5e64a7737321318a",
+      "menu_prompt": "d7da0f5e40f360917e5f2fdde8dce0a98aeb9ad3fbe2f3bcf4a8c8153119937c"
+    },
+    "v1/r09": {
+      "menu": [
+        "quitar_linea:1",
+        "quitar_linea:1",
+        "quitar_linea:1"
+      ],
+      "typed": [
+        {
+          "lectura": "Quitar galletas",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar las galletas.",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar galletas",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "c9f9deda5bfa8f9ac29925310168ec7a80aa1d7b270716c3a571ddbb0b0948c1",
+      "menu_prompt": "dd1ca8b96b8633458d1cdb1be68b0d6fe615f3375a5c4085db7c13ff2383f5be"
+    },
+    "v1/n01": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Agradece",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Agradece el plan.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Da las gracias",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "7a05c5762289ca061e4243a6778c8c8460f671b207410dbc24d5547262aeff9a",
+      "menu_prompt": "fd47b36a25b61288b144dea349c3208022b7f11b050aa5f67065cc07d47be370"
+    },
+    "v1/c03": {
+      "menu": [
+        "cambiar_modo",
+        "cambiar_modo",
+        "cambiar_modo"
+      ],
+      "typed": [
+        {
+          "lectura": "Ir andando",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "a_pie"
+            }
+          ]
+        },
+        {
+          "lectura": "Ir andando.",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "a_pie"
+            }
+          ]
+        },
+        {
+          "lectura": "Ir andando",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "a_pie"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "eb29a86cfb42e70dcab0cbf0372f1d93431be7ff2bd1ed1a0124b675e16d466a",
+      "menu_prompt": "a01b6001bc41c3d99ebc2d4bae46f96dddd09c99fff7a40ec99be081aa24a325"
+    },
+    "v1/m06": {
+      "menu": [
+        "buscar_sustituto",
+        "buscar_sustituto",
+        "buscar_sustituto"
+      ],
+      "menu_prompt": "55a6c1841e638aeeb734c00c1a85aafc31c004da9166ce463820fe8dc2eef50d"
+    },
+    "v1/m04": {
+      "menu": [
+        "buscar_sustituto",
+        "buscar_sustituto",
+        "buscar_sustituto"
+      ],
+      "menu_prompt": "b635c53d9f6f847b488e7f1e2ef0df427f5104971c00a58d46b33bd8be8d0a20"
+    },
+    "v2/s05": {
+      "menu": [
+        "cambiar_prioridad:balanced",
+        "cambiar_prioridad:balanced",
+        "cambiar_prioridad:balanced"
+      ],
+      "typed": [
+        {
+          "lectura": "Priorizar equilibrio",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "equilibrio"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar el equilibrio.",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "equilibrio"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar equilibrio",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "equilibrio"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "aef44712e41f983773ad1d2c8f9210b0572b128db0cb2def4971919c3cc1a205",
+      "menu_prompt": "d6fc0fb40d2f45280e6cb75b3acbdfd7b9bfca3f77c468aa6a7f0df90d49b20d"
+    },
+    "v1/m03": {
+      "menu": [
+        "dejar_sin_comprar",
+        "dejar_sin_comprar",
+        "dejar_sin_comprar"
+      ],
+      "menu_prompt": "dddf26226bf4669c70cd108db1335f05971d8c8c4b7a884122c5b7da4b19675a"
+    },
+    "v1/v06": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "2edd84b8cd643f5963dafeb8673269c007c0ac1da57e5bdb95079408369af9c4"
+    },
+    "v2/p02": {
+      "menu": [
+        "cambiar_producto:0",
+        "cambiar_producto:0",
+        "cambiar_producto:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Cambiar pollo por pavo",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "pavo",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar el pollo por pavo.",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "pavo",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar pollo por pavo",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "pavo",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "ea73606b6e7162fe5a69b0f5f5a16bdf706785c6cf2bfaea7f3434333cc3a774",
+      "menu_prompt": "343750db4a3dde26d646954272aea2f030e1e04336d531238708837aabed07ca"
+    },
+    "v2/f03": {
+      "menu": [
+        "filtrar_cadena:0",
+        "filtrar_cadena:0",
+        "filtrar_cadena:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Solo Mercadona y Gadis",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona",
+                "gadis"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Mercadona y Gadis.",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona",
+                "gadis"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Mercadona y Gadis",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona",
+                "gadis"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "8a990c3c38448821a87e1ff5bb3d75b403a4ac3d53e5060ff8bcb3fe06cff03d",
+      "menu_prompt": "a56f11917d1ca2a41e4ba12d3144794410a33482832617ab4b7fb102873fa211"
+    },
+    "v1/v03": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "522c786393d5b134cac834e12cef74a7848fa5828f147d33d958eb72e403a019"
+    },
+    "v1/v02": {
+      "menu": [
+        "aplicar_habitual",
+        "aplicar_habitual",
+        "aplicar_habitual"
+      ],
+      "menu_prompt": "c4681f907fd2fb7be5c5248b88f3b47e68bd93146021cfaf791d5ba01f584f5d"
+    },
+    "v1/l03": {
+      "menu": [
+        "quitar_linea:5",
+        "quitar_linea:5",
+        "quitar_linea:5"
+      ],
+      "typed": [
+        {
+          "lectura": "Quitar servilletas",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar las servilletas.",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar servilletas",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                5
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "c3dcd490afadf0995e926a65b1c61ebe6da9dcb586059289ebe5bcbb7b00e039",
+      "menu_prompt": "64b91c2a923f8d23e6aa7dfd2318a48e428043aabd62b3d2d0d1b677d9b281b9"
+    },
+    "v1/r02": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "typed": [
+        {
+          "lectura": "Añadir huevos",
+          "ordenes": [
+            {
+              "accion": "anadir_linea",
+              "texto": "huevos",
+              "cantidad": 12,
+              "unidad": "ud"
+            }
+          ]
+        },
+        {
+          "lectura": "Añadir una docena de huevos.",
+          "ordenes": [
+            {
+              "accion": "anadir_linea",
+              "texto": "huevos",
+              "cantidad": 12,
+              "unidad": "ud"
+            }
+          ]
+        },
+        {
+          "lectura": "Añadir una docena de huevos",
+          "ordenes": [
+            {
+              "accion": "anadir_linea",
+              "texto": "huevos",
+              "cantidad": 12,
+              "unidad": "ud"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "b274f4bee555e7e416fad364abd38977c277939ee4bc4aecd919e436ee7a6507",
+      "menu_prompt": "2e30375f716cd42bc7bf9507ab0a4fdd6e5036c49807ffef9410ccfa573587be"
+    },
+    "v1/m07": {
+      "menu": [
+        "dejar_sin_comprar",
+        "preguntar",
+        "dejar_sin_comprar"
+      ],
+      "menu_prompt": "58991abc14802a42a4f0956d4cb7ed18a975e3bebd944f5a99f9a6b41269fef8"
+    },
+    "v1/n02": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Conforme",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "f19037cbfa42a149a79689d8e6dc5877247e0cf4af5b00b9dae8617dce13ae3a",
+      "menu_prompt": "e4e1e1e581b9e6809c68591c3f1b49af5051ec0f32f8a84dcb982916fa625497"
+    },
+    "v1/v01": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "b263dd29acd14debe31fa6db8bd3897969725712c0691e48ce306cd143088a1f"
+    },
+    "v1/n04": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Conforme",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "0038cdbf6623a13441b6a6b2f3edd389dfda55b5ad364864b11f9083c3c69cae",
+      "menu_prompt": "ff5190e71f68fd7876f49be9b8ab3c0735160f9576ac5deb6865570cb2e92c46"
+    },
+    "v1/l02": {
+      "menu": [
+        "buscar_sustituto",
+        "buscar_sustituto",
+        "buscar_sustituto"
+      ],
+      "menu_prompt": "286be166b9950dfd9a2924da47992e40d059713ff922d9935f16b7c7fffb508d"
+    },
+    "v2/j01": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "036eca69b6960c40c1fec59ff0bbd4747590b26b7442e533ac35747356199d78",
+      "menu_prompt": "0008ecc70ac46f672f3dbb6fb8018294ef5599bcdf85acfb110f2cc658b214c9"
+    },
+    "v1/t04": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "menu_prompt": "864b1bd955045fde1dc5b13526cb4a8ead8077586d842ad82e69ab8d641a68a7"
+    },
+    "v1/i01": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "9fbaebc6c29e6bcbe75a16c19800cfbc0c3bcb8270972733727b78c5d3ec26b6",
+      "menu_prompt": "169aa9a701fbf243d314f2dcfd658b41a3b93674aa8b9cc366fa09c243385807"
+    },
+    "v1/r04": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "typed": [
+        {
+          "lectura": "Cambiar todo a marca blanca",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": ""
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 1,
+              "marca": ""
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 2,
+              "marca": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar todas las marcas a marca blanca.",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": "marca blanca"
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 1,
+              "marca": "marca blanca"
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 2,
+              "marca": "marca blanca"
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar todo a marca blanca",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": "marca blanca"
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 1,
+              "marca": "marca blanca"
+            },
+            {
+              "accion": "cambiar_marca",
+              "linea": 2,
+              "marca": "marca blanca"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "5a2123c0605d13968dd4f965387660b88016207b72a51d954b1425386423e2de",
+      "menu_prompt": "8fcaeea9d1e768fa5c3c0096d9f6e195438429ed0a6be3565fd2d2d44513ff60"
+    },
+    "v1/i04": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "efee1dba569ddde8b6dc0c849c6fe63bda0611b2616358ea3cfd779cc1a6781f",
+      "menu_prompt": "7210ed3d6c810347709e5f3d9b795f2c6661992ecf84aae12b678be025525434"
+    },
+    "v1/c01": {
+      "menu": [
+        "cambiar_modo",
+        "cambiar_modo",
+        "cambiar_modo"
+      ],
+      "typed": [
+        {
+          "lectura": "Ir en coche",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "en_coche"
+            }
+          ]
+        },
+        {
+          "lectura": "Ir en coche.",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "en_coche"
+            }
+          ]
+        },
+        {
+          "lectura": "Ir en coche",
+          "ordenes": [
+            {
+              "accion": "cambiar_modo",
+              "valor": "en_coche"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "314c2d35c5c3d7af00e56c349fc0f2bde05fbed77950720e15b529abc01eaf73",
+      "menu_prompt": "b20cf7ed0ec485e842563442fc862bcc2857124724ecc43db4c7bc62406cdb8c"
+    },
+    "v2/p06": {
+      "menu": [
+        "cambiar_producto:0",
+        "cambiar_producto:0",
+        "cambiar_producto:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Cambiar leche por desnatada",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche desnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar la leche por desnatada.",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche desnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar leche entera por desnatada",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche desnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "8767166a6926aebb41538ce414946db3acc496f41ee2cf0b8b3533a76a5ec29e",
+      "menu_prompt": "6154e1e76c55cbcf7ed4b4b260de41705758fc29b9191cd2352cbd8e16795cdb"
+    },
+    "v2/p04": {
+      "menu": [
+        "quitar_linea:multi",
+        "quitar_linea:multi",
+        "quitar_linea:multi"
+      ],
+      "typed": [
+        {
+          "lectura": "Quitar leche, pan y huevos",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0,
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar la leche, el pan y los huevos.",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0,
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar leche, pan y huevos",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0,
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "6d18c1de7481a2fd457c2822a094e72bb064d1d09361ed74669ed59d1ea6aca0",
+      "menu_prompt": "90a3ee519906c95debee1152698de00bb3056a69ee39da16c75eace939258a4a"
+    },
+    "v1/v04": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "e4c40667805ab018c5f29860bca54bee8aa94cea5ba2f378b2148fe8d0b71b4a"
+    },
+    "v2/n01": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Conforme",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "ya_esta_asi"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "923d3ab7168cddadaa36937c4aef9032c77ef3c1082abb71e55650a86b6fcfce",
+      "menu_prompt": "3699590dab717ecf76b996be94764485867ba58fbd830b27f8b718060c656c8f"
+    },
+    "v1/l01": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "b0cf865179af67889211361c048bef18a4139203fa60b4a24d3847e4a986bdc4"
+    },
+    "v1/c02": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "typed": [
+        {
+          "lectura": "Comparar coche",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "en_coche",
+              "tiendas": 0,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comparar el ahorro al ir en coche.",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "en_coche",
+              "tiendas": 0,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comparar el ahorro al ir en coche",
+          "ordenes": [
+            {
+              "accion": "comparar_escenarios",
+              "modo": "en_coche",
+              "tiendas": 0,
+              "prioridad": "",
+              "solo_cadenas": [],
+              "sin_cadenas": [],
+              "sin_lineas": []
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "80e8d219e52409560eef26b3028b4f33a86baa6937b21df6a8e4a5429ca6e4e8",
+      "menu_prompt": "d14c4f1c81cebdfb48f23cca5c19ec35461886b5534a9776e749cfe288dc47bf"
+    },
+    "v2/p01": {
+      "menu": [
+        "cambiar_producto:0",
+        "cambiar_producto:0",
+        "cambiar_producto:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Cambiar leche por semidesnatada",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche semidesnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar la leche por semidesnatada.",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche semidesnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar leche entera por semidesnatada",
+          "ordenes": [
+            {
+              "accion": "cambiar_producto",
+              "linea": 0,
+              "texto": "leche semidesnatada",
+              "cantidad": 0,
+              "unidad": ""
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "2ba04419ff05b6a678f1f9c48fd0c8d38cbfa8882560b1eacd8d53bfe44d3e43",
+      "menu_prompt": "835af36e308daeaaa0087bcd92047c5e42ebc4fe1c252d970c62c4ab75b764bb"
+    },
+    "v1/r05": {
+      "menu": [
+        "cambiar_marca:0",
+        "cambiar_marca:0",
+        "cambiar_marca:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin preferencia de marca de leche",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": ""
+            }
+          ]
+        },
+        {
+          "lectura": "La marca de la leche es indiferente.",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": ""
+            }
+          ]
+        },
+        {
+          "lectura": "La marca de la leche es indiferente",
+          "ordenes": [
+            {
+              "accion": "cambiar_marca",
+              "linea": 0,
+              "marca": ""
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "d5f9adee00d7631fc7b7f48e912aadbd0c393fdc49f98b23083599b03f408360",
+      "menu_prompt": "111fd26500ea07786ce3b844c9d7cbaa63e7beecf90400844bbc47b6dee86134"
+    },
+    "v2/j03": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "25b137ab688aa648084f900ad91f4cb46f8ba23625be4b92c58051b6cc11b707",
+      "menu_prompt": "1f6841aaba202c0d850e8d54382f19fb027bccb84b770b864ec1b97d841c6730"
+    },
+    "v1/r06": {
+      "menu": [
+        "excluir_cadena:0",
+        "excluir_cadena:0",
+        "excluir_cadena:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Evitar Lidl",
+          "ordenes": [
+            {
+              "accion": "excluir_cadena",
+              "cadenas": [
+                "lidl"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Evitar Lidl.",
+          "ordenes": [
+            {
+              "accion": "excluir_cadena",
+              "cadenas": [
+                "lidl"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Evitar Lidl",
+          "ordenes": [
+            {
+              "accion": "excluir_cadena",
+              "cadenas": [
+                "lidl"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "3bb29ab1fdc20ae0e5ce27cb1c89fbe2cc3931eb987db0de5e3bbdd72ab8ad38",
+      "menu_prompt": "5561b6d0fb4037f89d9d7a1f19867d88f16306e35eb4ea32662e92219cd1e76c"
+    },
+    "v1/v05": {
+      "menu": [
+        "aplicar_habitual",
+        "aplicar_habitual",
+        "aplicar_habitual"
+      ],
+      "menu_prompt": "a24dec087175e3fd501d53e6d9528753ef1e4b122967f0ab29c0e3caa74bfe4a"
+    },
+    "v2/j04": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "9134d9521c162f5c9b2a1d923c743371dd788fbb1efa5df46f4adef74eb3f530",
+      "menu_prompt": "e0d4795474af8953638cf014683c5159642f7b2d819b0ea1e99eb30065cad893"
+    },
+    "v2/f01": {
+      "menu": [
+        "filtrar_cadena:0",
+        "filtrar_cadena:0",
+        "filtrar_cadena:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Solo Mercadona",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Mercadona.",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Mercadona",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "mercadona"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "c3570beb901a492727312b51c56d8159192e7fe054c651cbf0454334cf22d839",
+      "menu_prompt": "23fa6544e648533ac50d5648079ed92ecf47150a77f4fbcc83a9f3caea5e0a49"
+    },
+    "v2/n02": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Agradece",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Agradece el plan.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Da las gracias",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "24b0fe5c2b18bb64908052bfe75f6793278dcca50467cfb879a5d1b6b276a92d",
+      "menu_prompt": "77247f04a2b6e372aa1123e3e49bd536e3a1f1cb06bc77314ecab7467d9b6280"
+    },
+    "v1/n03": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Conforme",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan y va a comprar.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        },
+        {
+          "lectura": "Acepta el plan",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "da_las_gracias"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "9a2405635096391c2397cfb228241a0f1b9b00418c96a1998d43e16bb0c4d7a2",
+      "menu_prompt": "5b071fa4f86a3d72c3fae7fc131037e377d81e64724b2ad6ecd35c023d87f333"
+    },
+    "v1/r03": {
+      "menu": [
+        "modificar_cantidad:0",
+        "modificar_cantidad:0",
+        "modificar_cantidad:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Dos kilos de naranjas",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 2,
+              "unidad": "kg"
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar las naranjas a dos kilos.",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 2,
+              "unidad": "kg"
+            }
+          ]
+        },
+        {
+          "lectura": "Poner dos kilos de naranjas",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 2,
+              "unidad": "kg"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "fd0b7bea5782a708ee2c9fbd3eb9138f51ba53a6c1e716c8b19995c9fcdd5542",
+      "menu_prompt": "5649d6e14c482fdee6dec224246b8cd009f697d9d3f694ed9df6a0baec9439c4"
+    },
+    "v2/f02": {
+      "menu": [
+        "filtrar_cadena:0",
+        "filtrar_cadena:0",
+        "filtrar_cadena:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Solo Dia y Alimerka",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "alimerka"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Dia y Alimerka.",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "alimerka"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Dia y Alimerka",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "alimerka"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "91d1dca77ff4579c55a4d35fd697a84230a2af1ef1dccdd37f97d76ddcb17126",
+      "menu_prompt": "2023e70a0f0f0bb2cd40097b3dd31a799225a5cba8ab09ada0e62ce09b84dfca"
+    },
+    "v2/p03": {
+      "menu": [
+        "quitar_linea:multi",
+        "quitar_linea:multi",
+        "quitar_linea:multi"
+      ],
+      "typed": [
+        {
+          "lectura": "Quitar pan y huevos",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar el pan y los huevos.",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar pan y huevos",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "066b0667e30ddad836b0c8c4644cbf46a4b31dfa6432a7085acb4d7b2475198f",
+      "menu_prompt": "cd93b0b67e55f0702126b91531f3e538670a3622cd786f814edae54cc6a779f8"
+    },
+    "v2/s04": {
+      "menu": [
+        "cambiar_prioridad:time",
+        "cambiar_prioridad:time",
+        "cambiar_prioridad:time"
+      ],
+      "typed": [
+        {
+          "lectura": "Priorizar rapidez",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "rapidez"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar la rapidez.",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "rapidez"
+            }
+          ]
+        },
+        {
+          "lectura": "Priorizar rapidez",
+          "ordenes": [
+            {
+              "accion": "cambiar_prioridad",
+              "valor": "rapidez"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "325e354001477ea6339f77ba62fb3d6131ae7a5564cec20238df76975a29e71a",
+      "menu_prompt": "d18867b27b165c4bdaffe1659c88bdfd451d93179f723127d040836728dbe79f"
+    },
+    "v2/s02": {
+      "menu": [
+        "cambiar_max_tiendas:2",
+        "cambiar_max_tiendas:2",
+        "cambiar_max_tiendas:2"
+      ],
+      "typed": [
+        {
+          "lectura": "Máximo dos tiendas",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "2"
+            }
+          ]
+        },
+        {
+          "lectura": "Limitar a dos tiendas.",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "2"
+            }
+          ]
+        },
+        {
+          "lectura": "Máximo dos tiendas",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "2"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "aaf58c454b1f77434992197788179ceb1248e7a50ff4fc0ccb19359c7bc43223",
+      "menu_prompt": "68296a6eaad716e3ad41e8fcd74694333a98186b1703c2bb8a29b3f4491ca7e8"
+    },
+    "v1/m01": {
+      "menu": [
+        "buscar_sustituto",
+        "buscar_sustituto",
+        "buscar_sustituto"
+      ],
+      "menu_prompt": "3ef8fbc5c2065cc06140e59ecc4dc9d7026cf14ee28c7d387ef6ea78e65cf9ed"
+    },
+    "v1/r01": {
+      "menu": [
+        "quitar_linea:0",
+        "quitar_linea:0",
+        "quitar_linea:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Quitar pan",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar el pan.",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Quitar pan",
+          "ordenes": [
+            {
+              "accion": "quitar_linea",
+              "lineas": [
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "9b3e6fae7e5085968cdb6ab7d36a7c1b2a469db0ff66cedf4814fb3027e1957e",
+      "menu_prompt": "ac00b2a15a600db78e8b3ab7a84685448fb9b7fdbfa0b7fbde99aba207437e22"
+    },
+    "v2/f04": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "typed": [
+        {
+          "lectura": "Comprar solo en Hipermax",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "Hipermax no está disponible. ¿En qué cadena disponible quieres comprar?",
+              "opciones": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Hipermax, cadena no disponible.",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "¿En cuál de las cadenas disponibles quieres comprar?",
+              "opciones": []
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Hipermax",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "¿En cuál de las cadenas disponibles quieres comprar?",
+              "opciones": [
+                "Mercadona",
+                "Carrefour",
+                "Dia",
+                "Lidl"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "279b4b6ee24713deba8312b3b929cd2d7032c5288fcfc78422754994bd059279",
+      "menu_prompt": "e7668b08ebeba5def06aa498be682227491deeccf325251b1fad678d50d52ea7"
+    },
+    "v1/r08": {
+      "menu": [
+        "modificar_cantidad:0",
+        "modificar_cantidad:0",
+        "modificar_cantidad:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Seis litros de leche",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 6,
+              "unidad": "l"
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar la leche a seis litros.",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 6,
+              "unidad": "l"
+            }
+          ]
+        },
+        {
+          "lectura": "Poner seis litros de leche",
+          "ordenes": [
+            {
+              "accion": "modificar_cantidad",
+              "linea": 0,
+              "cantidad": 6,
+              "unidad": "l"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "a31d090cf69e3ff999c0404cb66c1dd4d8da8033af85511370c2a317786bcf64",
+      "menu_prompt": "e7b501c778be0991a941f778bb46bada7b687b9321d0da63fb5ea73bd176785a"
+    },
+    "v1/t01": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "menu_prompt": "db552025747d059584d8b651a4b0a2964fb100ef4e1e2c6c6dfda8b5ab3077cb"
+    },
+    "v1/i03": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "9cded1b432c175cd25579db2e253d54aa88c17e4d5b75956da6f6e6bd908a075",
+      "menu_prompt": "8d479eccf76ba8c730da9b6b9ba43f2464b0af426be274b4237ad0d878f0693a"
+    },
+    "v2/s01": {
+      "menu": [
+        "cambiar_max_tiendas:1",
+        "cambiar_max_tiendas:1",
+        "cambiar_max_tiendas:1"
+      ],
+      "typed": [
+        {
+          "lectura": "Una tienda",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "1"
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar en una sola tienda.",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "1"
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar en una sola tienda",
+          "ordenes": [
+            {
+              "accion": "cambiar_max_tiendas",
+              "valor": "1"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "b7dcc2c9554d85c06c14d580b8ef82f887f76a9d1d0797c65ee33fa35e36a903",
+      "menu_prompt": "d18712acd8b41a85f97c75f761c4a6ecec5378da8949947f7f185374bc38c59f"
+    },
+    "v2/p05": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "typed": [
+        {
+          "lectura": "Cambiar salmón por merluza",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "No hay salmón en la lista. ¿Quieres añadir merluza?",
+              "opciones": []
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar salmón por merluza, aunque no hay salmón en la lista.",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "¿Quieres añadir merluza?",
+              "opciones": []
+            }
+          ]
+        },
+        {
+          "lectura": "Cambiar salmón por merluza",
+          "ordenes": [
+            {
+              "accion": "preguntar",
+              "pregunta": "El salmón no está en la lista. ¿Quieres añadir merluza?",
+              "opciones": [
+                "Sí",
+                "No"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "70253bdf52cb2e57c983e5cad5fceae1f7cee46a42d048f3694298231086968a",
+      "menu_prompt": "cb56bc43f76f1b5fa3f2e6b27a53cd3c05e3546994b7b97a1e8ecc25684488d7"
+    },
+    "v1/m02": {
+      "menu": [
+        "preguntar",
+        "preguntar",
+        "preguntar"
+      ],
+      "menu_prompt": "36a8def796eb971fda5bc97617d06ece85026dd8d9220c2dfcc18b90ef0f4d5e"
+    },
+    "v1/t02": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "menu_prompt": "272117bae5fb1da257dda55ad39a47021e5df458b02ac1d2781643782cca8a6b"
+    },
+    "v1/t03": {
+      "menu": [
+        "comparar_escenarios",
+        "no_hacer_nada",
+        "comparar_escenarios"
+      ],
+      "menu_prompt": "da0b1fd736f5258aeb6a234741ad05f440888c538d205cd84e83d284ee5cb8e5"
+    },
+    "v2/f05": {
+      "menu": [
+        "filtrar_cadena:0",
+        "filtrar_cadena:0",
+        "filtrar_cadena:0"
+      ],
+      "typed": [
+        {
+          "lectura": "Solo Dia y Carrefour",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "carrefour"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Dia y Carrefour.",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "carrefour"
+              ]
+            }
+          ]
+        },
+        {
+          "lectura": "Comprar solo en Dia y Carrefour",
+          "ordenes": [
+            {
+              "accion": "filtrar_cadena",
+              "cadenas": [
+                "dia",
+                "carrefour"
+              ]
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "f0a152acf4ee2ebf061d61257c24afc3759013379ae9d9c82294ec0ed6066a5c",
+      "menu_prompt": "fa23818d7ce921562b82fbd6183175bd2476a5a2ade26732d56da6dd3fe36b05"
+    },
+    "v1/m05": {
+      "menu": [
+        "comparar_escenarios",
+        "comparar_escenarios",
+        "comparar_escenarios"
+      ],
+      "menu_prompt": "16bfa3b3d6ae31da7b29377de61ee6f06053b7ffb43047ef38e3273affa8ef21"
+    },
+    "v1/i02": {
+      "menu": [
+        "no_hacer_nada",
+        "no_hacer_nada",
+        "no_hacer_nada"
+      ],
+      "typed": [
+        {
+          "lectura": "Sin petición",
+          "ordenes": []
+        },
+        {
+          "lectura": "No hay petición.",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        },
+        {
+          "lectura": "Sin petición",
+          "ordenes": [
+            {
+              "accion": "no_hacer_nada",
+              "motivo": "no_se_entiende"
+            }
+          ]
+        }
+      ],
+      "typed_prompt": "79d7d030fa5395f0b488d07140bb3898a67d04c4da5735d02bf345f12a85bd67",
+      "menu_prompt": "c1be7898f547cbd868276d4231c9b209df803f739f36a7b5616062cbd00a3e72"
+    }
+  }
+}

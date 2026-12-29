@@ -1,6 +1,90 @@
 # Log
 
+## 2026-12-29
+
+* **Recheck live ECI delivery selection**. The isolated Chromium probe for 24001 on the working branch opened the 28224 page (HTTP 200), separated two failed advertising POSTs and observed HTTP 403 on the delivery postcode GET at confirmation. It collected no products and had no production database access. This identifies the new failure independently of the earlier setup errors in runs 299 and 311.
+
+* **Complete the [Go 2 shelf comparison](../experiments/llm-benchmark/README.md)**. The 1,026 fixed candidates scored 0.8948 with DeepSeek Flash and blind Terra review after the pack correction, compared with 0.9370 for Luna and 0.9643 for Terra. The repeated runs agreed on A/B eligibility for 1,433 of 1,475 overlapping judgments. All three models identified the same four corroborated alerts on ten fresh movements. Go 2 dismissed one unconfirmed promotion ending that both other models escalated. The replay used saved answers and no production writes.
+
+* **Prepare the optional [rules configuration](../compose.rules.yaml)**. The API and worker ran with an empty Anthropic key in disposable containers. The interpreter recognized four grocery lines and their quantities. The worker exported all 74 initial question keys from the December 29 subscription batch in a read-only transaction and preserved a review on rerun. Daily books restrict replay to their original, still eligible products. No switch was made in production.
+
+* **Audit the December 29 pipeline**. The worker finished at 11:29 in Madrid. Ten catalogs completed, DIA was partial and ECI failed before the postcode form. There were 70,798 fresh catalog references and 105 dated flyer products among 91,843 available products. Two flyers hit rate limits. All 200 watcher calls were refused for insufficient credit. The rules returned 191 reviews, eight suspected data errors and one ingestion alert. The branch labels the number read separately from inventory and ignores withdrawn promotion targets. Seven alerts on retired ECI items disappeared in replay. The remaining 12 kg bag matched the archived shelf label. The refreshed [snapshot](../catalog/catalog-snapshot.json) matched 104,919 assignments and 961,310 characteristic values.
+
+* **Replay the 74 catalog items on the subscription**. The offline book accumulated 224 answers including rechecks. A temporary-table simulation proposed 37 existing cards and 19 new ones, leaving 17 unknown attributes and one unit mismatch unresolved. The Alimerka adapter now counts three boxes of 16 coffee capsules as 48 capsules for EUR 10.99. The temporary run recovered the espresso card.
+
+* **Pace flyer documents after throttling**. The December 28 refresh had 33 HTTP 429 responses on documents and none on pictures. After the first rate limit the branch spaces successive flyer documents by 25 seconds across chains. The new delay has only been checked offline.
+
+* **Test unseen price movements**. Excluding the previous cohort left ten new observations from the December 29 runs. In the [blind replay](../experiments/llm-benchmark/README.md) both models proposed four alerts and six reviews. All alerts concerned hake, including two correlated observations. Only one price fell and none had an exact web offer.
+
+* **Account for an unavailable billing balance**. All 74 first catalog requests were refused for insufficient credit. A per-client five-minute pause prevents subsequent queued work from making unmetered attempts. The projection retains four metered mornings. At the highest observed daily mean per item, a 31-day peak scenario reaches USD 124.47 for 74 catalog items daily and USD 83.63 for 25. This is a planning sensitivity check.
+
+* **Locate the ECI failure before submission**. The production worker recorded an XHR refusal during page setup in runs 299 and 311. The target zone in the error did not establish that the form had been submitted. The branch logs method, redirect status and fixed labels for known routes or service families. Unknown denials still stop the run.
+
+* **Recover car departures in León**. A central test point returned 14 arrivals but no departures in Valhalla's matrix. All 14 individual routes existed. A second matrix with a 75 m search radius on the missing side of the origin recovered them, leaving existing durations untouched. A local four-item basket reached all three stores for EUR 28.48.
+
+* **Distinguish repeated DIA pages from missing products**. In run 304 the second page of L2229 repeated the complete first HTML listing. Both expected items were seen elsewhere. The local adapter allows a single re-read of a verified duplicate and reports the requested and returned page if it persists. Refusals stop the category.
+
+* **Price the larger catalog mornings separately**. December 28 added 730 calls, 529 of them for catalog work on 173 items. The [four-morning simulation](../experiments/llm-benchmark/README.md) at 25 typed calls and 25 new lines daily, with token overhead and 100 renewed articles, rose to USD 102.19. Keeping the two largest catalog mornings on the subscription put the projection at USD 56.63. This is a scenario for the pilot, with no change to production providers.
+
+* **Compare the first forecasts against the original file**. All 1,473 entries of the [December 24 export](../docs/prediccion-precios/2026-12-24.csv) matched the stored key, starting price, dates and prediction. Of its 116 entries ending December 27, 47 were comparable. Aldi rose on 27 of 34, Froiz on none of 12, Gadis on one of one. Four Gadis forecasts added later were kept separate. The [campaign rule](/decisions/0039-buy-now-from-published-offer-ends.md) needs more large campaigns. New forecasts check the observed price and applicable zone before choosing the last day.
+
+* **Exclude temporary regular prices from comparisons**. At the end of an offer, shelf prices can change without a new observation. In the branch the watcher checks the sighting time and availability. For older intervals a midnight return to a known reference replaced by the first crawl is excluded from historical comparisons. In a read-only replay on 63 items with a signal, the API returned five drops instead of 27. The remaining five had intervening crawls. No historical records changed.
+
+* **Recover a missed morning**. The production worker was alive after the December 29 slot, with no run recorded. Restarting only that idle worker invoked the existing catch-up at 09:46 Madrid time. In the branch, APScheduler now rechecks deadlines after at most 60 seconds of awake time. A simulated clock jump from 01:00 to 09:45 ran one job. The original host event was not independently established.
+
+## 2026-12-28
+
+* **Reprice scheduled work and typed requests separately**. The [simulator](../experiments/llm-benchmark/README.md) can refresh morning totals in a read-only session. The December 25–27 export reproduces 1,095 metered calls. A four-call sample of typed edits implied USD 8.95 per 1,000 Terra calls versus USD 1.86 for the older mixed sample. The pilot estimates now distinguish these profiles.
+
+* **Check both prices of an advertised reduction**. In the 134-event snapshot, 11 earlier prices had been assigned a campaign merely because its dates overlapped. Requiring a price match where available removed those claims. The current offer supported both amounts in 27 drops. Terra and Luna then agreed on 48 alerts, 71 reviews and 15 dismissals. This comparison reused the snapshot while changing the evidence and gives no independent accuracy estimate.
+
+* **Compare price changes for the same quantity**. The watcher in the branch checks the unit, total pack content and availability for both peer prices and moves. A chain with a stable price is counted. Of 134 price changes before the morning run, 104 had different peer evidence. Fifteen lost the option to alert. In a blind [paired replay](../experiments/llm-benchmark/README.md), proposed alerts fell from 52 for Terra and 53 for Luna to 40 for each. The replay did not write any alerts.
+
+* **Use total pack contents in the shelf reader**. In a read-only check over 90,493 shelf products, 7,229 packs had their price divided by the quantity of one piece. The branch now distinguishes both sizes. Search results changed for 13 of 14 probes. A separate judgment version allows the next request to keep the line interpretation and refresh only the product marks. A stalled refresh keeps the old marks available until a later request can try again.
+
+* **Compare the revised pack labels and a final review**. In the [same 16-line sample](../experiments/llm-benchmark/README.md), 21 of 29 inputs changed. With the new sizes and a blind Terra review, the store-level scores were 0.9643 for Terra as judge and 0.9370 for Luna. Repeated draws and the fixed options limit the comparison. The simulator now distinguishes renewal of article judgments from full reads.
+
+* **Resolve eight more ECI pack sizes**. Label and package evidence let the subscription reviews place eight products after the initial pass. All eight prices and observation dates remained unchanged. For run 291 this brought coverage to 19,539 of 20,789, with 1,250 items still held. Both catalog snapshots were refreshed.
+
+* **Compare Terra, Luna and DeepSeek through subscriptions**. The [offline experiment](../experiments/llm-benchmark/README.md) now replays action menus, typed requests, 40 conversations, two existing watcher sets, shopping lists and 110 catalog choices. Luna on simple price changes and Terra elsewhere matched Terra's 189/196 watcher decisions. On the 16-line shelf sample the store-level scores were 0.9673 for Terra and 0.9153 for Luna before checking declarations. The cost projection separates additional monitoring, input and output ratios and cache misses. No provider or billing settings changed.
+
+* **Check product declarations before ranking substitutes**. Of 99 distinct names returned for a sugar-free jam request, only five had the explicit claim. The chain's own label or packaging now has to support a requested declaration, including when a cached mark or the canonical name suggests otherwise. “No added sugar” is distinct from “sugar-free”. A read-only check over 110 requests and 12 zones found the same product IDs in all 33 groups of equivalent wording. The [European Commission's nutrition claims](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en) explain the distinction. This product filter performs no independent nutritional assessment.
+
+* **Correct the eight Bebé fruit spreads in the live catalog**. Seven photographed jars and the E.Leclerc mixed-variety listing now belong to six cards on the jam shelf. Refreshing the family characteristics removed the baby-use flag. A rollback trial and a post-commit read verified the same price records, timestamps and product assignments. Both catalog snapshots were regenerated.
+
+* **Close the León ECI batch**. The subscription answer book assigned 3,887 items and held 1,258 for lack of evidence. Three separate reviews bring the gain to 3,890 out of 5,148. In run 291, 19,531 of the 20,789 available products now have a canonical. The branch also lists products without one. All 20,789 SKUs, sale prices and observation dates still match the capture. Neither queue has pending ECI requests.
+
+* **Buy 16 pet accessories by the piece**. The title described a vessel's capacity or the length of a dog toy. Each listing URL named one unit. Only these 16 items changed in a full replay. After updating their measures and four ECI-only cards, a three-line trial picked one toy, one drinker and one hopper for EUR 20.00. Refreshed both catalog snapshots.
+
+* **Replay Terra through the offline model benchmark in `experiments/llm-benchmark`**. The subscription simulation tested 78 shopping-list lines, 110 catalog choices, 84 price-watcher decisions and 321 recommender runs. No provider settings changed. Even after review and a high-confidence filter, eight of 55 proposed matches differed from the prior reference. The cost calculator separates scheduled volume, extra runs and interactive traffic.
+
+* **Handle an empty shopper request without a model call**. The detector normally omits it. In 24 simulated stale requests the typed reader paused the plan 16 times and omitted an explicit decision eight times. A deterministic no-op preserves history, lines and pending observations. All 108 readings with actual messages still passed the same state checks.
+
+* **Keep price signals in one ECI delivery zone**. The first verified 24001 capture at 14:20 preceded its import at 14:59. Use the matching zone and ingestion id as evidence of presence when checking delistings and expiring offers. Excluding unverified 28224 history from the same run's price comparisons removed four drop candidates, three spike candidates and 25 possible package reductions. The comparison used the same live rows in read-only transactions.
+
+* **Count provider calls only**. Local answer book reads and unanswered questions used the same transport as the remote catalog agent. The transport now omits both from usage reporting. Verified and archived the 105,733 synthetic rows introduced on December 27 by the ECI batch. The daily view retained the 311 real catalog calls, 1,054,639 input tokens, 189,305 output tokens and USD 0.652926 estimated cost.
+
+* **Stage a complete guest ECI capture with one rename**. The ingestion CLI validates a private copy for the current Madrid date using the scheduled reader. An isolated replay of run 291 accepted all 20,789 products with their original timestamps. The next date and a second upload were rejected. On either reader a repeated SKU may supply a missing photo, but conflicting selling prices stop the whole update.
+
+* **Create an unmeasured item's first card by package** under decision 0029. A default shelf unit would turn e.g. an aquarium heater into litres. Seven newly created single-member ECI cards only stated a package. Their corrected units, product prices and dates were verified in production. A three-item basket returned one package of each for EUR 115.55.
+
 ## 2026-12-27
+
+* **Import the [ECI catalog for 24001](/data/source-viability.md)** from 876 public listing pages. Run 291 recorded 20,789 distinct products across all eleven sections with zero errors. Split price intervals at the delivery-zone transition, reject stale or partial captures, and keep an unmapped product searchable without inventing substitutes. The worker's separate delivery HTTP 403 remains unexplained.
+
+* **Count dog leads and collars by piece** in the ECI reader. Eight product records no longer carry component or pet weights as package measures. Five were already compared by piece. Three required a derived price correction.
+
+* **Use comparable quantities for eleven more ECI packages**. Exclude protein claims from bottle weights and side dishes from steak tartare portions. Confirm the [120 g mango jar](https://latiendahero.es/products/tarrito-hero-solo-bio-multifrutas-con-mango) against its unit price. Keep a plausible package size when an erroneous per-kg amount would imply hundreds of kilograms. Only the eleven verified observations changed on replay.
+
+* **Correct four ECI stock bottles** labeled 950 cl. The [producer](https://elpaeller.com/products/caldo-de-ave-a-lena-con-sofrito) lists 950 ml. Comparing both readers on all 20,789 listings changed only those four sizes and derived unit prices. The observed selling prices and dates stayed intact.
+
+* **Use explicit cup counts for sorbet comparisons**. ECI states 380 ml, [Alcampo](https://www.compraonline.alcampo.es/products/nordwik-copitas-de-sorbete-de-helado-de-mojito-4-x-70-g/741648) states 280 g, and both sell four cups. Keep the two physical measures and compare by piece. Verify the [Lindt panettone's net kilogram](https://www.elcorteingles.es/supermercado/B001020677002873-lindt-panettone-de-chocolate-estuche-1-kg/) despite the shelf unit price. Correct the private canonical label for Doña Jimena chocolate chip polvorones and reconcile 36 verified reviews.
+
+* **Recheck new cards by identity**. After a product had already passed the characteristic lookup and a comparison, a second candidate created in the same batch could restart leaf selection. Its missing direct answer was mistaken for a rejection. A direct comparison with the new cards keeps the identity and review guards. Reopened 51 exact matches between a rejection note and a leaf rationale. The same check removed 211 false holds from the next simulation.
+
+* **Stabilize offline catalog decisions**. Two passes over the same ECI products differed in 26 of 5,141 candidate lists. Sum word weights with `math.fsum` and break ranking ties by card id. Undoing a reservation or an unresolved decision must preserve a later match.
+
+* **Keep the ECI backlog offline** under [decision 0034](/decisions/0034-catalog-entry-agent.md). An answer book can process an offline reservation immediately. A paid worker skips that product and name during the usual retry window. The first 5,147 items generated 5,141 distinct questions and no model charges.
 
 * **Compare at any time** under [FR-26 and FR-36](/requirements/functional.md). Apply current offers in Europe/Madrid and respect the shopper's chain filters. Remove the shopping date input and opening-hour exclusions from recommendations and swaps. A trip already in progress can still record receipts across midnight.
 

@@ -35,11 +35,13 @@ _DIETARY_TAG_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\bsin gluten\b"),
         re.compile(r"\bgluten free\b"),
         re.compile(r"\b0 gluten\b"),
+        re.compile(r"\b(?:libre de|sin lactosa ni) gluten\b"),
     ),
     "sin_lactosa": (
         re.compile(r"\bsin lactosa\b"),
         re.compile(r"\blactose free\b"),
         re.compile(r"\b0 lactosa\b"),
+        re.compile(r"\b(?:libre de|sin gluten ni) lactosa\b"),
     ),
     "vegano": (
         re.compile(r"\bvegan[oa]?\b"),
@@ -55,12 +57,22 @@ _DIETARY_TAG_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\borganic[oa]\b"),
         re.compile(r"\beco\b"),
     ),
-    "sin_azucar": (
-        re.compile(r"\bsin azucar(?:es)?(?: anadidos)?\b"),
-        re.compile(r"\b0 azucares\b"),
-        re.compile(r"\bzero azucar\b"),
-    ),
 }
+
+# EU nutrition claims distinguish the amount of sugar from whether sugar was added.
+# Some labels coordinate the qualifier, e.g. "sin azúcar ni sal añadidos".
+_SUGAR_PREFIX = r"\b(?:sin|zero|0) azucar(?:es)?\b"
+_NO_ADDED_SUGAR = re.compile(
+    _SUGAR_PREFIX
+    + r"(?:(?: producid[oa]s?)? (?:ni|y)(?: sal| edulcorantes?)?)? (?:anadid|agregad)[oa]s?\b"
+    + r"|\bsin (?:adicion de|anadir) azucar(?:es)?\b"
+    + r"|\bsin sal (?:ni|y) azucar(?:es)? anadid[oa]s?\b"
+)
+_SUGAR_FREE = re.compile(
+    _SUGAR_PREFIX
+    + r"(?! (?:anad|agreg|producid|refinad|blanc|moren|de (?:cana|coco|adicion)|ni sal|y sal))"
+)
+_SUGAR_CONFLICT = re.compile(r"\b(?:con|contiene|no sin) azucar(?:es)?\b")
 
 #: Statements that veto a "free of" tag even when the positive form also appears (FR-42).
 _GLUTEN_NEGATIONS: tuple[re.Pattern[str], ...] = (
@@ -80,6 +92,9 @@ _LACTOSE_NEGATIONS: tuple[re.Pattern[str], ...] = (
 #: "eco" is a whole word in "ahorro eco" too, where it means a saving, not organic food.
 _ECO_FALSE_POSITIVE = re.compile(r"\bahorro eco\b")
 
+# Preserve "10,0" as ten before punctuation folding can leave a stray zero.
+_POSITIVE_WHOLE_DECIMAL = re.compile(r"\b([1-9]\d*)[,.]0+\b")
+_SLASH_FREE = re.compile(r"\bs/\s*(gl(?:uten)?|lac(?:tosa)?)\b", re.IGNORECASE)
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
 _PLACEHOLDER_IMAGE = re.compile(
@@ -123,6 +138,21 @@ def normalize_image_url(url: str | None) -> str | None:
     return cleaned
 
 
+def sugar_claim(name: str) -> str | None:
+    """The chain's explicit sugar claim, without inferring one from the other."""
+    return _sugar_claim(_normalize(name))
+
+
+def _sugar_claim(text: str) -> str | None:
+    if _SUGAR_CONFLICT.search(text):
+        return None
+    if _NO_ADDED_SUGAR.search(text):
+        return "sin_azucar_anadido"
+    if _SUGAR_FREE.search(text):
+        return "sin_azucar"
+    return None
+
+
 def extract_dietary_tags(name: str, packaging: str | None = None) -> tuple[str, ...]:
     """Return the sorted FR-42 tags the chain explicitly declares in its name or packaging.
 
@@ -130,11 +160,19 @@ def extract_dietary_tags(name: str, packaging: str | None = None) -> tuple[str, 
     ("con gluten", "trazas de lactosa", "no sin gluten", "puede contener gluten") vetoes the
     matching tag, and the "eco" of "ahorro eco" is not read as organic.
     """
-    text = _normalize(f"{name} {packaging or ''}")
+    label = f"{name} {packaging or ''}"
+    if "/" in label:
+        label = _SLASH_FREE.sub(
+            lambda m: "sin gluten" if m[1].lower().startswith("gl") else "sin lactosa", label
+        )
+    text = _normalize(label)
     if not text:
         return ()
     eco_text = _ECO_FALSE_POSITIVE.sub(" ", text)
     tags: set[str] = set()
+    claim = _sugar_claim(text)
+    if claim is not None:
+        tags.add(claim)
     for tag, patterns in _DIETARY_TAG_PATTERNS.items():
         haystack = eco_text if tag == "ecologico" else text
         if any(pattern.search(haystack) for pattern in patterns):
@@ -248,4 +286,5 @@ def _normalize(text: str) -> str:
     """Fold accents and case, and turn any run of punctuation into one space."""
     decomposed = unicodedata.normalize("NFKD", text.casefold())
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    plain = _POSITIVE_WHOLE_DECIMAL.sub(r"\1", plain)
     return _NON_ALPHANUMERIC.sub(" ", plain).strip()

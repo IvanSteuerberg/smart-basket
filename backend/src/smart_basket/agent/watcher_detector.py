@@ -31,6 +31,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.config import Settings, get_settings
 from smart_basket.ingestion.dia import parse_dia_size
+from smart_basket.price_quality import ECI_ZONE_CHECK_START, OBSERVED_HISTORY_SQL
 
 #: Decimal step of money.
 _CENT = Decimal("0.01")
@@ -93,6 +94,8 @@ def detect_price_jumps(
     previous period and ended before the current one is the end of that offer, not a market
     event: it is not emitted and is counted as `promo_ended` (in `stats` when one is passed).
     Neither is a rise back to a price the product itself already had (`price_returned`).
+    Compare prices and corroborating moves only for the same article, unit and total content.
+    A regular price restored when an offer expires needs a fresh sighting before it can count.
     """
     now = now or datetime.now(UTC)
     window_start = now - timedelta(days=settings.watcher_peer_window_days)
@@ -100,6 +103,7 @@ def detect_price_jumps(
         text(_PRICE_JUMPS_SQL),
         {
             "window_start": window_start,
+            "eci_start": ECI_ZONE_CHECK_START,
             "spike_pct": _decimal(settings.watcher_price_spike_pct),
             "drop_pct": _decimal(settings.watcher_price_drop_pct),
             "peer_move_pct": _decimal(settings.watcher_peer_move_pct),
@@ -236,6 +240,7 @@ def detect_shrinkflation(
     rows = session.execute(
         text(_SHRINKFLATION_SQL),
         {
+            "eci_start": ECI_ZONE_CHECK_START,
             "min_drop_pct": _decimal(settings.watcher_shrinkflation_min_drop_pct),
             "chain_code": chain_code,
         },
@@ -376,7 +381,14 @@ def detect_ingest_drops(
         current = int(row["current_active_products"])
         status = str(row["last_ingest_status"])
         hours = int(row["hours_since_last_ingest"])
+        # Preserve the trace keys for compatibility. Counts come from ingest_run.products_seen.
+        # A failed crawl may read nothing while the prior stock stays available.
         previous_raw = row["previous_active_products"]
+        timing = "hace menos de una hora" if hours == 0 else f"hace {hours} h"
+        label = {"failed": "fallida", "partial": "parcial", "succeeded": "completa"}.get(
+            status, "sin confirmar"
+        )
+        summary = f"Lectura {label} de {row['chain_code']} {timing} con {current} productos leídos."
         if previous_raw is None:
             failed = status == "failed"
             stale = hours > stale_hours
@@ -385,10 +397,7 @@ def detect_ingest_drops(
             severity = WatcherSeverity.CRITICAL if hours > 72 else WatcherSeverity.HIGH
             observation = WatcherObservation(
                 kind=WatcherObservationKind.INGEST_DROP,
-                summary=(
-                    f"Productos activos de {row['chain_code']}: {current} "
-                    f"(sin ingesta previa correcta); última ingesta {status} hace {hours} h."
-                ),
+                summary=f"{summary} Sin lectura completa anterior.",
                 chain_code=row["chain_code"],
                 severity=severity,
                 chain_id=row["chain_id"],
@@ -425,7 +434,7 @@ def detect_ingest_drops(
                 "last_ingest_status": status,
                 "hours_since_last_ingest": hours,
             }
-            if current < previous and row["removed_category"] is not None:
+            if not failed and current < previous and row["removed_category"] is not None:
                 details["removed_products_top_category"] = str(row["removed_category"])
                 if row["removed_share"] is not None:
                     details["removed_products_top_category_share"] = _ratio(row["removed_share"])
@@ -434,8 +443,9 @@ def detect_ingest_drops(
             observation = WatcherObservation(
                 kind=WatcherObservationKind.INGEST_DROP,
                 summary=(
-                    f"Productos activos de {row['chain_code']}: {previous} → {current} "
-                    f"({_fmt_pct(change)}); última ingesta {status} hace {hours} h."
+                    summary
+                    if failed
+                    else f"{summary} Mediana anterior de {previous} ({_fmt_pct(change)})."
                 ),
                 chain_code=row["chain_code"],
                 severity=severity,
@@ -510,12 +520,19 @@ def collect_watcher_observations(
 
 # -- SQL ----------------------------------------------------------------------------------
 
-_PRICE_JUMPS_SQL = """
+_PRICE_JUMPS_SQL = f"""
 with cur_all as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from, pc.announced_previous_price
+           pc.valid_from, pc.announced_previous_price,
+           ch.code = 'elcorteingles' as is_eci
     from price_current pc
-    where pc.valid_from >= :window_start
+    join zone z on z.id = pc.zone_id
+    join chain ch on ch.id = z.chain_id
+    left join chain_product_zone cpz
+      on cpz.chain_product_id = pc.chain_product_id and cpz.zone_id = pc.zone_id
+    -- Midnight expiry and flyer rotation can restore a regular price without a store reading.
+    where pc.valid_from >= :window_start and pc.last_seen_at >= pc.valid_from
+      and cpz.is_available is distinct from false
 ),
 prev_all as (
     select c.product_id, c.zone_id, h.price as previous_price,
@@ -528,6 +545,8 @@ prev_all as (
         where h.chain_product_id = c.product_id
           and h.zone_id = c.zone_id
           and h.valid_from < c.valid_from
+          and ({OBSERVED_HISTORY_SQL.format(alias="h")})
+          and (not c.is_eci or h.valid_from >= :eci_start)
           and h.valid_from >= c.valid_from - interval '90 days'
           and h.valid_to >= c.valid_from - interval '2 days'
         order by h.valid_from desc
@@ -544,20 +563,25 @@ moves_all as (
     where p.previous_price > 0
 ),
 peer_moves as (
-    select cp.canonical_id, cp.chain_id,
+    select cp.canonical_id, cp.chain_id, cp.base_unit,
+           cp.base_quantity * cp.pack_count as content,
            bool_or(m.change * 100 >= :peer_move_pct) as moved_up,
            bool_or(m.change * 100 <= -:peer_move_pct) as moved_down
     from moves_all m
     join chain_product cp on cp.id = m.product_id and cp.is_active
-    where cp.canonical_id is not null
-    group by cp.canonical_id, cp.chain_id
+    where cp.canonical_id is not null and cp.base_quantity > 0
+    group by cp.canonical_id, cp.chain_id, cp.base_unit, cp.base_quantity * cp.pack_count
 ),
 peer_price as (
     select distinct on (cp.canonical_id, cp.id)
-           cp.canonical_id, cp.id as product_id, pc.price
+           cp.canonical_id, cp.chain_id, cp.id as product_id, cp.base_unit,
+           cp.base_quantity * cp.pack_count as content, pc.price
     from chain_product cp
     join price_current pc on pc.chain_product_id = cp.id
-    where cp.is_active and cp.canonical_id is not null
+    left join chain_product_zone cpz
+      on cpz.chain_product_id = cp.id and cpz.zone_id = pc.zone_id
+    where cp.is_active and cp.canonical_id is not null and cp.base_quantity > 0
+      and pc.last_seen_at >= pc.valid_from and cpz.is_available is distinct from false
     order by cp.canonical_id, cp.id, pc.price, pc.zone_id
 ),
 picked as (
@@ -573,8 +597,8 @@ picked as (
 ),
 enriched as (
     select p.*, cp.chain_id, c.code as chain_code, cp.name as product_name, cp.brand_id,
-           cp.base_unit, cp.canonical_id, can.name as canonical_name,
-           can.category_id as canonical_category_id
+           cp.base_unit, cp.base_quantity * cp.pack_count as content,
+           cp.canonical_id, can.name as canonical_name, can.category_id as canonical_category_id
     from picked p
     join chain_product cp on cp.id = p.product_id and cp.is_active
     join chain c on c.id = cp.chain_id
@@ -582,13 +606,14 @@ enriched as (
     where (cast(:chain_code as text) is null or c.code = :chain_code)
 )
 select e.*,
-       ps.checked as peer_chains_checked,
+       peers.checked as peer_chains_checked,
        ps.moved as peer_chains_moved,
        peers.peer_count,
        case when peers.peer_count >= 3 then peers.peer_median end as peer_median_price,
        fly.evidence as flyer_evidence,
        promo.regular_price_before_promo,
        coalesce(offer.registered, false) as web_offer_registered,
+       coalesce(offer.prices_match, false) as web_offer_prices_match,
        coalesce(offer.ended, false) as web_offer_ended,
        own.earlier_price as own_earlier_price,
        own.earlier_days as own_earlier_days,
@@ -598,20 +623,24 @@ select e.*,
 from enriched e
 left join lateral (
     select case when e.canonical_id is null then null
-                else count(*) filter (where pm.chain_id <> e.chain_id) end as checked,
-           case when e.canonical_id is null then null
                 else count(*) filter (
                     where pm.chain_id <> e.chain_id
                       and case when e.kind = 'price_spike' then pm.moved_up else pm.moved_down end
                 ) end as moved
     from peer_moves pm
     where pm.canonical_id = e.canonical_id
+      and pm.base_unit = e.base_unit and pm.content = e.content
 ) ps on true
 left join lateral (
     select case when e.canonical_id is null then null else count(*) end as peer_count,
+           -- A chain with a stable price is still selling the product.
+           case when e.canonical_id is null then null
+                else count(distinct pp.chain_id) filter (where pp.chain_id <> e.chain_id)
+           end as checked,
            (percentile_cont(0.5) within group (order by pp.price))::numeric as peer_median
     from peer_price pp
     where pp.canonical_id = e.canonical_id and pp.product_id <> e.product_id
+      and pp.base_unit = e.base_unit and pp.content = e.content
 ) peers on true
 left join lateral (
     select coalesce(nullif(p.raw_text, ''), p.source_ref) as evidence
@@ -633,9 +662,16 @@ left join lateral (
     from promotion p
     join promotion_target t on t.promotion_id = p.id
     where p.applied_in_price and p.reference_price is not null and p.chain_id = e.chain_id
+      -- A campaign can start between two crawls. Overlap alone cannot make the OLD price
+      -- a promotional one when the chain gives the discount on a different price.
+      and (p.promo_price is null or p.promo_price = e.previous_price)
+      and (not exists (select 1 from promotion_zone z where z.promotion_id = p.id)
+           or exists (select 1 from promotion_zone z
+                      where z.promotion_id = p.id and z.zone_id = e.zone_id))
       and lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
                             at time zone 'Europe/Madrid')::date
-      and upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date
+      and (upper_inf(p.valid)
+           or upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date)
       and (t.chain_product_id = e.product_id
            or t.canonical_id = e.canonical_id
            or (t.category_id is not null and exists (
@@ -648,13 +684,24 @@ left join lateral (
 ) promo on true
 left join lateral (
     select bool_or(
-               p.valid @> :now_date
-               or (lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
-                                     at time zone 'Europe/Madrid')::date
-                   and upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date)
+               ((p.valid @> :now_date
+                 or p.valid @> (e.valid_from at time zone 'Europe/Madrid')::date)
+                and (p.promo_price is null or p.promo_price = e.price))
+               or ((p.promo_price is null or p.promo_price = e.previous_price)
+                   and lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
+                                         at time zone 'Europe/Madrid')::date
+                   and (upper_inf(p.valid)
+                        or upper(p.valid) > (e.previous_from at time zone 'Europe/Madrid')::date))
            ) as registered,
            bool_or(
-               not upper_inf(p.valid)
+               e.kind = 'price_drop' and p.kind = 'promo_price'
+               and p.valid @> :now_date
+               and p.valid @> (e.valid_from at time zone 'Europe/Madrid')::date
+               and p.reference_price = e.previous_price and p.promo_price = e.price
+           ) as prices_match,
+           bool_or(
+               (p.promo_price is null or p.promo_price = e.previous_price)
+               and not upper_inf(p.valid)
                and upper(p.valid) <= (e.valid_from at time zone 'Europe/Madrid')::date
                and lower(p.valid) < (coalesce(e.previous_to, e.previous_from + interval '1 day')
                                      at time zone 'Europe/Madrid')::date
@@ -675,6 +722,8 @@ left join lateral (
     from price_history h
     where h.chain_product_id = e.product_id and h.zone_id = e.zone_id
       and h.valid_from < e.previous_from
+      and ({OBSERVED_HISTORY_SQL.format(alias="h")})
+      and (e.chain_code <> 'elcorteingles' or h.valid_from >= :eci_start)
       and h.valid_from >= e.valid_from - interval '90 days'
       and abs(h.price - e.price) <= 0.05 * e.price
 ) own on true
@@ -702,6 +751,7 @@ left join lateral (
           and ir.zone_id is not distinct from e.zone_id
           and ir.kind = 'catalog' and ir.status = 'succeeded'
           and ir.started_at < cur.started_at
+          and (e.chain_code <> 'elcorteingles' or ir.started_at >= :eci_start)
         order by ir.started_at desc, ir.id desc
         limit 1
     ) prev
@@ -714,8 +764,11 @@ with current_price as (
     select distinct on (pc.chain_product_id)
            pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit, pc.valid_from
     from price_current pc
-    where pc.price_per_unit is not null
-    order by pc.chain_product_id, pc.valid_from desc
+    left join chain_product_zone cpz
+      on cpz.chain_product_id = pc.chain_product_id and cpz.zone_id = pc.zone_id
+    where pc.price_per_unit is not null and pc.last_seen_at >= pc.valid_from
+      and cpz.is_available is distinct from false
+    order by pc.chain_product_id, pc.valid_from desc, pc.zone_id
 ),
 candidates as (
     select cp.id as product_id, cp.chain_id, c.code as chain_code, cp.canonical_id,
@@ -744,14 +797,17 @@ where g.group_size >= 3 and g.group_chains >= 2
 order by c.canonical_id, c.base_unit, c.product_id
 """
 
-_SHRINKFLATION_SQL = """
+_SHRINKFLATION_SQL = f"""
 with cur as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from
+           pc.valid_from, c.code = 'elcorteingles' as is_eci
     from price_current pc
     join chain_product cp on cp.id = pc.chain_product_id and cp.is_active
     join chain c on c.id = cp.chain_id
-    where pc.price_per_unit > 0
+    left join chain_product_zone cpz
+      on cpz.chain_product_id = pc.chain_product_id and cpz.zone_id = pc.zone_id
+    where pc.price_per_unit > 0 and pc.last_seen_at >= pc.valid_from
+      and cpz.is_available is distinct from false
       and (cast(:chain_code as text) is null or c.code = :chain_code)
 ),
 prev as (
@@ -763,6 +819,8 @@ prev as (
         where h.chain_product_id = c.product_id
           and h.zone_id = c.zone_id
           and h.valid_from < c.valid_from
+          and ({OBSERVED_HISTORY_SQL.format(alias="h")})
+          and (not c.is_eci or h.valid_from >= :eci_start)
           and h.valid_from >= c.valid_from - interval '90 days'
           and h.valid_to >= c.valid_from - interval '2 days'
         order by h.valid_from desc
@@ -809,8 +867,20 @@ with promo as (
     from promotion p
     join chain c on c.id = p.chain_id
     join promotion_target t on t.promotion_id = p.id
+    join chain_product target on target.id = t.chain_product_id and target.is_active
     where p.valid @> :now_date
       and p.promo_price is not null and p.reference_price is not null
+      -- A live offer may outlast its product or apply only where it was withdrawn.
+      -- Keep unscoped offers and zones for which availability is still unknown.
+      and (
+          not exists (select 1 from promotion_zone z where z.promotion_id = p.id)
+          or exists (
+              select 1 from promotion_zone z
+              left join chain_product_zone stock
+                on stock.zone_id = z.zone_id and stock.chain_product_id = target.id
+              where z.promotion_id = p.id and stock.is_available is distinct from false
+          )
+      )
       and p.reference_price > 0
       and t.chain_product_id is not null
       and (cast(:chain_code as text) is null or c.code = :chain_code)
@@ -837,9 +907,14 @@ left join lateral (
         select distinct on (pc.chain_product_id) pc.chain_product_id, pc.price
         from price_current pc
         join chain_product other on other.id = pc.chain_product_id and other.is_active
+        left join chain_product_zone cpz
+          on cpz.chain_product_id = pc.chain_product_id and cpz.zone_id = pc.zone_id
         where other.canonical_id = cp.canonical_id
-          and pc.chain_product_id <> cp.id
-        order by pc.chain_product_id, pc.valid_from desc
+          and other.base_unit = cp.base_unit and other.base_quantity > 0
+          and other.base_quantity * other.pack_count = cp.base_quantity * cp.pack_count
+          and pc.chain_product_id <> cp.id and pc.last_seen_at >= pc.valid_from
+          and cpz.is_available is distinct from false
+        order by pc.chain_product_id, pc.valid_from desc, pc.zone_id
     ) pp
 ) peers on true
 order by p.product_id
@@ -859,7 +934,7 @@ with latest as (
 ),
 prev as (
     select distinct on (l.chain_id, l.zone_id)
-           l.chain_id, l.zone_id, p.started_at as previous_started_at
+           l.chain_id, l.zone_id, p.id as previous_run, p.started_at as previous_started_at
     from latest l
     join ingest_run p
       on p.chain_id = l.chain_id
@@ -888,7 +963,7 @@ prev_median as (
 ),
 runs as (
     select l.*, c.code as chain_code, l.products_seen as current_active_products,
-           l.status as last_ingest_status, p.previous_started_at,
+           l.status as last_ingest_status, p.previous_run, p.previous_started_at,
            m.previous_products_seen as previous_active_products
     from latest l
     left join prev p on p.chain_id = l.chain_id and p.zone_id is not distinct from l.zone_id
@@ -901,8 +976,12 @@ removed as (
     from runs r
     join chain_product cp
       on cp.chain_id = r.chain_id
-     and cp.last_seen >= r.previous_started_at and cp.last_seen < r.started_at
+     and cp.last_seen < r.started_at
+    left join price_current pc on pc.chain_product_id = cp.id and pc.zone_id = r.zone_id
     left join canonical_product can on can.id = cp.canonical_id
+    -- A capture is dated when it was seen. Its run id still identifies the import.
+    where (cp.last_seen >= r.previous_started_at or pc.last_seen_run = r.previous_run)
+      and pc.last_seen_run is distinct from r.id
 ),
 cat_counts as (
     select chain_id, zone_id, category_id, count(*) as removed_count,
@@ -927,7 +1006,11 @@ select r.*, top.category_id as removed_category_id, cat.name as removed_category
            join category_closure cc
              on cc.ancestor_id = top.category_id and cc.descendant_id = seen_can.category_id
            where seen.chain_id = r.chain_id
-             and seen.last_seen >= r.started_at
+             and (seen.last_seen >= r.started_at or exists (
+                 select 1 from price_current pc
+                 where pc.chain_product_id = seen.id and pc.zone_id = r.zone_id
+                   and pc.last_seen_run = r.id
+             ))
        ) end as category_still_listed,
        floor(extract(epoch from (:now - coalesce(r.finished_at, r.started_at))) / 3600)::int
            as hours_since_last_ingest
@@ -979,6 +1062,8 @@ def _jump_details(row: Any) -> dict[str, Any]:
         backing.append("flyer")
     if row["web_offer_registered"]:
         backing.append("web_offer")
+        if row["web_offer_prices_match"]:
+            details["web_offer_prices_match"] = True
     if row["kind"] == "price_drop":
         announced = _dec(row["announced_previous_price"])
         current = _dec(row["price"])

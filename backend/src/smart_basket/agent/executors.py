@@ -1209,6 +1209,10 @@ class _SimulatedEngine:
         return self.reoptimize(_restored(state, snapshot))
 
     def set_brand(self, state: AgentState, index: int, brand: str | None) -> AgentState:
+        # A released brand must also disappear from the next turn's label, as in the real engine.
+        line = _line_at(state, index)
+        if line is not None and line.brand:
+            state = _update(state, index, raw_text=_without_words(line.raw_text, line.brand))
         return self.reoptimize(_update(state, index, brand=brand, brand_pinned=brand is not None))
 
     def set_mode(self, state: AgentState, mode: str) -> AgentState:

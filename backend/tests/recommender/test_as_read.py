@@ -46,6 +46,27 @@ def bought(rows, by_product, by_the_rules=(), by_canonical=None, line="pan"):
     return {(r["product_id"], r["zone_id"]): r.get("near") for r in chosen}
 
 
+@pytest.mark.parametrize(
+    ("line", "ok", "wrong"),
+    [
+        ("jamón extra, mirar q no lleve lactosa", "Jamón sin lactosa", "Jamón extra"),
+        ("pan sin gluten", "Pan s/gl", "Pan con gluten"),
+        ("pan sin gluten", "Pan sin gluten", "Pan sin gluten, puede contener gluten"),
+        ("yogur sin azúcar", "Yogur sin azúcar", "Yogur sin azúcares añadidos"),
+        ("tomate sin azúcar añadido", "Tomate 0% azúcares añadidos", "Tomate 0%"),
+        ("pan que no contenga gluten ni lactosa", "Pan sin gluten ni lactosa", "Pan sin gluten"),
+    ],
+)
+def test_preserve_label_constraints_before_ranking_stored_marks(line, ok, wrong):
+    rows = [
+        row(1, 10, canonical=1, name=wrong),
+        row(2, 10, canonical=1, name=ok),
+        row(3, 20, canonical=1, name=wrong),
+        row(4, 30, canonical=2, name=wrong),
+    ]
+    assert bought(rows, {1: EXPECTED, 2: VERSION}, rows, {1: EXPECTED}, line) == {(2, 10): None}
+
+
 def test_each_shop_sells_the_best_it_has() -> None:
     rows = [row(1, 10), row(2, 10), row(3, 20), row(4, 30)]
 

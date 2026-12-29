@@ -1,0 +1,95 @@
+{
+  "2026-12-25": {
+    "catalog_entry": {
+      "calls": 102,
+      "input": 378872,
+      "output": 70997
+    },
+    "watcher": {
+      "calls": 200,
+      "input": 392709,
+      "output": 20206,
+      "price_changes": {
+        "calls": 191,
+        "input": 375902,
+        "output": 19347
+      }
+    }
+  },
+  "2026-12-26": {
+    "catalog_entry": {
+      "calls": 51,
+      "input": 134472,
+      "output": 39533
+    },
+    "watcher": {
+      "calls": 200,
+      "input": 503071,
+      "output": 19841,
+      "price_changes": {
+        "calls": 143,
+        "input": 361131,
+        "output": 14138
+      }
+    }
+  },
+  "2026-12-27": {
+    "catalog_entry": {
+      "calls": 311,
+      "input": 1054639,
+      "output": 189305
+    },
+    "flyer_matcher": {
+      "calls": 17,
+      "input": 53173,
+      "output": 18370
+    },
+    "flyer_reader": {
+      "calls": 4,
+      "input": 21916,
+      "output": 3296
+    },
+    "flyer_scope": {
+      "calls": 2,
+      "input": 18519,
+      "output": 1558
+    },
+    "flyer_twins": {
+      "calls": 8,
+      "input": 26221,
+      "output": 7930
+    },
+    "watcher": {
+      "calls": 200,
+      "input": 503270,
+      "output": 19704,
+      "price_changes": {
+        "calls": 145,
+        "input": 365947,
+        "output": 14380
+      }
+    }
+  },
+  "2026-12-28": {
+    "catalog_entry": {
+      "calls": 529,
+      "input": 1629481,
+      "output": 310198
+    },
+    "flyer_scope": {
+      "calls": 1,
+      "input": 9240,
+      "output": 334
+    },
+    "watcher": {
+      "calls": 200,
+      "input": 503491,
+      "output": 19744,
+      "price_changes": {
+        "calls": 142,
+        "input": 358821,
+        "output": 14081
+      }
+    }
+  }
+}
