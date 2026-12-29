@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **ECI guest stock.** The delivery selector can fail before the postcode is submitted. The same guest session retained 24001. Count sold-out cards for section coverage but withhold their prices from recommendations. See [source viability](/data/source-viability.md).
+
 * **Recheck live ECI delivery selection**. The isolated Chromium probe for 24001 on the working branch opened the 28224 page (HTTP 200), separated two failed advertising POSTs and observed HTTP 403 on the delivery postcode GET at confirmation. It collected no products and had no production database access. This identifies the new failure independently of the earlier setup errors in runs 299 and 311.
 
 * **Complete the [Go 2 shelf comparison](../experiments/llm-benchmark/README.md)**. The 1,026 fixed candidates scored 0.8948 with DeepSeek Flash and blind Terra review after the pack correction, compared with 0.9370 for Luna and 0.9643 for Terra. The repeated runs agreed on A/B eligibility for 1,433 of 1,475 overlapping judgments. All three models identified the same four corroborated alerts on ten fresh movements. Go 2 dismissed one unconfirmed promotion ending that both other models escalated. The replay used saved answers and no production writes.

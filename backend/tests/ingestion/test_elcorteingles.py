@@ -841,6 +841,26 @@ def test_truncated_section_is_not_a_complete_catalog():
     assert result.errors == (CrawlError(path, "Page limit reached after 1 of 2"),)
 
 
+def test_only_the_card_with_a_sold_out_status_is_unavailable():
+    status = (
+        '<div class="extra food-product-preview-responsive__status_flow muted">'
+        "<span>Agotado&nbsp;temporalmente</span></div>"
+    )
+    sold_out = REAL_CARD.replace('<div class="food-prices">', status + '<div class="food-prices">')
+    other = SIZELESS_CARD.replace("paquete", "paquete <span>Agotado temporalmente</span>")
+    first, second = parse_eci_products(sold_out + other, category_code="frescos/general")
+    assert first.price == Decimal("8.45")
+    assert not first.price_is_current
+    assert second.price_is_current
+    before_image = REAL_CARD.replace("  <div", status + "  <div", 1)
+    second, first = parse_eci_products(other + before_image, category_code="frescos/general")
+    assert second.price_is_current
+    assert not first.price_is_current
+    for cards in (sold_out + REAL_CARD, REAL_CARD + sold_out):
+        (merged,) = parse_eci_products(cards, category_code="frescos/general")
+        assert not merged.price_is_current
+
+
 def test_parse_eci_products_extracts_sku_name_packaging_price_size_and_image():
     products = parse_eci_products(
         REAL_CARD + SIZELESS_CARD, category_code="alimentacion-general/aceites"

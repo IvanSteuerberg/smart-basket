@@ -135,12 +135,12 @@ The daily job reads up to three independent catalog sources at once. Set `INGEST
 
 El Corte Inglés must show the requested delivery postcode on every listing. If the opening page shows another default, the reader can try the public postcode form once in a fresh tab. A missing control or an unconfirmed change leaves the previous snapshot untouched. A repeated page, inconsistent count or truncated section discards the whole catalog update.
 
-A complete guest capture can also feed the scheduled El Corte Inglés job. The worker looks in `$DATA_DIR/eci-visible/24001/YYYY-MM-DD/` for the current Madrid date. Each UTF-8 JSON fragment contains `zone`, `section`, `total`, `count`, `rows`, `url` and an ISO 8601 observation time `at` with offset. Each row holds the public product URL, name, packaging, displayed selling and previous prices, displayed unit price, offer labels and optional image URL. Store only visible product data. Never copy a signed-in profile, headers or cookies. Keep the files outside the daily folder until all sections are complete.
+A complete guest capture can also feed the scheduled El Corte Inglés job. The worker looks in `$DATA_DIR/eci-visible/24001/YYYY-MM-DD/` for the current Madrid date. Each UTF-8 JSON fragment contains `zone`, `section`, `total`, `count`, `rows`, `url` and an ISO 8601 observation time `at` with offset. Each row holds the public product URL, name, packaging, displayed selling and previous prices, displayed unit price, offer labels, optional image URL and a boolean availability flag. An unavailable card counts towards coverage but cannot refresh a price or enter a basket. See the [local inbox and coverage check](scripts/eci_guest_inbox.md). Store only visible product data. Never copy a signed-in profile, headers or cookies. Keep the files outside the daily folder until all sections are complete.
 
-To queue one guest capture for the scheduled job, put only the current day's public JSON fragments in a local directory (here `data/eci-inbox`). From the repository root in PowerShell, run
+To queue one guest capture for the scheduled job, put only the current day's public JSON fragments in a local directory (here `data/eci-inbox/YYYY-MM-DD`). From the repository root in PowerShell, run
 
 ```powershell
-docker compose run --rm --no-deps -T -v "${PWD}/data/eci-inbox:/inbox:ro" worker smart-basket-ingest elcorteingles --zone 24001 --stage-captures /inbox
+docker compose run --rm --no-deps -T -v "${PWD}/data/eci-inbox/$(Get-Date -Format yyyy-MM-dd):/inbox:ro" worker smart-basket-ingest elcorteingles --zone 24001 --stage-captures /inbox
 ```
 
 This checks a private copy and publishes the folder with a single rename in the worker's data volume. It rejects a previous date, an incomplete section, conflicting prices and a second upload for the day. Staging never contacts the store or writes prices. The daily task consumes the files on its next run **on that Madrid date**.

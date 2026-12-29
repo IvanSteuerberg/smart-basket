@@ -60,6 +60,41 @@ def capture_folder(tmp_path: Path, monkeypatch):
     return folder, settings.data_dir
 
 
+@pytest.mark.parametrize("sold_out", ["frescos", "mascotas"])
+def test_sold_out_in_any_section_counts_but_is_not_for_sale(tmp_path, sold_out):
+    for slug, _ in DEFAULT_SECTIONS:
+        row = [*_card(1), slug != sold_out]
+        if slug == "mascotas":
+            row[6] = PHOTO
+        _save(tmp_path, slug, [row, _card(2), [*_card(3), False]], slug)
+    adapter = EciVisibleAdapter(tmp_path)
+    assert all(section.distinct == section.total == 3 for section in adapter.sections)
+    result = collect(adapter, "24001")
+    assert result.complete
+    shared, legacy, unavailable = result.products
+    assert shared.category_code == "frescos/general"
+    assert shared.image_url == PHOTO
+    assert shared.price == Decimal("6.30")
+    assert not shared.price_is_current
+    assert legacy.price_is_current
+    assert not unavailable.price_is_current
+
+
+@pytest.mark.parametrize("extra", [[0], [1], [None], ["false"], [[]], [True, False]])
+def test_invalid_stock_flag_blocks_import(tmp_path, extra):
+    _save(tmp_path, "first", [_card(1) + extra])
+    with pytest.raises(ValueError, match="row 1"):
+        EciVisibleAdapter(tmp_path)
+
+
+def test_conflicting_prices_still_block_sold_out_cards(tmp_path):
+    row = [*_card(1), False]
+    row[3] = "5,00 €"
+    _save(tmp_path, "first", [_card(1), row], total=1)
+    with pytest.raises(ValueError, match="Conflicting prices"):
+        EciVisibleAdapter(tmp_path)
+
+
 def test_stage_for_worker_validates_copy_and_refuses_to_replace_it(capture_folder):
     source, data = capture_folder
     args = ["elcorteingles", "--zone", "24001", "--stage-captures", str(source)]

@@ -78,9 +78,13 @@ def _prices(text: str) -> tuple[Decimal, bool, Decimal | None]:
 
 
 def _product(row: object, slug: str) -> ProductObservation:
-    if not isinstance(row, list) or len(row) != 7:
-        raise ValueError("Expected seven fields per card")
-    url, name, packaging, prices, measure, titles, photo = row
+    if not isinstance(row, list) or len(row) not in (7, 8):
+        raise ValueError("Expected seven fields and an optional availability flag per card")
+    url, name, packaging, prices, measure, titles, photo = row[:7]
+    # Historical captures predate the stock flag.
+    available = row[7] if len(row) == 8 else True
+    if type(available) is not bool:
+        raise ValueError("Expected a boolean availability flag")
     link = _PRODUCT.fullmatch(_text(url))
     if not link or (_text(photo) and not _PHOTO.fullmatch(photo)):
         raise ValueError("Invalid product or image URL")
@@ -110,6 +114,7 @@ def _product(row: object, slug: str) -> ProductObservation:
         original=original,
         titles=[" ".join(_text(title).split()) for title in titles],
         image_url=photo or None,
+        available=available,
     )
 
 

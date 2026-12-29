@@ -215,6 +215,10 @@ En las 16 líneas de compra y 1.026 opciones del ensayo de selección, con los e
 
 En la [prueba de precios](../../experiments/llm-benchmark/README.md) los tres modelos propusieron las mismas cuatro alertas. DeepSeek descartó la subida de las sardinillas de Alcampo como probable fin de promoción, sin confirmación documental. Terra y Luna la remitieron a revisión. El ensayo se hizo fuera de producción.
 
+### Disponibilidad de ECI en el 24001 el 29 de diciembre
+
+La sesión de invitado conserva el destino dos días después. La sesión nueva recibe un 403 al cambiarlo. En el control para 28001 falló la apertura del selector antes de enviar el código. El 28224 de inicio no requiere el cambio. La ficha de un agotado conserva su precio. El lector conserva esa referencia en el recuento y excluye la oferta de la compra. Si dos apariciones discrepan, prevalece la falta de existencias.
+
 ## Precio anunciado y precio de tienda
 
 El [índice oficial](https://www.elcorteingles.es/catalogos-digitales/supermercado/) enlaza la [edición general](https://eci.contebio.com/catalogos/2026/eci/gc/ofertivos/supermercado/1216/) del 16 de diciembre de 2026 al 6 de enero de 2027. La portada especifica Península y Baleares y el folleto pide consultar la disponibilidad en tienda. Los enlaces de sus páginas apuntan a departamentos. No identifican referencias concretas.
