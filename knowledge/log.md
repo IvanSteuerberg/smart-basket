@@ -2,6 +2,16 @@
 
 ## 2026-12-29
 
+* **Deploy I29 in rules mode.** Both live packages match the 240 source files. The worker retained the ECI guest and the 05:07 Madrid schedule. The catalog export matches 105,027 assignments and 961,773 characteristic values. Eight DIA products absent since run 292 became inactive. The two local shopping checks repeated with zero missing lines.
+
+* **Follow the published DIA pagination link.** Run 317 got page one twice for L2195 even with the page query set to two. The canonical link returned 12 more products and the correct postcode. Run 318 finished with 5,322 products, zero errors and one HTML page link among 464 captured responses.
+
+* **Prepare the OpenAI agents for a metered pilot.** The opt-in override uses Terra for shopping, catalog and flyers, and Luna for price monitoring. The worker processes up to 25 catalog items per run. Migration 0045 provides standard-rate accounting and a cumulative shared budget. Concurrent reservations, schema conversion and simulated requests passed. No live key was available. See the [I29 notes](../docs/planes/i29-cierre-producto.md).
+
+* **Recover missing BI facts.** Rebuild the three affected dates and compare 1,585 recommendations and 14,021 lines with the transactional tables. The daily task now repairs older omissions outside the rolling window.
+
+* **Verify 18 placements and add a first-shop timer.** Session c5a87202 assigned nine existing and nine new canonicals across seven chains. All units matched. The mobile first-time task records aggregate timing and usability measures locally. No participants have been counted.
+
 * **Locate ECI denials before delivery selection.** The worker received HTTP 403 for the category document and the store home. The independent guest showed 4,219 products for 24001 in the same category, matching run 316. All 67 archived denials had zero products. Known request paths now survive in run errors without query strings. The earlier setup XHR path was not archived and the server policy is unknown.
 
 * **Persist the worker's ECI guest.** Compose isolates each postcode in a worker-only volume. A loopback store verified selection, reuse and renewal. The profile reopened offline after container replacement. The 15:16 live check stopped on a food API GET (HTTP 403) during setup before entering 24001. The path and cause remain unknown. Run 316 remains the latest catalog. The daily job runs without Codex, but this guest has yet to confirm León.
