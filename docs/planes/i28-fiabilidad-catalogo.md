@@ -2,7 +2,7 @@
 
 **27 a 29 de diciembre de 2026 · Iteración 28**
 
-La [I27](i27-repetir-compra.md) llegó a producción desde [la PR 16](https://github.com/IvanSteuerberg/smart-basket/pull/16), en `2b5f91a`. La I28 conserva las doce cadenas. El Corte Inglés sigue en el catálogo, en las preferencias y en el cálculo de las compras. La I28 se desplegó desde las [PR 17](https://github.com/IvanSteuerberg/smart-basket/pull/17) y [18](https://github.com/IvanSteuerberg/smart-basket/pull/18). La lectura 291 se aplicó en producción desde un proceso temporal. Los cambios posteriores de ingesta y búsqueda se probaron en la rama `fix/eci-guest-catalog`.
+La [I27](i27-repetir-compra.md) llegó a producción desde [la PR 16](https://github.com/IvanSteuerberg/smart-basket/pull/16), en `2b5f91a`. La I28 conserva las doce cadenas. El Corte Inglés sigue en el catálogo, en las preferencias y en el cálculo de las compras. La I28 se desplegó desde las [PR 17](https://github.com/IvanSteuerberg/smart-basket/pull/17) y [18](https://github.com/IvanSteuerberg/smart-basket/pull/18). La lectura 291 se aplicó en producción desde un proceso temporal. Las [PR 19](https://github.com/IvanSteuerberg/smart-basket/pull/19) y [20](https://github.com/IvanSteuerberg/smart-basket/pull/20) desplegaron el modo temporal, la lectura diaria de capturas y el control de existencias.
 
 ## El Corte Inglés
 
@@ -207,7 +207,7 @@ Siete descuentos sospechosos de ECI pertenecían a artículos retirados. La vers
 
 Se preparó [una configuración opcional](../../compose.rules.yaml) para interpretar listas y vigilar precios mediante reglas mientras se espera la clave de OpenAI. Se ensayó la lectura de leche, arroz, huevos y manzanas con sus cantidades. Las ediciones conversacionales, la selección de productos mediante un modelo y la lectura visual de folletos pierden esa asistencia. El cálculo de la cesta y el lector independiente del folleto de El Corte Inglés se mantienen.
 
-Después de la ingesta, esta configuración genera un lote de preguntas sobre las referencias que siguen sin clasificar. La suscripción se usa en una sesión local supervisada. La prueba en modo de solo lectura recuperó las 74 preguntas iniciales del día 29 y las 74 coincidieron con respuestas guardadas. Se comprobó que la repetición conserva la revisión en curso. El [procedimiento](../../README.md#run-without-anthropic) permite revisar el resultado antes de aplicar cambios. La configuración quedó pendiente de activación.
+Después de la ingesta, esta configuración genera un lote de preguntas sobre las referencias que siguen sin clasificar. La suscripción se usa en una sesión local supervisada. La prueba en modo de solo lectura recuperó las 74 preguntas iniciales del día 29 y las 74 coincidieron con respuestas guardadas. Se comprobó que la repetición conserva la revisión en curso. El [procedimiento](../../README.md#run-without-anthropic) permite revisar el resultado antes de aplicar cambios. El 29 de diciembre se activó en producción. La API y el proceso diario arrancan con reglas y sin clave de Anthropic.
 
 ## Comparación con DeepSeek Flash en Go 2
 
@@ -215,9 +215,21 @@ En las 16 líneas de compra y 1.026 opciones del ensayo de selección, con los e
 
 En la [prueba de precios](../../experiments/llm-benchmark/README.md) los tres modelos propusieron las mismas cuatro alertas. DeepSeek descartó la subida de las sardinillas de Alcampo como probable fin de promoción, sin confirmación documental. Terra y Luna la remitieron a revisión. El ensayo se hizo fuera de producción.
 
-### Disponibilidad de ECI en el 24001 el 29 de diciembre
+## Disponibilidad de ECI en el 24001 el 29 de diciembre
 
 La sesión de invitado conserva el destino dos días después. La sesión nueva recibe un 403 al cambiarlo. En el control para 28001 falló la apertura del selector antes de enviar el código. El 28224 de inicio no requiere el cambio. La ficha de un agotado conserva su precio. El lector conserva esa referencia en el recuento y excluye la oferta de la compra. Si dos apariciones discrepan, prevalece la falta de existencias.
+
+La lectura 316 usó 32 fragmentos del día, recogidos entre las 13:48 y las 14:12 de Madrid. Las 875 páginas de las once secciones reunieron 20.873 referencias antes de descontar las compartidas entre secciones. El ensayo y la importación terminaron sin errores. Se registraron 92 cambios de precio en 20.771 referencias únicas. Las 18.784 disponibles tienen el precio observado en la lectura. Ninguna de las 1.987 agotadas renovó el precio. En doce casos la ficha repetida discrepaba en las existencias.
+
+El [receptor local](../../scripts/eci_guest_inbox.md) admite signos de comparación en las etiquetas de peso para perros y comprueba la cobertura global. Tres fichas de detalle aportaron fotos que el listado omitía. Se verificaron 18.778 copias locales. En otras cinco fichas la propia tienda muestra una imagen genérica y una sexta devuelve una página de error. Se conserva la foto conocida cuando el nombre, el enlace y el formato siguen siendo idénticos para la misma referencia.
+
+La revisión del primer lote de 74 referencias dejó 44 asignaciones confirmadas, doce a fichas nuevas. Se cerraron diez revisiones que ya concordaban con el catálogo, con registro para revertirlas. El lote de tres cajas de 16 cápsulas mantiene los 10,99 € observados y se compara por 48 cápsulas. El vigilante ejecutó 200 decisiones por reglas tras la lectura de León. Se actualizaron los indicadores de los tres últimos días.
+
+### Revisión del catálogo tras la lectura 316
+
+Se reprodujeron las 52 referencias de la cola diaria con la suscripción. Las 35 propuestas pasaron por una revisión de etiqueta, unidad de venta y precios comparables. Se aplicaron 15 equivalencias, trece de ECI y dos de otras cadenas. Ocho requirieron una ficha nueva. Se comprobaron en la base las 59 asignaciones de los dos lotes.
+
+Al terminar había 89.838 referencias disponibles con precio en las doce cadenas. En 89.687 constaba la observación del día y 88.584 tenían ficha común. De las 1.254 sin equivalencia, 37 seguían en la cola inmediata y 1.217 contaban con una revisión reciente sin asignación. La cola específica de 23 revisiones se solapa con estos grupos. Ninguna de las 23 tenía una coincidencia posterior que permitiera cerrarla automáticamente.
 
 ## Precio anunciado y precio de tienda
 
@@ -251,7 +263,7 @@ La auditoría de las lecturas 278 a 289 con `--current` separa los avisos de la 
 
 La auditoría comprobó 823 referencias sin URL de imagen original en esas once cadenas, incluidas 335 de Lidl y 202 de E.Leclerc. Ese recuento no mide las fotos visibles de los artículos genéricos, que pueden proceder de otra referencia de la misma ficha.
 
-- [La comprobación de concurrencia](../../scripts/check_parallel_ingest.py) mide intervalos completos por origen y detecta nuevas lecturas tras un rechazo. Las ejecuciones 278 a 289 de la mañana, anteriores al despliegue de la I27, duraron 74 min 48,5 s en serie y completaron 11 de 12 cadenas. La 290 fue manual. La concurrencia real de la nueva versión sigue pendiente de la primera tanda programada.
+- [La comprobación de concurrencia](../../scripts/check_parallel_ingest.py) mide intervalos completos por origen y detecta nuevas lecturas tras un rechazo. Las ejecuciones 278 a 289 de la mañana, anteriores al despliegue de la I27, duraron 74 min 48,5 s en serie y completaron 11 de 12 cadenas. La 290 fue manual. En las lecturas 304 a 315 del día 29 se observaron hasta tres fuentes simultáneas.
 - [La reproducción de formatos](../../scripts/check_radar_formats.py) verificó el contenido de 141 archivos de Carrefour y 125 de Alcampo. Se pudieron contrastar 7.654 de 10.452 referencias de Carrefour y 8.309 de 15.126 de Alcampo. Faltaban capturas de al menos 41 y 59 páginas enlazadas, respectivamente. Se excluyeron los precios que la fuente marcaba como históricos.
 
 | Comparación con la lectura de la mañana | Carrefour 288 | Alcampo 289 |
@@ -273,7 +285,7 @@ El servicio diario de Docker en el ordenador ejecuta el paquete instalado en su 
 
 ## Validación local
 
-Tras las correcciones de entrega, promociones y fechas de los folletos pasaron las 5.244 pruebas del servidor con PostgreSQL desechable y las comprobaciones de Ruff en 440 archivos. En la web pasaron la comprobación de tipos, la compilación, 611 pruebas unitarias y 61 recorridos en Chrome con datos simulados. El caso del folleto se comprobó también a 320 píxeles. Sigue pendiente la actualización completa de los precios de ECI por el proceso automático.
+Tras las correcciones de entrega, promociones y fechas de los folletos pasaron las 5.244 pruebas del servidor con PostgreSQL desechable y las comprobaciones de Ruff en 440 archivos. En la web pasaron la comprobación de tipos, la compilación, 611 pruebas unitarias y 61 recorridos en Chrome con datos simulados. El caso del folleto se comprobó también a 320 píxeles. La lectura 316 verificó la importación de capturas. La recogida en una sesión nueva sigue dependiendo del selector de entrega.
 
 Se reprodujeron dos problemas en Chromium sin red. Con HTTP 200 y la misma zona, los espacios exteriores en «Envío a 24001» hacían fallar el selector. Al quitarlos se aceptaba el precio. También se comprobó que la cabecera podía cambiar antes de recibir el resultado de la petición. El lector tolera los espacios exteriores y espera la respuesta pendiente antes de consultar el catálogo.
 
