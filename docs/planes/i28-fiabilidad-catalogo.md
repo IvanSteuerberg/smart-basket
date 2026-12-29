@@ -225,6 +225,12 @@ El [receptor local](../../scripts/eci_guest_inbox.md) admite signos de comparaci
 
 La revisión del primer lote de 74 referencias dejó 44 asignaciones confirmadas, doce a fichas nuevas. Se cerraron diez revisiones que ya concordaban con el catálogo, con registro para revertirlas. El lote de tres cajas de 16 cápsulas mantiene los 10,99 € observados y se compara por 48 cápsulas. El vigilante ejecutó 200 decisiones por reglas tras la lectura de León. Se actualizaron los indicadores de los tres últimos días.
 
+### Revisión del catálogo tras la lectura 316
+
+Se reprodujeron las 52 referencias de la cola diaria con la suscripción. Las 35 propuestas pasaron por una revisión de etiqueta, unidad de venta y precios comparables. Se aplicaron 15 equivalencias, trece de ECI y dos de otras cadenas. Ocho requirieron una ficha nueva. Se comprobaron en la base las 59 asignaciones de los dos lotes.
+
+Al terminar había 89.838 referencias disponibles con precio en las doce cadenas. En 89.687 constaba la observación del día y 88.584 tenían ficha común. De las 1.254 sin equivalencia, 37 seguían en la cola inmediata y 1.217 contaban con una revisión reciente sin asignación. La cola específica de 23 revisiones se solapa con estos grupos. Ninguna de las 23 tenía una coincidencia posterior que permitiera cerrarla automáticamente.
+
 ## Precio anunciado y precio de tienda
 
 El [índice oficial](https://www.elcorteingles.es/catalogos-digitales/supermercado/) enlaza la [edición general](https://eci.contebio.com/catalogos/2026/eci/gc/ofertivos/supermercado/1216/) del 16 de diciembre de 2026 al 6 de enero de 2027. La portada especifica Península y Baleares y el folleto pide consultar la disponibilidad en tienda. Los enlaces de sus páginas apuntan a departamentos. No identifican referencias concretas.

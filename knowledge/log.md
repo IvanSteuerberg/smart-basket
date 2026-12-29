@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Reconcile the second subscription batch.** The 52 eligible products yielded 35 proposals. Apply only the 15 supported by the label, quantity and unit checks, including 13 ECI items. Across the two runs all 59 stored assignments matched the reviewed targets. A read-only comparison confirmed every one of the 104,978 assignments and 961,773 characteristic values in the export. See the [I28 audit](../docs/planes/i28-fiabilidad-catalogo.md).
+
 * **Deploy the rules configuration and refresh León.** PRs 19 and 20 deployed to local production. Run 316 read 20,771 distinct products for 24001 and refreshed 18,784 prices. The remaining 1,987 included 12 conflicting stock indicators. The product API matched the available count. Three verified detail photos were restored. Preserve them on unchanged listings. The [inbox guide](../scripts/eci_guest_inbox.md) covers the capture and checks.
 
 * **ECI guest stock.** The delivery selector can fail before the postcode is submitted. The same guest session retained 24001. Count sold-out cards for section coverage but withhold their prices from recommendations. See [source viability](/data/source-viability.md).
