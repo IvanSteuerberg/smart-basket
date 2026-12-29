@@ -39,7 +39,7 @@ from smart_basket.photos import COPIED_SQL, USABLE_PHOTO_SQL, PhotoUrl, large_ph
 from smart_basket.preprocessor.diapers import reviewed_label
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import fold, tokenize
-from smart_basket.price_quality import CHECKOUT_OFFER_SQL, ECI_ZONE_CHECK_START, FRESH_PRICE_SQL
+from smart_basket.price_quality import CHECKOUT_OFFER_SQL, FRESH_PRICE_SQL
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -1225,7 +1225,7 @@ def products(
             return ProductsResponse(items=[], total=0, page=page, size=size)
 
     brands = brands_for(session)
-    params: dict[str, Any] = {"eci_start": ECI_ZONE_CHECK_START}
+    params: dict[str, Any] = {}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
     query, category_ids = search_params(q, search_forms_for(session), params)
     brand_name = (brand or "").strip() or None
@@ -1317,7 +1317,7 @@ def products(
                     + _PRODUCT_FROM
                     + " where cp.is_active and cp.id = any(:ids)"
                 ),
-                {"ids": ids, "eci_start": ECI_ZONE_CHECK_START},
+                {"ids": ids},
             ).mappings()
         }
     return ProductsResponse(
@@ -1394,7 +1394,7 @@ def product(
                 + _DETAIL_FLYER_JOINS
                 + " where cp.is_active and cp.id = :product_id"
             ),
-            {"product_id": product_id, "today": today, "eci_start": ECI_ZONE_CHECK_START},
+            {"product_id": product_id, "today": today},
         )
         .mappings()
         .first()
@@ -1425,7 +1425,6 @@ def product(
                     "product_id": product_id,
                     "limit": ALTERNATIVES_LIMIT,
                     "today": today,
-                    "eci_start": ECI_ZONE_CHECK_START,
                 },
             ).mappings()
         ]

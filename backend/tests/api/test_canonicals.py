@@ -77,79 +77,46 @@ def eci_bananas(session: Session, catalog: Catalog):
 
 @pytest.mark.parametrize("sort", ["price", "unit_price"])
 @pytest.mark.parametrize("chains", [None, "mercadona,elcorteingles"])
-def test_unverified_prices_stay_visible_after_local_products_without_a_minimum(
+def test_online_eci_prices_can_set_the_minimum_and_sort_first(
     client, catalog, eci_bananas, sort, chains
 ):
-    exclusive, unverified = eci_bananas
+    exclusive, ids = eci_bananas
     params = {"category": "platano", "sort": sort}
     if chains:
         params["chains"] = chains
-    common, other = client.get("/api/canonicals", params=params).json()["items"]
-    assert common["from_price"] == common["from_unit_price"] == "1.2"
-    assert common["price_chain"] == "mercadona"
-    assert common["product_count"] == 4
-    assert other["id"] == exclusive
-    assert other["price_chain"] == "elcorteingles"
-    assert other["from_price"] is other["from_unit_price"] is None
+    cards = client.get("/api/canonicals", params=params).json()["items"]
+    assert {card["id"] for card in cards} == {exclusive, catalog.canonicals["platano"]}
     products = client.get("/api/products", params=params).json()["items"]
-    assert {item["id"] for item in products[-2:]} == set(unverified)
-    assert all(item["price"] == "0.6" for item in products[-2:])
-    for card in (common, other):
+    assert {item["id"] for item in products[:2]} == set(ids)
+    for card in cards:
+        assert card["price_chain"] == "elcorteingles"
+        assert (card["from_price"], card["from_unit_price"]) == ("0.6", "0.3")
         detail = client.get(f"/api/canonicals/{card['id']}").json()
         for field in ("from_price", "from_unit_price", "price_chain", "price_seen_at"):
             assert detail[field] == card[field]
-        assert detail["products"][-1]["id"] in unverified
+        assert detail["products"][0]["id"] in ids
     alternatives = client.get(f"/api/products/{catalog.products['platano-1']}").json()
-    assert alternatives["alternatives"][-1]["id"] == unverified[0]
+    assert alternatives["alternatives"][0]["id"] == ids[0]
 
 
-def test_price_filters_require_a_verified_zone_and_resume_at_the_cutoff(
-    client, session, catalog, eci_bananas
-):
-    _, unverified = eci_bananas
-    params = {"category": "platano", "chain": "elcorteingles"}
-    cards = client.get("/api/canonicals", params=params).json()["items"]
-    assert len(cards) == 2
-    assert all(card["from_unit_price"] is None for card in cards)
-    params["max_price"] = "0.80"
+def test_online_price_filters_include_older_eci_quotes(client, eci_bananas):
+    params = {"category": "platano", "chain": "elcorteingles", "max_price": "0.80"}
     for path in ("/api/products", "/api/canonicals"):
-        assert client.get(path, params=params).json()["items"] == []
-    session.execute(
-        text(
-            "update price_current set last_seen_at = '2026-12-26 23:00+00' "
-            "where chain_product_id = :id"
-        ),
-        {"id": unverified[0]},
-    )
-    (card,) = client.get("/api/canonicals", params=params).json()["items"]
-    assert card["id"] == catalog.canonicals["platano"]
-    assert (card["from_price"], card["from_unit_price"]) == ("0.6", "0.3")
-    (product,) = client.get("/api/products", params=params).json()["items"]
-    assert product["id"] == unverified[0]
+        assert len(client.get(path, params=params).json()["items"]) == 2
+        assert client.get(path, params={**params, "max_price": "0.50"}).json()["items"] == []
 
 
-def test_unconfirmed_offer_cannot_mark_the_whole_generic_product_on_sale(
+def test_online_eci_offer_can_mark_the_generic_product_on_sale(
     client, session, catalog, eci_bananas
 ):
-    _, unverified = eci_bananas
+    _, ids = eci_bananas
     chain = _scalar(session, "select id from chain where code = 'elcorteingles'")
-    _promo(session, chain, unverified[0], back=1, ahead=1)
+    _promo(session, chain, ids[0], back=1, ahead=1)
     generic = f"/api/canonicals/{catalog.canonicals['platano']}"
-    specific = f"/api/products/{unverified[0]}"
-    for path in (specific, generic):
-        assert not client.get(path).json()["on_promo"]
-    params = {"category": "platano", "on_promo": True}
-    for path in ("/api/products", "/api/canonicals"):
-        assert client.get(path, params=params).json()["items"] == []
-    session.execute(
-        text(
-            "update price_current set last_seen_at = '2026-12-27 07:00+00' "
-            "where chain_product_id = :id"
-        ),
-        {"id": unverified[0]},
-    )
+    specific = f"/api/products/{ids[0]}"
     for path in (specific, generic):
         assert client.get(path).json()["on_promo"]
+    params = {"category": "platano", "on_promo": True}
     for path in ("/api/products", "/api/canonicals"):
         (item,) = client.get(path, params=params).json()["items"]
         assert item["on_promo"]

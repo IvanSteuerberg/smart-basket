@@ -31,7 +31,7 @@ from smart_basket.agent.watcher_agent import (
 )
 from smart_basket.config import Settings, get_settings
 from smart_basket.ingestion.dia import parse_dia_size
-from smart_basket.price_quality import ECI_ZONE_CHECK_START, OBSERVED_HISTORY_SQL
+from smart_basket.price_quality import OBSERVED_HISTORY_SQL
 
 #: Decimal step of money.
 _CENT = Decimal("0.01")
@@ -103,7 +103,6 @@ def detect_price_jumps(
         text(_PRICE_JUMPS_SQL),
         {
             "window_start": window_start,
-            "eci_start": ECI_ZONE_CHECK_START,
             "spike_pct": _decimal(settings.watcher_price_spike_pct),
             "drop_pct": _decimal(settings.watcher_price_drop_pct),
             "peer_move_pct": _decimal(settings.watcher_peer_move_pct),
@@ -240,7 +239,6 @@ def detect_shrinkflation(
     rows = session.execute(
         text(_SHRINKFLATION_SQL),
         {
-            "eci_start": ECI_ZONE_CHECK_START,
             "min_drop_pct": _decimal(settings.watcher_shrinkflation_min_drop_pct),
             "chain_code": chain_code,
         },
@@ -523,8 +521,7 @@ def collect_watcher_observations(
 _PRICE_JUMPS_SQL = f"""
 with cur_all as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from, pc.announced_previous_price,
-           ch.code = 'elcorteingles' as is_eci
+           pc.valid_from, pc.announced_previous_price
     from price_current pc
     join zone z on z.id = pc.zone_id
     join chain ch on ch.id = z.chain_id
@@ -546,7 +543,6 @@ prev_all as (
           and h.zone_id = c.zone_id
           and h.valid_from < c.valid_from
           and ({OBSERVED_HISTORY_SQL.format(alias="h")})
-          and (not c.is_eci or h.valid_from >= :eci_start)
           and h.valid_from >= c.valid_from - interval '90 days'
           and h.valid_to >= c.valid_from - interval '2 days'
         order by h.valid_from desc
@@ -723,7 +719,6 @@ left join lateral (
     where h.chain_product_id = e.product_id and h.zone_id = e.zone_id
       and h.valid_from < e.previous_from
       and ({OBSERVED_HISTORY_SQL.format(alias="h")})
-      and (e.chain_code <> 'elcorteingles' or h.valid_from >= :eci_start)
       and h.valid_from >= e.valid_from - interval '90 days'
       and abs(h.price - e.price) <= 0.05 * e.price
 ) own on true
@@ -751,7 +746,6 @@ left join lateral (
           and ir.zone_id is not distinct from e.zone_id
           and ir.kind = 'catalog' and ir.status = 'succeeded'
           and ir.started_at < cur.started_at
-          and (e.chain_code <> 'elcorteingles' or ir.started_at >= :eci_start)
         order by ir.started_at desc, ir.id desc
         limit 1
     ) prev
@@ -800,7 +794,7 @@ order by c.canonical_id, c.base_unit, c.product_id
 _SHRINKFLATION_SQL = f"""
 with cur as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from, c.code = 'elcorteingles' as is_eci
+           pc.valid_from
     from price_current pc
     join chain_product cp on cp.id = pc.chain_product_id and cp.is_active
     join chain c on c.id = cp.chain_id
@@ -820,7 +814,6 @@ prev as (
           and h.zone_id = c.zone_id
           and h.valid_from < c.valid_from
           and ({OBSERVED_HISTORY_SQL.format(alias="h")})
-          and (not c.is_eci or h.valid_from >= :eci_start)
           and h.valid_from >= c.valid_from - interval '90 days'
           and h.valid_to >= c.valid_from - interval '2 days'
         order by h.valid_from desc

@@ -1,8 +1,8 @@
 """The shelf prices the catalog can show today in each chain's zone."""
 
-# The old ECI catalog is still browsable. Comparisons require a price seen
-# under the reader that checks the delivery postcode.
-VERIFIED_ZONE_SQL = "(ch.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)"
+# Online prices from either supported ECI destination are comparable like other
+# chains. Require a recorded observation, independent of the delivery postcode.
+VERIFIED_ZONE_SQL = "(pc.last_seen_at is not null)"
 
 # PostgreSQL can run in UTC. The store prices and the cache must turn over together.
 CATALOG_DAY_SQL = "(current_timestamp at time zone 'Europe/Madrid')::date"

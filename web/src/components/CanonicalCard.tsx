@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { CanonicalCard as CanonicalCardData } from "../api";
 import { formatUnitPrice } from "../format";
-import { hasUnverifiedZone } from "../priceQuality";
 import { canonicalHash } from "../router";
 import { ADD_BUTTON_CLASS, QuantityStepper } from "./ProductCard";
 import { PriceDate } from "./PriceDate";
@@ -28,9 +27,7 @@ export function canonicalCountLabel(card: CanonicalCardData): string {
   return `${products} en ${stores} ${stores === 1 ? "tienda" : "tiendas"}`;
 }
 
-/** Cached responses from older versions may still claim an unverified minimum. */
 export function canonicalPriceLabel(card: CanonicalCardData): string | null {
-  if (hasUnverifiedZone(card.price_chain, card.price_seen_at)) return null;
   const amount = formatUnitPrice(card.from_unit_price, card.base_unit);
   return amount ? `desde ${amount}` : null;
 }

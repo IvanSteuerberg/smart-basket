@@ -39,7 +39,7 @@ describe("CanonicalCard", () => {
     expect(canonicalCountLabel(card({ chains: [] }))).toBe("12 productos");
   });
 
-  it.each([null, "0.89"])("keeps an unverified card without a minimum or offer (%s)", (amount) => {
+  it.each([null, "0.89"])("uses the online minimum when it exists (%s)", (amount) => {
     const html = render({
       card: card({
         price_chain: "elcorteingles",
@@ -50,9 +50,8 @@ describe("CanonicalCard", () => {
       }),
     });
     expect(html).not.toContain("sin confirmar");
-    expect(html).not.toContain("<time");
-    expect(html).not.toContain("desde");
-    expect(html).not.toContain("Oferta");
+    expect(html.includes("desde")).toBe(amount !== null);
+    expect(html.includes("Oferta")).toBe(amount !== null);
     expect(html).toContain("Añadir");
   });
 

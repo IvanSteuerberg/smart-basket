@@ -17,8 +17,6 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from smart_basket.price_quality import ECI_ZONE_CHECK_START
-
 #: A price that moves less than this did not really change.
 CHANGE = Decimal("0.05")
 #: An offer is compared with a price read within these days of its end, or not at all.
@@ -50,7 +48,6 @@ where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
   and (not exists (select 1 from promotion_zone z where z.promotion_id = p.id)
        or exists (select 1 from promotion_zone z
                   where z.promotion_id = p.id and z.zone_id = pc.zone_id))
-  and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
   and (pc.last_seen_at at time zone 'Europe/Madrid')::date = :today
 group by cp.id, pc.zone_id, pc.price, pc.price_per_unit
 having max(upper(p.valid) - 1) <= cast(:today as date) + :horizon
@@ -145,7 +142,6 @@ left join lateral (
     limit 1
 ) h on true
 where p.applied_in_price and p.kind = 'promo_price' and p.source = 'web'
-  and (c.code <> 'elcorteingles' or p.created_at >= :eci_start)
   and upper(p.valid) <= :today
   and (p.created_at at time zone 'Europe/Madrid')::date <= upper(p.valid) - 1
   and (h.price is not null or pc.valid_from <= p.created_at + interval '1 hour')
@@ -171,8 +167,6 @@ from offer_end_forecast f
 join chain_product cp on cp.id = f.chain_product_id
 join chain c on c.id = cp.chain_id
 where f.outcome in ('rose', 'same', 'fell') and f.checked_on <= :today
-  and (c.code <> 'elcorteingles' or
-       f.made_on >= (cast(:eci_start as timestamptz) at time zone 'Europe/Madrid')::date)
 group by cp.chain_id, f.ends_on
 """
 
@@ -197,7 +191,7 @@ class ChainRecord:
 def chain_records(session: Session, today: date) -> dict[int, ChainRecord]:
     """The record of each chain by `chain_id`, only when it is enough to speak of it."""
     campaigns: dict[int, list[tuple[int, int, Decimal]]] = defaultdict(list)
-    params = {"today": today, "eci_start": ECI_ZONE_CHECK_START}
+    params = {"today": today}
     for row in session.execute(text(_CASES_SQL), params):
         campaigns[row.chain_id].append((row.cases, row.rose, row.change))
     records: dict[int, ChainRecord] = {}
@@ -243,7 +237,6 @@ def record(session: Session, today: date) -> int:
             "today": today,
             "horizon": HORIZON_DAYS,
             "shares": json.dumps(shares),
-            "eci_start": ECI_ZONE_CHECK_START,
         },
     )
     return int(result.rowcount or 0)
@@ -251,7 +244,7 @@ def record(session: Session, today: date) -> int:
 
 def backfill(session: Session, today: date) -> int:
     """Add the offers that ended before the table existed, and compare them."""
-    params = {"today": today, "eci_start": ECI_ZONE_CHECK_START}
+    params = {"today": today}
     result = session.execute(text(_BACKFILL_SQL), params)
     check(session, today)
     return int(result.rowcount or 0)

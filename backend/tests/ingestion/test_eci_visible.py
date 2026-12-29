@@ -49,7 +49,7 @@ def capture_folder(tmp_path: Path, monkeypatch):
     folder = tmp_path / "source"
     folder.mkdir()
     for slug, _ in DEFAULT_SECTIONS:
-        _save(folder, slug, [_card(1)], slug)
+        _save(folder, slug, [[*_card(1), True]], slug)
     clock = Mock()
     clock.now.side_effect = lambda tz: datetime(2025, 7, 2, 1, tzinfo=UTC).astimezone(tz)
     monkeypatch.setattr(cli, "datetime", clock)
@@ -95,6 +95,16 @@ def test_conflicting_prices_still_block_sold_out_cards(tmp_path):
         EciVisibleAdapter(tmp_path)
 
 
+def test_live_import_requires_stock_even_when_a_legacy_archive_would_be_complete(capture_folder):
+    source, data = capture_folder
+    _save(source, "frescos", [_card(1)])
+    assert EciVisibleAdapter(source).complete
+    with pytest.raises(ValueError, match="must state availability"):
+        cli.stage_eci_captures(source, data)
+    assert not list((data / "eci-visible" / "24001").iterdir())
+    cli.ingest_catalog.assert_not_called()
+
+
 def test_stage_for_worker_validates_copy_and_refuses_to_replace_it(capture_folder):
     source, data = capture_folder
     args = ["elcorteingles", "--zone", "24001", "--stage-captures", str(source)]
@@ -122,9 +132,9 @@ def test_failed_staging_publishes_neither_partial_nor_stale_data(capture_folder,
         (source / "frescos.json").unlink()
     elif error == "wrong_day":
         for slug, _ in DEFAULT_SECTIONS:
-            _save(source, slug, [_card(1)], slug, at="2025-07-01T21:59:59Z")
+            _save(source, slug, [[*_card(1), True]], slug, at="2025-07-01T21:59:59Z")
     else:
-        conflicting = _card(1)
+        conflicting = [*_card(1), True]
         conflicting[3] = "9,99 €"
         _save(source, "frescos", [conflicting])
     assert cli.main(["elcorteingles", "--stage-captures", str(source)]) == 1
@@ -287,7 +297,8 @@ def test_duplicates_cannot_fill_a_section_or_replace_a_missing_one(tmp_path: Pat
 @pytest.mark.parametrize(
     ("changes", "error"),
     [
-        ({"zone": "28224"}, "24001"),
+        ({"zone": "28224"}, "Mixed"),
+        ({"zone": "28001"}, "24001"),
         ({"url": f"{ROOT}frescos/?id=123"}, "listing URL"),
         ({"url": f"{ROOT}bebes/"}, "Section heading"),
         ({"count": 2}, "card count"),
@@ -330,3 +341,13 @@ def test_invalid_or_conflicting_card_blocks_surplus(tmp_path: Path, field: int, 
     _save(tmp_path, "first", [_card(1), row], total=1)
     with pytest.raises(ValueError, match=r"row 2|Conflicting prices"):
         EciVisibleAdapter(tmp_path)
+
+
+def test_complete_online_capture_keeps_source_label(tmp_path):
+    for slug, _ in DEFAULT_SECTIONS:
+        _save(tmp_path, slug, [[*_card(1), True]], slug, zone="28224")
+    adapter = EciVisibleAdapter(tmp_path, require_stock=True)
+    assert adapter.source_zone == "28224"
+    result = collect(adapter, "24001")
+    assert result.complete
+    assert len(result.products) == 1

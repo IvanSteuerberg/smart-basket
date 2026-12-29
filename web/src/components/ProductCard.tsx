@@ -3,7 +3,6 @@ import type { CanonicalCard, Product } from "../api";
 import { sameName } from "../cart";
 import { formatEuro, formatUnitPrice } from "../format";
 import type { UnifiedLine } from "../listStore";
-import { hasUnverifiedZone } from "../priceQuality";
 import { productHash } from "../router";
 import { ChainLogoPlate } from "./ChainLogo";
 import { PriceDate } from "./PriceDate";
@@ -159,7 +158,7 @@ export function ProductCard({
           <p className="text-[1.375rem] font-bold tabular-nums text-[var(--ink-primary)]">
             {formatEuro(product.price)}
           </p>
-          {product.on_promo === true && !hasUnverifiedZone(product.chain, product.price_seen_at) && (
+          {product.on_promo === true && (
             <span className="rounded-md bg-[var(--savings-bg)] px-2 py-0.5 text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
               Oferta
             </span>

@@ -1,0 +1,24 @@
+# I30 · Comparación de la compra online y trazabilidad de ECI
+
+## Criterio de producto del 29 de diciembre
+
+Por indicación del autor se considera que la compra online de El Corte Inglés tiene los mismos precios para 24001 y 28224. Es una hipótesis del proyecto. No se ha medido una igualdad de precios entre ambos destinos ni se presupone que los precios de tienda física sean idénticos.
+
+El lector diario utiliza el destino mostrado al abrir el catálogo cuando es uno de esos dos. No necesita cambiar la dirección en ese caso. Conserva las páginas originales y exige que todas las secciones mantengan una misma etiqueta. Un tercer destino no se acepta como equivalente. Las capturas de invitado también conservan su código de origen y deben incluir existencias explícitas. Se siguen comprobando la fecha, los recuentos, los agotados y la integridad del lote. Un rechazo HTTP sigue interrumpiendo la lectura sin reemplazar precios.
+
+La fecha de cambio del lector deja de decidir qué precios pueden entrar en mínimos, ordenación, ofertas, avisos de bajada, previsiones, comparaciones del agente, alternativas, ahorro y compras guardadas. Se conservan las comprobaciones generales de disponibilidad, cantidad, vigencia de las ofertas y antigüedad de cada precio. El esquema sigue en 0045. No se han modificado los agregados históricos de BI.
+
+## Comprobaciones reproducibles
+
+- El [cotejo de archivos](../../scripts/check_eci_archive.py) con `--html-run 229` ejecuta el adaptador de catálogo sobre los documentos originales después de comprobar su integridad. Se recuperaron los 20.471 productos de 863 páginas con destino 28224, sin cambiar de dirección ni descargar datos. Con `--guest-run 316 --folder RUTA` se cotejaron 20.771 referencias de 24001. Las 18.784 disponibles coincidieron en importe, fecha y procedencia. Ninguno de los 1.987 agotados recibió un precio nuevo.
+- En la comprobación directa de las 17:52 del 29, antes del cambio, el documento inicial llegó al navegador. El POST de medición devolvió 403 y se distinguió de otro 403 en un GET de la API de alimentación durante la carga. No llegó a enviarse el código postal. El registro no guardó la operación exacta. Este fallo es distinto del rechazo anterior de `set-delivery-cp`. El diagnóstico nuevo distingue palabras públicas de la ruta sin registrar identificadores ni parámetros. Sigue sin haber evidencia de una descarga autónoma completa con la nueva versión.
+- El [ensayo del recomendador](../../backend/tests/recommender/test_shopping_prices.py) utiliza una leche de 0,40 € en ECI y una alternativa de 0,95 €. Se comprueba que la opción económica puede ganar, que se ofrece como alternativa y que la diferencia calculada es de 0,55 €.
+- Se probaron once compras con rutas de León a partir de ocho fichas que tenían precios competitivos en ECI. Seis de las ocho compras individuales y las tres combinadas eligieron ECI. Un litro de aceite de oliva virgen extra hojiblanca, un litro de bebida de coco sin azúcar y 400 g de acelgas en hojas dieron 7,06 €. La muestra se eligió para probar esa cadena y no mide su cuota de recomendaciones.
+- En otras tres pruebas con las ocho fichas juntas, ECI aportó seis líneas. La primera repartió 15,10 € en ECI y 2,74 € en Carrefour, en total 17,84 € frente a 18,31 € en una sola tienda. Al duplicar las cantidades el ahorro fue de 0,94 €. Al cuadruplicarlas se combinaron ECI y Mercadona con 3,03 € de ahorro. No faltó ninguna línea.
+- Antes del cambio, [la prueba de compra](../../scripts/check_shopping_trip.py) con `--preload --runs 20 --mode walk --priority time` dio 0,331 s de mediana y 0,558 s en el percentil 95. Con `--large --mode car --priority savings`, la mediana fue de 1,765 s y el percentil 95 de 2,372 s. En las 40 ejecuciones se resolvieron todas las líneas con reglas locales.
+
+## Catálogo y operación
+
+El cribado de 1.207 referencias sin equivalencia produjo 46 coincidencias nominales y 22 asignaciones comprobadas contra fichas activas, unidades, envase y precio. El lote `348f6a20-3694-42b2-a523-0a5fd21b5ed1` contiene 20 de ECI, una de Aldi y una de DIA. Quedan 1.185 sin equivalencia, 1.080 de ECI. La copia coincide con 105.049 asignaciones y 961.773 valores de características. El proceso de clasificación en producción continúa en modo de reglas a la espera de la clave de OpenAI.
+
+El generador del panel de agentes distingue los 37.666 grupos tratados en 553 ejecuciones de reagrupación de los pasos registrados por los agentes. Los demás tipos coincidieron con el recuento de pasos. El lector compartido respeta fechas HTTP y segundos en `Retry-After`. Si el plazo supera el tiempo de espera del proceso, conserva el límite para ese servidor y puede continuar con los demás. No se atribuye una actualización a Alcampo a partir de una prueba simulada.

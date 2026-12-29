@@ -186,7 +186,9 @@ def test_switch_default_delivery_once_and_verify_each_server_listing(postcode):
         (200, _shipping("28224") + _card("B999", "old", "Old price", "1 €", "ud")),
         selectable=True,
     )
-    adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
+    adapter = ElCorteInglesAdapter(
+        exact_delivery=True, transport=transport, sections=(("frescos", "Frescos"),)
+    )
     result = collect(adapter, "24001")
     assert transport.navigations == 1
     assert transport.selections == ["24001"]
@@ -213,7 +215,7 @@ def test_first_party_denial_during_page_setup_keeps_the_opening_page(status, bod
             request=SimpleNamespace(resource_type="fetch", method="GET", redirected_from=None),
         )
     )
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     assert result.status == "failed"
     assert result.raw == (browser._initial,)
     assert result.errors == (CrawlError(f"{BASE_URL}/supermercado/", f"HTTP {status}"),)
@@ -247,7 +249,7 @@ def test_setup_diagnostic_never_logs_unknown_paths_or_changes_refusal(
             ),
         )
     )
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     location = BASE_URL + path if path == "/api/food-firefly/retail-media/ads" else "24001"
     assert result.errors == (CrawlError(location, "HTTP 403"),)
     assert not result.products
@@ -274,7 +276,7 @@ def test_first_safe_route_survives_without_query_or_fragment(route, caplog):
                 request=SimpleNamespace(resource_type="xhr", method="GET", redirected_from=None),
             )
         )
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     assert result.errors == (CrawlError(BASE_URL + route, "HTTP 403"),)
     assert f"{route} GET returned HTTP 403 during page setup" in caplog.text
     assert "secret" not in caplog.text
@@ -294,6 +296,26 @@ def test_first_safe_route_survives_without_query_or_fragment(route, caplog):
 )
 def test_dynamic_route_never_enters_history(route):
     assert _public_route(BASE_URL + route) is None
+
+
+def test_setup_preserves_a_masked_operation_and_never_uses_its_identifiers(caplog):
+    browser = PlaywrightElCorteInglesTransport()
+    browser._initial = RawResponse(INITIAL_URL, 200, _shipping("28224").encode())
+    browser._stage = "page setup"
+    browser._observe_status(
+        SimpleNamespace(
+            status=403,
+            url=f"{BASE_URL}/api/food-firefly/get-secret-cart/123456?session=confidential",
+            request=SimpleNamespace(resource_type="xhr", method="GET", redirected_from=None),
+        )
+    )
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
+    masked = "/api/food-firefly/get-*-cart/*"
+    assert result.errors == (CrawlError(BASE_URL + masked, "HTTP 403"),)
+    assert masked in caplog.text
+    for private in ("secret", "123456", "confidential"):
+        assert private not in caplog.text
+    assert not result.products
 
 
 def test_access_denied_document_is_identified_without_logging_its_contents(caplog):
@@ -341,7 +363,7 @@ def test_first_refusal_survives_an_unreadable_body_or_a_200_default_zone(
         response.body.side_effect = refused
     else:
         page.wait_for_timeout.side_effect = refused
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     assert result.status == "failed"
     assert len(result.raw) == int(not body_error)
     assert result.errors == (CrawlError("24001", "HTTP 403"),)
@@ -402,7 +424,7 @@ def test_measurement_failure_never_hides_a_refusal(status, method, kind, path, r
             ),
         )
     )
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     known = path not in {"/supermercado/entrega", "/gtgmetrics/gs/ccm/collect-more"}
     location = f"{BASE_URL}{path.split('?')[0]}" if known else "24001"
     assert result.errors == (CrawlError(location, f"HTTP {status}"),)
@@ -636,7 +658,7 @@ def test_denial_while_reading_controls_is_not_a_postcode_mismatch(monkeypatch, s
         return 0
 
     page.locator.return_value.count.side_effect = disappear
-    result = collect(ElCorteInglesAdapter(transport=browser), "24001")
+    result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     assert result.errors == (CrawlError(INITIAL_URL, f"HTTP {status}"),)
     assert caplog.messages == [
         f"ECI initial listing GET returned HTTP {status} during delivery header (fetch)"
@@ -720,7 +742,7 @@ def test_inactive_shipping_markup_cannot_confirm_delivery(wrapper):
 @pytest.mark.parametrize("mismatch", [0, 1, 2])
 def test_delivery_mismatch_aborts_and_withholds_even_previously_seen_products(mismatch):
     bread = _card("B7001", "pan-de-barra", "pan de barra 250 g", "1,05 €", "ud")
-    labels = [_shipping("28224" if i == mismatch else "24001") for i in range(3)]
+    labels = [_shipping("28001" if i == mismatch else "24001") for i in range(3)]
     paths = ["/supermercado/frescos/", "/supermercado/frescos/2/"]
     transport = FakeElCorteInglesTransport(
         {paths[0]: (200, labels[1] + _nav("3") + bread), paths[1]: (200, labels[2])},
@@ -734,9 +756,9 @@ def test_delivery_mismatch_aborts_and_withholds_even_previously_seen_products(mi
     assert transport.requested == paths[:mismatch]
     assert transport.selections == (["24001"] if mismatch == 0 else [])
     assert [r.url for r in result.raw] == [INITIAL_URL, *paths[:mismatch]]
-    assert _shipping("28224").encode() in result.raw[-1].body
+    assert _shipping("28001").encode() in result.raw[-1].body
     assert result.errors == (
-        CrawlError(result.raw[-1].url, "Delivery postcode 28224 differs from zone 24001"),
+        CrawlError(result.raw[-1].url, "Delivery postcode 28001 differs from zone 24001"),
     )
 
 
@@ -814,6 +836,18 @@ def test_incomplete_listing_never_retires_unseen_products(second, reason):
     assert not result.complete
     assert len(result.raw) == 3
     assert result.errors[0].error.startswith(reason)
+
+
+@pytest.mark.parametrize("badge", ["", "(0)", "(.)", "(1.2)"])
+def test_a_page_count_alone_cannot_mark_the_catalog_complete(badge):
+    body = _shipping("24001") + f'<div data-lr-plp-total-pages="1"><p>{badge}</p></div>'
+    transport = FakeElCorteInglesTransport({"/supermercado/frescos/": (200, body + REAL_CARD)})
+    adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
+    result = collect(adapter, "24001")
+    assert result.status == "failed"
+    assert not result.products
+    assert not result.complete
+    assert "Missing or inconsistent" in result.errors[0].error
 
 
 def test_leon_section_can_exceed_the_old_160_page_limit():
@@ -1151,3 +1185,28 @@ def test_a_closed_package_priced_by_the_kilo_by_mistake_is_not_weighed(
     (product,) = parse_eci_products(page, category_code="alimentacion/general")
 
     assert (product.packaging == "al peso") is loose
+
+
+@pytest.mark.parametrize("source", ["24001", "28224"])
+@pytest.mark.parametrize("last", ["24001", "28224", "28001", None])
+def test_one_consistent_online_catalog_without_postcode_submission(source, last):
+    path = "/supermercado/frescos/"
+    transport = FakeElCorteInglesTransport(
+        {
+            path: (200, _shipping(source) + _nav("2", count=2) + REAL_CARD),
+            path + "2/": (
+                200,
+                (_shipping(last) if last else "")
+                + _nav("2", count=2)
+                + _card("B2", "pan", "Pan", "1 €", "ud"),
+            ),
+        },
+        (200, _shipping(source)),
+    )
+    result = collect(
+        ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),)), "24001"
+    )
+    assert not transport.selections
+    assert result.complete == (source == last)
+    assert len(result.products) == (2 if source == last else 0)
+    assert _shipping(source).encode() in result.raw[1].body

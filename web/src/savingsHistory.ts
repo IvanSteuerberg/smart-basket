@@ -5,7 +5,6 @@ import {
   purchasedItems, readPurchasedPacks, readRepeatItems, type PurchasedPack, type RepeatItem,
 } from "./repeatPurchase";
 import { parseDecimal } from "./format";
-import { hasUnverifiedZone } from "./priceQuality";
 
 export const ACCEPTED_BASKETS_KEY = "smart-basket.accepted-baskets";
 export const ACCEPTED_BASKETS_SCHEMA_VERSION = 1;
@@ -262,20 +261,16 @@ function oldestObservation(store: Recommendation["stores"][number]): string | un
   return oldest;
 }
 
-/** Saving or editing a receipt later cannot confirm the zone of an old observation. */
+/** Online reference prices are comparable regardless of the observation postcode. */
 export function hasComparableReference(basket: AcceptedBasket): boolean {
-  return (basket.reference_cost ?? 0) > 0 && !basket.stores.some((store) =>
-    hasUnverifiedZone(store.chain, typeof store.oldest_price_seen_at === "string"
-      ? store.oldest_price_seen_at : null));
+  return (basket.reference_cost ?? 0) > 0;
 }
 
 function estimatedBasket(recommendation: Recommendation): AcceptedBasket {
   const totalCost = finiteOr(recommendation.total_cost, 0);
   const referenceParsed = parseDecimal(recommendation.reference_cost);
-  const unverified = recommendation.stores.some((store) =>
-    store.lines.some((line) => hasUnverifiedZone(store.chain, line.price_seen_at)));
   // History aggregates savings without a package breakdown. Only use equal quantities.
-  const comparable = !unverified && !recommendation.reference_quantity_changes?.length;
+  const comparable = !recommendation.reference_quantity_changes?.length;
   const referenceCost = comparable && Number.isSafeInteger(toCents(referenceParsed)) && referenceParsed > 0
     ? referenceParsed : null;
   const savedParsed = parseDecimal(recommendation.savings);

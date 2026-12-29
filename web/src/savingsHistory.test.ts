@@ -394,7 +394,7 @@ describe("completePurchase", () => {
     const raw = JSON.stringify({ schema_version: 1, baskets: [legacy] });
     storage.setItem(ACCEPTED_BASKETS_KEY, raw);
     expect(summarizeSavingsHistory(loadAcceptedBaskets(storage))).toMatchObject({
-      totalSpent: 10, totalSaved: 0,
+      totalSpent: 10, totalSaved: 2,
     });
     expect(storage.getItem(ACCEPTED_BASKETS_KEY)).toBe(raw);
     const boundary = "2026-12-26T23:00:00Z";
@@ -405,7 +405,7 @@ describe("completePurchase", () => {
     const saved = loadAcceptedBaskets(storage);
     expect(saved[0].stores[0].oldest_price_seen_at).toBe(boundary);
     expect(saved[1]).toEqual(legacy);
-    expect(summarizeSavingsHistory(saved).totalSaved).toBe(3.50);
+    expect(summarizeSavingsHistory(saved).totalSaved).toBe(5.50);
   });
 
   it("does not aggregate a difference in pack contents as savings or a receipt gain", () => {
@@ -421,13 +421,13 @@ describe("completePurchase", () => {
     expect(saved.paid_reference_difference).toBeUndefined();
   });
 
-  it("does not claim savings on a plan whose ECI delivery zone was not confirmed", () => {
+  it("compares ECI online prices in the stored plan", () => {
     const plan = recommendation({ stores: [store({ chain: "El Corte Inglés",
       lines: [line({ price_seen_at: "2026-12-23T01:00:00Z" })] })] });
     const [saved] = completePurchase(plan, { 1: 120 }, memoryStorage());
-    expect(saved.reference_cost).toBeNull();
-    expect(saved.savings).toBe(0);
-    expect(saved.paid_reference_difference).toBeUndefined();
+    expect(saved.reference_cost).toBe(18.95);
+    expect(saved.savings).toBe(3.50);
+    expect(saved.paid_reference_difference).toBe(17.75);
   });
 
   it("completes a v1 plan in place and keeps its estimates when correcting a ticket", () => {

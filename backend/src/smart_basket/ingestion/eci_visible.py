@@ -18,6 +18,7 @@ from smart_basket.ingestion.elcorteingles import (
     ElCorteInglesAdapter,
     add_eci_product,
     build_eci_product,
+    online_listing_zone,
     parse_eci_categories,
 )
 
@@ -118,10 +119,15 @@ def _product(row: object, slug: str) -> ProductObservation:
     )
 
 
-def _fragment(path: Path) -> tuple[str, datetime, int, list]:
+def _fragment(path: Path) -> tuple[str, datetime, int, list, str]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.keys() != _FIELDS or data["zone"] != _ZONE:
-        raise ValueError("Expected a visible ECI listing for 24001")
+    if (
+        not isinstance(data, dict)
+        or data.keys() != _FIELDS
+        or not isinstance(data["zone"], str)
+        or online_listing_zone(_ZONE, data["zone"]) != data["zone"]
+    ):
+        raise ValueError("Expected an online ECI listing for 24001 or 28224")
     url = _LISTING.fullmatch(_text(data["url"]))
     if not url or url[1] not in _SECTIONS:
         raise ValueError("Unknown ECI listing URL")
@@ -148,7 +154,7 @@ def _fragment(path: Path) -> tuple[str, datetime, int, list]:
         raise ValueError(f"Invalid capture time in {slug}") from None
     if at > datetime.now(UTC):
         raise ValueError(f"Future capture time in {slug}")
-    return slug, at, data["total"], rows
+    return slug, at, data["total"], rows, data["zone"]
 
 
 class EciVisibleAdapter:
@@ -157,7 +163,7 @@ class EciVisibleAdapter:
     chain_code = ElCorteInglesAdapter.chain_code
     zone_kind = ElCorteInglesAdapter.zone_kind
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, require_stock: bool = False) -> None:
         if not directory.is_dir():
             raise ValueError("Expected a directory of visible ECI listings")
         madrid = ZoneInfo("Europe/Madrid")
@@ -165,8 +171,12 @@ class EciVisibleAdapter:
         totals: dict[str, int] = {}
         fragments = dict.fromkeys(_SECTIONS, 0)
         self.captured_at: datetime | None = None
+        self.source_zone: str | None = None
         for path in sorted(directory.glob("*.json")):
-            slug, at, total, rows = _fragment(path)
+            slug, at, total, rows, label = _fragment(path)
+            if self.source_zone is not None and label != self.source_zone:
+                raise ValueError("Mixed 24001 and 28224 in the same ECI capture")
+            self.source_zone = label
             if (
                 self.captured_at is not None
                 and self.captured_at.astimezone(madrid).date() != at.astimezone(madrid).date()
@@ -179,6 +189,8 @@ class EciVisibleAdapter:
             fragments[slug] += 1
             for index, row in enumerate(rows, 1):
                 try:
+                    if require_stock and (not isinstance(row, list) or len(row) != 8):
+                        raise ValueError("A live capture must state availability")
                     product = _product(row, slug)
                 except ValueError as exc:
                     location = f"{slug} fragment {fragments[slug]}, row {index}"

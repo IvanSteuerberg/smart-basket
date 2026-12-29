@@ -80,7 +80,6 @@ from smart_basket.navigation.service import (
 )
 from smart_basket.navigation.service import select as select_nav_rows
 from smart_basket.photos import PhotoUrl, copied, large_photo, photo_key, placeholder
-from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.recommender.explanation import decimal_text
 
 router = APIRouter(tags=["catalog"])
@@ -639,7 +638,7 @@ def canonicals(
             )
 
     brands = brands_for(session)
-    params: dict[str, Any] = {"eci_start": ECI_ZONE_CHECK_START}
+    params: dict[str, Any] = {}
     taxonomy = _taxonomy_conditions(section_id, category_id, params)
     # A canonical is listed under its article type; an old leaf lists what it stood for (0036).
     # For a navigation family, `nav_ids` already holds the exact set.
@@ -833,7 +832,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
     rows = (
         session.execute(
             text(_CANONICAL_DETAIL_SQL),
-            {"canonical_id": canonical_id, "eci_start": ECI_ZONE_CHECK_START},
+            {"canonical_id": canonical_id},
         )
         .mappings()
         .all()

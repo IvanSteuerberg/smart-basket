@@ -42,7 +42,6 @@ from smart_basket.optimizer import (
 )
 from smart_basket.optimizer.models import UNIT_TO_BASE, ShelfReplacement
 from smart_basket.photos import PhotoUrl
-from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.recommender.candidates import CandidateStore, candidate_stores, other_chain_zones
 from smart_basket.recommender.catalog import (
     CatalogEntry,
@@ -84,12 +83,8 @@ class _Observations:
         self.seen = {(row["product_id"], row["zone_id"]): row["last_seen_at"] for row in rows}
 
     def verified(self, shop: CandidateStore, line: LinePurchase) -> bool:
-        if shop.chain_code != "elcorteingles":
-            return True
         return all(
-            (stamp := self.seen.get((pack.product_id, shop.zone_id))) is not None
-            and stamp >= ECI_ZONE_CHECK_START
-            for pack in line.packs
+            self.seen.get((pack.product_id, shop.zone_id)) is not None for pack in line.packs
         )
 
     def comparable(self, plan: BasketResult, shops: Sequence[CandidateStore]) -> bool:

@@ -748,7 +748,7 @@ test("the retailer page is optional when both individual photos fail", async ({ 
   expect(visits).toBe(0);
 });
 
-test("the ECI flyer stays separate from the unverified local price", async ({ page }) => {
+test("the ECI flyer stays separate from the dated online price", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.clock.setFixedTime(new Date("2026-12-27T12:00:00Z"));
   const url = "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/1216/ecisupermercado1226q2/?page=30";
@@ -762,9 +762,9 @@ test("the ECI flyer stays separate from the unverified local price", async ({ pa
   await mockJson(page, "**/api/products/522", product);
   await page.goto("/#/producto/522");
   await expect(page.getByText("3,20 €", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Precio de referencia · 23\/12\/2026/)).toBeVisible();
+  await expect(page.getByText(/Sin actualizar · 23\/12\/2026/)).toBeVisible();
   await expect(page.getByText(/Folleto · 2,45 € por envase/)).toBeVisible();
-  await expect(page.getByText(/sin confirmar|Sin actualizar/)).toHaveCount(0);
+  await expect(page.getByText(/sin confirmar|Precio de referencia/)).toHaveCount(0);
   const link = page.getByRole("link", { name: /Ver folleto · hasta el 31 de diciembre/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");

@@ -22,7 +22,6 @@ import {
 import type { UnifiedLine } from "../listStore";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
 import { chainCode, ChainLogoPlate } from "./ChainLogo";
-import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale, PriceDate } from "./PriceDate";
 import { changeLineQuantity, findProductLine, lineQuantity, ProductCard } from "./ProductCard";
 import { ProductImage } from "./ProductImage";
@@ -206,7 +205,6 @@ export function ProductPage({
     return () => controller.abort();
   }, [id]);
 
-  const verified = product && !hasUnverifiedZone(product.chain, product.price_seen_at);
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
       <a
@@ -245,7 +243,7 @@ export function ProductPage({
 
             <div className="mt-4 flex flex-wrap items-baseline gap-3">
               <p className="text-[1.375rem] font-bold tabular-nums">{formatEuro(product.price)}</p>
-              {product.on_promo === true && verified && (
+              {product.on_promo === true && (
                 <span className="rounded-md bg-[var(--savings-bg)] px-2 py-0.5 text-[0.8125rem] font-semibold text-[var(--savings-fg)]">
                   Oferta
                 </span>
@@ -257,7 +255,7 @@ export function ProductPage({
             <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
             <FlyerPrice chain={product.chain} price={product.price} advertised_price={product.advertised_price} />
 
-            {product.price_signal && verified && !isPriceStale(product.price_seen_at) && (
+            {product.price_signal && !isPriceStale(product.price_seen_at) && (
               <PriceNotes
                 price={product.price}
                 chain={product.chain}

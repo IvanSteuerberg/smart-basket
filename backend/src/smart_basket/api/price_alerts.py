@@ -24,7 +24,7 @@ from smart_basket.api.validation import RowId, StorableText
 from smart_basket.api.zones import _CHAIN_ZONE_ON_DAY
 from smart_basket.db.engine import get_session
 from smart_basket.photos import PhotoUrl
-from smart_basket.price_quality import ECI_ZONE_CHECK_START, FRESH_HOURS
+from smart_basket.price_quality import FRESH_HOURS
 
 router = APIRouter(tags=["catalog"])
 
@@ -52,7 +52,6 @@ where cp.is_active
   and (cp.id = any(cast(:products as bigint[]))
        or cp.canonical_id = any(cast(:canonicals as bigint[])))
   and (cast(:chains as text[]) is null or c.code = any(cast(:chains as text[])))
-  and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
   and pc.price > 0 and pc.last_seen_at >= :fresh_since
 """
 )
@@ -112,7 +111,6 @@ def price_alerts(
                 "chains": body.chains or None,
                 "today": today,
                 "fresh_since": now - timedelta(hours=FRESH_HOURS),
-                "eci_start": ECI_ZONE_CHECK_START,
             },
         ).mappings()
     }

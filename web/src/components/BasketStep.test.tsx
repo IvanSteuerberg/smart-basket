@@ -13,7 +13,6 @@ import {
   shouldShowBrand,
   type BasketStepProps,
 } from "./BasketStep";
-import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale } from "./PriceDate";
 import { sameShoppingPlan, shelfChange, shelfReports, type ShelfActions } from "../notFound";
 
@@ -327,13 +326,6 @@ function buttonWithTestId(html: string, testId: string): string {
 }
 
 describe("BasketStep", () => {
-  it("only flags ECI observations from the period without delivery checks", () => {
-    expect(hasUnverifiedZone("El Corte Inglés", "2026-12-23T01:00:00Z")).toBe(true);
-    expect(hasUnverifiedZone("elcorteingles", null)).toBe(true);
-    expect(hasUnverifiedZone("elcorteingles", "2026-12-27T06:00:00Z")).toBe(false);
-    expect(hasUnverifiedZone("Alimerka", "2026-12-23T01:00:00Z")).toBe(false);
-  });
-
   it("uses elapsed hours across time zones and treats exactly 48 hours as fresh", () => {
     const now = Date.parse("2026-12-26T14:00:00+01:00");
     expect(isPriceStale("2026-12-24T13:00:00Z", now)).toBe(false);
@@ -341,7 +333,7 @@ describe("BasketStep", () => {
     expect(isPriceStale(null, now)).toBe(false);
   });
 
-  it("dates a historical ECI line once without adding a delivery or basket warning", () => {
+  it("dates an older ECI line like other chains", () => {
     const old = "2026-12-23T12:00:00Z";
     const recent = "2026-12-26T08:00:00Z";
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T14:00:00Z"));
@@ -356,8 +348,8 @@ describe("BasketStep", () => {
       const html = render({
         recommendation: sampleRecommendation({ data_as_of: old, stores: [current, other] }),
       });
-      expect(html).not.toMatch(/El total puede variar|sin confirmar|Sin actualizar/);
-      expect(html.match(/Precio de referencia/g)).toHaveLength(1);
+      expect(html).not.toMatch(/sin confirmar|Precio de referencia/);
+      expect(html.match(/Sin actualizar/g)).toHaveLength(1);
       expect(html.match(/<time /g)).toHaveLength(2);
       expect(html).not.toContain("Precio más antiguo del plan");
       const fresh = sampleRecommendation({ data_as_of: recent, stores: [current] });
@@ -377,7 +369,7 @@ describe("BasketStep", () => {
     expect(html).not.toContain("Hay precios de Alimerka");
   });
 
-  it("keeps a restored ECI plan usable but hides every unverified comparison", () => {
+  it("keeps savings and alternatives on a restored ECI plan", () => {
     const plan = sampleRecommendation({
       stores: [store({ chain: "El Corte Inglés",
         lines: [line({ price_seen_at: "2026-12-26T22:59:59Z" })] })],
@@ -392,18 +384,15 @@ describe("BasketStep", () => {
     const html = render({ recommendation: plan, onUseCheaper: vi.fn(), onUseCard: vi.fn() });
     expect(html).toContain("16,96 €");
     expect(html).not.toContain("sin confirmar");
-    expect(html).not.toContain(plan.explanation);
-    expect(html).not.toContain("con cualquier marca");
-    expect(html).not.toContain("Con cualquier marca");
+    expect(html).toContain(plan.explanation);
+    for (const id of ["cheaper-plan", "card-saving", "wait-saving"]) {
+      expect(html).toContain('data-testid="' + id + '"');
+    }
     const restored = render({ recommendation: plan, agentRun: sampleAgentRun({
       buyer_summary: "Ahorras con esta compra",
       alternatives_shown: [{ store_names: ["Dia"], cost_delta: "-1.50" }],
     }) });
-    expect(restored).not.toContain("Ahorras con esta compra");
-    expect(restored).not.toContain("Alternativas comparadas");
-    for (const id of ["single-store-savings", "cheaper-plan", "card-saving", "wait-saving"]) {
-      expect(html).not.toContain(`data-testid="${id}"`);
-    }
+    expect(restored).toContain("Alternativas comparadas");
   });
 
   it("is titled «Tu plan de compra» with a big tabular total (M1)", () => {

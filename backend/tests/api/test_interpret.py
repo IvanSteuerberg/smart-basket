@@ -504,7 +504,7 @@ def test_a_vague_category_offers_its_option_leaves_with_the_cheapest_price(clien
     assert item["options"][0]["image_url"] == "https://example.test/pechuga.jpg"
 
 
-def test_vague_options_keep_the_choice_without_comparing_unconfirmed_eci_prices(client, session):
+def test_vague_options_compare_all_online_eci_prices(client, session):
     for key, chain, sku, price in (
         ("pollo_pechuga", "elcorteingles", "OLD", "1.00"),
         ("pollo_pechuga", "mercadona", "OTHER", "5.00"),
@@ -524,9 +524,9 @@ def test_vague_options_keep_the_choice_without_comparing_unconfirmed_eci_prices(
     with_provider(client, FakeProvider())
     (item,) = client.post("/api/interpret", json={"text": "pollo"}).json()["items"]
     options = {choice["category_key"]: choice for choice in item["options"]}
-    assert options["pollo_pechuga"]["from_unit_price"] == "5"
-    assert options["pollo_alitas"]["from_unit_price"] is None
-    assert options["pollo_alitas"]["price_seen_at"] is None
+    assert options["pollo_pechuga"]["from_unit_price"] == "1"
+    assert options["pollo_alitas"]["from_unit_price"] == "2"
+    assert options["pollo_alitas"]["price_seen_at"] is not None
     assert options["pollo_entero"]["from_unit_price"] == "4"
 
 

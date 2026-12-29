@@ -50,7 +50,7 @@ from smart_basket.preprocessor import PreprocessedItem, Preprocessor, Preprocess
 from smart_basket.preprocessor.diapers import reviewed_label
 from smart_basket.preprocessor.retail import retail_format
 from smart_basket.preprocessor.text import fold, words
-from smart_basket.price_quality import ECI_ZONE_CHECK_START, FRESH_PRICE_SQL
+from smart_basket.price_quality import FRESH_PRICE_SQL
 from smart_basket.reader.reading import Article
 from smart_basket.reader.service import ReadArticle, ShelfReader
 from smart_basket.recommender.catalog import (
@@ -708,7 +708,7 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
             where opt.key in :keys
             """
         ).bindparams(bindparam("keys", expanding=True)),
-        {"keys": sorted(keys), "eci_start": ECI_ZONE_CHECK_START},
+        {"keys": sorted(keys)},
     ).mappings()
     priced: dict[str, list[Row]] = defaultdict(list)
     for row in rows:

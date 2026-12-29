@@ -1,4 +1,4 @@
-"""Receive public ECI 24001 cards on loopback or check a saved day's coverage.
+"""Receive public ECI online cards on loopback or check a saved day's coverage.
 
 The worker still validates prices and product semantics before publication.
 This tool has no browser, network client, database or credentials.
@@ -103,8 +103,8 @@ def card(row):
 
 
 def validate(data, now, *, live=False):
-    if not isinstance(data, dict) or data.keys() != FIELDS or data["zone"] != "24001":
-        raise ValueError("Expected public 24001 listing")
+    if not isinstance(data, dict) or data.keys() != FIELDS or data["zone"] not in ("24001", "28224"):
+        raise ValueError("Expected public 24001 or 28224 listing")
     match = LISTING.fullmatch(text(data["url"]))
     if not match or match[1] not in SECTIONS:
         raise ValueError("Invalid listing URL")
@@ -158,6 +158,7 @@ def check(directory, *, exclude_conflicts=False):
         print("Directorio inexistente")
         return 2
     reports = {}
+    labels = {}
     errors = 0
     now = datetime.now(UTC)
     for number, path in enumerate(sorted(directory.glob("*.json")), 1):
@@ -166,6 +167,8 @@ def check(directory, *, exclude_conflicts=False):
                 raise ValueError("Invalid file")
             data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
             day, slug, cards = validate(data, now)
+            if labels.setdefault(day, data["zone"]) != data["zone"]:
+                raise ValueError("Mixed destinations")
             if re.fullmatch(r"\d{4}-\d\d-\d\d", directory.name) and directory.name != day.isoformat():
                 errors += 1
                 print(f"Archivo {number}: la fecha de captura no coincide con la carpeta")
@@ -179,7 +182,7 @@ def check(directory, *, exclude_conflicts=False):
     if not reports:
         reports[None] = {key: Coverage() for key in SECTIONS}
     for day, sections in sorted(reports.items()):
-        print(f"ECI 24001 · Madrid {day or '?'}")
+        print(f"ECI {labels.get(day, '?')} · Madrid {day or '?'}")
         combined = Coverage()
         for slug, coverage in sections.items():
             line, ok = coverage.report(slug)
@@ -259,7 +262,7 @@ class Receiver(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/" or not self.local():
             return self.send_error(404)
-        self.send("Lectura local ECI 24001")
+        self.send("Lectura local ECI online")
 
     def do_POST(self):
         if self.path != "/captura" or not self.local(post=True):

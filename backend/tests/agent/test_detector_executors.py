@@ -652,7 +652,7 @@ def test_scenario_cost_checks_both_eci_observations(session: Session, current, o
     observe(current)
     state, executors = _db_setup(session, _db_query())
     state = AgentState.from_dict(state.to_dict())
-    assert state.plan.price_zones_verified is current
+    assert state.plan.price_zones_verified
     observe(other)
     question = Observation(
         kind=ObservationKind.SHOPPER_REQUEST,
@@ -667,19 +667,12 @@ def test_scenario_cost_checks_both_eci_observations(session: Session, current, o
     assert alternative["mode"] == "car"
     assert alternative["store_names"]
     assert alternative["travel_minutes"]
-    if current and other:
-        assert "cost_delta" in alternative
-        assert "total_cost" in alternative
-        assert "€" in result.state.done[-1]
-    else:
-        assert "cost_delta" not in alternative
-        assert "total_cost" not in alternative
-        assert "El Corte Inglés" in alternative["reason"]
-        assert "El Corte Inglés" in result.state.done[-1]
-        assert "€" not in result.state.done[-1]
+    assert "cost_delta" in alternative
+    assert "total_cost" in alternative
+    assert "€" in result.state.done[-1]
 
 
-def test_resuming_an_old_plan_drops_unverified_eci_comparisons():
+def test_resuming_an_old_plan_keeps_eci_comparisons():
     option = AlternativePlanSummary(
         store_names=("ECI",),
         chain_codes=("elcorteingles",),
@@ -691,9 +684,9 @@ def test_resuming_an_old_plan_drops_unverified_eci_comparisons():
     del legacy["price_zones_verified"]
     plan = PlanSnapshot.from_dict(legacy)
     assert plan.price_zones_verified
-    assert not plan.alternatives
+    assert plan.alternatives == (option,)
     legacy["chain_codes"] = ["elcorteingles"]
-    assert not PlanSnapshot.from_dict(legacy).price_zones_verified
+    assert PlanSnapshot.from_dict(legacy).price_zones_verified
 
 
 @pytest.mark.db

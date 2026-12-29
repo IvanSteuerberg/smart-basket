@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -47,12 +48,17 @@ class Fetcher:
         self._sleep = sleep
         self._requests = 0
         self.rate_limited = False
+        self._blocked_until: dict[tuple[str, str, int | None], float] = {}
 
     def close(self) -> None:
         self._client.close()
 
     def get(self, url: str) -> httpx.Response:
         """Return a successful response or raise `FetchError` with the URL that failed."""
+        target = httpx.URL(url)
+        origin = (target.scheme, target.host, target.port)
+        if self._blocked_until.get(origin, 0) > time.monotonic():
+            raise FetchError(url, "HTTP 429 (Retry-After still active)")
         for attempt in range(self._retries + 1):
             self._pause()
             try:
@@ -66,9 +72,13 @@ class Fetcher:
                 raise FetchError(url, str(exc)) from exc
             if response.status_code == 429:
                 self.rate_limited = True
+                delay = _retry_after(response)
+                if delay and (delay > RETRY_AFTER_CAP_SECONDS or attempt == self._retries):
+                    self._blocked_until[origin] = time.monotonic() + delay
+                    raise FetchError(url, "HTTP 429 (Retry-After exceeds retry budget)")
                 if attempt == self._retries:
                     raise FetchError(url, "HTTP 429")
-                self._wait(attempt, rate_limited=True, retry_after=_retry_after(response))
+                self._wait(attempt, rate_limited=True, retry_after=delay)
                 continue
             if response.status_code >= 500:
                 if attempt == self._retries:
@@ -89,19 +99,25 @@ class Fetcher:
         self, attempt: int, *, rate_limited: bool = False, retry_after: float | None = None
     ) -> None:
         if rate_limited and retry_after is not None:
-            self._sleep(min(retry_after, RETRY_AFTER_CAP_SECONDS))
+            self._sleep(retry_after)
         elif self._backoff:
             factor = RATE_LIMIT_BACKOFF_FACTOR if rate_limited else 1
             self._sleep(self._backoff * factor * 2**attempt)
 
 
 def _retry_after(response: httpx.Response) -> float | None:
-    """Seconds from a numeric `Retry-After` header, or None when it is absent or not numeric."""
+    """Accept delay seconds or a dated deadline. Invalid dates use regular backoff."""
     value = response.headers.get("Retry-After")
     if value is None:
         return None
     try:
         seconds = float(value)
     except ValueError:
-        return None
+        try:
+            until = parsedate_to_datetime(value)
+            if until.tzinfo is None:
+                return None
+            seconds = until.timestamp() - time.time()
+        except TypeError, ValueError, OverflowError, OSError:
+            return None
     return seconds if seconds >= 0 else None

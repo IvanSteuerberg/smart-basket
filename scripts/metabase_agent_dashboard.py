@@ -303,7 +303,7 @@ ORDER BY ejecuciones DESC;
     },
     {
         "name": "Comparación modelo vs ablación",
-        "description": "Tasa de completado, pasos medios y latencia por política y modelo.",
+        "description": "Tasa de completado, pasos o grupos procesados y latencia por política y modelo.",
         "display": "table",
         "size_x": 24,
         "size_y": 6,
@@ -322,7 +322,8 @@ SELECT
         100.0 * SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0),
         2
     ) AS tasa_completado_pct,
-    ROUND(AVG(steps_count)::numeric, 2) AS pasos_medios,
+    ROUND(AVG(steps_count) FILTER (WHERE agent_name <> 'catalog_regroup'), 2) AS pasos_medios,
+    ROUND(AVG(steps_count) FILTER (WHERE agent_name = 'catalog_regroup'), 2) AS grupos_medios,
     ROUND(AVG(total_latency_ms)::numeric, 1) AS latencia_media_ms
 FROM bi.v_agent_run
 GROUP BY policy_name, COALESCE(model_name, 'sin modelo'), is_ablation

@@ -2,6 +2,10 @@
 
 ## 2026-12-29
 
+* **Treat the two ECI destinations as one online price market.** The author accepts equivalent online quotes for 24001 and 28224. Keep the actual source label on archived pages, require one consistent source per crawl and retain the original BI facts. The live reader replayed 863 archived pages with 20,471 distinct items. In a trial with local routing ECI supplied six of eight lines. See the [I30 checks](../docs/planes/i30-compra-online.md).
+
+* **Review catalog labels and agent metrics.** Batch 348f6a20 placed 22 items, including 20 from ECI. The export matches 105,049 assignments. Report regrouped catalog groups separately from agent steps and honor HTTP retry deadlines across flyer requests.
+
 * **Deploy I29 in rules mode.** Both live packages match the 240 source files. The worker retained the ECI guest and the 05:07 Madrid schedule. The catalog export matches 105,027 assignments and 961,773 characteristic values. Eight DIA products absent since run 292 became inactive. The two local shopping checks repeated with zero missing lines.
 
 * **Follow the published DIA pagination link.** Run 317 got page one twice for L2195 even with the page query set to two. The canonical link returned 12 more products and the correct postcode. Run 318 finished with 5,322 products, zero errors and one HTML page link among 464 captured responses.

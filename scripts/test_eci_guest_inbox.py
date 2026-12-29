@@ -40,6 +40,11 @@ class InboxTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_online_catalog_requires_consistent_label(self):
+        inbox.save(self.root, form(listing() | {"zone": "28224"}), NOW)
+        inbox.save(self.root, form(listing()), NOW)
+        self.assertEqual(inbox.check(next(self.root.iterdir())), 2)
+
     def test_strict_scope(self):
         for changed in (
             {"zone": "28001"}, {"cookie": "private"}, {"section": "Bebidas"},
@@ -161,7 +166,7 @@ class InboxTest(unittest.TestCase):
             try:
                 status, page = request("/", method="GET")
                 self.assertEqual(status, 200)
-                self.assertIn("Lectura local ECI 24001", page)
+                self.assertIn("Lectura local ECI online", page)
                 self.assertIn("<textarea name=cards>", page)
                 self.assertIn("Guardar copia local", page)
                 hdr = {"Content-Type": "application/x-www-form-urlencoded", "Origin": origin}

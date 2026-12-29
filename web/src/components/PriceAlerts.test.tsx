@@ -63,11 +63,11 @@ describe("AlertList", () => {
     expect(mixed).toContain("Comprobado el");
   });
 
-  it("does not advertise a legacy ECI price even when its observation was recent", () => {
+  it("uses the same freshness rule for ECI as other chains", () => {
     const eci = { ...DROP, chain: "El Corte Inglés" };
-    expect(text(<AlertList alerts={[eci]} today={TODAY} />)).toBe("");
+    expect(text(<AlertList alerts={[eci]} today={TODAY} />)).toContain("El Corte Inglés");
     const unverified = { ...eci, price_seen_at: "2026-12-23T12:00:00Z" };
-    expect(text(<AlertList alerts={[unverified]} today={TODAY} />)).toBe("");
+    expect(text(<AlertList alerts={[unverified]} today={new Date("2026-12-27T00:00:00Z")} />)).toBe("");
     const checked = { ...eci, price_seen_at: "2026-12-28T07:30:00Z" };
     expect(text(<AlertList alerts={[checked]} today={new Date("2026-12-28T09:00:00Z")} />))
       .toContain("El Corte Inglés");

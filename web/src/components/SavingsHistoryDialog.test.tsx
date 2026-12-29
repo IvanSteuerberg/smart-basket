@@ -222,19 +222,19 @@ describe("SavingsHistoryDialog", () => {
     expect(html).not.toContain("8,25 €");
   });
 
-  it("keeps ECI tickets and estimates without comparing prices from an unknown zone", () => {
+  it("compares ECI tickets with the online reference", () => {
     const store = { chain: "El Corte Inglés", name: "Centro", subtotal: 10 };
     const legacy = basket({ accepted_at: "2027-01-03T10:00:00Z", stores: [store] });
     const paid = basket({ recommendation_id: "paid", paid_total: 9,
       completed_at: legacy.accepted_at, stores: [{ ...store, paid: 9 }],
       paid_reference_difference: 3 });
     const html = render({ baskets: [legacy, paid] });
-    expect(html).toContain("Sin referencia para comparar");
+    expect(html).not.toContain("Sin referencia para comparar");
     expect(html).toContain("Ticket 9,00 €");
     expect(html).toContain("Previsto 10,00 €");
-    expect(html).not.toContain("Ahorro estimado 2,00 €");
-    expect(html).not.toContain("Referencia estimada 12,00 €");
-    expect(html).not.toContain("Has pagado 3,00 € menos");
+    expect(html).toContain("Ahorro estimado 2,00 €");
+    expect(html).toContain("Referencia estimada 12,00 €");
+    expect(html).toContain("Has pagado 3,00 € menos");
   });
 
   it("offers correction for paid purchases only and preloads every receipt in euros", () => {

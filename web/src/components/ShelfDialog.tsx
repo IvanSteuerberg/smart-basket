@@ -4,7 +4,6 @@ import { boughtAmount, formatEuro, formatMinutes, quantityChange } from "../form
 import { packDetails } from "../packDetails";
 import { PackBreakdown } from "./PackBreakdown";
 import { sameShoppingPlan, storeLabel, type ShelfActions, type ShelfChange } from "../notFound";
-import { hasUnverifiedZone } from "../priceQuality";
 import { PriceDate } from "./PriceDate";
 import { useModalDialog } from "./SavedListsDialog";
 
@@ -42,7 +41,7 @@ function PlanSummary({ plan, lineId }: { plan: Recommendation; lineId?: number }
                 {line.price_basis === "regular" && " · Precio sin rebaja"}
                 <span className="block">{quantityChange(line)?.label}</span>
                 {line.lacks && <p>No indica «{line.lacks}».</p>}
-                {(line.line_id === lineId || hasUnverifiedZone(store.chain, line.price_seen_at)) && (
+                {line.line_id === lineId && (
                   <PriceDate seenAt={line.price_seen_at} chain={store.chain} />
                 )}
               </div>

@@ -33,7 +33,11 @@ from smart_basket.ingestion.alimerka import GRID_URL, parse_alimerka_grid
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.elcorteingles import STORE_PREFIX as ECI_STORE_PREFIX
-from smart_basket.ingestion.elcorteingles import eci_delivery_postcode, parse_eci_products
+from smart_basket.ingestion.elcorteingles import (
+    eci_delivery_postcode,
+    online_listing_zone,
+    parse_eci_products,
+)
 from smart_basket.ingestion.froiz import (
     BASE_WEB_URL,
     PRODUCTS_API_URL,
@@ -761,6 +765,7 @@ def _observations_from_archive(
         {"run": run_id},
     ).all()
     observations: dict[str, ProductObservation] = {}
+    eci_source = None
     missing = outside = unreadable = 0
     seen: set[str] = set()
     for row in rows:
@@ -787,16 +792,16 @@ def _observations_from_archive(
             unreadable += 1
             log.warning("skipping unreadable raw response %s", row.path)
             continue
-        if (
-            chain_code == "elcorteingles"
-            and _ECI_LISTING_RE.match(row.url)
-            and eci_delivery_postcode(_html_body(body)) != zone_code
-        ):
-            # A late mismatch invalidates the run, including offers on earlier pages.
-            log.warning("skipping ECI run %s: unverified delivery zone %s", run_id, zone_code)
-            observations.clear()
-            unreadable += 1
-            break
+        if chain_code == "elcorteingles" and _ECI_LISTING_RE.match(row.url):
+            label = eci_delivery_postcode(_html_body(body))
+            if eci_source is None:
+                eci_source = online_listing_zone(zone_code, label)
+            if label != eci_source:
+                # A late mismatch invalidates the run, including offers on earlier pages.
+                log.warning("skipping ECI run %s: mixed or missing labels", run_id)
+                observations.clear()
+                unreadable += 1
+                break
         try:
             products = parser(row.url, body)
         except Exception as error:  # an odd body must not abort the rest of the run

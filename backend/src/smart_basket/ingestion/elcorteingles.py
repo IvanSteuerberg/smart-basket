@@ -264,6 +264,29 @@ def _public_route(path: str) -> str | None:
     return None
 
 
+def _operation_pattern(path: str) -> str | None:
+    """Keep useful grocery operation words without recording arbitrary URL segments."""
+    if (
+        not path.startswith(_FOOD_API)
+        or path.startswith(_FOOD_API + "retail-media/")
+        or len(path) > 400
+    ):
+        return None
+    parts = path.removeprefix(_FOOD_API).strip("/").split("/")
+    if not 1 <= len(parts) <= 6:
+        return None
+    safe = []
+    for part in parts:
+        tokens = part.split("-")
+        if not part or len(tokens) > 6:
+            safe.append("*")
+            continue
+        safe.append("-".join(t if t in _ROUTE_WORDS else "*" for t in tokens))
+    if not any(re.search("[a-z]", part) for part in safe):
+        return None
+    return _FOOD_API + "/".join(safe)
+
+
 def _report_refusal_document(raw: RawResponse) -> None:
     """Distinguish a server denial page from a failed postcode check without logging bodies."""
     if raw.status_code not in _DENIALS:
@@ -297,6 +320,8 @@ def _refusal_label(path: str, request: Any) -> str:
         route = public.removeprefix(BASE_URL)
     elif path.startswith(f"{BASE_URL}/api/food-firefly/retail-media/"):
         route = "other retail media"
+    elif pattern := _operation_pattern(path):
+        route = pattern.removeprefix(BASE_URL)
     elif path.startswith(f"{BASE_URL}/api/food-firefly/"):
         route = "other food API"
     elif path.startswith(f"{BASE_URL}/api/"):
@@ -426,7 +451,7 @@ class PlaywrightElCorteInglesTransport:
             self._denied = response.status
             # Record when the browser observed the first refusal. A background
             # request can finish during a later step. Never log its URL or payload.
-            self._denied_url = _public_route(path)
+            self._denied_url = _public_route(path) or _operation_pattern(path)
             _LOG.warning(
                 "ECI %s returned HTTP %d during %s (%s)",
                 _refusal_label(path, response.request),
@@ -836,9 +861,11 @@ def parse_eci_total_pages(page_html: str) -> int:
 def _section_totals(page_html: str) -> tuple[int, int] | None:
     """A missing page count cannot prove completeness, even on a short listing."""
     badge = _TOTAL_PAGES_RE.search(page_html)
-    if not badge or not int(badge[1]):
+    if not badge or not int(badge[1]) or not badge[2]:
         return None
-    return int(badge[1]), int((badge[2] or "").replace(".", "") or 0)
+    if not re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]{3})*", badge[2]):
+        return None
+    return int(badge[1]), int(badge[2].replace(".", ""))
 
 
 def add_eci_product(products: dict[str, ProductObservation], product: ProductObservation) -> None:
@@ -1138,8 +1165,13 @@ def _delivery_error(
     return None
 
 
+def online_listing_zone(target: str, label: str | None) -> str:
+    """The project treats these two online destinations as one price market."""
+    return "28224" if target == "24001" and label == "28224" else target
+
+
 class ElCorteInglesAdapter:
-    """Reject the entire catalog if a listing cannot confirm the requested delivery zone."""
+    """Read one consistent online catalog, preserving the original page labels."""
 
     chain_code = "elcorteingles"
     zone_kind = "postal_code"
@@ -1150,6 +1182,7 @@ class ElCorteInglesAdapter:
         transport: ElCorteInglesTransport | None = None,
         profile_dir: Path | None = None,
         delay: float = 0.4,
+        exact_delivery: bool = False,
         # The 24001 grocery section alone advertised 4,210 products (176 pages).
         # The site's page count controls normal termination, this is a safety bound.
         max_pages: int = 500,
@@ -1158,6 +1191,7 @@ class ElCorteInglesAdapter:
         self._transport = transport or PlaywrightElCorteInglesTransport(
             delay_seconds=delay, profile_dir=profile_dir
         )
+        self._exact_delivery = exact_delivery
         self._max_pages = max_pages
         self._sections = DEFAULT_SECTIONS if sections is None else sections
 
@@ -1187,14 +1221,19 @@ class ElCorteInglesAdapter:
             eci_delivery_postcode(initial_html),
             zone_code,
         )
+        # Select a single source for the entire run. Never switch after an error.
+        listing_zone = (
+            zone_code
+            if self._exact_delivery
+            else online_listing_zone(zone_code, eci_delivery_postcode(initial_html))
+        )
         if error := _delivery_error(
-            initial_html, initial.url, zone_code, initial_transport=self._transport
+            initial_html, initial.url, listing_zone, initial_transport=self._transport
         ):
             yield error
             return
 
-        # A partial replacement would mix the old default postcode and the new
-        # delivery area. Only explicitly bounded diagnostics may be partial.
+        # A partial replacement could combine unrelated or incomplete listings.
         incomplete = False
         pending: list[CategoryObservation] = []
         catalog: dict[str, ProductObservation] = {}
@@ -1215,7 +1254,7 @@ class ElCorteInglesAdapter:
                         return
                     break
                 page_html = body.decode("utf-8", errors="replace")
-                if error := _delivery_error(page_html, page_path, zone_code):
+                if error := _delivery_error(page_html, page_path, listing_zone):
                     yield error
                     return
                 counts = _section_totals(page_html)

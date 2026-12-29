@@ -142,18 +142,18 @@ def eci(shop: Shop) -> dict:
     return row
 
 
-def test_an_unverified_low_price_cannot_silence_a_local_alert(shop: Shop, eci: dict) -> None:
+def test_online_eci_drop_can_win_a_generic_alert(shop: Shop, eci: dict) -> None:
     local = shop.products[0]
     shop.set(local, "0.60")
     for product in [eci, local]:
         shop.before(product, "1.20", "2026-12-01", "2026-12-23 06:00+00")
-    assert shop.alerts(products=[eci["id"]]) == []
-    assert shop.signal(eci)["drop"] is None
+    assert shop.alerts(products=[eci["id"]])
+    assert shop.signal(eci)["drop"] is not None
     (alert,) = shop.alerts(canonicals=[shop.catalog.canonicals["platano"]])
-    assert alert["product_id"] == local["id"]
+    assert alert["product_id"] == eci["id"]
 
 
-def test_eci_needs_a_verified_baseline_as_well_as_a_verified_price(shop: Shop, eci: dict):
+def test_eci_can_use_an_older_online_baseline(shop: Shop, eci: dict):
     shop.session.execute(
         text(
             "update price_current set valid_from = '2026-12-27 06:00+00', "
@@ -162,13 +162,12 @@ def test_eci_needs_a_verified_baseline_as_well_as_a_verified_price(shop: Shop, e
         {"id": eci["id"]},
     )
     shop.before(eci, "1.20", "2026-12-01", "2026-12-26 23:00+00")
-    assert shop.signal(eci)["drop"] is None
-    assert shop.signal(eci)["lowest_since"] is None
-    assert shop.alerts(products=[eci["id"]]) == []
+    assert shop.signal(eci)["lowest_since"] is not None
+    assert shop.alerts(products=[eci["id"]])
     shop.before(eci, "0.90", "2026-12-26 23:00+00", "2026-12-27 06:00+00")
     (alert,) = shop.alerts(products=[eci["id"]])
     assert alert["signal"]["drop"] == {"previous_price": "0.90", "changed_on": "2026-12-27"}
-    assert alert["signal"]["lowest_since"] is None
+    assert alert["signal"]["lowest_since"] is not None
 
 
 def test_a_product_without_history_says_nothing(shop: Shop) -> None:

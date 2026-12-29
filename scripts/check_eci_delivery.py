@@ -134,7 +134,7 @@ def check(
     context = browser.new_context(locale="es-ES", service_workers="block")
     context.route("**/*", respond)
     transport = PlaywrightElCorteInglesTransport(delay_seconds=0)
-    adapter = ElCorteInglesAdapter(transport=transport, sections=(("frescos", "Frescos"),))
+    adapter = ElCorteInglesAdapter(exact_delivery=True, transport=transport, sections=(("frescos", "Frescos"),))
     try:
         transport._context = context
         page = transport._page = context.new_page()

@@ -334,7 +334,7 @@ def test_waiting_compares_offers_even_when_the_shop_is_closed_on_the_start_date(
     assert _buy(world, milk, "2026-11-16")["total_cost"] == "0.40"
 
 
-def test_comparison_checks_every_pack_in_the_shop_zone_and_only_for_eci():
+def test_comparison_checks_every_pack_without_a_postcode_date_cutoff():
     shop = CandidateStore(1, 1, "Shop", "Chain", None, 0, 0, 10, 0, chain_code="elcorteingles")
     one = PackPurchase(1, 1, Decimal("1"), Decimal("1"))
     two = replace(one, product_id=2)
@@ -357,7 +357,7 @@ def test_comparison_checks_every_pack_in_the_shop_zone_and_only_for_eci():
             {"zone_id": 11, "product_id": 2, "last_seen_at": cutoff},
         ]
     )
-    assert not observations.verified(shop, line)
+    assert observations.verified(shop, line)
     assert observations.verified(shop, replace(line, packs=(one,)))
     assert observations.verified(replace(shop, chain_code="dia"), line)
     assert observations.verified(replace(shop, zone_id=11), replace(line, packs=(two,)))
@@ -365,7 +365,7 @@ def test_comparison_checks_every_pack_in_the_shop_zone_and_only_for_eci():
 
 
 @pytest.mark.db
-def test_an_unconfirmed_alternative_is_not_a_saving_but_can_be_requested(world):
+def test_eci_can_win_on_savings_and_appear_as_an_alternative(world):
     milk = _carrefour_milk(world, "0.40")
     world.connection.execute(
         text("update chain set code = 'elcorteingles' where id = :id"), {"id": world.ids["chain2"]}
@@ -377,33 +377,26 @@ def test_an_unconfirmed_alternative_is_not_a_saving_but_can_be_requested(world):
     )
     result, basket = recommend_with_basket(session, query, FakeRouting(), today, get_settings())
     assert result.total_cost == "0.95"
-    assert result.cheaper is None
-    assert result.reference_cost == "0.95"
+    assert result.cheaper is not None
+    assert result.cheaper.savings == "0.55"
+    best = recommend(
+        session,
+        replace(query, priority_mode=PriorityMode.SAVINGS),
+        FakeRouting(),
+        today,
+        get_settings(),
+    )
+    assert best.total_cost == "0.40"
+    assert best.stores[0].lines[0].product_id == milk
+    assert best.price_zones_verified
     fixed = replace(
         query,
         items=(Item("leche", product_id=product_row(world, "L1")["id"], accept="exact"),),
         priority_mode=PriorityMode.SAVINGS,
     )
-    assert recommend(session, fixed, FakeRouting(), today, get_settings()).flex_savings is None
-    assert not any(
-        store.chain_id == world.ids["chain2"]
-        for alt in basket.alternatives
-        for store in alt.plan.stores
-    )
-    assert world.ids["chain2"] not in {
-        price.chain_id for price in line_prices(session, query, today, get_settings())
-    }
     requested = _buy(world, milk, "2026-11-13")
     assert requested["total_cost"] == "0.40"
-    assert requested["reference_cost"] is requested["savings"] is None
     assert requested["stores"][0]["lines"][0]["product_id"] == milk
-    world.connection.execute(
-        text("update price_current set last_seen_at = :stamp where chain_product_id = :id"),
-        {"stamp": ECI_ZONE_CHECK_START, "id": milk},
-    )
-    fresh, basket = recommend_with_basket(session, query, FakeRouting(), today, get_settings())
-    assert fresh.cheaper is not None
-    assert fresh.cheaper.savings == "0.55"
     flexible = recommend(session, fixed, FakeRouting(), today, get_settings()).flex_savings
     assert flexible is not None
     assert flexible.total == "0.55"
@@ -416,7 +409,7 @@ def test_an_unconfirmed_alternative_is_not_a_saving_but_can_be_requested(world):
 
 
 @pytest.mark.db
-def test_suppressed_card_and_wait_savings_do_not_remove_the_actual_offers(world):
+def test_eci_card_and_wait_savings_include_online_offers(world):
     milk = _carrefour_milk(world, "1.20")
     world.connection.execute(
         text("update chain set code = 'elcorteingles' where id = :id"), {"id": world.ids["chain2"]}
@@ -446,8 +439,8 @@ def test_suppressed_card_and_wait_savings_do_not_remove_the_actual_offers(world)
         Session(bind=world.connection), query, FakeRouting(), date(2026, 11, 13), get_settings()
     )
     assert result.total_cost == "0.95"
-    assert result.card_savings == []
-    assert result.wait is None
+    assert result.card_savings
+    assert result.wait is not None
     member = _buy(world, milk, "2026-11-13", loyalty_chains=("elcorteingles",))
     assert member["total_cost"] == "0.40"
     assert member["stores"][0]["lines"][0]["offer_kind"] == "loyalty_price"

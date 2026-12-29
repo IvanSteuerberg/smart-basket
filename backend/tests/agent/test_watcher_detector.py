@@ -1254,7 +1254,7 @@ def test_promo_anomalies_flag_impossible_and_excessive_discounts(session):
 
 
 @pytest.mark.parametrize("old_zone", [True, False])
-def test_eci_price_and_size_changes_require_the_same_delivery_area(session, old_zone):
+def test_eci_price_and_size_changes_include_older_online_prices(session, old_zone):
     eci = chain(session, "elcorteingles")
     z = zone(session, eci, "24001", kind="postal_code")
     can = canonical(session, category(session, "oil", "Aceite"), "Aceite de girasol", "l")
@@ -1270,8 +1270,8 @@ def test_eci_price_and_size_changes_require_the_same_delivery_area(session, old_
     run(session, "update price_current set last_seen_at = :seen where zone_id = :z", seen=seen, z=z)
     jumps = detect_price_jumps(session, settings(), now=seen + timedelta(hours=1))
     changes = detect_shrinkflation(session, settings())
-    assert [row.product_id for row in jumps] == ([] if old_zone else [spike])
-    assert [row.product_id for row in changes] == ([] if old_zone else [shrink])
+    assert [row.product_id for row in jumps] == [spike]
+    assert [row.product_id for row in changes] == [shrink]
 
 
 def test_a_capture_is_seen_in_its_import_even_before_the_worker_started(session):

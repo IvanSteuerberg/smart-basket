@@ -2,8 +2,8 @@
 
 from datetime import UTC, datetime
 
-# ECI's last pre-I25 pages served 28224. From midnight in Madrid on December 27
-# the deployed reader requires the requested postcode. See web/src/priceQuality.ts.
+# Storage boundary for the original stock-aware import. This date has no bearing
+# on whether an online price may be used in a comparison.
 ECI_ZONE_CHECK_START = datetime(2026, 12, 26, 23, tzinfo=UTC)
 
 # NFR-02. Keep older prices visible, with their dates, but prefer a fresh quote

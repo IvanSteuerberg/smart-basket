@@ -78,6 +78,8 @@ def check_plan(plan: RecommendationResponse, size: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preload", action="store_true", help="Prepare list indexes first")
+    parser.add_argument("--mode", choices=("car", "walk"), default="car")
+    parser.add_argument("--priority", choices=("time", "savings", "balanced"), default="balanced")
     parser.add_argument("--large", action="store_true", help="Use 30 lines instead of three")
     parser.add_argument("--runs", type=int, default=2, help="Number of plans, including the first")
     args = parser.parse_args()
@@ -126,7 +128,8 @@ def main() -> None:
                         for row in parsed.items
                     ],
                     origin={"lat": 42.5987, "lon": -5.5671},
-                    mode="car",
+                    mode=args.mode,
+                    priority_mode=args.priority,
                     max_stores=2,
                     shopping_date=today,
                     degraded=parsed.degraded,

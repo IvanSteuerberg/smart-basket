@@ -11,7 +11,6 @@ import {
 import { STALE_MS } from "../requestCache";
 import { productHash } from "../router";
 import type { AlertSubjects } from "../usual";
-import { hasUnverifiedZone } from "../priceQuality";
 import { isPriceStale, PriceDate } from "./PriceDate";
 import { ProductImage } from "./ProductImage";
 
@@ -69,8 +68,7 @@ export function PriceAlerts({ subjects, chains }: PriceAlertsProps) {
 export function AlertList({ alerts, today }: { alerts: PriceAlert[]; today?: Date }) {
   const now = today?.getTime() ?? Date.now();
   const shown = alerts
-    .filter((alert) => !isPriceStale(alert.price_seen_at, now) &&
-      !hasUnverifiedZone(alert.chain, alert.price_seen_at))
+    .filter((alert) => !isPriceStale(alert.price_seen_at, now))
     .slice(0, MAX_SHOWN);
   if (shown.length === 0) return null;
   const title = shown.some((alert) => alert.kind === "drop")

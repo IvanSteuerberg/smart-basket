@@ -137,11 +137,13 @@ def visible_catalog(data_dir: Path, zone: str) -> EciVisibleAdapter | None:
             return None
     except FileNotFoundError:
         return None
-    adapter = EciVisibleAdapter(folder)
+    adapter = EciVisibleAdapter(folder, require_stock=True)
     stamp = adapter.captured_at
     if stamp is None or stamp.astimezone(madrid).date() != today:
         raise ValueError(f"expected ECI captures from {today} in {folder}")
-    log.info("using ECI captures in %s, observed at %s", folder, stamp)
+    log.info(
+        "using ECI captures in %s, source %s, observed at %s", folder, adapter.source_zone, stamp
+    )
     return adapter
 
 

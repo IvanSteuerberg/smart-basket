@@ -61,7 +61,8 @@ def test_429_honours_a_numeric_retry_after():
     assert sleeps == [7.0]
 
 
-def test_retry_after_is_capped_at_one_minute():
+def test_long_retry_after_defers_only_this_origin(monkeypatch):
+    monkeypatch.setattr("smart_basket.ingestion.http.time.monotonic", lambda: 10.0)
     attempts = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -71,8 +72,31 @@ def test_retry_after_is_capped_at_one_minute():
         return httpx.Response(200)
 
     fetcher, sleeps = make_fetcher(handler)
-    fetcher.get(URL)
-    assert sleeps == [60.0]
+    with pytest.raises(FetchError, match="429"):
+        fetcher.get(URL)
+    with pytest.raises(FetchError, match="429"):
+        fetcher.get(URL + "next/")
+    assert len(attempts) == 1
+    assert sleeps == []
+    assert fetcher.get("https://another.test/").status_code == 200
+    monkeypatch.setattr("smart_basket.ingestion.http.time.monotonic", lambda: 131.0)
+    assert fetcher.get(URL).status_code == 200
+
+
+def test_http_date_retry_after(monkeypatch):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 10, 21, 7, 27, 48, tzinfo=UTC).timestamp()
+    monkeypatch.setattr("smart_basket.ingestion.http.time.time", lambda: now)
+    replies = iter(
+        [
+            httpx.Response(429, headers={"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}),
+            httpx.Response(200),
+        ]
+    )
+    fetcher, sleeps = make_fetcher(lambda request: next(replies))
+    assert fetcher.get(URL).status_code == 200
+    assert sleeps == [12.0]
 
 
 def test_non_numeric_retry_after_falls_back_to_the_backoff():
@@ -81,7 +105,7 @@ def test_non_numeric_retry_after_falls_back_to_the_backoff():
     def handler(request: httpx.Request) -> httpx.Response:
         attempts.append(request.url)
         if len(attempts) == 1:
-            return httpx.Response(429, headers={"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"})
+            return httpx.Response(429, headers={"Retry-After": "bad date"})
         return httpx.Response(200)
 
     fetcher, sleeps = make_fetcher(handler, backoff=0.5)

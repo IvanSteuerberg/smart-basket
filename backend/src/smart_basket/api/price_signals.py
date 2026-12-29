@@ -22,7 +22,6 @@ from smart_basket.api.unit_price import PACKAGE_QUANTITY_SQL, UNIT_PRICE_SQL
 from smart_basket.api.zones import _CHAIN_ZONE_ON_DAY
 from smart_basket.forecast.offer_ends import ChainRecord, chain_records
 from smart_basket.price_quality import (
-    ECI_ZONE_CHECK_START,
     FLYER_REGULAR_PRICE_SQL,
     OBSERVED_HISTORY_SQL,
 )
@@ -70,7 +69,6 @@ left join lateral (
     where ph.chain_product_id = cp.id and ph.zone_id = pc.zone_id
       and not pc.is_reference and pc.last_seen_at >= pc.valid_from
       and ({OBSERVED_HISTORY_SQL.format(alias="ph")})
-      and (c.code <> 'elcorteingles' or ph.valid_from >= :eci_start)
       and (ph.price_per_unit is null or pc.price_per_unit is null or ph.price_per_unit = 0
            or pc.price_per_unit = 0
            or abs((ph.price / ph.price_per_unit) / (pc.price / pc.price_per_unit) - 1) < 0.03)
@@ -97,7 +95,6 @@ left join lateral (
     limit 1
 ) coming on true
 where cp.is_active and cp.id = any(cast(:ids as bigint[])) and pc.price > 0
-  and (c.code <> 'elcorteingles' or pc.last_seen_at >= :eci_start)
   and pc.last_seen_at > cast(:today as date) - :fresh
 """
 )
@@ -229,7 +226,6 @@ def read_signals(session: Session, product_ids: Collection[int], today: date) ->
                 "today": today,
                 "horizon": today + timedelta(days=UPCOMING_DAYS),
                 "fresh": FRESH_DAYS,
-                "eci_start": ECI_ZONE_CHECK_START,
             },
         )
         .mappings()

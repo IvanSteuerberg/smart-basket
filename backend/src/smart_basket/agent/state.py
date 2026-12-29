@@ -182,13 +182,12 @@ class PlanSnapshot:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PlanSnapshot:
         codes = tuple(str(code) for code in data.get("chain_codes") or ())
-        # Older runs never checked the ECI postcode, even for near-tie alternatives.
-        legacy = "price_zones_verified" not in data
-        verified = "elcorteingles" not in codes if legacy else data["price_zones_verified"] is True
+        # Older snapshots also describe the same online assortment.
+        verified = data.get("price_zones_verified", True) is True
         alternatives = tuple(
             AlternativePlanSummary.from_dict(item)
             for item in data.get("alternatives") or ()
-            if verified and not (legacy and "elcorteingles" in (item.get("chain_codes") or ()))
+            if verified
         )
         return cls(
             store_names=tuple(str(name) for name in data.get("store_names") or ()),

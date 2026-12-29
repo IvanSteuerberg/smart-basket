@@ -25,7 +25,9 @@ def source(monkeypatch, tmp_path):
     folder.mkdir(parents=True)
     live = Mock()
     entries = {CHAIN: cli.ChainEntry(live, lambda _: [ZONE])}
-    local = Mock(return_value=SimpleNamespace(captured_at=CAPTURE, sections=()))
+    local = Mock(
+        return_value=SimpleNamespace(captured_at=CAPTURE, sections=(), source_zone="24001")
+    )
     monkeypatch.setattr(cli, "EciVisibleAdapter", local)
     store = Mock(return_value=SimpleNamespace(status="succeeded", complete=True, errors=()))
     for module in (cli, jobs):
@@ -44,7 +46,7 @@ def test_capture_time_is_preserved_in_both_jobs(source, scheduled):
         jobs.ingest_catalogs()
     else:
         assert cli.main([CHAIN]) == 0
-    source.local.assert_called_once_with(source.folder)
+    source.local.assert_called_once_with(source.folder, require_stock=True)
     source.live.assert_not_called()
     source.store.assert_called_once()
     assert source.store.call_args.args == (source.local.return_value, ZONE)
@@ -63,7 +65,7 @@ def test_failed_capture_never_triggers_a_live_run_or_retry(source, failure):
     else:
         source.store.side_effect = RuntimeError("persistence failed")
     jobs.ingest_catalogs()
-    source.local.assert_called_once_with(source.folder)
+    source.local.assert_called_once_with(source.folder, require_stock=True)
     source.live.assert_not_called()
     assert source.store.call_count == int(failure in {"partial", "database"})
 

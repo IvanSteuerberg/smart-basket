@@ -58,7 +58,7 @@ class Store(BaseHTTPRequestHandler):
 
 def check(profile: Path, expected: int) -> None:
     adapter = eci.ElCorteInglesAdapter(
-        profile_dir=profile, delay=0, sections=(("frescos", "Frescos"),)
+        exact_delivery=True, profile_dir=profile, delay=0, sections=(("frescos", "Frescos"),)
     )
     try:
         result = collect(adapter, "24001")

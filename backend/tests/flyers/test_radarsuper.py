@@ -105,6 +105,7 @@ def test_pace_documents_across_chains_after_a_rate_limit(monkeypatch, retries):
         return httpx.Response(200, text="ok")
 
     monkeypatch.setattr(radarsuper, "monotonic", lambda: now)
+    monkeypatch.setattr("smart_basket.ingestion.http.time.monotonic", lambda: now)
     monkeypatch.setattr(radarsuper, "sleep", advance)
     with httpx.Client(transport=httpx.MockTransport(handle)) as client:
         reader = RadarSuperFlyers(Fetcher(client, delay=0, retries=retries, sleep=advance))
@@ -116,13 +117,16 @@ def test_pace_documents_across_chains_after_a_rate_limit(monkeypatch, retries):
             with pytest.raises(FetchError, match="HTTP 429"):
                 reader.page("carrefour", "offers", 1, TODAY)
             assert calls == [0, 0]
+            with pytest.raises(FetchError, match="Retry-After"):
+                reader.picture(f"{radarsuper.BASE_URL}/img/s/chain-leaflets/1.jpg")
+            advance(9)
         start = now
         reader.picture(f"{radarsuper.BASE_URL}/img/s/chain-leaflets/1.jpg")
         advance(4)
         reader.index("alcampo", "leon", TODAY)
         advance(30)
         reader.page("alcampo", "offers", 1, TODAY)
-        assert calls[-3:] == [start, start + 25, start + 55]
+        assert calls[-3:] == [start, 34 if retries else 25, 64 if retries else 55]
 
 
 def test_a_page_without_a_picture_says_so() -> None:

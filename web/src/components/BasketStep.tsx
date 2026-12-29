@@ -28,7 +28,6 @@ import { DIETARY_DISCLAIMER, DIETARY_LABELS, keepAmounts, quantityLabel } from "
 import { AgentTracePanel } from "./AgentTracePanel";
 import { chainCode, ChainLogo } from "./ChainLogo";
 import { MapView } from "./LazyMap";
-import { hasUnverifiedZone } from "../priceQuality";
 import { useOffline } from "../useOffline";
 import { isPriceStale, PriceDate } from "./PriceDate";
 import { ProductAlternativesModal } from "./ProductAlternativesModal";
@@ -405,12 +404,10 @@ export function BasketStep({
     ...new Set(
       stores
         .filter((store) => store.lines.some((line) =>
-          isPriceStale(line.price_seen_at, now) && !hasUnverifiedZone(store.chain, line.price_seen_at)))
+          isPriceStale(line.price_seen_at, now)))
         .map((store) => store.chain),
     ),
   ];
-  const unverifiedZone = stores.some((store) =>
-    store.lines.some((line) => hasUnverifiedZone(store.chain, line.price_seen_at)));
   const needsBasketDate = stores.some((store) => store.lines.some((line) => !line.price_seen_at));
   const hasOldPrices = staleChains.length > 0 ||
     (needsBasketDate && isPriceStale(recommendation.data_as_of, now));
@@ -422,7 +419,7 @@ export function BasketStep({
     buyerSummary !== null && !withoutAgent ? buyerSummary : recommendation.explanation;
 
   function lineSavings(lineId: number) {
-    if (unverifiedZone || !recommendation.flex_savings) return null;
+    if (!recommendation.flex_savings) return null;
     if (recommendation.flex_savings.quantity_changes?.some((change) => change.line_id === lineId)) return null;
     const match = recommendation.flex_savings.lines.find((l) => l.line_id === lineId);
     return match ? match.savings : null;
@@ -545,7 +542,7 @@ export function BasketStep({
         </p>
       )}
 
-      {!shopping && !expired && !completed && !unverifiedZone && <>
+      {!shopping && !expired && !completed && <>
       {/* The single summary of the plan (M5). */}
       <p className="min-w-0 max-w-prose text-[0.9375rem] leading-relaxed text-[var(--ink-secondary)]">
         {keepAmounts(summaryText)}
@@ -673,7 +670,7 @@ export function BasketStep({
       {/* Agent alternatives, follow-up controls and the decision trace */}
       {(onToggleWithoutAgent || agentRun || agentLoading) && (
         <AgentTracePanel
-          agentRun={unverifiedZone && agentRun ? { ...agentRun, alternatives_shown: [] } : agentRun}
+          agentRun={agentRun}
           loading={agentLoading}
           withoutAgent={withoutAgent}
           onToggleWithoutAgent={onToggleWithoutAgent ?? (() => {})}
