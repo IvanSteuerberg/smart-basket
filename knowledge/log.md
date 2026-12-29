@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Verify the I30 follow-up deployment.** The installed API and worker packages match all 240 Python source files at 43e2e58. Docker recovered after an interrupted image export. The worker reuses the previous browser installation. Three shopping trials included ECI and the offline profile reopened. A live autonomous download still needs confirmation.
+
 * **Distinguish a sales package from its contents.** All nine affected cards in Carrefour run 314 printed a final piece count alongside a structured quantity of one. Require agreement with the name parser and exclude ranges, ambiguous promotions and conflicting structured counts.
 
 * **Track I30 through verification.** The [product checklist](../docs/planes/i30-pendientes.md) records the author's standing decisions, current evidence and unresolved work. Real-user testing is optional. Retained Lidl staples passed all 17 price and date checks. Applicable Carrefour and Alcampo flyers account for 111 stored pages.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 import pytest
@@ -270,7 +270,9 @@ def test_a_tray_does_not_promise_the_end_of_a_piece_range(name, size, extra, exp
     assert p is not None
     assert (p.base_quantity, p.base_unit) == expected
     assert p.pack_count == 1
-    assert p.price_per_unit == (p.price / expected[0]).quantize(Decimal("0.0001"))
+    assert p.price_per_unit == (p.price / expected[0]).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
 
 
 @pytest.mark.parametrize(
