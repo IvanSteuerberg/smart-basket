@@ -2,6 +2,10 @@
 
 ## 2026-12-29
 
+* **Review all 1,179 unassigned products with the subscription.** Correct the Gadis three-sachet soup in run dc3e0623 and place another 815 products in run 408c1c62, including 792 from ECI. Reuse existing cards for 210 and group 605 into 589 new cards. The export matches 105,871 assignments and 961,773 characteristic values. The remaining 363 include all 23 active manual reviews. Write out size words next to S, M and L because the name key drops single letters.
+
+* **Count missing photos like the catalog.** Restore two same-chain cached photos for the 500 g pumpkin gnocchi and the 750 g stuffed chicken. Both local WebP URLs returned HTTP 200. The read-only `--missing-photos` export counts 749 missing URLs and eight known blank images on available products. It does not test remote downloads.
+
 * **Apply the I30 catalog batch.** Run 28508e0e corrected 34 quantities and assigned six products. The before/after journal confirms unchanged shelf prices and observation dates. The snapshot matches 105,055 assignments and 961,773 characteristic values.
 
 * **Reconcile the watcher against corrected packs.** Detector results fell from 1,640 to 1,605. Resolve the 35 vanished signals and one previously absent signal. Calculate the declared pack content with the same corrections as ingestion. The four 20 cl bottles in Lupa now show 0.8 l in both readings. The updated offline Chromium check exercises both the daily and exact-postcode modes.
