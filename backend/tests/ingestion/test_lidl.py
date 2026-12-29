@@ -202,6 +202,14 @@ def test_a_pdf_block_is_kept_when_its_prices_give_the_printed_unit_price():
     assert (burger.price, burger.regular_price) == (D("2.29"), D("2.79"))
 
 
+def test_large_duplicate_weight_badge_does_not_replace_the_product_name():
+    badge = [(14, 320, 12, "250 g")]
+    (item,) = read_lidl_pdf(flyer_pdf(GAMBA + badge))
+    assert item.name == "Gamba cocida"
+    assert item.size_text == "250 g"
+    assert read_lidl_pdf(flyer_pdf(GAMBA[2:] + badge)) == []
+
+
 def test_a_pdf_block_without_its_offer_amount_takes_it_from_the_unit_price():
     (item,) = read_lidl_pdf(flyer_pdf(BACALAO))
 
@@ -333,6 +341,18 @@ def _flyer_payload() -> dict:
             "pages": [{"image": "https://img.lidl.example/p1.jpg", "keyWords": "Gamba 2196 1516"}],
         }
     }
+
+
+def test_lidl_links_only_a_confirmed_viewer_page():
+    url = "https://www.lidl.es/l/folletos/alimentacion"
+    items = read_lidl_pdf(flyer_pdf(GAMBA, APPLE))
+    for number, expected in [(2, f"{url}/view/flyer/page/2"), (1, url), ("2", url)]:
+        payload = {"flyer": {"pages": [{"number": 1}, {"number": number}]}}
+        _, products = parse_lidl_flyer(payload, flyer_url=url, pdf_items=items)
+        by_sku = {product.sku: product for product in products}
+        apple = by_sku["lidl-manzana-golden-kg"]
+        assert apple.url == expected
+        assert apple.image_url is None
 
 
 def test_lidl_adapter_reads_the_products_from_the_flyer_pdf():

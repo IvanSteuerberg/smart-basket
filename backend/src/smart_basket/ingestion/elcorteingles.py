@@ -30,6 +30,7 @@ from smart_basket.ingestion.base import (
     ProductObservation,
     RawResponse,
 )
+from smart_basket.ingestion.quality import is_unit_price_outlier
 from smart_basket.ingestion.sizes import (
     LOOSE_PACKAGING,
     checked_by_unit_price,
@@ -957,10 +958,34 @@ def build_eci_product(
         name,
         re.I,
     )
-    if loose and not pet_accessory and not _closed_package(name, packaging, price):
+    # Birthday candles are sold on a blister, even when the price card
+    # incorrectly marks each one as a loose kilogram.
+    candles = bool(
+        packaging
+        and re.fullmatch(r"blister\s*\|\s*\d+\s+unidades", packaging, re.I)
+        and re.search(r"\bvelitas?\b.*\bcumpleaños\b", name, re.I)
+    )
+    if loose and not (pet_accessory or candles) and not _closed_package(name, packaging, price):
         packaging = LOOSE_PACKAGING
     base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
     separate_amounts = eci_size_name(name, packaging) != name
+    if candles and re.search(r"\bvelita y números\b", name, re.I):
+        # The candle and the numbers together are one kit.
+        base_quantity, base_unit, pack_count = Decimal(1), "ud", 1
+        stated_unit = None
+    if not packaging and not separate_amounts and base_quantity is None:
+        # Some guest cards put the count only in their own product URL.
+        # Avoid mistaking a potency, range or a model number for a count.
+        container = re.search(
+            rf"/{re.escape(sku)}-[\w-]*?-(?:envase|caja)-([1-9]\d{{0,2}})-(perlas|sobres)/?$",
+            url,
+        )
+        if container and (
+            (container[2] == "perlas" and re.search(r"\bperlas\b", name, re.I))
+            or (container[2] == "sobres" and re.search(rf"\bcaja {container[1]}\b", name, re.I))
+        ):
+            base_quantity, base_unit, pack_count = Decimal(container[1]), "ud", 1
+            stated_unit = None
     if not packaging and separate_amounts:
         # The public listing can show only side dishes in the title. Require
         # the same SKU and an explicit meat weight before those extras.
@@ -988,7 +1013,15 @@ def build_eci_product(
         sku == "B001020677002873" and base_quantity == 1 and base_unit == "kg" and pack_count == 1
     ):
         stated_unit = None
+    # Archived packaging and product photos agree for these two sizes.
+    # A changed package must go through the ordinary checks again.
+    if (sku, base_quantity, base_unit, pack_count) in {
+        ("B001018031701214", Decimal("0.380"), "kg", 1),
+        ("B001018009301062", Decimal("0.113"), "kg", 1),
+    }:
+        stated_unit = None
     if stated_unit is not None and packaging != LOOSE_PACKAGING:
+        labelled = base_quantity, base_unit, pack_count
         base_quantity, base_unit, pack_count = checked_by_unit_price(
             (base_quantity, base_unit, pack_count),
             price,
@@ -996,6 +1029,18 @@ def build_eci_product(
             stated_unit,
             f"{name} {packaging or ''}",
         )
+        # If the inferred weight would be rejected, retain the explicit
+        # count instead of defaulting to a single piece.
+        if (
+            labelled[1] == "ud"
+            and labelled[0]
+            and labelled[0] > 1
+            and re.fullmatch(
+                r"(?:bote|envase)\s*\|\s*\d+\s+(?:comprimidos|unidades)", packaging or "", re.I
+            )
+            and is_unit_price_outlier(price, base_quantity, base_unit, pack_count)
+        ):
+            base_quantity, base_unit, pack_count = labelled
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity = base_unit = None
     ppu: Decimal | None = None

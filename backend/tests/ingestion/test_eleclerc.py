@@ -67,6 +67,54 @@ def _document(**fields) -> str:
     return f"<script>window.staticSettings = {json.dumps(settings)};</script>"
 
 
+def test_complete_viewer_replaces_cover_query_and_never_uses_a_signed_page_as_a_photo():
+    document = _document(
+        pages=[1, 2],
+        pageTexts=["Cover", PAGE_TEXTS[0]],
+        aws={"url": "https://cdn.ipaper.io/example", "policy": "temporary"},
+    )
+    _, (item,) = parse_eleclerc_ipaper_html(document, flyer_url=INDEX_URL + "?page=1")
+    assert item.url == INDEX_URL + "?page=2"
+    assert item.image_url is None
+
+
+def test_omitted_ocr_page_only_shifts_the_suffix_proven_by_printed_footers():
+    document = _document(
+        pages=list(range(1, 9)),
+        pageTexts=[
+            PAGE_TEXTS[0],
+            "Frutería. 3",
+            PAGE_TEXTS[1],
+            "Pescadería. 5",
+            "Sin número",
+            "Charcutería. 7",
+            "Final",
+        ],
+    )
+    _, (first, later) = parse_eleclerc_ipaper_html(document, flyer_url=INDEX_URL)
+    assert first.url == INDEX_URL
+    assert later.url == INDEX_URL + "?page=4"
+
+
+@pytest.mark.parametrize(
+    ("pages", "other_texts"),
+    [
+        (None, ["Portada"]),
+        ([1, 2, 3], ["Sin número"]),
+        ([1, 2, 3, 4], ["Oferta. 2", "Otra. 3"]),
+        ([1, 2, 3, 4, 5, 6], ["A. 2", "B. 3", "C. 4", "D. 4"]),
+        ([1, 2, 3, 4, 5, 6], ["A. 2", "B. 3", "C. 4", "D. 6"]),
+        ([1, 2, 3, 4, 5, 6], ["A. 2", "B. 3", "C. 4"]),
+        ([1, 3], ["Portada"]),
+        ([True, 2], ["Portada"]),
+    ],
+)
+def test_unproven_alignment_preserves_the_original_link(pages, other_texts):
+    document = _document(pages=pages, pageTexts=[*other_texts, PAGE_TEXTS[0]])
+    _, (item,) = parse_eleclerc_ipaper_html(document, flyer_url=INDEX_URL)
+    assert item.url == INDEX_URL
+
+
 def test_index_binds_local_deadlines_to_the_title_and_exact_url_before_deduplication():
     cards = _index_card("INVIERNO&nbsp;LE&Oacute;N", "14-12-26 23:00") + _index_card(
         "Otro", "03-01-27 00:30"

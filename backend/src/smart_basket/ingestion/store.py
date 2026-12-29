@@ -43,10 +43,9 @@ from smart_basket.ingestion.quality import (
 from smart_basket.ingestion.sizes import (
     comparable_size,
     one_package,
-    product_measures,
-    size_text,
     whole_pack_size,
 )
+from smart_basket.ingestion.verified_sizes import observed_measures, verified_size
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -256,7 +255,7 @@ UNIT_PRICE_TOLERANCE = Decimal("0.05")
 UNIT_PRICE_ROUNDING = Decimal("0.01")
 
 
-def _quality_checked(product: ProductObservation) -> ProductObservation:
+def _quality_checked(product: ProductObservation, *, chain_code: str = "") -> ProductObservation:
     """Apply the unit-price outlier guard before the observation is stored (A1).
 
     A corrupted size or unit price is re-derived from the multipack expression in the name
@@ -266,7 +265,7 @@ def _quality_checked(product: ProductObservation) -> ProductObservation:
     size is one package.
     """
     size = (product.base_quantity, product.base_unit, product.pack_count)
-    whole = whole_pack_size(product.name, size)
+    whole = verified_size(chain_code, product) or whole_pack_size(product.name, size)
     if whole is not None and whole != size:
         quantity, unit, pack_count = whole
         product = replace(
@@ -471,7 +470,7 @@ def _persist(
     # An absence cannot close an offer until the run's status says the catalog was read whole.
     windows_to_end: list[tuple[int, date]] = []
     for observed in result.products:
-        product = _quality_checked(observed)
+        product = _quality_checked(observed, chain_code=chain_code)
         product_id, converted = _upsert_product(
             session,
             chain_id=chain_id,
@@ -693,9 +692,7 @@ def _upsert_product(
     size (decision 0029), and that comparable size is returned.
     """
     stated = (product.base_quantity, product.base_unit, product.pack_count)
-    measures = product_measures(
-        *stated, size_text(chain_code, product.name, product.packaging), product.packaging
-    )
+    measures = observed_measures(chain_code, product)
     row = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, packaging, url, image_url, "

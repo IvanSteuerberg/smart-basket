@@ -262,6 +262,10 @@ def _size_and_name(
             or line.y - last_y > 4 * line.height
         ):
             break
+        # A large weight badge above the title repeats the smaller size.
+        # Let the product name determine the font height, not that badge.
+        if line.text.strip().casefold() == size[3].casefold():
+            break
         last_y = line.y
         collected.append(line)
     return size, _name_of(collected)

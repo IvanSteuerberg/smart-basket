@@ -133,11 +133,24 @@ def parse_lidl_flyer(
         if observation is not None and observation.sku not in seen_skus:
             seen_skus.add(observation.sku)
             products.append(observation)
+    pages = flyer.get("pages")
     for item in pdf_items:
+        # Keep the issue link if the viewer and the PDF disagree on numbering.
+        source = flyer_url
+        if (
+            flyer_url
+            and re.fullmatch(r"https://www\.lidl\.es/l/folletos/[a-zA-Z0-9_-]+", flyer_url)
+            and isinstance(pages, list)
+            and 1 <= item.page <= len(pages)
+            and isinstance(page := pages[item.page - 1], Mapping)
+            and type(page.get("number")) is int
+            and page["number"] == item.page
+        ):
+            source = f"{flyer_url}/view/flyer/page/{item.page}"
         observation = _pdf_observation(
             item,
             category_code=category_code,
-            flyer_url=flyer_url,
+            flyer_url=source,
             valid_from=item.valid_from.isoformat() if item.valid_from else valid_from,
             valid_until=item.valid_until.isoformat() if item.valid_until else valid_until,
             today=today,

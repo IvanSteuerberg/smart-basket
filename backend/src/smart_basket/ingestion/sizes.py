@@ -951,6 +951,58 @@ def comparable_size(
 
 def eci_size_name(name: str, packaging: str | None) -> str:
     """Keep the amount sold separate from the item's specifications and side dishes."""
+    if packaging:
+        # Drinks sold in bottles, not a single 75 cl gift box. The unit price
+        # is often absent. Require plural bottles and an explicit box count.
+        if (
+            re.fullmatch(r"botellas\s*\|\s*\d+(?:[.,]\d+)?\s*(?:cl|ml|l)", packaging, re.I)
+            and re.search(r"\b(?:vino|cava|champán)\b", name, re.I)
+            and not re.search(r"\+|\bpack\b|\d\s*(?:cl|ml|l)\b", name, re.I)
+        ):
+            boxes = re.findall(
+                r"\b(?:estuche|caja)\s+(?:de\s+)?([2-9]|1[02])\b(?!\s*(?:x|[.,]\d))", name, re.I
+            )
+            if len(boxes) == 1:
+                return f"pack {boxes[0]}"
+        # Capacity is a property of the cup, not litres of product.
+        if re.match(r"vasos?\s+(?:decorativ[oa]s?|reutilizables?)\b", name, re.I) and re.fullmatch(
+            r"paquete\s*\|\s*\d+\s+unidades", packaging, re.I
+        ):
+            return "Vasos"
+        if (
+            re.fullmatch(r"tarros\s*\|\s*\d+\s*ml", packaging, re.I)
+            and re.search(r"\bcrema\b.*\bpack\s+2\s+reduce\b", name, re.I)
+            and not _WEIGHT_ANYWHERE.search(name)
+        ):
+            return "pack 2"
+        if re.fullmatch(r"tubo\s*\|\s*\d+\s*ml", packaging, re.I) and re.search(
+            r"\bkit de depilación con crema gel depilatoria\b.*\+\s*bálsamo post-depilación\b",
+            name,
+            re.I,
+        ):
+            return "Crema gel depilatoria"
+        if (
+            re.fullmatch(r"spray\s*\|\s*\d+\s*ml", packaging, re.I)
+            and re.search(
+                r"\bestuche con eau de toilette (masculina|femenina) natural "
+                r"\+ eau de toilette \1 natural spray (\d+) ml\b",
+                name,
+                re.I,
+            )
+            and name.count("+") == 1
+        ):
+            # One spray of each size, of the same fragrance.
+            sizes = re.findall(r"(\d+)\s*ml\b", f"{name} {packaging}", re.I)
+            if len(sizes) == 2:
+                return f"{sum(map(int, sizes))} ml"
+    if (
+        not packaging
+        and re.match(r"neceser\b", name, re.I)
+        and name.count("+") >= 2
+        and len(re.findall(r"\d+\s*ml\b", name, re.I)) >= 3
+    ):
+        # A mixed toiletry kit sells by the set, not by the first tube.
+        return "1 unidad"
     # The capacity of a pet bowl and the length of a toy (even when ECI
     # prints "cl" for "cm") describe a single accessory. Retain the full
     # title for display and never turn a labelled multipack into one piece.
@@ -1006,6 +1058,8 @@ def read_size(
     if packaging == LOOSE_PACKAGING:
         return (Decimal(1).quantize(SIZE_STEP), "kg", 1)
     if chain_code in NAME_AND_PACKAGING:
+        if chain_code == "elcorteingles":
+            name = eci_size_name(name, packaging)
         packed = _pack_of_packaging_size(name, packaging)
         if packed is not None:
             return packed
@@ -1038,6 +1092,8 @@ def _pack_of_packaging_size(name: str, packaging: str | None) -> tuple[Decimal, 
 
 def has_sized_pack(chain_code: str, name: str, packaging: str | None) -> bool:
     """Whether the product states a pack of units with their own weight or volume."""
+    if chain_code == "elcorteingles":
+        name = eci_size_name(name, packaging)
     if chain_code in NAME_AND_PACKAGING and _pack_of_packaging_size(name, packaging) is not None:
         return True
     text = _GRADE.sub(" ", size_text(chain_code, name, packaging))

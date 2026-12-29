@@ -30,6 +30,96 @@ def _card(number: int) -> list:
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "pack", "measure", "quantity", "unit", "count"),
+    [
+        ("Vino tinto reserva caja 6 IMPERIAL", "Botellas | 75 Cl", "", "0.75", "l", 6),
+        ("Vino tinto estuche 3 PAGO", "Botellas | 75 Cl", "", "0.75", "l", 3),
+        ("Vino tinto estuche 3 PAGO", "Botella | 75 Cl", "", "0.75", "l", 1),
+        ("Vino tinto estuche 3 + copa", "Botellas | 75 Cl", "", "0.75", "l", 1),
+        ("Vaso decorativo oro 25 cl", "Paquete | 8 Unidades", "", "8", "ud", 1),
+        ("Vasos reutilizables caña 300 cl", "Paquete | 10 Unidades", "", "10", "ud", 1),
+        ("Vitamina B12", "Bote | 60 Comprimidos", "580 € / Kg", "60", "ud", 1),
+        ("Crema de día pack 2 reduce arrugas", "Tarros | 50 Ml", "", "0.05", "l", 2),
+        ("Neceser con crema 75 ml + jabón 50 ml + gel 100 ml", "", "", "1", "ud", 1),
+        (
+            "Kit de depilación con crema gel depilatoria masculina + bálsamo post-depilación 50 ml",
+            "Tubo | 150 Ml",
+            "5,37 € / 100 ml.",
+            "0.15",
+            "l",
+            1,
+        ),
+        (
+            "Estuche con eau de toilette femenina natural "
+            "+ eau de toilette femenina natural spray 30 ml",
+            "Spray | 200 Ml",
+            "",
+            "0.23",
+            "l",
+            1,
+        ),
+    ],
+)
+def test_guest_card_keeps_the_selling_measure(name, pack, measure, quantity, unit, count):
+    row = _card(123)
+    row[1:5] = [name, pack, "8,70 €", measure]
+    product = _product(row, "general")
+    assert product.base_quantity == Decimal(quantity)
+    assert (product.base_unit, product.pack_count) == (unit, count)
+
+
+@pytest.mark.parametrize(
+    ("slug", "name", "count"),
+    [
+        ("aceite-envase-120-perlas", "Aceite en perlas", 120),
+        ("suplemento-caja-30-sobres", "Suplemento caja 30", 30),
+        ("suplemento-caja-30-sobres", "Suplemento caja 20", None),
+        ("extracto-envase-120-perlas", "Extracto", None),
+    ],
+)
+def test_guest_card_checks_url_count_against_product(slug, name, count):
+    row = _card(123)
+    row[:5] = [f"{ROOT}B123-{slug}/", name, "", "17,45 €", ""]
+    product = _product(row, "general")
+    assert product.base_quantity == count
+
+
+@pytest.mark.parametrize(
+    ("name", "pack", "quantity"),
+    [
+        ("Velita y números de cumpleaños", "Blister | 12 Unidades", 1),
+        ("Velitas diseño de cumpleaños", "Blister | 10 Unidades", 10),
+    ],
+)
+def test_candles_are_not_sold_by_weight(name, pack, quantity):
+    row = _card(123)
+    row[1:5] = [name, pack, "3,30 € / Kg", ""]
+    item = _product(row, "general")
+    assert (item.base_quantity, item.base_unit) == (quantity, "ud")
+
+
+def test_a_valid_weight_quote_for_supplements_still_applies():
+    row = _card(123)
+    row[1:5] = ["Complemento", "Bote | 60 Comprimidos", "8,40 €", "100 € / Kg"]
+    item = _product(row, "general")
+    assert (item.base_quantity, item.base_unit) == (Decimal("0.084"), "kg")
+
+
+def test_verified_weight_does_not_override_a_changed_package():
+    row = _card(1)
+    row[:5] = [
+        f"{ROOT}B001018009301062-snack/",
+        "Snack",
+        "Bolsa | 113 G",
+        "2,36 €",
+        "12,76 € / Kg",
+    ]
+    assert _product(row, "general").base_quantity == Decimal("0.113")
+    row[2] = "Bolsa | 150 G"
+    assert _product(row, "general").base_quantity == Decimal("0.185")
+
+
 def _save(folder: Path, tag: str, rows: list, slug: str = "frescos", **changes: object) -> None:
     data = {
         "zone": "24001",

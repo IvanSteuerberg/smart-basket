@@ -2,6 +2,12 @@
 
 ## 2026-12-29
 
+* **Recheck the remaining 363 products.** Apply another 187 assignments, including 153 ECI products. Runs 3ea30a74 and cdd467d8 leave 176 unresolved. Reconcile 15 confirmed reviews. Keep both stated weights and verified piece counts during ingestion and comparable-size rebuilds.
+
+* **Identify the source page of 437 flyer items.** Use explicit page numbers for 338 Lidl and 99 E.Leclerc listings. Skip unverified page offsets. Ignore a repeated weight badge above the product title in the Lidl PDF. Restore the name and both linked offers for the 300 g salted potato chips on page 42.
+
+* **Check price signals against real pack sizes.** Correct 66 products in journal 574a4823. Reconcile unit prices rounded to two or four decimals only if the same pack explains both rates. The watcher recorded 269 decisions on unchanged evidence and resolved 50 vanished alerts. Recheck six complete shopping trials with ECI after deploying the API and worker.
+
 * **Review all 1,179 unassigned products with the subscription.** Correct the Gadis three-sachet soup in run dc3e0623 and place another 815 products in run 408c1c62, including 792 from ECI. Reuse existing cards for 210 and group 605 into 589 new cards. The export matches 105,871 assignments and 961,773 characteristic values. The remaining 363 include all 23 active manual reviews. Write out size words next to S, M and L because the name key drops single letters.
 
 * **Count missing photos like the catalog.** Restore two same-chain cached photos for the 500 g pumpkin gnocchi and the 750 g stuffed chicken. Both local WebP URLs returned HTTP 200. The read-only `--missing-photos` export counts 749 missing URLs and eight known blank images on available products. It does not test remote downloads.

@@ -26,10 +26,9 @@ from sqlalchemy.orm import Session
 from smart_basket.ingestion.sizes import (
     SIZE_STEP,
     comparable_size,
-    product_measures,
-    size_text,
     states_no_size,
 )
+from smart_basket.ingestion.verified_sizes import measures_for_sku
 
 _UNITS = ("kg", "l", "ud")
 
@@ -107,7 +106,8 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
     only = "" if products is None else "where p.id = any(:products) "
     rows = session.execute(
         text(
-            "select p.id, p.name, p.packaging, ch.code as chain, p.canonical_id, p.is_active, "
+            "select p.id, p.chain_sku, p.name, p.packaging, ch.code as chain, "
+            "  p.canonical_id, p.is_active, "
             "  coalesce(p.stated_quantity, p.base_quantity) as stated_quantity, "
             "  coalesce(p.stated_unit, p.base_unit) as stated_unit, "
             "  coalesce(p.stated_pack_count, p.pack_count) as stated_pack_count, "
@@ -124,12 +124,14 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
     # others are compared by: they decide it only where nobody states one.
     packages: dict[int, list[tuple[dict[str, Decimal], str | None]]] = defaultdict(list)
     for row in rows:
-        measures = product_measures(
+        measures = measures_for_sku(
+            row.chain,
+            row.chain_sku,
+            row.name,
+            row.packaging,
             row.stated_quantity,
             row.stated_unit,
             row.stated_pack_count,
-            size_text(row.chain, row.name, row.packaging),
-            row.packaging,
         )
         measures_of[row.id] = measures
         stored = {unit: format(quantity, "f") for unit, quantity in measures.items()}

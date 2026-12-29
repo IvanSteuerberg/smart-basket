@@ -711,14 +711,16 @@ def test_flyer_page_requires_a_current_product_on_the_same_chain(client, session
 
 
 @pytest.mark.parametrize(
-    ("chain", "url"),
+    ("chain", "url", "page"),
     [
-        ("lidl", "https://www.lidl.es/l/folletos/alimentacion-21-12"),
-        ("eleclerc", "https://folletos.e-leclerc.es/eleclerc-spain/leon/2026/navidad/"),
+        ("lidl", "https://www.lidl.es/l/folletos/alimentacion-21-12", None),
+        ("lidl", "https://www.lidl.es/l/folletos/semana/view/flyer/page/14", 14),
+        ("eleclerc", "https://folletos.e-leclerc.es/eleclerc-spain/leon/2026/navidad/", None),
+        ("eleclerc", "https://folletos.e-leclerc.es/eleclerc-spain/leon/?page=29", 29),
     ],
 )
 def test_public_flyer_is_bound_to_the_observed_offer_not_the_retained_sku(
-    client, session, chain, url
+    client, session, chain, url, page
 ):
     product, chain_id, zone = _flyer_product(session, chain)
     path = f"/api/products/{product}"
@@ -757,7 +759,16 @@ def test_public_flyer_is_bound_to_the_observed_offer_not_the_retained_sku(
         {"promo": promo, "product": product},
     )
     detail = client.get(path).json()
-    assert (detail["flyer_url"], detail["flyer_page"]) == (url, None)
+    assert (detail["flyer_url"], detail["flyer_page"]) == (url, page)
+    for suffix in ("?next=1", "/../admin", "#extra"):
+        session.execute(
+            text("update chain_product set url = :url where id = :id"),
+            {"url": url + suffix, "id": product},
+        )
+        assert client.get(path).json()["flyer_url"] is None
+    session.execute(
+        text("update chain_product set url = :url where id = :id"), {"url": url, "id": product}
+    )
     client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 13)
     assert client.get(path).json()["flyer_url"] is None
     client.app.dependency_overrides[get_today] = lambda: date(2026, 12, 11)

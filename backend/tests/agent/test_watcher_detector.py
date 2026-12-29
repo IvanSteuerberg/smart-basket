@@ -1123,6 +1123,34 @@ def test_shrinkflation_compares_implied_content(session):
     assert_decimal_details(observation.details)
 
 
+@pytest.mark.parametrize(
+    ("old_price", "old_rate", "new_price", "new_rate", "keep"),
+    [
+        ("1.40", "0.0350", "1.40", "0.0400", False),  # computed to displayed
+        ("1.30", "0.0300", "1.30", "0.0325", False),  # displayed to computed
+        ("1.30", "0.0300", "1.50", "0.0400", False),  # both displayed, price up
+        ("1.40", "0.0349", "1.40", "0.0400", True),  # old rate unexplained
+        ("1.40", "0.0350", "1.40", "0.0401", True),  # new rate unexplained
+        ("1.40", "0.0280", "1.40", "0.0350", True),  # 50 to 40 units
+    ],
+)
+def test_shrinkflation_requires_both_rates_to_match_the_whole_pack(
+    session, old_price, old_rate, new_price, new_rate, keep
+):
+    dia = chain(session, "dia")
+    z = zone(session, dia)
+    cat = category(session, "bags", "Bolsas")
+    can = canonical(session, cat, "Bolsas", "ud")
+    target = product(session, dia, can, "bags", "Bolsas 2 x 20 uds", "20", "ud", pack=2)
+    history(
+        session, target, z, old_price, old_rate, NOW - timedelta(days=3), NOW - timedelta(hours=1)
+    )
+    price(session, target, z, new_price, new_rate)
+
+    observations = detect_shrinkflation(session, settings())
+    assert [row.product_id for row in observations] == ([target] if keep else [])
+
+
 def test_shrinkflation_ignores_numeric_rounding_noise_and_a_price_that_also_falls(session):
     dia = chain(session, "dia")
     z = zone(session, dia)

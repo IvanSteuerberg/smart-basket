@@ -794,7 +794,9 @@ order by c.canonical_id, c.base_unit, c.product_id
 _SHRINKFLATION_SQL = f"""
 with cur as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
-           pc.valid_from
+           pc.valid_from,
+           case when cp.base_unit is not null and cp.base_quantity > 0 and cp.pack_count > 0
+                then cp.base_quantity * cp.pack_count end as pack_size
     from price_current pc
     join chain_product cp on cp.id = pc.chain_product_id and cp.is_active
     join chain c on c.id = cp.chain_id
@@ -835,6 +837,14 @@ shrinking as (
     where previous_net_content > 0 and current_net_content > 0
       and current_net_content <= previous_net_content * (1 - :min_drop_pct / 100)
       and price >= previous_price
+      -- A displayed rate in cents and a computed four-decimal rate can describe
+      -- the same pack. Keep the signal unless that pack explains BOTH rates.
+      and not (
+          pack_size is not null
+          and price_per_unit in (round(price / pack_size, 2), round(price / pack_size, 4))
+          and previous_ppu in (round(previous_price / pack_size, 2),
+                               round(previous_price / pack_size, 4))
+      )
 ),
 picked as (
     select distinct on (product_id) *

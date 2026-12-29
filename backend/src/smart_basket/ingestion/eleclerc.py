@@ -230,14 +230,44 @@ def parse_eleclerc_flyer_urls(html_text: str) -> list[str]:
     return urls
 
 
+def _viewer_pages(pages: object, texts: list[str]) -> dict[int, int]:
+    """Map one-based OCR positions to proven viewer pages.
+
+    An issue can omit one page from the OCR. Repeated printed footers then
+    identify a suffix after the gap. A price or a count can end a line too,
+    so require three agreeing footers and leave the ambiguous prefix unlinked.
+    """
+    if not isinstance(pages, list) or not all(isinstance(t, str) for t in texts):
+        return {}
+    if any(type(n) is not int or n != i for i, n in enumerate(pages, 1)):
+        return {}
+    missing = len(pages) - len(texts)
+    if missing not in (0, 1):
+        return {}
+    shifted = []
+    for i, text in enumerate(texts, 1):
+        footer = re.search(r"[.]\s+([1-9][0-9]{0,2})\s*$", text)
+        if footer:
+            number = int(footer[1])
+            if number == i + 1:
+                shifted.append(i)
+            elif number != i or shifted:
+                return {}
+    if missing == 0:
+        return {} if shifted else {i: i for i in pages}
+    if len(shifted) < 3:
+        return {}
+    return {i: i + 1 for i in range(shifted[0], len(texts) + 1)}
+
+
 def parse_eleclerc_ipaper_html(
     html_text: str, *, flyer_url: str, today: date | None = None
 ) -> tuple[list[CategoryObservation], list[ProductObservation]]:
     """Parse one ipaper document: the folletos root, one L2 per flyer and its page items.
 
     The ipaper viewer embeds its settings as a JSON object right after
-    `window.staticSettings = `; only `name` (the flyer title) and `pageTexts` (the OCR text
-    of each page) matter here. Products are deduplicated by sku across pages. The span the
+    `window.staticSettings = `. Use the viewer's page list to align its OCR text with
+    public page links. Products are deduplicated by sku across pages. The span the
     title or the pages print bounds every price and offer of the flyer; a flyer that ended
     before `today` yields no product.
     """
@@ -253,27 +283,22 @@ def parse_eleclerc_ipaper_html(
         CategoryObservation(code=category_code, name=flyer_name, parent_code="folletos"),
     ]
 
-    aws = settings.get("aws") if isinstance(settings.get("aws"), Mapping) else None
-    aws_url = str(aws.get("url") or "").strip() if aws else ""
-    aws_policy = str(aws.get("policy") or "").strip() if aws else ""
-
     products: list[ProductObservation] = []
     seen_skus: set[str] = set()
     page_texts = settings.get("pageTexts")
     if isinstance(page_texts, list):
+        pages = _viewer_pages(settings.get("pages"), page_texts)
         for page_idx, raw in enumerate(page_texts, start=1):
             if not isinstance(raw, str):
                 continue
-            page_image_url: str | None = None
-            if aws_url:
-                base = aws_url.rstrip("/")
-                suffix = f"?{aws_policy}" if aws_policy else ""
-                page_image_url = f"{base}/Pages/{page_idx}/Normal.jpg{suffix}"
+            # A signed page image is never a product photo.
+            source = flyer_url
+            if page_idx in pages and _INDEX_URL.fullmatch(flyer_url):
+                source = f"{flyer_url.partition('?')[0]}?page={pages[page_idx]}"
             for observation in parse_eleclerc_page_text(
                 raw,
                 category_code=category_code,
-                flyer_url=flyer_url,
-                image_url=page_image_url,
+                flyer_url=source,
             ):
                 if observation.sku not in seen_skus:
                     seen_skus.add(observation.sku)

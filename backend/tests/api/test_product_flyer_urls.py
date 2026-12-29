@@ -17,7 +17,9 @@ LECLERC = "https://folletos.e-leclerc.es/eleclerc-spain/leon/2026/navidad/"
         ("alcampo", PAGE.replace("carrefour", "alcampo") + "?width=480&quality=80", 19),
         ("lidl", LIDL, None),
         ("eleclerc", LECLERC, None),
-        ("eleclerc", LECLERC + "?page=1", None),
+        ("eleclerc", LECLERC + "?page=1", 1),
+        ("eleclerc", LECLERC + "?page=36", 36),
+        ("lidl", LIDL + "/view/flyer/page/14", 14),
     ],
 )
 def test_observed_flyer_links(chain, url, page):
@@ -43,6 +45,10 @@ def test_observed_flyer_links(chain, url, page):
         ("lidl", LIDL + "?url=https://example.org", None),
         ("lidl", LIDL + "\n", None),
         ("eleclerc", LECLERC + "#test", None),
+        ("eleclerc", LECLERC + "?page=0", None),
+        ("eleclerc", LECLERC + "?page=1&page=2", None),
+        ("lidl", LIDL + "/view/flyer/page/0", None),
+        ("lidl", LIDL + "/view/flyer/page/12?target=other", None),
         ("eleclerc", LECLERC + "?page=1&target=other", None),
         ("eleclerc", LECLERC + "%2e%2e/", None),
         ("eleclerc", LECLERC + "../", None),

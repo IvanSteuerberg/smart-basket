@@ -20,8 +20,9 @@ from smart_basket.ingestion.carrefour import (
 from smart_basket.ingestion.carrefour_offers import API_PREFIX
 from smart_basket.ingestion.carrefour_offers import BASE_URL as OFFERS
 from smart_basket.ingestion.quality import derived_price_per_unit
-from smart_basket.ingestion.sizes import comparable_size, product_measures, size_text
+from smart_basket.ingestion.sizes import comparable_size
 from smart_basket.ingestion.store import _flyer_date, _quality_checked
+from smart_basket.ingestion.verified_sizes import observed_measures
 
 
 @dataclass
@@ -109,10 +110,9 @@ def web_offers(product: ProductObservation, observed: date) -> Counter:
 
 def differences(chain: str, product: ProductObservation, row, *, check_price: bool) -> list[str]:
     """Compare the declared size separately from any conversion to the canonical unit."""
-    product = _quality_checked(product)
+    product = _quality_checked(product, chain_code=chain)
     stated = product.base_quantity, product.base_unit, product.pack_count
-    label = size_text(chain, product.name, product.packaging)
-    measures = product_measures(*stated, label, product.packaging)
+    measures = observed_measures(chain, product)
     comparable = comparable_size(stated, measures, row.canonical_unit)
     current = row.base_quantity, row.base_unit, row.pack_count
     declared = current

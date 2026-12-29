@@ -254,10 +254,13 @@ left join flyer_page pg on pg.flyer_id = f.id and pg.page = fp.page
 """
 
 _PUBLIC_FLYERS = {
-    "lidl": re.compile(r"https://www\.lidl\.es/l/folletos/[a-zA-Z0-9_-]+/?"),
+    "lidl": re.compile(
+        r"https://www\.lidl\.es/l/folletos/[a-zA-Z0-9_-]+"
+        r"(?:/view/flyer/page/(?P<page>[1-9][0-9]{0,2}))?/?"
+    ),
     "eleclerc": re.compile(
         r"https://folletos\.e-leclerc\.es/eleclerc-spain/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?"
-        r"(?:\?page=1)?"
+        r"(?:\?page=(?P<page>[1-9][0-9]{0,2}))?"
     ),
 }
 
@@ -1334,8 +1337,9 @@ def _flyer_reference(
     chain: str, url: str | None, page: int | None
 ) -> tuple[str | None, int | None]:
     """Return only the observed public URL, never a reconstructed address."""
-    if url and chain in _PUBLIC_FLYERS and _PUBLIC_FLYERS[chain].fullmatch(url):
-        return url, None
+    if url and chain in _PUBLIC_FLYERS and (match := _PUBLIC_FLYERS[chain].fullmatch(url)):
+        number = match["page"]
+        return url, int(number) if number else None
     if not url or chain not in ("carrefour", "alcampo") or page is None or page <= 0:
         return None, None
     if re.fullmatch(
