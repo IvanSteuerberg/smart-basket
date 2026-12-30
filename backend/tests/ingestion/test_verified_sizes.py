@@ -376,6 +376,30 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("elcorteingles", "B001049510407148", "kg", "0.28", 4),
         ("elcorteingles", "B001018010300178", "l", "0.3", 1),
         ("elcorteingles", "B001013326600569", "kg", "0.3", 1),
+        ("dia", "65654", "ud", "50.0000", 5),
+        ("alimerka", "10002265", "kg", "0.0560", 4),
+        ("gadis", "2635180", "ud", "1.0000", 1),
+        ("lupa", "731199", "l", "1.75", 1),
+        ("elcorteingles", "B001018850400260", "kg", "0.440", 2),
+        ("elcorteingles", "B001018850400278", "kg", "0.420", 2),
+        ("elcorteingles", "B001018045101435", "l", "0.4", 4),
+        ("elcorteingles", "B001018823401270", "ud", "8", 1),
+        ("elcorteingles", "B001018823400652", "ud", "8", 1),
+        ("elcorteingles", "B001020748705660", "ud", "15", 1),
+        ("elcorteingles", "B001028023802185", "ud", "6.0000", 1),
+        ("elcorteingles", "B001028023802227", "ud", "3", 1),
+        ("elcorteingles", "B001028024500184", "ud", "5.0000", 1),
+        ("alcampo", "don-simon-nectar-naranja-20-cl-alcampo", "l", "1.2", 6),
+        (
+            "alcampo",
+            "legado-iberico-pozo-maletin-15-sobres-50-g-paleta-cebo-iberica-50-raza-"
+            "iberica-cortada-lonchas-750-g-alcampo",
+            "kg",
+            "0.7500",
+            15,
+        ),
+        ("alcampo", "ribeto-cuna-queso-puro-oveja-ribeto-75-g-alcampo", "kg", "0.3750", 1),
+        ("elcorteingles", "B001020631000138", "kg", "0.0140", 1),
     ],
 )
 def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total, packs):
@@ -496,3 +520,20 @@ def test_secondary_measure_requires_the_verified_format(sku, unit, amount):
     name, packaging, _, size = _VERIFIED[chain, sku]
     assert measures_for_sku(chain, sku, name, packaging, *size)[unit] == Decimal(amount)
     assert measures_for_sku(chain, sku, name, "new", *size).get(unit) != Decimal(amount)
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "secondary", "total"),
+    [
+        ("elcorteingles", "B001018823401270", "kg", "0.8"),
+        ("elcorteingles", "B001018823400652", "kg", "0.8"),
+        ("elcorteingles", "B001020631000138", "ud", "10"),
+        ("alimerka", "10002265", "ud", "40"),
+    ],
+)
+def test_reviewed_count_or_weight_is_kept_only_for_the_same_pack(chain, sku, secondary, total):
+    name, packaging, _, size = _VERIFIED[chain, sku]
+    assert measures_for_sku(chain, sku, name, packaging, *size)[secondary] == Decimal(total)
+    assert measures_for_sku(chain, sku, name + " reformulated", "New", *size).get(
+        secondary
+    ) != Decimal(total)

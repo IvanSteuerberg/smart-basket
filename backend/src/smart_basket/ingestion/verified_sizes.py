@@ -1,4 +1,4 @@
-"""Narrow exceptions verified against archived listings and package photos on 2026-12-29."""
+"""Narrow exceptions verified against archived listings and package photos in December 2026."""
 
 from decimal import Decimal
 
@@ -630,6 +630,115 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (Decimal("12.0000"), "ud", 1),
         (Decimal("0.3"), "kg", 1),
     ),
+    # The observed size is the adapter output before the unit-price guard.
+    ("dia", "65654"): (
+        "Chicles sabor menta sin azúcar Orbit 5 unidades",
+        None,
+        (Decimal("5.0000"), "ud", 1),
+        (Decimal("10.0000"), "ud", 5),
+    ),
+    ("alimerka", "10002265"): (
+        "Chicles de hierbabuena 4 uds Orbit",
+        None,
+        (Decimal("4.0000"), "ud", 1),
+        (Decimal("0.0140"), "kg", 4),
+    ),
+    ("gadis", "2635180"): (
+        "Mascarilla de tejido GARNIER Pure charcoal 15 unidades",
+        None,
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("1.0000"), "ud", 1),
+    ),
+    ("lupa", "731199"): (
+        "Lavavajillas Fairy Ultra 1250 + Fairy Spray 500 Ml.",
+        None,
+        (Decimal("0.5000"), "l", 1),
+        (Decimal("1.75"), "l", 1),
+    ),
+    ("elcorteingles", "B001018850400260"): (
+        "Pizza de jamón y queso pack 2 unidades CASA TARRADELLAS",
+        "Envase | 220 G",
+        (Decimal("0.220"), "kg", 1),
+        (Decimal("0.220"), "kg", 2),
+    ),
+    ("elcorteingles", "B001018850400278"): (
+        "Pizza 4 quesos pack 2 unidades CASA TARRADELLAS",
+        "Envase | 210 G",
+        (Decimal("0.210"), "kg", 1),
+        (Decimal("0.210"), "kg", 2),
+    ),
+    ("elcorteingles", "B001018045101435"): (
+        "Aceite de oliva virgen extra estuche 4 (variedades Arbequina, Picual, "
+        "Hojiblanca y Frantoio) ORO BAILEN",
+        "Botellas | 100 Ml",
+        (Decimal("0.1000"), "l", 1),
+        (Decimal("0.1"), "l", 4),
+    ),
+    ("elcorteingles", "B001018823401270"): (
+        "Sabor lima y limón 0% azúcares añadidos sin gluten pack 6 DANONE DANACOL",
+        "Unidades | 100 G",
+        (Decimal("0.800"), "kg", 1),
+        (Decimal("8"), "ud", 1),
+    ),
+    ("elcorteingles", "B001018823400652"): (
+        "Sabor tropical 0% azúcares añadidos sin gluten pack 6 DANONE DANACOL",
+        "Unidades | 100 G",
+        (Decimal("0.800"), "kg", 1),
+        (Decimal("8"), "ud", 1),
+    ),
+    ("elcorteingles", "B001020748705660"): (
+        "Naturflora probióticos sin gluten y sin lactosa vegetales NATURTIERRA",
+        "Estuche | 15 Cápsulas",
+        (Decimal("0.0109"), "kg", 1),
+        (Decimal("15"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028023802185"): (
+        "Plato llano cuadrado blanco reutilizable 23x23cm EL CORTE INGLES",
+        "Paquete | 6 Unidades",
+        (Decimal("0.0060"), "kg", 1),
+        (Decimal("6.0000"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028023802227"): (
+        "Ensaladera blanca reutilizable 1250 cc EL CORTE INGLES",
+        "Paquete | 3 Unidades",
+        (Decimal("0.0030"), "kg", 1),
+        (Decimal("3"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028024500184"): (
+        "Rodal 35 cm con plato de cartón 27 cm P&H",
+        "Estuche | 5 Unidades",
+        (Decimal("0.0050"), "kg", 1),
+        (Decimal("5.0000"), "ud", 1),
+    ),
+    ("alcampo", "don-simon-nectar-naranja-20-cl-alcampo"): (
+        "DON SIMON Néctar naranja 20 cl.",
+        None,
+        (Decimal("0.2000"), "l", 1),
+        (Decimal("0.2"), "l", 6),
+    ),
+    (
+        "alcampo",
+        "legado-iberico-pozo-maletin-15-sobres-50-g-paleta-cebo-iberica-50-raza-"
+        "iberica-cortada-lonchas-750-g-alcampo",
+    ): (
+        "LEGADO IBÉRICO de El Pozo Maletín con 15 sobres (50 g.) de paleta de "
+        "cebo ibérica (50% raza ibérica), cortada en lonchas 750 g.",
+        None,
+        (Decimal("0.0500"), "kg", 1),
+        (Decimal("0.0500"), "kg", 15),
+    ),
+    ("alcampo", "ribeto-cuna-queso-puro-oveja-ribeto-75-g-alcampo"): (
+        "RIBETO Cuña de queso puro de oveja RIBETO 75 g.",
+        None,
+        (Decimal("0.0750"), "kg", 1),
+        (Decimal("0.3750"), "kg", 1),
+    ),
+    ("elcorteingles", "B001020631000138"): (
+        "Chicles con sabor a menta sin azúcar ORBIT",
+        None,
+        (None, None, 1),
+        (Decimal("0.0140"), "kg", 1),
+    ),
 }
 
 
@@ -663,6 +772,18 @@ def verified_size(chain: str, product: ProductObservation) -> Size | None:
 
 # The photos give the total pieces in each weighed package, across all inner boxes.
 _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
+    ("alimerka", "10002265"): (
+        "Chicles de hierbabuena 4 uds Orbit",
+        None,
+        (Decimal("0.0140"), "kg", 4),
+        Decimal("40.0000"),
+    ),
+    ("elcorteingles", "B001020631000138"): (
+        "Chicles con sabor a menta sin azúcar ORBIT",
+        None,
+        (Decimal("0.0140"), "kg", 1),
+        Decimal("10.0000"),
+    ),
     ("lupa", "134355"): (
         "Bizcocho Alteza Marble Pack 6 Udns 240 Grs",
         None,
@@ -692,6 +813,8 @@ _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
 
 # Keep the secondary measure for these packages when the primary unit changes.
 _ECI_SECONDARY: dict[str, tuple[str, Decimal]] = {
+    "B001018823401270": ("kg", Decimal("0.8000")),
+    "B001018823400652": ("kg", Decimal("0.8000")),
     "B001049510205625": ("ud", Decimal("21.0000")),
     "B001018014100244": ("ud", Decimal("24.0000")),
     "B001049513700697": ("l", Decimal("0.0024")),

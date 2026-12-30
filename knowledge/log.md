@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+* **Reconcile the fourth I30 review.** Match 13 ECI listings, correct six assignments and verify 17 package readings against archived evidence. Recheck all 36 sale prices and observation dates. Serve 13 additional photos and reproduce 106,173 assignments and 961,773 characteristics in the snapshot.
+
+* **Check content changes against the original price basis.** Distinguish a switch from per-pack to per-kilogram pricing from the advertised change in Aledo grape bag size. Record 82 decisions and resolve 24 absent signals after a full sweep. Of 252 remaining reviews, 159 belong to the initial 385.
+
 * **Preserve reviewed photos across imports.** The previous worker lost 342 URLs and restored four blank images during the daily run. Restore only unchanged products. Retain the local WebP when the next listing has no usable image and the label, packaging and size still match. Verify all 398 images and all 397 available product pages.
 * **Apply the third I30 review.** Correct 75 package readings and six assignments. Runs bb08f317 and faa37315 assign 96 reviewed listings and four new arrivals. Verify 106,160 snapshot assignments, 961,773 characteristics and three complete baskets with ECI. Run 326 returned HTTP 403, so the latest successful ECI import remains 316.
 * **Recheck the watcher after the daily run.** Record 38 false positives and 37 suspected data errors, resolve 49 signals absent from the complete scan and retain 200 of the original 385 plus 157 new cases for review. Check all 464 forecasts ending on 29 December.
