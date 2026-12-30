@@ -85,6 +85,25 @@ def test_offline_audit_counts_products_without_assuming_external_images_load(tmp
     assert not store.file(photo_key(missing)).exists()
 
 
+def test_reviewed_photo_is_local_immutable_and_auditable(tmp_path):
+    store = PhotoStore(tmp_path)
+    buf = io.BytesIO()
+    Image.new("RGB", (110, 150), "navy").save(buf, "WEBP")
+    url = store.install_reviewed(buf.getvalue())
+    assert url == store.install_reviewed(buf.getvalue()) == photo_path(url) == large_photo(url)
+    assert not copied(url)
+    rows = [("lidl", 1, url)]
+    assert audit(store, rows, decode=True)["totals"] == {"local": 1}
+    store.file(url.split("/")[-1][:-5]).unlink()
+    assert audit(store, rows, decode=True)["totals"] == {"missing_copy": 1}
+    with pytest.raises(ValueError, match="small WebP"):
+        store.install_reviewed(_png())
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 75), "white").save(buf, "WEBP")
+    with pytest.raises(ValueError, match="nonblank"):
+        store.install_reviewed(buf.getvalue())
+
+
 def test_answers_name_the_copy_only_where_the_app_keeps_one():
     class Card(BaseModel):
         image_url: PhotoUrl

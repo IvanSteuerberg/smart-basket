@@ -441,3 +441,34 @@ def test_complete_online_capture_keeps_source_label(tmp_path):
     result = collect(adapter, "24001")
     assert result.complete
     assert len(result.products) == 1
+
+
+def test_stock_bottle_label_correction_only_for_the_misprinted_size():
+    row = _card(1)
+    row[:5] = [
+        f"{ROOT}B001018002004325-caldo/",
+        "Caldo vegano a la leña EL PAELLER",
+        "Botella | 950 Cl",
+        "4,35 €",
+        "4,58 € / L",
+    ]
+    item = _product(row, "general")
+    assert item.packaging == "Botella | 950 Ml"
+    assert item.base_quantity == Decimal("0.95")
+    row[2] = "Botella | 50 Cl"
+    assert _product(row, "general").packaging == "Botella | 50 Cl"
+
+
+def test_bag_count_requires_the_same_roll_pack():
+    row = _card(1)
+    row[:5] = [
+        f"{ROOT}B001049511603737-bolsas-8-rollos/",
+        "Bolsas higiénicas biodegradables",
+        "",
+        "6,95 €",
+        "",
+    ]
+    item = _product(row, "general")
+    assert (item.base_quantity, item.base_unit, item.pack_count) == (Decimal(15), "ud", 8)
+    row[0] = f"{ROOT}B001049511603737-bolsas-4-rollos/"
+    assert _product(row, "general").pack_count != 8

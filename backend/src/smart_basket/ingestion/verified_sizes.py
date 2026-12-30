@@ -147,7 +147,507 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (Decimal("1"), "ud", 1),
         (Decimal("12"), "ud", 1),
     ),
+    # Pack labels separate the portion from the total for gelatin and stock cubes.
+    ("alcampo", "aneto-caldo-pollo-4-uds-1-l-alcampo"): (
+        "ANETO Caldo de pollo 4 uds. 1 l.",
+        None,
+        (Decimal("1"), "l", 1),
+        (Decimal("1"), "l", 4),
+    ),
+    ("alcampo", "biogoret-caldo-verduras-ecologico-biogoret-6-uds-x-66-g-alcampo"): (
+        "BIOGORET Caldo de Verduras ecológico BIOGORET 6 uds x 66 g.",
+        None,
+        (Decimal("0.066"), "kg", 6),
+        (Decimal("0.011"), "kg", 6),
+    ),
+    ("alcampo", "calvo-atun-claro-aceite-girasol-lata-pack-6-uds-52-g-alcampo"): (
+        "CALVO Atún claro en aceite de girasol lata de pack de 6 uds. 52 g",
+        None,
+        (Decimal("0.052"), "kg", 1),
+        (Decimal("0.052"), "kg", 6),
+    ),
+    ("alcampo", "calvo-atun-claro-aceite-girasol-pack-3-uds-52-g-alcampo"): (
+        "CALVO Atún claro aceite de girasol pack 3 uds., 52 g.",
+        None,
+        (Decimal("0.052"), "kg", 1),
+        (Decimal("0.052"), "kg", 3),
+    ),
+    ("alcampo", "calvo-atun-claro-aceite-vegetal-lata-pack-6-uds-52-g-alcampo"): (
+        "CALVO Atún claro aceite vegetal lata pack de 6 uds y 52 g.",
+        None,
+        (Decimal("0.052"), "kg", 1),
+        (Decimal("0.052"), "kg", 6),
+    ),
+    ("alcampo", "gigante-verde-maiz-dulce-3-uds-160-g-alcampo"): (
+        "GIGANTE VERDE Maíz dulce 3 uds. 160 g.",
+        None,
+        (Decimal("0.16"), "kg", 1),
+        (Decimal("0.16"), "kg", 3),
+    ),
+    ("alcampo", "kit-kat-barritas-galleta-cubiertas-chocolate-pack-5-uds-41-5-g-alcampo"): (
+        "KIT KAT Barritas de galleta cubiertas de chocolate pack de 5 uds. 41,5 g.",
+        None,
+        (Decimal("0.0415"), "kg", 1),
+        (Decimal("0.0415"), "kg", 5),
+    ),
+    ("alcampo", "mars-barritas-chocolate-rellenas-caramelo-5-uds-45-g-alcampo"): (
+        "MARS Barritas de chocolate rellenas de caramelo 5 uds. 45 g.",
+        None,
+        (Decimal("0.045"), "kg", 1),
+        (Decimal("0.045"), "kg", 5),
+    ),
+    (
+        "alcampo",
+        (
+            "nocilla-cookies-galletas-gotas-chocolate-rellenas-crema-cacao-"
+            "avellanas-6-uds-20-g-alcampo"
+        ),
+    ): (
+        (
+            "NOCILLA Cookies Galletas con gotas de chocolate, rellenas con crema de cacao con "
+            "avellanas 6 uds. 20 g."
+        ),
+        None,
+        (Decimal("0.02"), "kg", 1),
+        (Decimal("0.02"), "kg", 6),
+    ),
+    ("alcampo", "producto-alcampo-gelatina-laminas-9-x-17-g-alcampo"): (
+        "PRODUCTO ALCAMPO Gelatina en láminas 9 x 17 g.",
+        None,
+        (Decimal("0.017"), "kg", 9),
+        (Decimal("0.017"), "kg", 1),
+    ),
+    ("alcampo", "pur-natur-yogur-natural-ecologico-pack-6-purnatur-125-g-alcampo"): (
+        "PUR NATUR Yogur natural ecológico pack 6 PURNATUR 125 g.",
+        None,
+        (Decimal("0.125"), "kg", 1),
+        (Decimal("0.125"), "kg", 6),
+    ),
+    ("alcampo", "solan-cabras-agua-mineral-pack-6-uds-2-l-alcampo"): (
+        "SOLAN DE CABRAS Agua mineral pack de 6 uds. 2 l.",
+        None,
+        (Decimal("2"), "l", 1),
+        (Decimal("2"), "l", 6),
+    ),
+    (
+        "alcampo",
+        "st-dalfour-mermeladas-variadas-fresa-melocoton-ciruela-naranja-4-uds-28-g-alcampo",
+    ): (
+        "ST.DALFOUR Mermeladas variadas (fresa, melocotón, ciruela y naranja) 4 uds. 28 g.",
+        None,
+        (Decimal("0.028"), "kg", 1),
+        (Decimal("0.028"), "kg", 4),
+    ),
+    ("alcampo", "twix-barritas-chocolate-caramelo-5-uds-50-g-alcampo"): (
+        "TWIX Barritas de chocolate con caramelo 5 uds. 50 g.",
+        None,
+        (Decimal("0.05"), "kg", 1),
+        (Decimal("0.05"), "kg", 5),
+    ),
+    ("alcampo", "twix-barritas-chocolate-caramelo-galleta-10-uds-50-g-alcampo"): (
+        "TWIX Barritas de chocolate con caramelo y galleta 10 uds. 50 g.",
+        None,
+        (Decimal("0.05"), "kg", 1),
+        (Decimal("0.05"), "kg", 10),
+    ),
+    (
+        "alcampo",
+        (
+            "vaca-que-rie-queso-fundido-colines-bastoncitos-pan-untar-vaca-"
+            "que-rie-palitos-35-g-pack-8-uds-alcampo"
+        ),
+    ): (
+        (
+            "LA VACA QUE RÍE Queso fundido con colines (bastoncitos) de pan para untar LA VACA "
+            "QUE RÍE PALITOS 35 g. pack de 8 uds."
+        ),
+        None,
+        (Decimal("0.035"), "kg", 1),
+        (Decimal("0.035"), "kg", 8),
+    ),
+    ("alcampo", "velarte-snacks-pan-pipas-4-uds-40-g-alcampo"): (
+        "VELARTE Snacks de pan con pipas 4 uds. 40 g.",
+        None,
+        (Decimal("0.04"), "kg", 1),
+        (Decimal("0.04"), "kg", 4),
+    ),
+    # Wipes and matches count the contents of every inner pack.
+    ("alimerka", "10004884"): (
+        "Toallitas natural care pack 3 Huggies",
+        None,
+        (Decimal("1"), "ud", 3),
+        (Decimal("56"), "ud", 3),
+    ),
+    ("alimerka", "10009014"): (
+        "Toallitas 52 uds. pack 4 Dodot",
+        None,
+        (Decimal("52"), "ud", 1),
+        (Decimal("52"), "ud", 4),
+    ),
+    ("alimerka", "10016585"): (
+        "Helado drácula 50 g. pack 6 unidades Frigo",
+        None,
+        (Decimal("0.05"), "kg", 1),
+        (Decimal("0.05"), "kg", 6),
+    ),
+    ("alimerka", "10020100"): (
+        "Toallitas 54 uds. pack 4 Dodot Sensitive",
+        None,
+        (Decimal("54"), "ud", 1),
+        (Decimal("54"), "ud", 4),
+    ),
+    ("alimerka", "10029719"): (
+        "Fósforos largos 100 uds. pack 3 Ifa Sabe",
+        None,
+        (Decimal("100"), "ud", 1),
+        (Decimal("100"), "ud", 3),
+    ),
+    ("alimerka", "757065"): (
+        "Flanin 32 g. 6 sobres Maizena",
+        None,
+        (Decimal("0.032"), "kg", 1),
+        (Decimal("0.032"), "kg", 6),
+    ),
+    # Three small tins of olives, each with a drained weight of 50 g.
+    (
+        "carrefour",
+        "aceitunas-verdes-rellenas-de-anchoa-la-espanola-sin-gluten-3-pack-de-50-g-carrefour",
+    ): (
+        "Aceitunas verdes rellenas de anchoa La Española sin gluten 3 pack de 50 g.",
+        None,
+        (Decimal("0.05"), "kg", 1),
+        (Decimal("0.05"), "kg", 3),
+    ),
+    (
+        "carrefour",
+        "panuelos-con-crema-hidratante-4-capas-cream-foxy-10-ud-foxy-cream-carrefour",
+    ): (
+        "Pañuelos con crema hidratante 4 capas Cream Foxy 10 ud.",
+        None,
+        (Decimal("10"), "ud", 1),
+        (Decimal("8"), "ud", 10),
+    ),
+    # Count the washes per bottle, the six cups and the free pieces.
+    ("elcorteingles", "B001018821304278"): (
+        (
+            "Ekilibrio Gelli Light gelificado desnatada 0% m.g. sin azúcares sabores fresa, limón "
+            "y mandarina sin gluten pack 6 unidades 100 g REINA"
+        ),
+        None,
+        (Decimal("0.1"), "kg", 1),
+        (Decimal("0.1"), "kg", 6),
+    ),
+    ("elcorteingles", "B001028010310846"): (
+        "Detergente líquido Original pack 2 ARIEL",
+        "Botellas | 25 Dosis",
+        (Decimal("1"), "ud", 2),
+        (Decimal("25"), "ud", 2),
+    ),
+    ("elcorteingles", "B001028012205671"): (
+        "Suavizante concentrado Aire Fresco Frescor Alpino pack 2 LENOR",
+        "Botellas | 76 Dosis",
+        (Decimal("1"), "ud", 2),
+        (Decimal("76"), "ud", 2),
+    ),
+    ("elcorteingles", "B001028013400347"): (
+        "Detergente lavavajillas Excellence duo gel extra poder y frescor anti-olor pack 2 SOMAT",
+        "Botellas | 35 Dosis",
+        (Decimal("1"), "ud", 2),
+        (Decimal("35"), "ud", 2),
+    ),
+    ("elcorteingles", "B001028013400354"): (
+        "Detergente lavavajillas Excellence duo gel extra poder y anti-grasa pack 2 SOMAT",
+        "Botellas | 35 Dosis",
+        (Decimal("1"), "ud", 2),
+        (Decimal("35"), "ud", 2),
+    ),
+    ("elcorteingles", "B001055750600920"): (
+        (
+            "Blue III maquinilla de afeitar desechable Sensitive Comfortgel + 2 unidades gratis "
+            "GILLETTE"
+        ),
+        "Bolsa | 8 Unidades",
+        (Decimal("2"), "ud", 1),
+        (Decimal("10"), "ud", 1),
+    ),
+    ("elcorteingles", "B001055761400526"): (
+        "Discreet compresa de incontinencia normal + 3 unidades gratis TENA",
+        "Bolsa | 12 Unidades",
+        (Decimal("3"), "ud", 1),
+        (Decimal("15"), "ud", 1),
+    ),
+    # Include the free can and all sachets in each box.
+    ("froiz", "44346"): (
+        "Preparado para hornear Royal 5 sobres 16 g",
+        None,
+        (Decimal("0.016"), "kg", 1),
+        (Decimal("0.016"), "kg", 5),
+    ),
+    ("froiz", "49293"): (
+        "Atún claro Calvo en aceite de girasol vuelca fácil 5+1x52 g",
+        None,
+        (Decimal("0.052"), "kg", 1),
+        (Decimal("0.052"), "kg", 6),
+    ),
+    ("froiz", "5464"): (
+        "Blanqueador Blanco Nuclear 6 Sobres 20 g Iberia",
+        None,
+        (Decimal("0.02"), "kg", 1),
+        (Decimal("0.02"), "kg", 6),
+    ),
+    # Use the shelf rate for whole pastry packs, drained weights and fish sold by kilo.
+    ("lupa", "120419"): (
+        "Barrita Alteza Choco Milk Pack 3 Und., 105 Grs.",
+        None,
+        (Decimal("0.105"), "kg", 3),
+        (Decimal("0.105"), "kg", 1),
+    ),
+    ("lupa", "134337"): (
+        "Corbatas Vega Pas 160 Grs Pack 5 Unds",
+        None,
+        (Decimal("0.16"), "kg", 5),
+        (Decimal("0.16"), "kg", 1),
+    ),
+    ("lupa", "134355"): (
+        "Bizcocho Alteza Marble Pack 6 Udns 240 Grs",
+        None,
+        (Decimal("0.24"), "kg", 6),
+        (Decimal("0.24"), "kg", 1),
+    ),
+    ("lupa", "135574"): (
+        "Rollino Balconi Pistacho 222 Grs Pack 6 Unds",
+        None,
+        (Decimal("0.222"), "kg", 6),
+        (Decimal("0.222"), "kg", 1),
+    ),
+    ("lupa", "153086"): (
+        "Alimento Cesar Delicias Del Dia En Salsa 100 Grs. P-4 Und",
+        None,
+        (Decimal("0.1"), "kg", 1),
+        (Decimal("0.1"), "kg", 4),
+    ),
+    ("lupa", "171148"): (
+        "Atun Cuca Claro En Aceite De Oliva Ro-70 P-3 Un X 48 Gr Pe",
+        None,
+        (Decimal("0.048"), "kg", 1),
+        (Decimal("0.048"), "kg", 3),
+    ),
+    ("lupa", "17336"): (
+        "Cerveza 1906 Red Vintage Botellin 33 Cl. P-6 Un",
+        None,
+        (Decimal("0.33"), "l", 1),
+        (Decimal("0.33"), "l", 6),
+    ),
+    ("lupa", "200814"): (
+        "Bombon Trapa Sublimes Pack 2 + 1 555 Grs.",
+        None,
+        (Decimal("0.555"), "kg", 2),
+        (Decimal("0.185"), "kg", 3),
+    ),
+    ("lupa", "27188"): (
+        "Sepia Pelada Limpia +250 Grs/Pza, Kg.",
+        None,
+        (Decimal("0.25"), "kg", 1),
+        (Decimal("1"), "kg", 1),
+    ),
+    ("lupa", "36699"): (
+        "Rollino Balconi Leche 222 Grs Pack 6 Unds",
+        None,
+        (Decimal("0.222"), "kg", 6),
+        (Decimal("0.222"), "kg", 1),
+    ),
+    ("lupa", "446174"): (
+        "Cerveza Estrella Galicia 0,0 Tostada Botellin 25 Cl.p-6 Und.",
+        None,
+        (Decimal("0.25"), "l", 1),
+        (Decimal("0.25"), "l", 6),
+    ),
+    ("lupa", "50889"): (
+        "Pan Tiernecito 45Gr. P-8 Unid.",
+        None,
+        (Decimal("0.045"), "kg", 1),
+        (Decimal("0.045"), "kg", 8),
+    ),
+    # Verified twin pack, drained weights, labelled contents and applicator counts.
+    ("alimerka", "10032799"): (
+        "Uvas de la suerte pack 2, 120 g Mocitos",
+        None,
+        (Decimal("0.1200"), "kg", 1),
+        (Decimal("0.12"), "kg", 2),
+    ),
+    ("elcorteingles", "B001018017000839"): (
+        "Filetes de caballa IGP de Andalucía en aceite de oliva elaboración artesanal PESASUR",
+        "Frasco | 180 G Neto Escurrido",
+        (Decimal("0.2600"), "kg", 1),
+        (Decimal("0.180"), "kg", 1),
+    ),
+    ("elcorteingles", "B001018040601256"): (
+        "Aceitunas verdes rellenas de limón y aliñadas con pimienta SERPIS",
+        "Lata | 130 G Neto Escurrido",
+        (Decimal("0.3000"), "kg", 1),
+        (Decimal("0.130"), "kg", 1),
+    ),
+    ("elcorteingles", "B001018034901910"): (
+        "Magro en salsa de tomate CARRETILLA",
+        "Envase | 300 G",
+        (Decimal("0.2750"), "kg", 1),
+        (Decimal("0.300"), "kg", 1),
+    ),
+    ("elcorteingles", "B001018014100244"): (
+        "Colorante alimentario Sin Gluten POTE",
+        "Caja | 24 Sobres",
+        (Decimal("24.0000"), "ud", 1),
+        (Decimal("0.0192"), "kg", 1),
+    ),
+    ("elcorteingles", "B001020630900213"): (
+        "Regaliz original Pepe PANDA",
+        "Envase | 4 Unidades",
+        (Decimal("4.0000"), "ud", 1),
+        (Decimal("0.032"), "kg", 4),
+    ),
+    ("elcorteingles", "B001020608600167"): (
+        "Sensations cookies rellenas de crema Oreo con pepitas de chocolate MILKA",
+        "Paquete | 156 G",
+        (Decimal("0.1710"), "kg", 1),
+        (Decimal("0.156"), "kg", 1),
+    ),
+    ("elcorteingles", "B001020616300966"): (
+        "Crema vegetal alternativa a la nata para montar TULIPAN",
+        "Brik | 250 G",
+        (Decimal("0.2500"), "kg", 1),
+        (Decimal("0.25"), "l", 1),
+    ),
+    ("elcorteingles", "B001049513700697"): (
+        "3D 44 mg dinotefuran, 3.9 mg pyriproxyfen, 317 mg permethrin "
+        "- Spot-on solution 0,8 ml VECTRA",
+        "Caja | 3 Ampollas",
+        (Decimal("0.0008"), "l", 1),
+        (Decimal("3"), "ud", 1),
+    ),
+    ("elcorteingles", "B001049513700705"): (
+        "3D 196 mg dinotefuran, 17.4 mg pyriproxyfen, 1429 mg permethrin "
+        "- Spot-on solution 3,6 ml VECTRA",
+        "Caja | 3 Unidades",
+        (Decimal("0.0036"), "l", 1),
+        (Decimal("3"), "ud", 1),
+    ),
+    ("elcorteingles", "B001049513700713"): (
+        "3D 256 mg dinotefuran, 22.7 mg pyriproxyfen, 1865 mg permethrin "
+        "- Spot-on solution 4,7 ml VECTRA",
+        "Caja | 3 Ampollas",
+        (Decimal("0.0047"), "l", 1),
+        (Decimal("3"), "ud", 1),
+    ),
+    ("elcorteingles", "B001049514403168"): (
+        "Champú para perros Bye Bye árbol de té apto para todas las razas ARTERO",
+        "Envase | 100 Ml",
+        (Decimal("0.1370"), "l", 1),
+        (Decimal("0.1"), "l", 1),
+    ),
+    ("elcorteingles", "B001049514403176"): (
+        "Champú para perros Basic ARTERO",
+        "Envase | 100 Ml",
+        (Decimal("0.1340"), "l", 1),
+        (Decimal("0.1"), "l", 1),
+    ),
+    ("elcorteingles", "B001049514403275"): (
+        "Champú para limpieza sin agua para perros PSH COSMETICS",
+        "Spray | 300 Ml",
+        (Decimal("0.1880"), "l", 1),
+        (Decimal("0.3"), "l", 1),
+    ),
+    ("elcorteingles", "B001049510206854"): (
+        "Snack dental para perros minis y pequeños manzana y aceite de eucalipto EDGARD&COOPER",
+        "Envase | 105 G",
+        (Decimal("0.1200"), "kg", 1),
+        (Decimal("0.105"), "kg", 1),
+    ),
+    # The reviewed packages distinguish units, net content and absorbency.
+    ("elcorteingles", "B001028023802169"): (
+        "Plato hondo cuadrado blanco reutilizable 18x18cm EL CORTE INGLES",
+        "Paquete | 6 Unidades",
+        (Decimal("0.0060"), "kg", 1),
+        (Decimal("6"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028023802201"): (
+        "Plato postre cuadrado blanco reutilizable 18x18cm EL CORTE INGLES",
+        "Paquete | 6 Unidades",
+        (Decimal("0.0060"), "kg", 1),
+        (Decimal("6"), "ud", 1),
+    ),
+    ("elcorteingles", "B001018041200249"): (
+        "Cóctel de encurtidos inferno SARASA",
+        "Frasco | 170 G Neto Escurrido",
+        (Decimal("0.3500"), "kg", 1),
+        (Decimal("0.17"), "kg", 1),
+    ),
+    ("elcorteingles", "B001055760723696"): (
+        "Estuche Discovery con 5 eau de toilette femenina "
+        "(Golden,My Future,Cool Blush, Star) SAPHIR",
+        "Spray | 30 Ml",
+        (Decimal("0.0300"), "l", 1),
+        (Decimal("0.03"), "l", 5),
+    ),
+    ("elcorteingles", "B001028025400434"): (
+        "Deshollinador para chimeneas y estufas caja 5 MAGIC",
+        "Sobres | 5 G",
+        (Decimal("0.0050"), "kg", 1),
+        (Decimal("5"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028025300147"): (
+        "Fósforos de madera largos pack 3 MAGIC",
+        "Paquetes | 100 Unidades",
+        (Decimal("0.1000"), "kg", 1),
+        (Decimal("100"), "ud", 3),
+    ),
+    ("elcorteingles", "B001049510205625"): (
+        "Snack dental para perros tamaño mini 21 DENTALIFE",
+        "Unidades | 9 G",
+        (Decimal("0.0090"), "kg", 23),
+        (Decimal("0.207"), "kg", 1),
+    ),
+    ("elcorteingles", "B001049511109040"): (
+        "Lecho para gatos Yuca Original BLUTIVE",
+        "Caja | 6 L",
+        (Decimal("6.0000"), "l", 1),
+        (Decimal("2.5"), "kg", 1),
+    ),
+    ("elcorteingles", "B001049510407148"): (
+        "Comida humeda con bocaditos de pollo y salmón en salsa NATURE'S VARIETY",
+        "Envase | 280 G",
+        (Decimal("0.2800"), "kg", 1),
+        (Decimal("0.07"), "kg", 4),
+    ),
+    ("elcorteingles", "B001018010300178"): (
+        "Salsa dulce con chili TIGER KHAN",
+        "Botella | 300 G",
+        (Decimal("0.3000"), "kg", 1),
+        (Decimal("0.3"), "l", 1),
+    ),
+    ("elcorteingles", "B001013326600569"): (
+        "Imperiales artesanos PEÑIN",
+        "Caja | 12 Unidades",
+        (Decimal("12.0000"), "ud", 1),
+        (Decimal("0.3"), "kg", 1),
+    ),
 }
+
+
+# Show a corrected label only together with the verified size. Otherwise the
+# next crawl could reintroduce a false secondary mass or capacity.
+_LABELS = {
+    "B001018010300178": "Botella | 300 Ml",
+    "B001020616300966": "Brik | 250 Ml",
+    "B001028025400434": "Caja | 5 Sobres",
+    "B001049511109040": "Caja | 2,5 Kg",
+    "B001049510205625": "Envase | 207 G",
+}
+
+
+def verified_label(chain: str, product: ProductObservation) -> str | None:
+    if chain == "elcorteingles" and product.sku in _LABELS and verified_size(chain, product):
+        return _LABELS[product.sku]
+    return product.packaging
 
 
 def verified_size(chain: str, product: ProductObservation) -> Size | None:
@@ -163,6 +663,12 @@ def verified_size(chain: str, product: ProductObservation) -> Size | None:
 
 # The photos give the total pieces in each weighed package, across all inner boxes.
 _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
+    ("lupa", "134355"): (
+        "Bizcocho Alteza Marble Pack 6 Udns 240 Grs",
+        None,
+        (Decimal("0.24"), "kg", 1),
+        Decimal("6.0000"),
+    ),
     ("alimerka", "10009720"): (
         "Café con leche 160 g. pack 3 Nescafé Dolce Gusto",
         None,
@@ -181,6 +687,16 @@ _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
         (Decimal("0.0338"), "kg", 1),
         Decimal("15.0000"),
     ),
+}
+
+
+# Keep the secondary measure for these packages when the primary unit changes.
+_ECI_SECONDARY: dict[str, tuple[str, Decimal]] = {
+    "B001049510205625": ("ud", Decimal("21.0000")),
+    "B001018014100244": ("ud", Decimal("24.0000")),
+    "B001049513700697": ("l", Decimal("0.0024")),
+    "B001049513700705": ("l", Decimal("0.0108")),
+    "B001049513700713": ("l", Decimal("0.0141")),
 }
 
 
@@ -212,4 +728,9 @@ def measures_for_sku(
     rule = _PIECES.get((chain, sku))
     if rule and (name, packaging, size) == rule[:3]:
         measures["ud"] = rule[3]
+    secondary = _ECI_SECONDARY.get(sku) if chain == "elcorteingles" else None
+    if secondary:
+        label, pack, _, verified = _VERIFIED[chain, sku]
+        if name == label and size == verified and packaging in (pack, _LABELS.get(sku, pack)):
+            measures[secondary[0]] = secondary[1]
     return measures

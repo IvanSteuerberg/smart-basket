@@ -45,7 +45,8 @@ from smart_basket.ingestion.sizes import (
     one_package,
     whole_pack_size,
 )
-from smart_basket.ingestion.verified_sizes import observed_measures, verified_size
+from smart_basket.ingestion.verified_sizes import observed_measures, verified_label, verified_size
+from smart_basket.photos import placeholder
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -270,6 +271,7 @@ def _quality_checked(product: ProductObservation, *, chain_code: str = "") -> Pr
         quantity, unit, pack_count = whole
         product = replace(
             product,
+            packaging=verified_label(chain_code, product),
             base_quantity=quantity,
             base_unit=unit,
             pack_count=pack_count,
@@ -693,6 +695,7 @@ def _upsert_product(
     """
     stated = (product.base_quantity, product.base_unit, product.pack_count)
     measures = observed_measures(chain_code, product)
+    image = normalize_image_url(product.image_url)
     row = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, packaging, url, image_url, "
@@ -705,7 +708,20 @@ def _upsert_product(
             "packaging = excluded.packaging, url = excluded.url, "
             # ECI sometimes omits a public detail photo from the listing. Only keep
             # it for the same product page, label and pack, never a reused SKU.
-            "image_url = case when :eci and excluded.image_url is null "
+            "image_url = case "
+            # A local copy was checked against this exact pack. A retailer photo
+            # takes precedence. A changed label or size invalidates the review.
+            "when :missing_photo and chain_product.image_url ~ "
+            "'^/api/photos/[a-f0-9]{2}/[a-f0-9]{32}[.]webp$' "
+            "and chain_product.name = excluded.name "
+            "and chain_product.packaging is not distinct from excluded.packaging "
+            "and (coalesce(chain_product.stated_quantity, chain_product.base_quantity), "
+            "     coalesce(chain_product.stated_unit, chain_product.base_unit), "
+            "     coalesce(chain_product.stated_pack_count, chain_product.pack_count)) "
+            "is not distinct from "
+            "(excluded.base_quantity, excluded.base_unit, excluded.pack_count) "
+            "then chain_product.image_url "
+            "when :eci and excluded.image_url is null "
             "  and chain_product.image_url like 'https://cdn.grupoelcorteingles.es/SGFM/%' "
             "  and chain_product.url = excluded.url and chain_product.name = excluded.name "
             "  and chain_product.packaging is not distinct from excluded.packaging "
@@ -744,7 +760,8 @@ def _upsert_product(
             "packaging": product.packaging,
             "url": product.url,
             "eci": chain_code == "elcorteingles",
-            "image_url": normalize_image_url(product.image_url),
+            "image_url": image,
+            "missing_photo": not image or placeholder(image),
             "quantity": product.base_quantity,
             "unit": product.base_unit,
             "pack_count": product.pack_count,

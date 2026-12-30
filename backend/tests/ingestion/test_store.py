@@ -596,6 +596,29 @@ def test_sizes_are_stored_normalized(db, tmp_path):
     assert stored.pack_count == 4
 
 
+@pytest.mark.parametrize(
+    ("change", "kept"),
+    [
+        ({}, True),
+        ({"name": "Other item"}, False),
+        ({"packaging": "Another bottle"}, False),
+        ({"base_quantity": D("0.5")}, False),
+        ({"pack_count": 2}, False),
+        ({"image_url": "https://cdn.test/new.jpg"}, False),
+    ],
+)
+def test_reviewed_local_photo_only_fills_a_gap_for_the_same_pack(db, tmp_path, change, kept):
+    item = product("100", "1.00")
+    run(db, (*CATEGORIES, item), T1, tmp_path)
+    url = "/api/photos/ab/" + "ab" * 16 + ".webp"
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("update chain_product set image_url=:u where chain_sku='100'"), {"u": url}
+        )
+    run(db, (*CATEGORIES, replace(item, **change)), T2, tmp_path)
+    assert photo(db) == (url if kept else change.get("image_url"))
+
+
 def test_product_photo_is_stored_updated_and_cleared(db, tmp_path):
     run(
         db,

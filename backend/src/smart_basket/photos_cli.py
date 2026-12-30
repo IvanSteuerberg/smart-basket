@@ -14,7 +14,15 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_engine
-from smart_basket.photos import COPIED_SQL, PhotoStore, copied, photo_key, placeholder, warm
+from smart_basket.photos import (
+    COPIED_SQL,
+    PhotoStore,
+    copied,
+    local_photo_key,
+    photo_key,
+    placeholder,
+    warm,
+)
 
 #: The photos of the products on sale the app copies. The one the card of each article shows goes
 #: before the rest, and the articles most products are of go first: they open every listing.
@@ -50,9 +58,10 @@ def _status(store: PhotoStore, url: str | None, decode: bool) -> str:
         return "no_url"
     if placeholder(url):
         return "placeholder"
-    if not copied(url):
+    key = local_photo_key(url)
+    if not key and not copied(url):
         return "external"
-    path = store.file(photo_key(url))
+    path = store.file(key or photo_key(url))
     if not path.is_file():
         return "missing_copy"
     if decode:

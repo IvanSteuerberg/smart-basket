@@ -1,5 +1,11 @@
 # Log
 
+## 2026-12-30
+
+* **Preserve reviewed photos across imports.** The previous worker lost 342 URLs and restored four blank images during the daily run. Restore only unchanged products. Retain the local WebP when the next listing has no usable image and the label, packaging and size still match. Verify all 398 images and all 397 available product pages.
+* **Apply the third I30 review.** Correct 75 package readings and six assignments. Runs bb08f317 and faa37315 assign 96 reviewed listings and four new arrivals. Verify 106,160 snapshot assignments, 961,773 characteristics and three complete baskets with ECI. Run 326 returned HTTP 403, so the latest successful ECI import remains 316.
+* **Recheck the watcher after the daily run.** Record 38 false positives and 37 suspected data errors, resolve 49 signals absent from the complete scan and retain 200 of the original 385 plus 157 new cases for review. Check all 464 forecasts ending on 29 December.
+
 ## 2026-12-29
 
 * **Recheck the remaining 363 products.** Apply another 187 assignments, including 153 ECI products. Runs 3ea30a74 and cdd467d8 leave 176 unresolved. Reconcile 15 confirmed reviews. Keep both stated weights and verified piece counts during ingestion and comparable-size rebuilds.

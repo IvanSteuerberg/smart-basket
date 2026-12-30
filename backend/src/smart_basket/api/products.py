@@ -232,7 +232,7 @@ _PRODUCT_FROM = _ACTIVE_PRICED_PRODUCT_FROM + _PRODUCT_CATEGORY_JOINS
 _DETAIL_SOURCE_COLUMNS = """
     ch.code as chain_code, cp.chain_sku, cp.url as retailer_url, pg.page as flyer_page,
     case
-        when cp.image_url is not null then null
+        when cp.image_url is not null and cp.image_url not like '/api/photos/%' then null
         when ch.code in ('carrefour', 'alcampo') then pg.image_url
         when ch.code in ('lidl', 'eleclerc') and exists (
             select 1 from promotion_target pt

@@ -967,6 +967,13 @@ def build_eci_product(
     )
     if loose and not (pet_accessory or candles) and not _closed_package(name, packaging, price):
         packaging = LOOSE_PACKAGING
+    # The bottle and its shelf rate agree on 950 ml. The card misprints cl.
+    if (sku, name, packaging) == (
+        "B001018002004325",
+        "Caldo vegano a la leña EL PAELLER",
+        "Botella | 950 Cl",
+    ):
+        packaging = "Botella | 950 Ml"
     base_quantity, base_unit, pack_count = read_size("elcorteingles", name, packaging)
     separate_amounts = eci_size_name(name, packaging) != name
     if candles and re.search(r"\bvelita y números\b", name, re.I):
@@ -1041,6 +1048,15 @@ def build_eci_product(
             and is_unit_price_outlier(price, base_quantity, base_unit, pack_count)
         ):
             base_quantity, base_unit, pack_count = labelled
+    # Eight rolls of fifteen bags. A changed listing must supply its own size.
+    if (
+        sku == "B001049511603737"
+        and name == "Bolsas higiénicas biodegradables"
+        and packaging is None
+        and base_quantity is None
+        and "8-rollos" in url
+    ):
+        base_quantity, base_unit, pack_count = Decimal(15), "ud", 8
     if base_quantity is None or base_unit is None or base_quantity <= 0:
         base_quantity = base_unit = None
     ppu: Decimal | None = None

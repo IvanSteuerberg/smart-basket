@@ -8,7 +8,12 @@ import pytest
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.sizes import comparable_size
 from smart_basket.ingestion.store import _quality_checked
-from smart_basket.ingestion.verified_sizes import observed_measures, verified_size
+from smart_basket.ingestion.verified_sizes import (
+    _VERIFIED,
+    measures_for_sku,
+    observed_measures,
+    verified_size,
+)
 
 
 @pytest.mark.parametrize(
@@ -222,6 +227,195 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
 
 
 @pytest.mark.parametrize(
+    ("chain", "sku", "unit", "total", "packs"),
+    [
+        ("alcampo", "aneto-caldo-pollo-4-uds-1-l-alcampo", "l", "4", 4),
+        (
+            "alcampo",
+            "biogoret-caldo-verduras-ecologico-biogoret-6-uds-x-66-g-alcampo",
+            "kg",
+            "0.066",
+            6,
+        ),
+        (
+            "alcampo",
+            "calvo-atun-claro-aceite-girasol-lata-pack-6-uds-52-g-alcampo",
+            "kg",
+            "0.312",
+            6,
+        ),
+        ("alcampo", "calvo-atun-claro-aceite-girasol-pack-3-uds-52-g-alcampo", "kg", "0.156", 3),
+        (
+            "alcampo",
+            "calvo-atun-claro-aceite-vegetal-lata-pack-6-uds-52-g-alcampo",
+            "kg",
+            "0.312",
+            6,
+        ),
+        ("alcampo", "gigante-verde-maiz-dulce-3-uds-160-g-alcampo", "kg", "0.48", 3),
+        (
+            "alcampo",
+            "kit-kat-barritas-galleta-cubiertas-chocolate-pack-5-uds-41-5-g-alcampo",
+            "kg",
+            "0.2075",
+            5,
+        ),
+        (
+            "alcampo",
+            "mars-barritas-chocolate-rellenas-caramelo-5-uds-45-g-alcampo",
+            "kg",
+            "0.225",
+            5,
+        ),
+        (
+            "alcampo",
+            "nocilla-cookies-galletas-gotas-chocolate-rellenas-crema-cacao-"
+            "avellanas-6-uds-20-g-alcampo",
+            "kg",
+            "0.12",
+            6,
+        ),
+        ("alcampo", "producto-alcampo-gelatina-laminas-9-x-17-g-alcampo", "kg", "0.017", 1),
+        (
+            "alcampo",
+            "pur-natur-yogur-natural-ecologico-pack-6-purnatur-125-g-alcampo",
+            "kg",
+            "0.75",
+            6,
+        ),
+        ("alcampo", "solan-cabras-agua-mineral-pack-6-uds-2-l-alcampo", "l", "12", 6),
+        (
+            "alcampo",
+            "st-dalfour-mermeladas-variadas-fresa-melocoton-ciruela-naranja-4-uds-28-g-alcampo",
+            "kg",
+            "0.112",
+            4,
+        ),
+        ("alcampo", "twix-barritas-chocolate-caramelo-5-uds-50-g-alcampo", "kg", "0.25", 5),
+        (
+            "alcampo",
+            "twix-barritas-chocolate-caramelo-galleta-10-uds-50-g-alcampo",
+            "kg",
+            "0.5",
+            10,
+        ),
+        (
+            "alcampo",
+            "vaca-que-rie-queso-fundido-colines-bastoncitos-pan-untar-vaca-"
+            "que-rie-palitos-35-g-pack-8-uds-alcampo",
+            "kg",
+            "0.28",
+            8,
+        ),
+        ("alcampo", "velarte-snacks-pan-pipas-4-uds-40-g-alcampo", "kg", "0.16", 4),
+        ("alimerka", "10004884", "ud", "168", 3),
+        ("alimerka", "10009014", "ud", "208", 4),
+        ("alimerka", "10016585", "kg", "0.3", 6),
+        ("alimerka", "10020100", "ud", "216", 4),
+        ("alimerka", "757065", "kg", "0.192", 6),
+        (
+            "carrefour",
+            "aceitunas-verdes-rellenas-de-anchoa-la-espanola-sin-gluten-3-pack-de-50-g-carrefour",
+            "kg",
+            "0.15",
+            3,
+        ),
+        (
+            "carrefour",
+            "panuelos-con-crema-hidratante-4-capas-cream-foxy-10-ud-foxy-cream-carrefour",
+            "ud",
+            "80",
+            10,
+        ),
+        ("elcorteingles", "B001018821304278", "kg", "0.6", 6),
+        ("elcorteingles", "B001028010310846", "ud", "50", 2),
+        ("elcorteingles", "B001028012205671", "ud", "152", 2),
+        ("elcorteingles", "B001028013400347", "ud", "70", 2),
+        ("elcorteingles", "B001028013400354", "ud", "70", 2),
+        ("elcorteingles", "B001055750600920", "ud", "10", 1),
+        ("elcorteingles", "B001055761400526", "ud", "15", 1),
+        ("froiz", "44346", "kg", "0.08", 5),
+        ("froiz", "49293", "kg", "0.312", 6),
+        ("froiz", "5464", "kg", "0.12", 6),
+        ("lupa", "120419", "kg", "0.105", 1),
+        ("lupa", "134337", "kg", "0.16", 1),
+        ("lupa", "134355", "kg", "0.24", 1),
+        ("lupa", "135574", "kg", "0.222", 1),
+        ("lupa", "153086", "kg", "0.4", 4),
+        ("lupa", "171148", "kg", "0.144", 3),
+        ("lupa", "17336", "l", "1.98", 6),
+        ("lupa", "200814", "kg", "0.555", 3),
+        ("lupa", "27188", "kg", "1", 1),
+        ("lupa", "36699", "kg", "0.222", 1),
+        ("lupa", "446174", "l", "1.5", 6),
+        ("lupa", "50889", "kg", "0.36", 8),
+        ("alimerka", "10032799", "kg", "0.24", 2),
+        ("elcorteingles", "B001018017000839", "kg", "0.180", 1),
+        ("elcorteingles", "B001018040601256", "kg", "0.130", 1),
+        ("elcorteingles", "B001018034901910", "kg", "0.300", 1),
+        ("elcorteingles", "B001018014100244", "kg", "0.0192", 1),
+        ("elcorteingles", "B001020630900213", "kg", "0.128", 4),
+        ("elcorteingles", "B001020608600167", "kg", "0.156", 1),
+        ("elcorteingles", "B001020616300966", "l", "0.25", 1),
+        ("elcorteingles", "B001049513700697", "ud", "3", 1),
+        ("elcorteingles", "B001049513700705", "ud", "3", 1),
+        ("elcorteingles", "B001049513700713", "ud", "3", 1),
+        ("elcorteingles", "B001049514403168", "l", "0.1", 1),
+        ("elcorteingles", "B001049514403176", "l", "0.1", 1),
+        ("elcorteingles", "B001049514403275", "l", "0.3", 1),
+        ("elcorteingles", "B001049510206854", "kg", "0.105", 1),
+        ("elcorteingles", "B001028023802169", "ud", "6", 1),
+        ("elcorteingles", "B001028023802201", "ud", "6", 1),
+        ("alimerka", "10029719", "ud", "300", 3),
+        ("elcorteingles", "B001018041200249", "kg", "0.17", 1),
+        ("elcorteingles", "B001055760723696", "l", "0.15", 5),
+        ("elcorteingles", "B001028025400434", "ud", "5", 1),
+        ("elcorteingles", "B001028025300147", "ud", "300", 3),
+        ("elcorteingles", "B001049510205625", "kg", "0.207", 1),
+        ("elcorteingles", "B001049511109040", "kg", "2.5", 1),
+        ("elcorteingles", "B001049510407148", "kg", "0.28", 4),
+        ("elcorteingles", "B001018010300178", "l", "0.3", 1),
+        ("elcorteingles", "B001013326600569", "kg", "0.3", 1),
+    ],
+)
+def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total, packs):
+    name, packaging, (quantity, reading_unit, count), _ = _VERIFIED[chain, sku]
+    product = ProductObservation(
+        sku=sku,
+        name=name,
+        packaging=packaging,
+        url=None,
+        category_code="",
+        base_quantity=quantity,
+        base_unit=reading_unit,
+        pack_count=count,
+        price=Decimal("3.29"),
+        price_per_unit=Decimal("9.99"),
+    )
+    fixed = _quality_checked(product, chain_code=chain)
+    assert fixed.base_unit == unit
+    assert fixed.pack_count == packs
+    assert fixed.base_quantity * packs == Decimal(total)
+    assert fixed.price == product.price
+    assert fixed.price_per_unit == (product.price / Decimal(total)).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    assert observed_measures(chain, fixed)[unit] == Decimal(total)
+    assert _quality_checked(fixed, chain_code=chain) == fixed
+    assert verified_size(chain, fixed) is None
+    assert verified_size("other", product) is None
+    assert verified_size(chain, replace(product, sku="other")) is None
+    assert verified_size(chain, replace(product, name=name + " mini")) is None
+    assert verified_size(chain, replace(product, packaging="new")) is None
+    assert (
+        verified_size(chain, replace(product, base_unit="kg" if reading_unit == "ud" else "ud"))
+        is None
+    )
+    assert verified_size(chain, replace(product, base_quantity=Decimal("999"))) is None
+    assert verified_size(chain, replace(product, pack_count=count + 1)) is None
+
+
+@pytest.mark.parametrize(
     ("sku", "name", "packaging", "weight", "pieces"),
     [
         (
@@ -286,3 +480,19 @@ def test_capsules_are_comparable_without_replacing_the_declared_weight():
     ):
         assert observed_measures("alimerka", changed).get("ud") != 48
     assert observed_measures("other", product).get("ud") != 48
+
+
+@pytest.mark.parametrize(
+    ("sku", "unit", "amount"),
+    [
+        ("B001018014100244", "ud", "24.0000"),
+        ("B001049513700697", "l", "0.0024"),
+        ("B001049513700705", "l", "0.0108"),
+        ("B001049513700713", "l", "0.0141"),
+    ],
+)
+def test_secondary_measure_requires_the_verified_format(sku, unit, amount):
+    chain = "elcorteingles"
+    name, packaging, _, size = _VERIFIED[chain, sku]
+    assert measures_for_sku(chain, sku, name, packaging, *size)[unit] == Decimal(amount)
+    assert measures_for_sku(chain, sku, name, "new", *size).get(unit) != Decimal(amount)

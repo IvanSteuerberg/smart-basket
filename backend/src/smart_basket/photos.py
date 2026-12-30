@@ -119,6 +119,12 @@ def photo_key(url: str) -> str:
     return hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()
 
 
+def local_photo_key(url: str) -> str | None:
+    """Only addresses minted by our photo store, including reviewed flyer photos."""
+    match = re.fullmatch(r"/api/photos/([a-f0-9]{2})/([a-f0-9]{32})[.]webp", url)
+    return match[2] if match and match[2].startswith(match[1]) else None
+
+
 def copied(url: str) -> bool:
     parts = urlsplit(url)
     return parts.scheme == "https" and parts.hostname in HOSTS and not placeholder(url)
@@ -190,6 +196,24 @@ class PhotoStore:
         if not _KEY.fullmatch(key):
             raise ValueError("not a photo key")
         return self.root / key[:2] / f"{key}.webp"
+
+    def install_reviewed(self, content: bytes) -> str:
+        """Publish an already reviewed WebP from an archive under an immutable local URL."""
+        if not content or len(content) > MAX_BYTES:
+            raise ValueError("invalid photo size")
+        with Image.open(io.BytesIO(content)) as image:
+            if image.format != "WEBP" or max(image.size) > SIDE or image.n_frames != 1:
+                raise ValueError("expected one small WebP photo")
+            if image.mode != "RGB" or image.getextrema() == ((255, 255),) * 3:
+                raise ValueError("expected a nonblank RGB photo")
+        key = hashlib.sha256(content).hexdigest()[:32]
+        path = self.file(key)
+        if path.exists():
+            if path.read_bytes() != content:
+                raise ValueError("inconsistent cached photo")
+        else:
+            self._write(path, content)
+        return f"{PATH_PREFIX}/{key[:2]}/{key}.webp"
 
     def client(self) -> httpx.Client:
         with self._lock:
