@@ -630,6 +630,26 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (Decimal("12.0000"), "ud", 1),
         (Decimal("0.3"), "kg", 1),
     ),
+    # The wash lifespan and the included bags do not count as extra devices.
+    ("froiz", "2198"): (
+        "Ambientador Finish limón 60 lavados Finish/Calgonit",
+        None,
+        (Decimal("60"), "ud", 1),
+        (Decimal("1"), "ud", 1),
+    ),
+    ("froiz", "49054"): (
+        "Dispensador Biozoo residuos caninos + 15 bolsas",
+        None,
+        (Decimal("15"), "ud", 1),
+        (Decimal("1"), "ud", 1),
+    ),
+    ("elcorteingles", "B001049511603638"): (
+        "Dispensador bolsas higiénicas biodegradables para perros sin perfume "
+        "+ 15 bolsas EARTH RATED",
+        None,
+        (Decimal("15"), "ud", 1),
+        (Decimal("1"), "ud", 1),
+    ),
     # The observed size is the adapter output before the unit-price guard.
     ("dia", "65654"): (
         "Chicles sabor menta sin azúcar Orbit 5 unidades",

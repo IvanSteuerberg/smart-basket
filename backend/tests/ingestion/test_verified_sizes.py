@@ -400,6 +400,9 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ),
         ("alcampo", "ribeto-cuna-queso-puro-oveja-ribeto-75-g-alcampo", "kg", "0.3750", 1),
         ("elcorteingles", "B001020631000138", "kg", "0.0140", 1),
+        ("froiz", "2198", "ud", "1", 1),
+        ("froiz", "49054", "ud", "1", 1),
+        ("elcorteingles", "B001049511603638", "ud", "1", 1),
     ],
 )
 def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total, packs):

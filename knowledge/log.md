@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Count devices separately from washes and included bags.** Validate the three affected product labels and package photos. Keep the sale price and timestamps unchanged. A full scan resolved exactly the three corresponding unit-price alerts. Of 249 remaining reviews, 158 belong to the initial 385.
+
 * **Reconcile the fourth I30 review.** Match 13 ECI listings, correct six assignments and verify 17 package readings against archived evidence. Recheck all 36 sale prices and observation dates. Serve 13 additional photos and reproduce 106,173 assignments and 961,773 characteristics in the snapshot.
 
 * **Check content changes against the original price basis.** Distinguish a switch from per-pack to per-kilogram pricing from the advertised change in Aledo grape bag size. Record 82 decisions and resolve 24 absent signals after a full sweep. Of 252 remaining reviews, 159 belong to the initial 385.
