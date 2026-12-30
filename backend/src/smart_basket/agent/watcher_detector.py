@@ -206,9 +206,9 @@ def detect_unit_price_outliers(
                     kind=WatcherObservationKind.UNIT_PRICE_OUTLIER,
                     summary=(
                         f"Precio por {item['base_unit']} del producto {item['product_id']} en "
-                        f"{item['chain_code']}: {_eur(price_per_unit)}/{item['base_unit']}, "
+                        f"{item['chain_code']}: {_unit_eur(price_per_unit)}/{item['base_unit']}, "
                         f"{_ratio(ratio).replace('.', ',')} veces la mediana de su canónico "
-                        f"({_eur(median)}/{item['base_unit']}, {peer_count} productos)."
+                        f"({_unit_eur(median)}/{item['base_unit']}, {peer_count} productos)."
                     ),
                     chain_code=item["chain_code"],
                     severity=severity,
@@ -639,10 +639,19 @@ left join lateral (
       and pp.base_unit = e.base_unit and pp.content = e.content
 ) peers on true
 left join lateral (
-    select coalesce(nullif(p.raw_text, ''), p.source_ref) as evidence
+    select p.raw_text as evidence
     from promotion p
     join promotion_target t on t.promotion_id = p.id
     where p.source = 'flyer' and p.valid @> :now_date and p.chain_id = e.chain_id
+      and nullif(trim(p.raw_text), '') is not null
+      -- A SKU is not flyer text. A shelf price from a flyer must match the
+      -- observed item, date and zone, and must be available without a card.
+      and (not p.applied_in_price or (
+          t.chain_product_id = e.product_id and not p.requires_loyalty
+          and p.promo_price = e.price
+          and p.valid @> cast(e.valid_from at time zone 'Europe/Madrid' as date)
+          and exists (select 1 from promotion_zone z
+                      where z.promotion_id = p.id and z.zone_id = e.zone_id)))
       and (t.chain_product_id = e.product_id
            or t.canonical_id = e.canonical_id
            or (t.category_id is not null and exists (
@@ -650,7 +659,7 @@ left join lateral (
                where cc.ancestor_id = t.category_id
                  and cc.descendant_id = e.canonical_category_id))
            or (e.brand_id is not null and t.brand_id = e.brand_id))
-    order by p.id
+    order by p.applied_in_price desc, p.id
     limit 1
 ) fly on true
 left join lateral (
@@ -1229,6 +1238,11 @@ def _content(value: Any) -> str:
 def _eur(value: Any, step: Decimal = _CENT) -> str:
     number = _quantize(_decimal(value), step)
     return format(number, "f").replace(".", ",") + " €"
+
+
+def _unit_eur(value: Decimal) -> str:
+    """Keep sub-cent rates visible when a pack contains hundreds of units."""
+    return _eur(value, Decimal("0.0001") if value < _CENT else _CENT)
 
 
 def _fmt_pct(value: Any) -> str:

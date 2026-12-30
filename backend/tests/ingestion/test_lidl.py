@@ -212,6 +212,7 @@ def test_large_duplicate_weight_badge_does_not_replace_the_product_name():
 
 def test_a_pdf_block_without_its_offer_amount_takes_it_from_the_unit_price():
     (item,) = read_lidl_pdf(flyer_pdf(BACALAO))
+    assert item.printed_price is None
 
     assert (item.name, item.price, item.regular_price) == (
         "Burger de bacalao",
@@ -251,6 +252,7 @@ def test_an_offer_that_needs_lidl_plus_is_flagged_and_sold_at_the_regular_price(
     _, products = parse_lidl_flyer(_flyer_payload(), pdf_items=[salchichas])
     (product,) = products
     # The shelf price is the one everyone pays; the app price travels apart.
+    assert product.flyer_price_text is None
     assert (product.price, product.regular_price, product.price_per_unit) == (
         D("3.99"),
         None,
@@ -314,6 +316,7 @@ def test_an_offer_is_judged_against_the_day_of_the_run():
     assert list(before) == ["Gamba cocida 250 g"]
     gamba_before = before["Gamba cocida 250 g"]
     assert (gamba_before.price, gamba_before.regular_price) == (D("5.49"), None)
+    assert gamba_before.flyer_price_text is None
     (offer,) = gamba_before.offers
     assert (offer.kind, offer.promo_price, offer.requires_loyalty, offer.valid_from) == (
         "promo_price",
@@ -324,8 +327,10 @@ def test_an_offer_is_judged_against_the_day_of_the_run():
     # During it: the offer price, with the regular one for the retention.
     during = run(date(2026, 11, 21))
     assert during["Gamba cocida 250 g"].price == D("3.79")
+    assert during["Gamba cocida 250 g"].flyer_price_text == "3.79"
     assert during["Gamba cocida 250 g"].offers == ()
     assert during["Burger de bacalao 200 g"].price == D("2.09")
+    assert during["Burger de bacalao 200 g"].flyer_price_text is None
     # After it: nothing from this flyer.
     assert run(date(2026, 11, 23)) == {}
 
@@ -383,6 +388,9 @@ def test_lidl_adapter_reads_the_products_from_the_flyer_pdf():
     assert result.errors == ()
     # The non-food flyer is never fetched because a food flyer was available.
     assert unfetched not in {raw.url for raw in result.raw}
+    (source,) = [raw for raw in result.raw if raw.url == PDF_URL]
+    assert source.status_code == 200
+    assert source.body.startswith(b"%PDF")
     assert {category.code for category in result.categories} == {
         "folletos",
         "folletos/folleto-alimentacion",

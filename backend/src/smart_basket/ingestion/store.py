@@ -568,7 +568,7 @@ def _persist(
             observation_time=observation_time,
         )
 
-    errors = [{"url": error.url, "error": error.error} for error in result.errors]
+    errors = [error.as_record() for error in result.errors]
     status = result.status
     if result.complete or (result.status == "succeeded" and not result.products):
         available = _available_count(
@@ -1171,9 +1171,9 @@ def _record_price_window(
     promotion_id = session.execute(
         text(
             "insert into promotion (chain_id, kind, promo_price, reference_price, "
-            "applied_in_price, valid, source, source_ref, run_id) "
+            "applied_in_price, valid, source, source_ref, run_id, raw_text) "
             "values (:chain, 'promo_price', :promo_price, :reference_price, true, "
-            "daterange(:v_from, :v_until, '[]'), :source, :source_ref, :run) returning id"
+            "daterange(:v_from, :v_until, '[]'), :source, :source_ref, :run, :printed) returning id"
         ),
         {
             "chain": chain_id,
@@ -1181,6 +1181,7 @@ def _record_price_window(
             "reference_price": reference_price,
             "v_from": v_from,
             "v_until": v_until,
+            "printed": product.flyer_price_text,
             "source": source,
             "source_ref": product.sku,
             "run": run_id,

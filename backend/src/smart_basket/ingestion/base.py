@@ -5,7 +5,7 @@ persistence layer never has to know which chain produced them (decision 0006, NF
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal, Protocol
 
@@ -86,6 +86,8 @@ class ProductObservation:
     offers: tuple[OfferObservation, ...] = ()
     price_is_current: bool = True
     announced_previous_price: Decimal | None = None
+    # Exact published figure, only when read directly from the flyer price box.
+    flyer_price_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +105,14 @@ class CrawlError:
 
     url: str
     error: str
+    # Optional, sanitized diagnostics do not change the identity of a failure.
+    request_context: str | None = field(default=None, kw_only=True, compare=False)
+
+    def as_record(self) -> dict[str, str]:
+        record = {"url": self.url, "error": self.error}
+        if self.request_context:
+            record["request_context"] = self.request_context
+        return record
 
 
 @dataclass(frozen=True, slots=True)

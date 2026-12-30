@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -226,13 +226,8 @@ class LidlAdapter:
                 yield CrawlError(url=api_url, error="no flyer PDF")
             else:
                 first_day = flyer_dates(payload)[0]
-                outcome = self._read_pdf(
-                    pdf_url, around=date.fromisoformat(first_day) if first_day else today
-                )
-                if isinstance(outcome, CrawlError):
-                    yield outcome
-                else:
-                    pdf_items = outcome
+                around = date.fromisoformat(first_day) if first_day else today
+                pdf_items = yield from self._read_pdf(pdf_url, around=around)
             categories, products = parse_lidl_flyer(
                 payload, flyer_url=flyer_url, pdf_items=pdf_items, today=today
             )
@@ -242,17 +237,26 @@ class LidlAdapter:
                     seen_skus.add(product.sku)
                     yield product
 
-    def _read_pdf(self, pdf_url: str, *, around: date) -> list[LidlPdfItem] | CrawlError:
+    def _read_pdf(
+        self, pdf_url: str, *, around: date
+    ) -> Generator[RawResponse | CrawlError, None, list[LidlPdfItem]]:
+        # Keep the actual price source with the run. The JSON alone cannot
+        # reproduce a printed amount after the retailer rotates its flyer.
+        public_url = pdf_url.partition("?")[0].partition("#")[0]
         try:
             response = self._fetcher.get(pdf_url)
         except FetchError as exc:
-            return CrawlError(url=pdf_url, error=exc.error)
+            yield CrawlError(url=public_url, error=exc.error)
+            return []
         if response.status_code != 200:
-            return CrawlError(url=pdf_url, error=f"HTTP {response.status_code}")
+            yield CrawlError(url=public_url, error=f"HTTP {response.status_code}")
+            return []
+        yield RawResponse(public_url, response.status_code, response.content)
         try:
             return read_lidl_pdf(response.content, around=around)
         except (PyPdfError, ValueError) as exc:
-            return CrawlError(url=pdf_url, error=f"unreadable PDF: {exc}")
+            yield CrawlError(url=public_url, error=f"unreadable PDF: {exc}")
+            return []
 
 
 def _structured_product_rows(value: object) -> list[Mapping[str, Any]]:
@@ -367,6 +371,7 @@ def _pdf_observation(
         valid_from=valid_from,
         valid_until=valid_until,
         offers=offers,
+        flyer_price_text=None if offers else item.printed_price,
     )
 
 

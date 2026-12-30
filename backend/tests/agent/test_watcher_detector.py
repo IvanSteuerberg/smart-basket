@@ -22,6 +22,7 @@ from smart_basket.agent.watcher_agent import WatcherObservationKind, WatcherSeve
 from smart_basket.agent.watcher_detector import (
     _normal_in_its_segment,
     _title_net_content,
+    _unit_eur,
     collect_watcher_observations,
     detect_ingest_drops,
     detect_price_jumps,
@@ -399,6 +400,48 @@ def test_price_jumps_flag_spike_and_drop_and_ignore_the_product_below_threshold(
     assert drop_observation.summary == (
         f"Bajada de -89,97 % del producto {drop} en dia en un día (2,99 € → 0,30 €)."
     )
+
+
+def test_flyer_shelf_price_needs_a_printed_amount_for_the_product_and_zone(session):
+    shop = chain(session, "lidl")
+    area = zone(session, shop)
+    cat = category(session, "flyer_test", "Café")
+    can = canonical(session, cat, "Café en grano", "kg")
+    target = product(session, shop, can, "test", "Café en grano 1 kg", "1", "kg")
+    history(
+        session, target, area, "8.00", "8.0000", NOW - timedelta(days=3), NOW - timedelta(hours=1)
+    )
+    price(session, target, area, "11.60", "11.6000")
+    pid = scalar(
+        session,
+        "insert into promotion (chain_id, kind, promo_price, source, source_ref, "
+        "applied_in_price, valid) values (:chain, 'promo_price', 11.60, 'flyer', "
+        "'sku-11.60', true, daterange(:day - 2, :day + 1, '[)')) returning id",
+        chain=shop,
+        day=NOW.date(),
+    )
+    run(
+        session,
+        "insert into promotion_target (promotion_id, chain_product_id) values (:p, :t)",
+        p=pid,
+        t=target,
+    )
+
+    def evidence():
+        (jump,) = detect_price_jumps(session, settings(), now=NOW)
+        return jump.details.get("flyer_evidence")
+
+    run(session, "insert into promotion_zone (promotion_id,zone_id) values (:p,:z)", p=pid, z=area)
+    assert evidence() is None
+    run(session, "update promotion set raw_text='11,60' where id=:p", p=pid)
+    assert evidence() == "11,60"
+    run(session, "update promotion set requires_loyalty=true where id=:p", p=pid)
+    assert evidence() is None
+    run(session, "update promotion set requires_loyalty=false, promo_price=5 where id=:p", p=pid)
+    assert evidence() is None
+    run(session, "update promotion set promo_price=11.60 where id=:p", p=pid)
+    run(session, "delete from promotion_zone where promotion_id=:p", p=pid)
+    assert evidence() is None
 
 
 def test_price_jump_keeps_the_worst_zone_and_carries_peer_flyer_and_previous_promo_evidence(
@@ -896,6 +939,11 @@ def test_unconfirmed_unit_prices_cannot_signal_bad_data_or_a_smaller_pack(sessio
         )
     assert detect_unit_price_outliers(session, settings()) == []
     assert detect_shrinkflation(session, settings()) == []
+
+
+def test_subcent_unit_price_does_not_read_as_free():
+    assert _unit_eur(Decimal("0.003833")) == "0,0038 €"
+    assert _unit_eur(Decimal("0.01")) == "0,01 €"
 
 
 def test_unit_price_outlier_flags_the_ratio_and_ignores_the_one_below_the_threshold(session):

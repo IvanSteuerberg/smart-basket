@@ -594,6 +594,12 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (Decimal("0.0050"), "kg", 1),
         (Decimal("5"), "ud", 1),
     ),
+    ("elcorteingles", "B001028025300154"): (
+        "Fósforos de madera pequeños pack 10 MAGIC",
+        "cajas | 40 unidades",
+        (Decimal("40"), "ud", 1),
+        (Decimal("40"), "ud", 10),
+    ),
     ("elcorteingles", "B001028025300147"): (
         "Fósforos de madera largos pack 3 MAGIC",
         "Paquetes | 100 Unidades",
@@ -759,6 +765,69 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (None, None, 1),
         (Decimal("0.0140"), "kg", 1),
     ),
+    # Lupa quotes the unit price per drained kilogram (2.99 / 0.45).
+    ("lupa", "177003"): (
+        "Salchicha Alteza Cocktail Tarro 650 Gr., 450 Gr., P.e.",
+        None,
+        (Decimal("0.650"), "kg", 1),
+        (Decimal("0.450"), "kg", 1),
+    ),
+    # Froiz lists 0.120 times 100 ml per bottle, despite the titles saying cl.
+    ("froiz", "4366"): (
+        "Aroma al gusto de limón Pozo 12 cl",
+        None,
+        (Decimal("0.120"), "l", 1),
+        (Decimal("0.012"), "l", 1),
+    ),
+    ("froiz", "4367"): (
+        "Aroma al gusto de anís Pozo 12 cl",
+        None,
+        (Decimal("0.120"), "l", 1),
+        (Decimal("0.012"), "l", 1),
+    ),
+    ("froiz", "4368"): (
+        "Aroma al gusto de vainilla Pozo 12 cl",
+        None,
+        (Decimal("0.120"), "l", 1),
+        (Decimal("0.012"), "l", 1),
+    ),
+    # Count the contents of matchboxes and use the exact supplier package for ECI.
+    ("dia", "273674"): (
+        "Cerillas Flam'up 3 unidades",
+        None,
+        (Decimal("3"), "ud", 1),
+        (Decimal("100"), "ud", 3),
+    ),
+    ("mercadona", "49116"): (
+        "Fósforos de madera largos Tres Estrellas",
+        None,
+        (Decimal("3.0000"), "ud", 1),
+        (Decimal("100"), "ud", 3),
+    ),
+    ("froiz", "10249"): (
+        "Cerillas Tres Estrellas Palo 5H 10u",
+        None,
+        (Decimal("10"), "ud", 1),
+        (Decimal("40"), "ud", 10),
+    ),
+    ("froiz", "23469"): (
+        "Cerillas palo HH100 pack-3 Tres Estrellas",
+        None,
+        (Decimal("1.0000"), "ud", 3),
+        (Decimal("100"), "ud", 3),
+    ),
+    ("elcorteingles", "B001018014100400"): (
+        "Nuez moscada molida DUCROS",
+        "Frasco | 10 G",
+        (Decimal("0.0100"), "kg", 1),
+        (Decimal("0.032"), "kg", 1),
+    ),
+    ("elcorteingles", "B001028010310234"): (
+        "Detergente líquido + toque de Lenor Frescor de Abril ARIEL",
+        "Botella | 25 Dosis",
+        (Decimal("1.197"), "l", 1),
+        (Decimal("25"), "ud", 1),
+    ),
 }
 
 
@@ -833,6 +902,7 @@ _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
 
 # Keep the secondary measure for these packages when the primary unit changes.
 _ECI_SECONDARY: dict[str, tuple[str, Decimal]] = {
+    "B001028010310234": ("l", Decimal("1.1970")),
     "B001018823401270": ("kg", Decimal("0.8000")),
     "B001018823400652": ("kg", Decimal("0.8000")),
     "B001049510205625": ("ud", Decimal("21.0000")),

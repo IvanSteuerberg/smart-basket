@@ -74,6 +74,7 @@ class LidlPdfItem:
     # prints none, or several (the cover mixes the weeks).
     valid_from: date | None = None
     valid_until: date | None = None
+    printed_price: str | None = None
 
 
 @dataclass(slots=True)
@@ -211,6 +212,9 @@ def products_of_lines(lines: Sequence[_Line], *, page: int) -> list[LidlPdfItem]
                 price=offer,
                 regular_price=regular,
                 size_text=size_text,
+                printed_price=(
+                    matched[offer_unit][0].text.replace(" ", "") if offer_unit in matched else None
+                ),
                 loyalty=_needs_loyalty(lines, [line for line, _ in matched.values()]),
             )
         )
@@ -341,6 +345,7 @@ def products_sold_by_weight(lines: Sequence[_Line], *, page: int) -> list[LidlPd
                 price=offer,
                 regular_price=min(others) if others else None,
                 size_text="kg",
+                printed_price=big_line.text.replace(" ", ""),
                 loyalty=_needs_loyalty(lines, [big_line]),
             )
         )

@@ -250,8 +250,10 @@ def test_setup_diagnostic_never_logs_unknown_paths_or_changes_refusal(
         )
     )
     result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
-    location = BASE_URL + path if path == "/api/food-firefly/retail-media/ads" else "24001"
+    location = BASE_URL + path if path == "/api/food-firefly/retail-media/ads" else BASE_URL
     assert result.errors == (CrawlError(location, "HTTP 403"),)
+    assert result.errors[0].request_context == f"{label} during page setup (xhr)"
+    assert "private" not in repr(result.errors[0].as_record())
     assert not result.products
     assert caplog.messages == [f"ECI {label} returned HTTP 403 during page setup (xhr)"]
 
@@ -366,8 +368,9 @@ def test_first_refusal_survives_an_unreadable_body_or_a_200_default_zone(
     result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     assert result.status == "failed"
     assert len(result.raw) == int(not body_error)
-    assert result.errors == (CrawlError("24001", "HTTP 403"),)
+    assert result.errors == (CrawlError(BASE_URL, "HTTP 403"),)
     phase = "opening page" if body_error else "page setup"
+    assert result.errors[0].request_context == f"other first-party POST during {phase} (xhr)"
     assert caplog.messages == [f"ECI other first-party POST returned HTTP 403 during {phase} (xhr)"]
     page.goto.assert_called_once()
     page.locator.assert_not_called()
@@ -426,7 +429,7 @@ def test_measurement_failure_never_hides_a_refusal(status, method, kind, path, r
     )
     result = collect(ElCorteInglesAdapter(transport=browser, exact_delivery=True), "24001")
     known = path not in {"/supermercado/entrega", "/gtgmetrics/gs/ccm/collect-more"}
-    location = f"{BASE_URL}{path.split('?')[0]}" if known else "24001"
+    location = f"{BASE_URL}{path.split('?')[0]}" if known else BASE_URL
     assert result.errors == (CrawlError(location, f"HTTP {status}"),)
     assert not result.products
     assert "private" not in caplog.text
@@ -699,7 +702,7 @@ def test_denial_during_the_final_listing_withholds_all_prices(failed):
     page.goto.side_effect = listing
     sections = (("frescos", "Frescos"), ("lacteos", "Lácteos"))
     result = collect(ElCorteInglesAdapter(transport=browser, sections=sections), "24001")
-    assert result.errors == (CrawlError("24001", "HTTP 429"),)
+    assert result.errors == (CrawlError(BASE_URL, "HTTP 429"),)
     assert page.goto.call_count == 2
     page.evaluate.assert_not_called()
     assert not result.categories

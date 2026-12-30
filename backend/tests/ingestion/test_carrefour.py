@@ -730,3 +730,31 @@ def test_a_count_with_a_weight_in_the_name_is_stored_by_weight() -> None:
         Decimal("2.0000"),
         1,
     )
+
+
+@pytest.mark.parametrize(
+    ("rate", "quantity"),
+    [("37.67", "0.090"), ("67.80", "0.050"), ("37.66", "0.050"), (None, "0.050")],
+)
+def test_alcampo_bonus_sachets_require_the_printed_rate(rate, quantity):
+    row = {
+        "key": "/alcampo/p/natreen-granulado-sobres-50-gr-alcampo",
+        "name": "NATREEN Granulado en sobres 50 gr,",
+        "price": "3.39",
+        "size": "50",
+        "unit": "g",
+        "unit_price": rate,
+        "unit_price_unit": "kg",
+    }
+    product = parse_radarsuper_product(row, category_code="", chain_slug="alcampo")
+    assert product is not None
+    assert product.base_quantity == Decimal(quantity)
+    assert product.price == Decimal("3.39")
+    assert product.price_per_unit == (product.price / Decimal(quantity)).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    other = parse_radarsuper_product(
+        dict(row, key="/alcampo/p/other"), category_code="", chain_slug="alcampo"
+    )
+    assert other is not None
+    assert other.base_quantity == Decimal("0.050")

@@ -2,6 +2,12 @@
 
 ## 2026-12-30
 
+* **Record the stage of the first ECI refusal.** Run 326 archived an initial HTTP 200 page labelled 28224. Its later HTTP 403 lacked the request context needed to identify the resource. Persist a sanitized operation, method and stage for later runs, and verify profile reuse and delivery with isolated Chromium.
+
+* **Keep printed flyer evidence.** Archive Lidl PDFs and match an advertised shelf price by item, zone, amount, dates and loyalty conditions. The December 28 flyer substantiated a €9.99 price for 250 g of white shrimp. The two full sweeps left 84 pending reviews including 75 of the original 385.
+
+* **Recheck catalog coverage against product evidence.** Add ten ECI assignments, move 15 products, amend three labels and correct 12 package readings. Check the inactive ECI reference behind the small-match price comparison as well as the active Froiz product. Verify 90 additional photos and compare 106,183 assignments and 961,773 characteristic values against the exported snapshot.
+
 * **Count devices separately from washes and included bags.** Validate the three affected product labels and package photos. Keep the sale price and timestamps unchanged. A full scan resolved exactly the three corresponding unit-price alerts. Of 249 remaining reviews, 158 belong to the initial 385.
 
 * **Reconcile the fourth I30 review.** Match 13 ECI listings, correct six assignments and verify 17 package readings against archived evidence. Recheck all 36 sale prices and observation dates. Serve 13 additional photos and reproduce 106,173 assignments and 961,773 characteristics in the snapshot.

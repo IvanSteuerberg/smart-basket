@@ -305,9 +305,10 @@ def _report_refusal_document(raw: RawResponse) -> None:
 
 
 class _RequestRefused(RuntimeError):
-    def __init__(self, status: int, url: str | None) -> None:
+    def __init__(self, status: int, url: str | None, context: str | None) -> None:
         super().__init__(f"HTTP {status}")
-        self.url = url
+        self.url = url or BASE_URL
+        self.context = context
 
 
 def _refusal_label(path: str, request: Any) -> str:
@@ -362,6 +363,7 @@ class PlaywrightElCorteInglesTransport:
         self._requests = 0
         self._denied: int | None = None
         self._denied_url: str | None = None
+        self._denied_context: str | None = None
         self._stage = "opening page"
         self._failed_ads: set[str] = set()
         self._delivery_target: str | None = None
@@ -453,9 +455,13 @@ class PlaywrightElCorteInglesTransport:
             # Record when the browser observed the first refusal. A background
             # request can finish during a later step. Never log its URL or payload.
             self._denied_url = _public_route(path) or _operation_pattern(path)
+            label = _refusal_label(path, response.request)
+            self._denied_context = (
+                f"{label} during {self._stage} ({response.request.resource_type})"
+            )
             _LOG.warning(
                 "ECI %s returned HTTP %d during %s (%s)",
-                _refusal_label(path, response.request),
+                label,
                 response.status,
                 self._stage,
                 response.request.resource_type,
@@ -465,7 +471,7 @@ class PlaywrightElCorteInglesTransport:
         # A first-party denial may come from the page itself, before we request a section.
         # Keep the error for the scheduler without inventing a raw section response.
         if self._denied is not None:
-            raise _RequestRefused(self._denied, self._denied_url)
+            raise _RequestRefused(self._denied, self._denied_url, self._denied_context)
 
     def check_opening(self) -> None:
         # Check only after archiving the opening response, before interpreting
@@ -766,6 +772,7 @@ class PlaywrightElCorteInglesTransport:
         self._initial = None
         self._denied = None
         self._denied_url = None
+        self._denied_context = None
         self._delivery_target = None
         self._delivery_result = None
         self._failed_ads.clear()
@@ -1261,6 +1268,14 @@ class ElCorteInglesAdapter:
             self._transport.close()
 
     def crawl(self, zone_code: str, *, max_categories: int | None = None) -> Iterator[Observation]:
+        try:
+            yield from self._read_catalog(zone_code, max_categories=max_categories)
+        except _RequestRefused as refusal:
+            # Keep the exact HTTP reason for the scheduler. Only the redacted
+            # label and the phase of the first refusal survive a worker restart.
+            yield CrawlError(refusal.url, str(refusal), request_context=refusal.context)
+
+    def _read_catalog(self, zone_code: str, *, max_categories: int | None) -> Iterator[Observation]:
         sections = list(self._sections)
         if max_categories is not None:
             sections = sections[:max_categories]

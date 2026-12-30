@@ -365,6 +365,18 @@ def parse_radarsuper_product(
             # The card copied an endpoint of a range and labels the whole lot's price
             # as a kilo price. Neither gives the exact weight of what the shopper buys.
             base_unit, unit_qty, pack_count = "ud", Decimal(1), 1
+        elif (
+            chain_slug == "alcampo"
+            and sku == "natreen-granulado-sobres-50-gr-alcampo"
+            and name == "NATREEN Granulado en sobres 50 gr,"
+            and base_unit == unit == "kg"
+            and unit_qty == Decimal("0.050")
+            and pack_count == 1
+            and (price / Decimal("0.090")).quantize(PRICE_STEP, rounding=ROUND_HALF_UP) == rate
+        ):
+            # The photographed 50 + 40 sachets only apply while the shelf rate
+            # independently confirms the bonus pack, even if the title stays.
+            unit_qty = Decimal("0.090")
         elif base_unit == unit and pack_count == 1 and unit_qty:
             unit_qty = _confirmed_label_quantity(name, unit, unit_qty, price, rate)
     unit_price: Decimal | None = None

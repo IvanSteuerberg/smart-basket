@@ -905,6 +905,20 @@ def test_run_whose_tree_request_fails_ends_failed_and_keeps_its_row(db, tmp_path
     assert row[0].finished_at is not None
 
 
+def test_refusal_diagnostics_survive_persistence_without_changing_the_http_reason(db, tmp_path):
+    failure = CrawlError(
+        "https://www.elcorteingles.es",
+        "HTTP 403",
+        request_context="other food API GET during page setup (fetch)",
+    )
+    summary = run(db, (failure,), T1, tmp_path)
+    stored = scalar(db, "select errors from ingest_run where id = :id", id=summary.run_id)
+    assert summary.status == "failed"
+    assert stored == [failure.as_record()]
+    assert stored[0]["error"] == "HTTP 403"
+    assert stored[0]["request_context"] == failure.request_context
+
+
 def test_persistence_failure_closes_the_run_as_failed(db, tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("disk full")
@@ -1214,6 +1228,7 @@ def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_pat
     staple = flyer_product(
         "lidl-tomate", "Tomate frito con cebolla Baresa", price="2.59", regular_price="3.48"
     )
+    staple = replace(staple, flyer_price_text="2,59")
     turron = flyer_product(
         "lidl-turron", "Turrón Deluxe", price="3.99", regular_price="4.99", is_temporary=True
     )
@@ -1253,6 +1268,7 @@ def test_controlled_staples_retention_reverts_the_price_then_expires(db, tmp_pat
         "join chain_product p on p.id = pt.chain_product_id where p.chain_sku = 'lidl-tomate'",
     )
     assert reference == D("3.48")
+    assert scalar(db, "select raw_text from promotion where source_ref='lidl-tomate'") == "2,59"
     assert (
         scalar(
             db,

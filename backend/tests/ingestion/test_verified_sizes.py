@@ -403,6 +403,17 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("froiz", "2198", "ud", "1", 1),
         ("froiz", "49054", "ud", "1", 1),
         ("elcorteingles", "B001049511603638", "ud", "1", 1),
+        ("dia", "273674", "ud", "300", 3),
+        ("mercadona", "49116", "ud", "300", 3),
+        ("lupa", "177003", "kg", "0.450", 1),
+        ("froiz", "4366", "l", "0.012", 1),
+        ("froiz", "4367", "l", "0.012", 1),
+        ("froiz", "4368", "l", "0.012", 1),
+        ("froiz", "10249", "ud", "400", 10),
+        ("elcorteingles", "B001028025300154", "ud", "400", 10),
+        ("froiz", "23469", "ud", "300", 3),
+        ("elcorteingles", "B001018014100400", "kg", "0.032", 1),
+        ("elcorteingles", "B001028010310234", "ud", "25", 1),
     ],
 )
 def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total, packs):
@@ -528,6 +539,7 @@ def test_secondary_measure_requires_the_verified_format(sku, unit, amount):
 @pytest.mark.parametrize(
     ("chain", "sku", "secondary", "total"),
     [
+        ("elcorteingles", "B001028010310234", "l", "1.1970"),
         ("elcorteingles", "B001018823401270", "kg", "0.8"),
         ("elcorteingles", "B001018823400652", "kg", "0.8"),
         ("elcorteingles", "B001020631000138", "ud", "10"),

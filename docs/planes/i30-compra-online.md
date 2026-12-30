@@ -10,6 +10,12 @@ El lector diario utiliza el destino mostrado al abrir el catálogo cuando es uno
 
 La fecha de cambio del lector deja de decidir qué precios pueden entrar en mínimos, ordenación, ofertas, avisos de bajada, previsiones, comparaciones del agente, alternativas, ahorro y compras guardadas. Se conservan las comprobaciones generales de disponibilidad, cantidad, vigencia de las ofertas y antigüedad de cada precio. El esquema sigue en 0045. No se han modificado los agregados históricos de BI.
 
+## Diagnóstico de la lectura 326 del 30 de diciembre
+
+La única respuesta archivada es el documento inicial, con HTTP 200 y destino 28224. La sección de alimentación general anuncia 3.565 artículos en 149 páginas. El lector acepta ese destino para el piloto sin enviar 24001. El 403 posterior interrumpió la lectura. El registro antiguo no identifica la petición concreta ni permite deducir el motivo del rechazo.
+
+El proceso diario conserva ahora en el registro de ingesta la etapa, el método, el tipo de recurso y la operación de la primera petición rechazada. Para rutas desconocidas guarda el origen de ECI. Se han probado la selección de destino y la reutilización del perfil con Chromium en una red aislada. La última descarga completa sigue siendo la 316.
+
 ## Comprobaciones reproducibles
 
 - El [cotejo de archivos](../../scripts/check_eci_archive.py) con `--html-run 229` ejecuta el adaptador de catálogo sobre los documentos originales después de comprobar su integridad. Se recuperaron los 20.471 productos de 863 páginas con destino 28224, sin cambiar de dirección ni descargar datos. Con `--guest-run 316 --folder RUTA` se cotejaron 20.771 referencias de 24001. Las 18.784 disponibles coincidieron en importe, fecha y procedencia. Ninguno de los 1.987 agotados recibió un precio nuevo.
