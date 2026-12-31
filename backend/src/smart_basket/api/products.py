@@ -35,7 +35,14 @@ from smart_basket.flyers.eci_store import AdvertisedPrice, advertised_price
 from smart_basket.ingestion.sizes import pieces_in_pack
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
-from smart_basket.photos import COPIED_SQL, USABLE_PHOTO_SQL, PhotoUrl, large_photo
+from smart_basket.photos import (
+    COPIED_SQL,
+    USABLE_PHOTO_SQL,
+    PhotoUrl,
+    VariantPhoto,
+    large_photo,
+    variant_photos,
+)
 from smart_basket.preprocessor.diapers import reviewed_label
 from smart_basket.preprocessor.rules_es import CONNECTORS
 from smart_basket.preprocessor.text import fold, tokenize
@@ -441,6 +448,7 @@ class ProductsResponse(BaseModel):
 
 class ProductDetail(ProductOut):
     alternatives: list[ProductOut]
+    variant_photos: list[VariantPhoto] = Field(default_factory=list)
     #: The retailer's item page, opened only on request if the photo fails.
     retailer_url: str | None = None
     flyer_url: str | None = None
@@ -1438,6 +1446,7 @@ def product(
         # Dumping turns the photo into the address of its copy, and the page needs the original.
         **_to_product(row, brands).model_dump(exclude={"image_url"}),
         image_url=row["image_url"],
+        variant_photos=variant_photos(get_settings().data_dir, row),
         retailer_url=_retailer_reference(
             row["chain_code"], row["chain_sku"], row["name"], row["retailer_url"]
         ),

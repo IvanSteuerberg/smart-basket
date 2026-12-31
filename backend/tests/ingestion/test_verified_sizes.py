@@ -9,10 +9,12 @@ from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.sizes import comparable_size
 from smart_basket.ingestion.store import _quality_checked
 from smart_basket.ingestion.verified_sizes import (
+    _NAMES,
     _PIECES,
     _VERIFIED,
     measures_for_sku,
     observed_measures,
+    verified_name,
     verified_size,
 )
 
@@ -436,6 +438,45 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("froiz", "10498", "kg", "0.0560", 1),
         ("elcorteingles", "B001020620100246", "ud", "1.0000", 1),
         ("alcampo", "codan-rooly-bollitos-rellenos-cacao-4-uds-x-152-g-alcampo", "kg", "0.152", 4),
+        ("alimerka", "10023303", "l", "0.0300", 1),
+        ("alcampo", "barrita-candeal-90g-panalia-alcampo", "kg", "0.1100", 1),
+        ("alcampo", "carmencita-comino-molido-carmencita-45-g-alcampo", "kg", "0.2050", 1),
+        ("alcampo", "gvtarra-macedonia-verduras-400-g-alcampo", "kg", "0.4500", 1),
+        ("alcampo", "calidad-extra-chirimoyas-peso-750g-alcampo", "kg", "1.0000", 1),
+        (
+            "alcampo",
+            "tierra-sabor-cochinillo-fresco-por-medios-especial-asados-horno-1875g-alcampo",
+            "kg",
+            "2.5000",
+            1,
+        ),
+        ("gadis", "5450103", "kg", "0.0560", 4),
+        ("gadis", "6295901", "l", "0.0120", 1),
+        ("lupa", "767040", "l", "0.7500", 1),
+        ("lupa", "772002", "ud", "144.0000", 18),
+        ("lupa", "772000", "ud", "96.0000", 12),
+        ("lupa", "772058", "ud", "105.0000", 15),
+        ("lupa", "772009", "ud", "100.0000", 10),
+        ("alimerka", "852008", "ud", "105.0000", 15),
+        ("elcorteingles", "B001028022400635", "ud", "105.0000", 15),
+        ("gadis", "3150578", "ud", "192.0000", 24),
+        ("dia", "100360", "ud", "72.0000", 8),
+        ("lupa", "772018", "ud", "72.0000", 8),
+        ("alimerka", "10024737", "ud", "72.0000", 8),
+        ("dia", "271743", "kg", "0.0980", 1),
+        ("alimerka", "10032523", "ud", "90.0000", 10),
+        ("elcorteingles", "B001028022401831", "ud", "105.0000", 15),
+        (
+            "carrefour",
+            "panuelos-collection-kleenex-15-ud-kleenex-collection-carrefour",
+            "ud",
+            "105.0000",
+            15,
+        ),
+        ("dia", "65608", "kg", "0.0700", 5),
+        ("dia", "244500", "ud", "200", 1),
+        ("carrefour", "panuelo-hot-dog-1-ud-carrefour", "kg", "0.100", 1),
+        ("alimerka", "10025879", "ud", "50", 1),
         ("lupa", "177003", "kg", "0.450", 1),
         ("froiz", "4366", "l", "0.012", 1),
         ("froiz", "4367", "l", "0.012", 1),
@@ -470,6 +511,10 @@ def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total
         Decimal("0.0001"), rounding=ROUND_HALF_UP
     )
     assert observed_measures(chain, fixed)[unit] == Decimal(total)
+    assert fixed.name == _NAMES.get((chain, sku), product.name)
+    different = replace(product, name=name + " mini")
+    assert verified_name(chain, different) == different.name
+    assert verified_name(chain, replace(product, pack_count=count + 1)) == name
     assert _quality_checked(fixed, chain_code=chain) == fixed
     assert verified_size(chain, fixed) is None
     assert verified_size("other", product) is None
@@ -596,9 +641,12 @@ def test_reviewed_count_or_weight_is_kept_only_for_the_same_pack(chain, sku, sec
         ("froiz", "10498", "0.0560", 40),
         ("lupa", "37489", "0.0140", 10),
         ("lupa", "12815", "0.0560", 40),
+        ("carrefour", "panuelo-hot-dog-1-ud-carrefour", "0.100", 1),
+        ("mercadona", "42385", "0.3900", 30),
+        ("mercadona", "17815", "0.3880", 25),
     ],
 )
-def test_orbit_pieces_require_matching_mass_and_label(chain, sku, weight, pieces):
+def test_pieces_require_matching_mass_and_label(chain, sku, weight, pieces):
     label, packaging, _, _ = _PIECES[chain, sku]
     result = measures_for_sku(chain, sku, label, packaging, Decimal(weight), "kg", 1)
     assert result == {"kg": Decimal(weight), "ud": Decimal(pieces)}

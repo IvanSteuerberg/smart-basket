@@ -433,6 +433,17 @@ def test_invalid_or_conflicting_card_blocks_surplus(tmp_path: Path, field: int, 
         EciVisibleAdapter(tmp_path)
 
 
+def test_live_capture_rejects_surplus_distinct_products_but_allows_overlap(tmp_path):
+    first = [*_card(1), True]
+    for slug, _ in DEFAULT_SECTIONS:
+        _save(tmp_path, slug, [first, first], slug, total=1)
+    assert EciVisibleAdapter(tmp_path, require_stock=True).complete
+    _save(tmp_path, "extra", [[*_card(2), True]], total=1)
+    with pytest.raises(ValueError, match="Too many distinct products in frescos"):
+        EciVisibleAdapter(tmp_path, require_stock=True)
+    assert EciVisibleAdapter(tmp_path).complete
+
+
 def test_complete_online_capture_keeps_source_label(tmp_path):
     for slug, _ in DEFAULT_SECTIONS:
         _save(tmp_path, slug, [[*_card(1), True]], slug, zone="28224")

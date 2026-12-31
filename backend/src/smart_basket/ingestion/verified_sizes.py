@@ -918,6 +918,170 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (Decimal("0.1520"), "kg", 4),
         (Decimal("0.038"), "kg", 4),
     ),
+    ("alimerka", "10023303"): (
+        "Sérum antimanchas luminous 630° 290 ml Nivea",
+        None,
+        (Decimal("0.2900"), "l", 1),
+        (Decimal("0.0300"), "l", 1),
+    ),
+    ("alcampo", "barrita-candeal-90g-panalia-alcampo"): (
+        "Barrita candeal 90g.",
+        None,
+        (Decimal("0.0900"), "kg", 1),
+        (Decimal("0.1100"), "kg", 1),
+    ),
+    ("alcampo", "carmencita-comino-molido-carmencita-45-g-alcampo"): (
+        "CARMENCITA Comino molido CARMENCITA 45 g.",
+        None,
+        (Decimal("0.0450"), "kg", 1),
+        (Decimal("0.2050"), "kg", 1),
+    ),
+    ("alcampo", "gvtarra-macedonia-verduras-400-g-alcampo"): (
+        "GVTARRA Macedonia verduras 400 g.",
+        None,
+        (Decimal("0.4000"), "kg", 1),
+        (Decimal("0.4500"), "kg", 1),
+    ),
+    ("alcampo", "calidad-extra-chirimoyas-peso-750g-alcampo"): (
+        "CALIDAD EXTRA Chirimoyas al peso.",
+        None,
+        (Decimal("0.7500"), "kg", 1),
+        (Decimal("1.0000"), "kg", 1),
+    ),
+    ("alcampo", "tierra-sabor-cochinillo-fresco-por-medios-especial-asados-horno-1875g-alcampo"): (
+        "TIERRA DE SABOR Cochinillo fresco por medios, especial asados y horno.",
+        None,
+        (Decimal("1.8750"), "kg", 1),
+        (Decimal("2.5000"), "kg", 1),
+    ),
+    ("gadis", "5450103"): (
+        "Chicle ORBIT hierbabuena sin azúcar grageas blister 4 unidades",
+        None,
+        (Decimal("4.0000"), "ud", 1),
+        (Decimal("0.0140"), "kg", 4),
+    ),
+    ("gadis", "6295901"): (
+        "Aroma gusto vainilla POZO blister frasco 12 cc",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("0.0120"), "l", 1),
+    ),
+    ("lupa", "767040"): (
+        "Colonia S-3 Fresh 600 Ml.+ 150 Ml.",
+        None,
+        (Decimal("0.6000"), "l", 1),
+        (Decimal("0.7500"), "l", 1),
+    ),
+    ("lupa", "772002"): (
+        "Pañuelo Colhogar Compact Suavisimo 4Capas 8 Unds Pack 18 Und",
+        None,
+        (Decimal("1.0000"), "ud", 18),
+        (Decimal("8.0000"), "ud", 18),
+    ),
+    ("lupa", "772000"): (
+        "Pañuelo Colhogar P.canina 4 Capas/8 Unds Pack-12 Und.",
+        None,
+        (Decimal("1.0000"), "ud", 12),
+        (Decimal("8.0000"), "ud", 12),
+    ),
+    ("lupa", "772058"): (
+        "Pañuelo Kleenex Mini 4 Capas 7 Und. Pack-15",
+        None,
+        (Decimal("1.0000"), "ud", 15),
+        (Decimal("7.0000"), "ud", 15),
+    ),
+    ("lupa", "772009"): (
+        "Pañuelo Selex Bolsillo Mini 10 Unds Pack 10 Unds",
+        None,
+        (Decimal("1.0000"), "ud", 10),
+        (Decimal("10.0000"), "ud", 10),
+    ),
+    ("alimerka", "852008"): (
+        "Pañuelos collection 15 uds Kleenex",
+        None,
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("7.0000"), "ud", 15),
+    ),
+    ("elcorteingles", "B001028022400635"): (
+        "Pañuelos faciales Collection mini KLEENEX",
+        "Paquete | 15 Unidades",
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("7.0000"), "ud", 15),
+    ),
+    ("gadis", "3150578"): (
+        "Pañuelos papel COLHOGAR pack 24 unidades",
+        None,
+        (Decimal("24.0000"), "ud", 1),
+        (Decimal("8.0000"), "ud", 24),
+    ),
+    ("dia", "100360"): (
+        "Pañuelos Scottex 8 unidades",
+        None,
+        (Decimal("8.0000"), "ud", 1),
+        (Decimal("9.0000"), "ud", 8),
+    ),
+    ("lupa", "772018"): (
+        "Pañuelo Scottex Pack 8 Unds.",
+        None,
+        (Decimal("1.0000"), "ud", 8),
+        (Decimal("9.0000"), "ud", 8),
+    ),
+    ("alimerka", "10024737"): (
+        "Pañuelos de bolsillo 8 uds Scottex",
+        None,
+        (Decimal("8.0000"), "ud", 1),
+        (Decimal("9.0000"), "ud", 8),
+    ),
+    ("dia", "271743"): (
+        "Chicles de hierbabuena sin azúcar Iceberg de Dia 70 unidades",
+        None,
+        (Decimal("70.0000"), "ud", 1),
+        (Decimal("0.0980"), "kg", 1),
+    ),
+    ("alimerka", "10032523"): (
+        "Pañuelos p.suave, 4 capas 10 uds Alimerka",
+        None,
+        (Decimal("10.0000"), "ud", 1),
+        (Decimal("9.0000"), "ud", 10),
+    ),
+    ("elcorteingles", "B001028022401831"): (
+        "Pañuelos faciales Original mini KLEENEX",
+        "Paquete | 15 Unidades",
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("7.0000"), "ud", 15),
+    ),
+    ("carrefour", "panuelos-collection-kleenex-15-ud-kleenex-collection-carrefour"): (
+        "Pañuelos collection Kleenex 15 ud.",
+        None,
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("7.0000"), "ud", 15),
+    ),
+    ("dia", "65608"): (
+        "Chicles sabor hierbabuena sin azúcar Orbit 5 unidades",
+        None,
+        (Decimal("5.0000"), "ud", 1),
+        (Decimal("0.0140"), "kg", 5),
+    ),
+    # One Unic dispenser contains 200 toothpicks. Carrefour sells the pastry
+    # by the piece and its published EUR/kg rate confirms a weight of 100 g.
+    ("dia", "244500"): (
+        "Palillos redondos Unic 1 unidad",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("200"), "ud", 1),
+    ),
+    ("carrefour", "panuelo-hot-dog-1-ud-carrefour"): (
+        "Pañuelo Hot Dog 1 ud.",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("0.100"), "kg", 1),
+    ),
+    ("alimerka", "10025879"): (
+        "Lavavajillas quantum essential 50 cápuslas Finish",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("50"), "ud", 1),
+    ),
     # Lupa quotes the unit price per drained kilogram (2.99 / 0.45).
     ("lupa", "177003"): (
         "Salchicha Alteza Cocktail Tarro 650 Gr., 450 Gr., P.e.",
@@ -987,6 +1151,7 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
 # Show a corrected label only together with the verified size. Otherwise the
 # next crawl could reintroduce a false secondary mass or capacity.
 _LABELS = {
+    "B001028022401831": "15 paquetes de 7 pañuelos",
     "B001018014101002": "4 x 0,2 g",
     "B001018010300178": "Botella | 300 Ml",
     "B001020616300966": "Brik | 250 Ml",
@@ -994,6 +1159,34 @@ _LABELS = {
     "B001049511109040": "Caja | 2,5 Kg",
     "B001049510205625": "Envase | 207 G",
 }
+
+
+# Some shelf titles carry a stale weight even though the same shelf gives
+# the current package size and price per kilo. Apply both corrections together.
+_NAMES: dict[tuple[str, str], str] = {
+    ("alimerka", "10025879"): "Lavavajillas Quantum Essential Finish 50 cápsulas",
+    ("dia", "244500"): "Palillero Unic con 200 palillos redondos",
+    ("alimerka", "10032523"): "Pañuelos P. Suave 4 capas Alimerka 10 paquetes de 9 unidades",
+    (
+        "carrefour",
+        "panuelos-collection-kleenex-15-ud-kleenex-collection-carrefour",
+    ): "Pañuelos Collection Kleenex 15 paquetes de 7 unidades",
+    ("alimerka", "10023303"): "Sérum antimanchas Luminous 630° 30 ml Nivea",
+    ("alcampo", "barrita-candeal-90g-panalia-alcampo"): "Barrita candeal 110 g.",
+    (
+        "alcampo",
+        "carmencita-comino-molido-carmencita-45-g-alcampo",
+    ): "CARMENCITA Comino molido 205 g.",
+    (
+        "alcampo",
+        "gvtarra-macedonia-verduras-400-g-alcampo",
+    ): "GVTARRA Macedonia de verduras 450 g escurridos.",
+}
+
+
+def verified_name(chain: str, product: ProductObservation) -> str:
+    title = _NAMES.get((chain, product.sku))
+    return title if title and verified_size(chain, product) else product.name
 
 
 def verified_label(chain: str, product: ProductObservation) -> str | None:
@@ -1015,6 +1208,43 @@ def verified_size(chain: str, product: ProductObservation) -> Size | None:
 
 # The photos give the total pieces in each weighed package, across all inner boxes.
 _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
+    # Mercadona states net weight. The front labels give the dishwasher dose count.
+    ("mercadona", "42385"): (
+        "Lavavajillas Todo en 1 Bosque Verde en cápsulas",
+        "Paquete",
+        (Decimal("0.3900"), "kg", 1),
+        Decimal("30"),
+    ),
+    ("mercadona", "17815"): (
+        "Lavavajillas Ultra Plus naranja Fairy en cápsulas",
+        "Paquete",
+        (Decimal("0.3880"), "kg", 1),
+        Decimal("25"),
+    ),
+    ("gadis", "5450103"): (
+        "Chicle ORBIT hierbabuena sin azúcar grageas blister 4 unidades",
+        None,
+        (Decimal("0.0140"), "kg", 4),
+        Decimal("40"),
+    ),
+    ("dia", "271743"): (
+        "Chicles de hierbabuena sin azúcar Iceberg de Dia 70 unidades",
+        None,
+        (Decimal("0.0980"), "kg", 1),
+        Decimal("70"),
+    ),
+    ("dia", "65608"): (
+        "Chicles sabor hierbabuena sin azúcar Orbit 5 unidades",
+        None,
+        (Decimal("0.0140"), "kg", 5),
+        Decimal("50"),
+    ),
+    ("carrefour", "panuelo-hot-dog-1-ud-carrefour"): (
+        "Pañuelo Hot Dog 1 ud.",
+        None,
+        (Decimal("0.100"), "kg", 1),
+        Decimal("1"),
+    ),
     ("elcorteingles", "B001020631000104"): (
         "Chicles con sabor a hierbabuena sin azúcar ORBIT",
         None,

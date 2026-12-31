@@ -599,6 +599,36 @@ test("Me da igual la marca frees every line, and the line control wins after", a
   );
 });
 
+test("browsing a variety gallery only changes its preview", async ({ page }) => {
+  const other = "https://photos.test/second.png";
+  const name = "Batidos de fresa o vainilla";
+  await mockJson(page, "**/api/products/1", {
+    ...leche,
+    name,
+    alternatives: [],
+    variant_photos: [
+      { label: "Fresa", image_url: PHOTO },
+      { label: "Vainilla", image_url: other },
+    ],
+  });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/#/producto/1");
+  const gallery = page.getByRole("group", { name: "Fotos de las variedades" });
+  const first = gallery.getByRole("button", { name: "Ver foto de Fresa" });
+  const second = gallery.getByRole("button", { name: "Ver foto de Vainilla" });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await second.click();
+  await expect(page.getByRole("img", { name: name + " · Vainilla" })).toHaveAttribute("src", other);
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Tu lista [1-9]/ })).toHaveCount(0);
+  await first.press("Enter");
+  await expect(page.getByRole("img", { name: name + " · Fresa" })).toHaveAttribute("src", PHOTO);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("button", { name: "Añadir este producto" }).click();
+  await expect(page.getByRole("button", { name: "Tu lista 1", exact: true })).toBeVisible();
+});
+
 test("the selected chains travel in the recommendation request", async ({ page }) => {
   await mockJson(page, "**/api/recommendations", emptyRecommendation);
   await page.goto("/#/producto/1");

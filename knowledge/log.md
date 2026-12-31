@@ -2,6 +2,10 @@
 
 ## 2026-12-31
 
+* **Read ECI through the visible section listings.** Local Chromium replay of 863 archived pages matched 20,471 distinct products and every price and pack measurement. Keep the earliest capture time, stop on a refusal and require exact coverage for live captures. A live daily pass is still pending.
+* **Verify offer images and pack identities.** Publish 165 missing covers and 79 galleries tied to the retailer, SKU, label and pack. Retain the dose count and weight of dishwasher capsules. Recheck flyer expiry at the Madrid day boundary. Compare 106,234 assignments and 961,777 characteristic values with the local database.
+* **Anchor price comparisons to observed catalogs.** Use the closing run for delayed imports. Count full days at the same earlier amount and avoid reporting a one-day movement without evidence. The second review left 43 escalations, including 31 from the original cohort of 385.
+
 * **Distinguish refused documents from background requests.** ECI run 338 opened with delivery 28224. The fresh food document returned HTTP 403 before any postcode submission. Keep the method, stage and presence of a support reference on document errors. The last successful catalog still participates in all three mixed baskets.
 * **Verify package totals and flyer identity.** Preserve Lidl product identity when extracting a wine heading above tasting notes. Verify 27 formats, including four Codan rolls weighing 152 g in total. Record 49 assignments, 23 reassignments and 52 photos, and distinguish incoming cases from the previous review cohort in the I30 tracker. Of 250 alerts awaiting review, 146 received decisions and 34 disappeared on recheck.
 

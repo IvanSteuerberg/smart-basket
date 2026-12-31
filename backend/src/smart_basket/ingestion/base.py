@@ -92,10 +92,10 @@ class ProductObservation:
 
 @dataclass(frozen=True, slots=True)
 class RawResponse:
-    """One HTTP response, kept so the store can archive it with the run (decision 0006)."""
+    """HTTP response or public DOM snapshot (no HTTP status), archived with the run."""
 
     url: str
-    status_code: int
+    status_code: int | None
     body: bytes
 
 

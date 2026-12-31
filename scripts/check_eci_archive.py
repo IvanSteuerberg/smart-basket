@@ -11,7 +11,7 @@ from sqlalchemy import text
 from smart_basket.config import get_settings
 from smart_basket.db import session_scope
 from smart_basket.ingestion.base import CrawlError, ProductObservation, RawResponse, collect
-from smart_basket.ingestion.eci_visible import EciVisibleAdapter
+from smart_basket.ingestion.eci_visible import EciVisibleAdapter, replay_grid
 from smart_basket.ingestion.elcorteingles import (
     BASE_URL,
     INITIAL_URL,
@@ -87,10 +87,26 @@ def historic(session, run):
 
 
 def current(session, folder, run):
-    reader = EciVisibleAdapter(Path(folder), require_stock=True)
-    result = collect(reader, "24001")
-    if not result.complete or result.errors or not result.products:
-        raise ValueError("Incomplete guest capture")
+    if folder is not None:
+        reader = EciVisibleAdapter(Path(folder), require_stock=True)
+        result = collect(reader, "24001")
+        if not result.complete or result.errors or not result.products:
+            raise ValueError("Incomplete guest capture")
+        expected = {p.sku: p for p in result.products}
+    else:
+        entries = session.execute(
+            text("""
+                select b.url, b.path, b.sha256, b.status_code
+                from raw_response b join ingest_run r on r.id = b.run_id
+                join zone z on z.id=r.zone_id join chain c on c.id=r.chain_id
+                where c.code='elcorteingles' and z.code='24001'
+                  and r.id=:run and r.status='succeeded' order by b.id
+            """),
+            {"run": run},
+        ).all()
+        reader = replay_grid(get_settings().data_dir, entries, "24001")
+        expected = reader.products()
+        print("Grid source", reader.source_zone, "fragments", len(entries) - 1)
     rows = session.execute(
         text("""
             select p.chain_sku, z.is_available, z.last_seen, pc.price, pc.last_seen_at,
@@ -104,7 +120,6 @@ def current(session, folder, run):
         """),
         {"run": run, "stamp": reader.captured_at},
     ).all()
-    expected = {p.sku: p for p in result.products}
     actual = {r.chain_sku: r for r in rows}
     errors = Counter()
     if not rows or rows[0].products_seen != len(expected):
@@ -137,13 +152,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html-run", type=int)
     parser.add_argument("--guest-run", type=int)
+    parser.add_argument("--grid-run", type=int)
     parser.add_argument("--folder", type=Path)
     args = parser.parse_args()
-    if bool(args.guest_run) != bool(args.folder) or not (args.html_run or args.guest_run):
-        parser.error("Choose --html-run, --guest-run with --folder, or both")
+    if bool(args.guest_run) != bool(args.folder) or not (
+        args.html_run or args.guest_run or args.grid_run
+    ):
+        parser.error("Choose --html-run, --grid-run or --guest-run with --folder")
     with session_scope() as session:
         session.execute(text("set transaction isolation level repeatable read read only"))
         ok = not args.guest_run or current(session, args.folder, args.guest_run)
+        if args.grid_run:
+            ok = current(session, None, args.grid_run) and ok
         if args.html_run:
             ok = historic(session, args.html_run) and ok
     if not ok:

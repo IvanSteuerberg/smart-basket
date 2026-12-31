@@ -26,8 +26,8 @@ from smart_basket.ingestion.backfill import (
 from smart_basket.ingestion.base import ChainAdapter, collect
 from smart_basket.ingestion.carrefour import CarrefourAdapter
 from smart_basket.ingestion.dia import DiaAdapter
+from smart_basket.ingestion.eci_grid import EciGridAdapter
 from smart_basket.ingestion.eci_visible import EciVisibleAdapter
-from smart_basket.ingestion.elcorteingles import ElCorteInglesAdapter
 from smart_basket.ingestion.eleclerc import ELeclercAdapter
 from smart_basket.ingestion.froiz import FroizAdapter
 from smart_basket.ingestion.gadis import GadisAdapter
@@ -90,7 +90,7 @@ ADAPTERS: dict[str, ChainEntry] = {
         zones=lambda settings: settings.aldi_zone_codes,
     ),
     "elcorteingles": ChainEntry(
-        adapter=ElCorteInglesAdapter,
+        adapter=EciGridAdapter,
         zones=lambda settings: settings.elcorteingles_zone_codes,
     ),
     "lidl": ChainEntry(

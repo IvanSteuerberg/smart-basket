@@ -1,5 +1,7 @@
 """Import one Madrid day's visible ECI listing fragments without making HTTP requests."""
 
+import gzip
+import hashlib
 import json
 import re
 from collections.abc import Iterator
@@ -7,12 +9,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from smart_basket.ingestion.base import CrawlError, Observation, ProductObservation
 from smart_basket.ingestion.elcorteingles import (
     BASE_URL,
     DEFAULT_SECTIONS,
+    INITIAL_URL,
     PRICE_STEP,
     STORE_PREFIX,
     ElCorteInglesAdapter,
@@ -33,7 +37,7 @@ _PHOTO = re.compile(
 )
 _AMOUNT = r"([0-9]{1,6}(?:,[0-9]{1,2})?)\s*€"
 _PRICE = re.compile(_AMOUNT + r"(?:\s*/\s*(Kg|Unidad|Litro))?", re.I)
-_MEASURE = re.compile(_AMOUNT + r"\s*/\s*([a-záéíóú]+(?: [a-záéíóú]+)*|100 (?:gr|ml)\.)", re.I)
+_MEASURE = re.compile(_AMOUNT + r"\s*/\s*([a-záéíóú]+(?: [a-záéíóú]+)*|100 ?(?:gr|ml)\.?)", re.I)
 _FIELDS = {"zone", "section", "total", "count", "rows", "url", "at"}
 
 
@@ -119,8 +123,8 @@ def _product(row: object, slug: str) -> ProductObservation:
     )
 
 
-def _fragment(path: Path) -> tuple[str, datetime, int, list, str]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+def parse_fragment(data: object) -> tuple[str, datetime, int, list, str]:
+    """Apply the same checks to browser snapshots and local files."""
     if (
         not isinstance(data, dict)
         or data.keys() != _FIELDS
@@ -157,6 +161,90 @@ def _fragment(path: Path) -> tuple[str, datetime, int, list, str]:
     return slug, at, data["total"], rows, data["zone"]
 
 
+class VisibleCatalog:
+    """One validated, single-day set of fragments, whether live or already archived."""
+
+    def __init__(self) -> None:
+        self._sections: dict[str, dict[str, ProductObservation]] = {slug: {} for slug in _SECTIONS}
+        self._totals: dict[str, int] = {}
+        self._counts = dict.fromkeys(_SECTIONS, 0)
+        self.captured_at: datetime | None = None
+        self.source_zone: str | None = None
+
+    def add(self, data: object, *, require_stock: bool = True) -> SectionReport:
+        slug, at, total, rows, label = parse_fragment(data)
+        if self.source_zone is not None and label != self.source_zone:
+            raise ValueError("Mixed 24001 and 28224 in the same ECI capture")
+        self.source_zone = label
+        madrid = ZoneInfo("Europe/Madrid")
+        if (
+            self.captured_at is not None
+            and self.captured_at.astimezone(madrid).date() != at.astimezone(madrid).date()
+        ):
+            raise ValueError("Listings span multiple Madrid dates")
+        # Never advance an early card to the end of the run.
+        self.captured_at = min(self.captured_at or at, at)
+        if self._totals.setdefault(slug, total) != total:
+            raise ValueError(f"Inconsistent section totals in {slug}")
+        self._counts[slug] += 1
+        for index, row in enumerate(rows, 1):
+            try:
+                if require_stock and (not isinstance(row, list) or len(row) != 8):
+                    raise ValueError("A live capture must state availability")
+                product = _product(row, slug)
+            except ValueError as exc:
+                location = f"{slug} fragment {self._counts[slug]}, row {index}"
+                raise ValueError(f"{location}: {exc}") from exc
+            add_eci_product(self._sections[slug], product)
+        return self.report(slug)
+
+    def report(self, slug: str) -> SectionReport:
+        return SectionReport(
+            slug, self._counts[slug], len(self._sections[slug]), self._totals.get(slug)
+        )
+
+    @property
+    def sections(self) -> tuple[SectionReport, ...]:
+        return tuple(self.report(slug) for slug in _SECTIONS)
+
+    def products(self) -> dict[str, ProductObservation]:
+        # Count a shared SKU in each listing, then use the HTML adapter's category order.
+        result: dict[str, ProductObservation] = {}
+        for section in self._sections.values():
+            for product in section.values():
+                add_eci_product(result, product)
+        return result
+
+
+def replay_grid(root: Path, records: list[Any], target: str) -> VisibleCatalog:
+    """Verify one archived opening document followed by all its signed-out grid snapshots."""
+    catalog = VisibleCatalog()
+    folder = root.resolve() / "raw" / ElCorteInglesAdapter.chain_code
+    for index, row in enumerate(records):
+        path = (root / row.path).resolve()
+        if not path.is_relative_to(folder):
+            raise ValueError("Unexpected ECI archive path")
+        body = gzip.decompress(path.read_bytes())
+        if hashlib.sha256(body).hexdigest() != row.sha256:
+            raise ValueError("Changed ECI archive")
+        if not index:
+            if row.status_code != 200 or row.url != INITIAL_URL:
+                raise ValueError("Missing ECI opening document")
+            continue
+        if row.status_code is not None:
+            raise ValueError("Expected an ECI grid fragment")
+        data = json.loads(body)
+        catalog.add(data)
+        if (
+            row.url != data["url"]
+            or online_listing_zone(target, catalog.source_zone) != catalog.source_zone
+        ):
+            raise ValueError("Inconsistent ECI listing source")
+    if not all(report.distinct == report.total for report in catalog.sections):
+        raise ValueError("Incomplete ECI archive")
+    return catalog
+
+
 class EciVisibleAdapter:
     """Validate once so a reviewed set of files cannot change during publication."""
 
@@ -166,46 +254,20 @@ class EciVisibleAdapter:
     def __init__(self, directory: Path, *, require_stock: bool = False) -> None:
         if not directory.is_dir():
             raise ValueError("Expected a directory of visible ECI listings")
-        madrid = ZoneInfo("Europe/Madrid")
-        products: dict[str, dict[str, ProductObservation]] = {slug: {} for slug in _SECTIONS}
-        totals: dict[str, int] = {}
-        fragments = dict.fromkeys(_SECTIONS, 0)
-        self.captured_at: datetime | None = None
-        self.source_zone: str | None = None
+        catalog = VisibleCatalog()
         for path in sorted(directory.glob("*.json")):
-            slug, at, total, rows, label = _fragment(path)
-            if self.source_zone is not None and label != self.source_zone:
-                raise ValueError("Mixed 24001 and 28224 in the same ECI capture")
-            self.source_zone = label
-            if (
-                self.captured_at is not None
-                and self.captured_at.astimezone(madrid).date() != at.astimezone(madrid).date()
-            ):
-                raise ValueError("Listings span multiple Madrid dates")
-            # One run has one timestamp. Never advance an early card to the end of the run.
-            self.captured_at = min(self.captured_at or at, at)
-            if totals.setdefault(slug, total) != total:
-                raise ValueError(f"Inconsistent section totals in {slug}")
-            fragments[slug] += 1
-            for index, row in enumerate(rows, 1):
-                try:
-                    if require_stock and (not isinstance(row, list) or len(row) != 8):
-                        raise ValueError("A live capture must state availability")
-                    product = _product(row, slug)
-                except ValueError as exc:
-                    location = f"{slug} fragment {fragments[slug]}, row {index}"
-                    raise ValueError(f"{location}: {exc}") from exc
-                add_eci_product(products[slug], product)
-        self.sections = tuple(
-            SectionReport(slug, fragments[slug], len(products[slug]), totals.get(slug))
-            for slug in _SECTIONS
-        )
+            report = catalog.add(
+                json.loads(path.read_text(encoding="utf-8")), require_stock=require_stock
+            )
+            # Old archives can include extra cards. A daily capture must match the
+            # advertised unique count even when the browser repeats part of a page.
+            if require_stock and report.total is not None and report.distinct > report.total:
+                raise ValueError(f"Too many distinct products in {report.slug}")
+        self.captured_at = catalog.captured_at
+        self.source_zone = catalog.source_zone
+        self.sections = catalog.sections
         self.complete = all(section.complete for section in self.sections)
-        # Count a shared SKU in each listing, then use the HTML adapter's category order.
-        self._products: dict[str, ProductObservation] = {}
-        for section in products.values():
-            for product in section.values():
-                add_eci_product(self._products, product)
+        self._products = catalog.products()
 
     def crawl(self, zone_code: str, *, max_categories: int | None = None) -> Iterator[Observation]:
         if zone_code != _ZONE or max_categories is not None:

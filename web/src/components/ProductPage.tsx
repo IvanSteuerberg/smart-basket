@@ -128,7 +128,52 @@ const RETAILER_ITEMS = new Map([
   ["gadis", /^https:\/\/www\.gadisline\.com\/[a-z0-9-]+$/],
 ]);
 
+/** Only change the preview. The shelf still sells one item at the listed price. */
+export function VarietyGallery({ title, photos }: {
+  title: string;
+  photos: NonNullable<ProductDetail["variant_photos"]>;
+}) {
+  const [selected, setSelected] = useState(0);
+  const current = photos[selected] ?? photos[0];
+  return (
+    <figure className="min-w-0">
+      <ProductImage
+        src={current.image_url}
+        alt={`${title} · ${current.label}`}
+        className="rounded-3xl"
+        priority
+        showStatus
+      />
+      <figcaption className="mt-3 flex items-baseline justify-between gap-3 text-sm">
+        <span className="shrink-0 text-[var(--ink-secondary)]">Variedades</span>
+        <span aria-live="polite" className="text-right font-semibold text-[var(--ink-primary)]">
+          {current.label}
+        </span>
+      </figcaption>
+      <div role="group" aria-label="Fotos de las variedades" className="mt-2 flex flex-wrap gap-2">
+        {photos.map((photo, index) => (
+          <button
+            key={photo.image_url}
+            type="button"
+            aria-label={`Ver foto de ${photo.label}`}
+            aria-pressed={current.image_url === photo.image_url}
+            title={photo.label}
+            className={`size-14 rounded-xl border-2 border-transparent p-0.5 aria-pressed:border-[var(--accent-primary)] ${FOCUS}`}
+            onClick={() => setSelected(index)}
+          >
+            <ProductImage src={photo.image_url} alt="" className="rounded-lg" thumb />
+          </button>
+        ))}
+      </div>
+    </figure>
+  );
+}
+
 function ProductPicture({ product }: { product: ProductDetail }) {
+  const variants = product.variant_photos;
+  if (variants && variants.length > 1 && variants[0].image_url === product.image_url) {
+    return <VarietyGallery key={product.id} title={product.name} photos={variants} />;
+  }
   const { flyer_url: flyer, flyer_page: page, retailer_url: item } = product;
   const hasPhoto = Boolean(product.image_url || product.image_full_url);
   const leaflet = !hasPhoto && flyer &&

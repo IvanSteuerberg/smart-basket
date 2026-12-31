@@ -45,7 +45,12 @@ from smart_basket.ingestion.sizes import (
     one_package,
     whole_pack_size,
 )
-from smart_basket.ingestion.verified_sizes import observed_measures, verified_label, verified_size
+from smart_basket.ingestion.verified_sizes import (
+    observed_measures,
+    verified_label,
+    verified_name,
+    verified_size,
+)
 from smart_basket.photos import placeholder
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
@@ -170,8 +175,12 @@ def ingest_catalog(
         )
         raise
 
-    # The observation is the end of the crawl: what the catalog said when it finished.
-    observation_time = now or datetime.now(UTC)
+    # ECI fragments share their earliest capture time, including those collected
+    # directly by the worker. Other live catalogs use the end of the crawl.
+    captured = (
+        getattr(adapter, "captured_at", None) if adapter.chain_code == "elcorteingles" else None
+    )
+    observation_time = now or (captured if isinstance(captured, datetime) else datetime.now(UTC))
     try:
         with session_scope(database_url) as session:
             prices_changed, errors, status = _persist(
@@ -273,6 +282,7 @@ def _quality_checked(product: ProductObservation, *, chain_code: str = "") -> Pr
         quantity, unit, pack_count = whole
         product = replace(
             product,
+            name=verified_name(chain_code, product),
             packaging=verified_label(chain_code, product),
             base_quantity=quantity,
             base_unit=unit,

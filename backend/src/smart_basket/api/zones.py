@@ -7,11 +7,11 @@ VERIFIED_ZONE_SQL = "(pc.last_seen_at is not null)"
 # PostgreSQL can run in UTC. The store prices and the cache must turn over together.
 CATALOG_DAY_SQL = "(current_timestamp at time zone 'Europe/Madrid')::date"
 
-# A web catalog can publish next week's offer as the latest observation. The
-# discount is unavailable until its first day. Keep a separate current window
-# at the same price, otherwise use the published regular price, if any.
+# Web catalogs may publish next week's discount early. Until the nightly update,
+# mirror expire_offers: restore the regular price, withdraw flyer-only items,
+# and keep an ordinary web observation without a reference until the next crawl.
 _SHELF_CTES = """
-pending_prices as materialized (
+outside_window as materialized (
     select distinct on (pt.chain_product_id, pz.zone_id)
            pt.chain_product_id, pz.zone_id, p.reference_price
     from promotion p
@@ -19,8 +19,13 @@ pending_prices as materialized (
     join promotion_zone pz on pz.promotion_id = p.id
     join price_current obs on obs.chain_product_id = pt.chain_product_id
         and obs.zone_id = pz.zone_id and obs.price = p.promo_price
-    where p.source = 'web' and p.applied_in_price and p.kind = 'promo_price'
-      and lower(p.valid) > (select day from catalog_day)
+    where p.applied_in_price and p.kind = 'promo_price'
+      and (
+          (p.source = 'web' and lower(p.valid) > (select day from catalog_day))
+          or (upper(p.valid) <= (select day from catalog_day)
+              and (p.source = 'flyer' or (p.source = 'web' and p.reference_price > 0))
+              and obs.last_seen_at < (upper(p.valid)::timestamp at time zone 'Europe/Madrid'))
+      )
       and not exists (
           select 1 from promotion_target active_target
           join promotion active on active.id = active_target.promotion_id
@@ -29,7 +34,10 @@ pending_prices as materialized (
             and active.applied_in_price and active.promo_price = obs.price
             and active.valid @> (select day from catalog_day)
       )
-    order by pt.chain_product_id, pz.zone_id, lower(p.valid), p.id desc
+    -- Prefer the nearest upcoming web offer, then the most recent past window.
+    order by pt.chain_product_id, pz.zone_id,
+             case when lower(p.valid) > (select day from catalog_day) then lower(p.valid) end,
+             lower(p.valid) desc, p.id desc
 ),
 -- The nightly availability update runs hours after midnight. An item made
 -- exclusively from a flyer must leave the catalog when its own page ends.
@@ -45,11 +53,11 @@ closed_flyer_items as materialized (
 ),
 shelf_prices as not materialized (
     select obs.chain_product_id, obs.zone_id, obs.last_seen_run, obs.last_seen_at, obs.valid_from,
-           coalesce(pending.reference_price, obs.price) as price, obs.price_per_unit,
-           pending.chain_product_id is not null as is_reference
+           coalesce(w.reference_price, obs.price) as price, obs.price_per_unit,
+           w.chain_product_id is not null as is_reference
     from price_current obs
-    left join pending_prices pending using (chain_product_id, zone_id)
-    where (pending.chain_product_id is null or pending.reference_price > 0)
+    left join outside_window w using (chain_product_id, zone_id)
+    where (w.chain_product_id is null or w.reference_price > 0)
       and not exists (
           select 1 from closed_flyer_items closed
           where closed.chain_product_id = obs.chain_product_id

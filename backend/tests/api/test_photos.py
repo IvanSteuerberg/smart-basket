@@ -19,13 +19,16 @@ from smart_basket.api.photos import get_photo_store, photo
 from smart_basket.photos import (
     RETRY_AFTER,
     BrowserPhotos,
+    FlyerWindow,
     PhotoRefused,
     PhotoStore,
     PhotoUrl,
+    VariantPhoto,
     copied,
     large_photo,
     photo_key,
     photo_path,
+    variant_photos,
     warm,
 )
 from smart_basket.photos_cli import audit
@@ -40,6 +43,76 @@ WHITE = (
     "https://froiz.com/cdn-cgi/imagedelivery/laxGYDNZyT04iZVpzPzryw/"
     "c9890046-e419-4f86-f5d1-ba96fdd81300/public"
 )
+
+
+def test_flyer_photo_matches_an_individual_pack_at_original_resolution():
+    page = Image.new("RGB", (850, 1300), "blue")
+    page.paste("red", (700, 800, 840, 1220))
+    content = io.BytesIO()
+    page.save(content, "PNG")
+    window = FlyerWindow(width=850, height=1300, box=(700, 800, 840, 1220))
+    with Image.open(io.BytesIO(window.thumbnail(content.getvalue()))) as thumbnail:
+        assert thumbnail.format == "WEBP"
+        assert thumbnail.size == (107, 320)
+        assert thumbnail.getextrema()[2][1] < 15  # No blue pixels from the next offer.
+
+
+@pytest.mark.parametrize(
+    "box",
+    [(0, 0, 100, 100), (-1, 0, 30, 30), (5, 5, 4, 20), (0, 0, 101, 2), (True, 1, 9, 20)],
+)
+def test_flyer_photo_rejects_a_page_or_invalid_windows(box):
+    with pytest.raises(ValueError, match=r"individual|outside|integer"):
+        FlyerWindow(width=100, height=100, box=box).thumbnail(_png((100, 100)))
+    with pytest.raises(ValueError, match="dimensions"):
+        FlyerWindow(width=100, height=100, box=(1, 2, 20, 90)).thumbnail(_png((200, 200)))
+
+
+def test_gallery_is_bound_to_sku_pack_and_reviewed_cover(tmp_path):
+    store = PhotoStore(tmp_path / "photos")
+    photos = []
+    for label, color in (("Naranja", "orange"), ("Limón", "yellow")):
+        buf = io.BytesIO()
+        Image.new("RGB", (95, 98), color).save(buf, "WEBP")
+        url = store.install_reviewed(buf.getvalue())
+        photos.append(VariantPhoto(label=label, image_url=url))
+    row = {
+        "chain_code": "eleclerc",
+        "chain_sku": "ref",
+        "name": "Refresco",
+        "base_quantity": "0.3300",
+        "base_unit": "l",
+        "pack_count": 9,
+        "packaging": None,
+        "image_url": photos[0].image_url,
+    }
+    assert variant_photos(tmp_path, row) == []
+    store.install_variants(tmp_path, row, photos)
+    assert variant_photos(tmp_path, row) == photos
+    buf = io.BytesIO()
+    Image.new("RGB", (95, 98), "green").save(buf, "WEBP")
+    lime = VariantPhoto(label="Lima", image_url=store.install_reviewed(buf.getvalue()))
+    store.install_variants(tmp_path, row, [*photos, lime])
+    assert variant_photos(tmp_path, row) == [*photos, lime]
+    with pytest.raises(ValueError, match="cannot be replaced"):
+        store.install_variants(tmp_path, row, photos)
+    with pytest.raises(ValueError, match="cannot be replaced"):
+        store.install_variants(tmp_path, row, [photos[0], lime, photos[1]])
+    for changes in (
+        {"chain_sku": "other"},
+        {"name": "Otro"},
+        {"pack_count": 8},
+        {"image_url": photos[1].image_url},
+        {"image_url": RADAR},
+    ):
+        assert variant_photos(tmp_path, row | changes) == []
+    with pytest.raises(ValueError, match="repeated"):
+        store.install_variants(tmp_path, row, [photos[0], photos[0]])
+    with pytest.raises(ValueError, match="reviewed photo"):
+        VariantPhoto(label="Otra", image_url="https://example.com/image.jpg")
+    [path] = (tmp_path / "reviewed-galleries").glob("*/*.json")
+    path.write_text("invalid", "utf8")
+    assert variant_photos(tmp_path, row) == []
 
 
 def _png(size: tuple[int, int] = (900, 600)) -> bytes:
@@ -137,6 +210,19 @@ def test_verified_placeholders_are_neither_shown_nor_requested(tmp_path):
         assert copied(url)
         assert photo_path(url).startswith("/api/photos/")
         assert large_photo(url) == url
+
+
+def test_only_the_mismatched_pack_revision_is_hidden():
+    for url in (
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/7/2/722160_3.jpg",
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202612/21/00128011300101____4__325x325.jpg",
+    ):
+        assert photo_path(url) is None
+        assert large_photo(url) is None
+        assert _representative_photo([url, ALDI]) == ALDI
+        assert copied(url.replace(".jpg", "_new.jpg"))
 
 
 def test_a_placeholder_cannot_hide_a_real_external_alternative():

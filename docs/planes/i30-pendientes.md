@@ -14,15 +14,31 @@
 
 | Área | Última evidencia | Condición de cierre |
 | --- | --- | --- |
-| Ingesta autónoma de ECI | La tanda de las 05:07 completó 11 cadenas. La lectura 338 recibió un 403 al abrir la página de frescos, con el destino 28224 ya aceptado y sin enviar 24001. Se mantienen 18.784 referencias disponibles de la lectura 316 del 29. | Verificar una lectura completa del perfil persistente. El rechazo del documento está confirmado. Se desconoce el criterio del servidor. |
+| Ingesta autónoma de ECI | La lectura 338 recibió un 403 en frescos antes de enviar 24001. Se mantienen 18.784 referencias disponibles del 29. El lector desplegado recorre las secciones en el navegador. | Verificar una vuelta completa del proceso diario. Los ensayos locales no confirman acceso en vivo. |
 | Agentes y recomendador | Las tres cestas mixtas incluyen ECI y no tienen líneas ausentes. La API y el proceso diario usan reglas. | Con la clave disponible, comprobar en vivo las decisiones, la latencia, el gasto y la respuesta a fallos. |
-| Vigilante | De 858 alertas abiertas, 491 son posibles errores de datos, 297 eventos de mercado y 70 necesitan revisión. Quedan 52 de las 385 originales. Hay 30 por precio unitario, 29 subidas y 11 bajadas. | Hay 27 de prioridad alta. Comprobar magnitud, segmento y formato en las unitarias. Las 40 variaciones de precio carecen de respaldo independiente. Mantener la decisión 0022. |
-| Equivalencias | Quedan 53 sin ficha entre 89.402 referencias activas y disponibles. Son 26 de E.Leclerc, 15 de ECI, cinco de Lidl, cuatro de Aldi, dos de Alimerka y una de Gadis. Hay 28 posibles alternativas y 31 con atributos por aclarar. | Cuatro están en la cola manual y ninguna tiene resolución automática. Son el lote asturiano, la lasaña con varias recetas, el helado de varios sabores y los aperitivos con discrepancia de peso. |
-| Fotos | Quedan 210 sin imagen utilizable. Son 73 de Carrefour, 59 de Lidl, 36 de E.Leclerc, 16 de Alimerka, 11 de Froiz (cuatro en blanco), diez de Lupa, tres de ECI y dos de Alcampo. | Repetir `scripts/check_catalog_reviews.py --missing-photos data/photo-gaps.json` tras la siguiente lectura. Comprobar persistencia, contenido, marca, formato y variante. |
+| Vigilante | Hay 832 alertas abiertas. 490 están clasificadas como posibles errores, 299 como eventos de mercado y 43 necesitan revisión. Quedan 31 de las 385 originales. | Contrastar 29 subidas y siete bajadas sin respaldo y siete precios unitarios extremos. Doce de las 43 tienen prioridad alta. |
+| Equivalencias | Quedan 51 sin ficha entre 89.402 referencias activas y disponibles. Son 26 de E.Leclerc, 14 de ECI, cinco de Lidl, cuatro de Aldi y dos de Alimerka. | Separar las 35 ofertas con varias alternativas de las referencias individuales. La revisión de Bolazos ya tiene asignación y queda por conciliar su registro. |
+| Fotos | Quedan 46 sin imagen comprobada. Son 14 de Alimerka, 11 de Lupa, 11 de Froiz, cuatro de E.Leclerc, tres de ECI, dos de Carrefour y una de Lidl. | Comprobar marca, presentación y variante. Repetir `scripts/check_catalog_reviews.py --missing-photos data/photo-gaps.json` tras la siguiente lectura. |
 | Ofertas | Carrefour actualizó 10.453 referencias. En la lectura 341 la consulta de promociones de frescos recibió un 403 y se omitió un producto con datos inválidos. Alcampo completó 15.078. | Verificar por separado las ofertas y el índice de folletos. Revisar la cobertura de polvorones de Mercadona y legumbres de Aldi, protegidas ante lecturas incompletas. |
 | Previsiones | Se comprobaron las 14 que terminaban el 30. Once precios de Froiz se mantuvieron y subieron dos de Gadis y uno de Aldi. Quedan 1.457 sin vencer y ninguna vencida sin resultado. | Repetir con una lectura posterior al fin de cada promoción. El 6 de enero terminan 794 de Froiz. Contrastar el día 7. |
 
-## Revisión del 31 de diciembre
+## Segunda revisión del 31 de diciembre
+
+Los listados locales `data/i30/pendientes-*-20261231L.json` conservan las referencias de cada cola. El corte anterior queda debajo para poder distinguir altas, bajas y correcciones.
+
+| Cola | Al empezar esta revisión | Salidas | Entradas | Quedan | De las pendientes el 30 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Equivalencias | 53 | 2 | 0 | 51 | 47 |
+| Fotos | 210 | 165 | 1 | 46 | 44 |
+| Alertas por revisar | 70 | 27 | 0 | 43 | 34 |
+
+- Se incorporaron los Bolazos de Gadis de 100 g y la correa extensible negra Flexi de talla L de ECI. Se corrigieron otras 23 asignaciones y se comprobaron 29 formatos, entre ellos las dosis de tres lavavajillas. El pañuelo Hot Dog de Carrefour es una pieza de hojaldre de 100 g. Se conserva la unidad además de la masa. La copia del catálogo cotejada reproduce 106.234 asignaciones y 961.777 valores de atributos.
+- Se añadieron fotos a 165 referencias. Otras dos mostraban un formato o una variedad distintos. En el quitamanchas de ECI se sustituyó el envase de tinta por la [variedad para grasas y salsas del fabricante](https://www.dr-beckmann.com/es-es/cuidado-de-la-ropa/quitamanchas/stain-devils-quitamanchas/stain-devils-quitamanchas-grasas-salsas-32454-es/). La foto de ropa de Lupa no corresponde a las 30 cápsulas para el lavavajillas y queda pendiente. Las 79 galerías muestran variaciones fotografiadas de una misma oferta. Una fotografía no acredita que el comprador reciba todas las variantes juntas.
+- La miniatura de Gadis muestra una bolsa anterior de 80 g. La foto grande y el etiquetado de su producto 5398951 dicen 100 g. Se prefiere la foto correcta solo mientras coincidan referencia, nombre y ambos archivos.
+- Dejaron de activarse 19 de las 70 señales. Se comprobaron cinco falsos positivos y un error de precio anterior de ECI, donde el lector tomó un umbral de promoción por precio. Dos bajadas sí tienen respaldo, la [mayonesa Ybarra de Carrefour](https://www.carrefour.es/supermercado/mayonesa-ybarra-sin-gluten-y-sin-lactosa-tarro-750-ml/R-590201803/p) y el [chuletón de la campaña de Alcampo](https://www.compraonline.alcampo.es/offers/ofertones-de-fin-de-a%C3%B1o-28-12-2026-31-12-2026/promo-ui-e832e9d1249e4c6da60a713e902a4b94). Se conserva la fuente en el registro del vigilante. Se corrigieron los intervalos de tres avisos de ECI que continúan en revisión. Las fechas de captura y los precios históricos permanecen intactos.
+- Al cambiar de día en Madrid se revisa el intervalo del folleto antes de calcular la cesta. Si queda un precio normal comprobado, se vuelve a él. El lector de ECI y la recuperación del archivo se detallan en [compra online](i30-compra-online.md). Las tres cestas mixtas de ocho líneas siguieron incluyendo ECI sin líneas ausentes.
+
+## Primera revisión del 31 de diciembre
 
 La ingesta cambia las listas de revisión. Para seguir el trabajo se comparan identificadores de producto y, en el vigilante, el tipo de señal. Se conservan en local los listados `data/i30/pendientes-*-20261231H.json` con los motivos y los registros anteriores y posteriores a cada lote.
 

@@ -145,6 +145,8 @@ export interface Product {
 }
 
 export interface ProductDetail extends Product {
+  /** Photos of alternative varieties in the same offer. */
+  variant_photos?: { label: string; image_url: string }[];
   /** One advertised package in the ECI flyer, separate from the zone price. */
   advertised_price?: {
     price: string;

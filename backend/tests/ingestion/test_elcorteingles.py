@@ -955,6 +955,20 @@ def test_truncated_section_is_not_a_complete_catalog():
     assert result.errors == (CrawlError(path, "Page limit reached after 1 of 2"),)
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        '<div class="food-promotional-actions__content__title">'
+        "25% de descuento por compras superiores a 25€ en bombones</div>",
+        '<div class="food-prices__measurement-unit">25 € / Kg</div>',
+        '<div class="food-prices__price--original">25 €</div>',
+    ],
+)
+def test_missing_selling_price_cannot_borrow_a_later_amount(extra):
+    card = REAL_CARD.replace("8,45 &euro;", " € / Kg") + extra
+    assert parse_eci_products(card, category_code="test") == []
+
+
 def test_only_the_card_with_a_sold_out_status_is_unavailable():
     status = (
         '<div class="extra food-product-preview-responsive__status_flow muted">'

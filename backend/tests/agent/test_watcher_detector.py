@@ -373,7 +373,8 @@ def test_price_jumps_flag_spike_and_drop_and_ignore_the_product_below_threshold(
     assert spike_observation.baseline_value == Decimal("8.00")
     assert spike_observation.delta_pct == Decimal("45.00")
     assert spike_observation.summary == (
-        f"Subida de +45,00 % del producto {spike} en dia en un día (8,00 € → 11,60 €)."
+        f"Subida de +45,00 % del producto {spike} en dia sin intervalo de lectura confirmado "
+        "(8,00 € → 11,60 €)."
     )
     assert set(spike_observation.details) == {
         "previous_price",
@@ -398,7 +399,8 @@ def test_price_jumps_flag_spike_and_drop_and_ignore_the_product_below_threshold(
     assert drop_observation.severity is WatcherSeverity.HIGH
     assert drop_observation.delta_pct == Decimal("-89.97")
     assert drop_observation.summary == (
-        f"Bajada de -89,97 % del producto {drop} en dia en un día (2,99 € → 0,30 €)."
+        f"Bajada de -89,97 % del producto {drop} en dia sin intervalo de lectura confirmado "
+        "(2,99 € → 0,30 €)."
     )
 
 
@@ -435,6 +437,12 @@ def test_flyer_shelf_price_needs_a_printed_amount_for_the_product_and_zone(sessi
     assert evidence() is None
     run(session, "update promotion set raw_text='11,60' where id=:p", p=pid)
     assert evidence() == "11,60"
+    # This flyer expires at Madrid midnight, an hour before UTC midnight.
+    (before,) = detect_price_jumps(session, settings(), now=NOW.replace(hour=22, minute=59))
+    assert before.details["observed_on"] == NOW.date().isoformat()
+    (after,) = detect_price_jumps(session, settings(), now=NOW.replace(hour=23))
+    assert "flyer_evidence" not in after.details
+    assert after.details["backing"] == []
     run(session, "update promotion set requires_loyalty=true where id=:p", p=pid)
     assert evidence() is None
     run(session, "update promotion set requires_loyalty=false, promo_price=5 where id=:p", p=pid)
@@ -837,9 +845,75 @@ def test_previous_seen_days_dates_and_lowered_severity(session):
     previous_date = (NOW - timedelta(days=10)).strftime("%d/%m/%Y")
     current_date = (NOW - timedelta(hours=2)).strftime("%d/%m/%Y")
     assert observation.summary == (
-        f"Subida de +45,00 % del producto {target} en dia entre el {previous_date} "
-        f"y el {current_date} (8,00 € → 11,60 €)."
+        f"Subida de +45,00 % del producto {target} en dia entre las lecturas de catálogo "
+        f"del {previous_date} y del {current_date} (8,00 € → 11,60 €)."
     )
+
+
+@pytest.mark.parametrize("status", ["succeeded", "partial"])
+def test_jump_uses_the_capture_that_closed_history_even_if_imported_later(session, status):
+    chain_id, area, _, target = _jump_world(session, previous="8.00", current="11.60")
+    for day in (12, 4):
+        ingest(session, chain_id, area, started=NOW - timedelta(days=day), products_seen=100)
+    observed = NOW - timedelta(days=1, hours=1)
+    elapsed = NOW - timedelta(minutes=10)
+    closing = ingest(session, chain_id, area, started=elapsed, products_seen=1, status=status)
+    run(
+        session,
+        "update price_current set valid_from = :stamp where chain_product_id = :target",
+        stamp=observed,
+        target=target,
+    )
+    run(
+        session,
+        "update price_history set valid_to = :stamp, run_id = :closing "
+        "where chain_product_id = :target",
+        stamp=observed,
+        closing=closing,
+        target=target,
+    )
+    [result] = detect_price_jumps(session, settings(), now=NOW)
+    assert result.details["previous_seen_days"] == 3
+    previous = (NOW - timedelta(days=4)).strftime("%d/%m/%Y")
+    assert f"del {previous} y del {observed:%d/%m/%Y}" in result.summary
+    assert result.details["backing"] == []
+
+
+def test_two_older_catalogs_cannot_date_a_later_jump_without_a_closing_run(session):
+    shop, area, _, _ = _jump_world(session, previous="8.00", current="11.60")
+    for day in (12, 4):
+        ingest(session, shop, area, started=NOW - timedelta(days=day), products_seen=100)
+
+    [result] = detect_price_jumps(session, settings(), now=NOW)
+
+    assert "previous_seen_days" not in result.details
+    assert "sin intervalo de lectura confirmado" in result.summary
+    assert result.details["backing"] == []
+
+
+def test_a_catalog_crossing_midnight_uses_the_madrid_date_of_the_price(session):
+    shop, area, _, target = _jump_world(session, previous="8.00", current="11.60")
+    # 23:00 UTC on 29 November is the start of 30 November in Madrid.
+    stamp = NOW - timedelta(hours=13)
+    ingest(session, shop, area, started=NOW - timedelta(days=2), products_seen=100)
+    ingest(session, shop, area, started=stamp - timedelta(minutes=5), products_seen=100)
+    run(
+        session,
+        "update price_current set valid_from = :stamp where chain_product_id = :target",
+        stamp=stamp,
+        target=target,
+    )
+    run(
+        session,
+        "update price_history set valid_to = :stamp where chain_product_id = :target",
+        stamp=stamp,
+        target=target,
+    )
+
+    [result] = detect_price_jumps(session, settings(), now=NOW)
+
+    assert result.details["previous_seen_days"] == 2
+    assert "del 28/11/2026 y del 30/11/2026" in result.summary
 
 
 # -- unit price outliers ------------------------------------------------------------------
@@ -2227,3 +2301,34 @@ def test_a_price_held_one_day_does_not_make_it_the_usual_one(session):
 
     (observation,) = detect_price_jumps(session, settings(), now=NOW)
     assert observation.details["own_earlier_days"] == 1
+
+
+def test_neighbouring_prices_do_not_extend_the_duration_of_the_closest_price(session):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    end = NOW - timedelta(days=4)
+    history(session, target, z, "1.92", "1.9200", end - timedelta(days=2), end)
+    _earlier(session, target, z, "2.00", 1)
+
+    (observation,) = detect_price_jumps(session, settings(), now=NOW)
+
+    assert observation.details["own_earlier_price"] == "2.00"
+    assert observation.details["own_earlier_days"] == 1
+    assert observation.details["backing"] == []
+
+
+@pytest.mark.parametrize("hours", [60, 72])
+def test_a_return_needs_three_full_days_at_the_same_price(session, hours):
+    _dia, z, _can, target = _jump_world(session, previous="1.00", current="2.00")
+    end = NOW - timedelta(days=3)
+    history(session, target, z, "2.00", "2.0000", end - timedelta(hours=hours), end)
+    stats: dict[str, int] = {}
+
+    jumps = detect_price_jumps(session, settings(), now=NOW, stats=stats)
+
+    if hours == 72:
+        assert not jumps
+        assert stats["price_returned"] == 1
+    else:
+        (jump,) = jumps
+        assert jump.details["own_earlier_days"] == 2
+        assert stats["price_returned"] == 0

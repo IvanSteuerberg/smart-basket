@@ -13,6 +13,7 @@ import base64
 import contextlib
 import hashlib
 import io
+import json
 import logging
 import os
 import re
@@ -21,7 +22,7 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Any, Protocol
@@ -29,7 +30,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from PIL import Image
-from pydantic import PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,16 @@ _WHITE_ASSETS = frozenset(
         "default/dw65cd11df/principal/5/00760695.000.png",
     }
 )
+# A 20-dose laundry box for 30 dishwasher doses, and ink remover for grease.
+# Match only the reviewed revisions so a new product photo becomes eligible.
+_WRONG_PACKS = frozenset(
+    {
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/7/2/722160_3.jpg",
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202612/21/00128011300101____4__325x325.jpg",
+    }
+)
 _ECI_CAMERA = (
     "https://cdn.grupoelcorteingles.es/statics/front-msh2-food-eci-es/assets/"
     "stylesheets/public/images/no-data-image-medium.jpg"
@@ -102,7 +113,9 @@ _ECI_CAMERA = (
 
 # Use the same reviewed constants before ranking photos in PostgreSQL. Filtering
 # after LIMIT 1 would discard a real photo ranked just below a placeholder.
-_EXCLUDED = ", ".join(f"'{url}'" for url in sorted(_WHITE_ASSETS | {_ECI_CAMERA, ""}))
+_EXCLUDED = ", ".join(
+    f"'{url}'" for url in sorted(_WHITE_ASSETS | _WRONG_PACKS | {_ECI_CAMERA, ""})
+)
 USABLE_PHOTO_SQL = (
     f"(cp.image_url is not null and cp.image_url not in ({_EXCLUDED}) "
     f"and not starts_with(cp.image_url, '{_ECI_CAMERA}?'))"
@@ -110,8 +123,13 @@ USABLE_PHOTO_SQL = (
 
 
 def placeholder(url: str) -> bool:
-    """ECI versions its camera icon with a query string. Match the exact static asset."""
-    return url in _WHITE_ASSETS or url == _ECI_CAMERA or url.startswith(_ECI_CAMERA + "?")
+    """A known unusable asset. Only the generic camera icon may have a version query."""
+    return (
+        url in _WHITE_ASSETS
+        or url in _WRONG_PACKS
+        or url == _ECI_CAMERA
+        or url.startswith(_ECI_CAMERA + "?")
+    )
 
 
 def photo_key(url: str) -> str:
@@ -123,6 +141,71 @@ def local_photo_key(url: str) -> str | None:
     """Only addresses minted by our photo store, including reviewed flyer photos."""
     match = re.fullmatch(r"/api/photos/([a-f0-9]{2})/([a-f0-9]{32})[.]webp", url)
     return match[2] if match and match[2].startswith(match[1]) else None
+
+
+class VariantPhoto(BaseModel):
+    """One labelled alternative photographed in a reviewed offer."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    label: str = Field(min_length=1, max_length=90)
+    image_url: str
+
+    @field_validator("image_url")
+    @classmethod
+    def require_local_image(cls, value: str) -> str:
+        if local_photo_key(value) is None:
+            raise ValueError("a variant must use a reviewed photo")
+        return value
+
+    @field_validator("label")
+    @classmethod
+    def check_label(cls, value: str) -> str:
+        if not value.isprintable() or value != value.strip():
+            raise ValueError("expected a short plain label")
+        return value
+
+
+def _gallery_path(data_dir: Path, product: Mapping[str, Any]) -> Path:
+    """Bind the gallery to one listing and pack, even if a retailer reuses its SKU."""
+    fields = (
+        "chain_code",
+        "chain_sku",
+        "name",
+        "packaging",
+        "base_unit",
+        "base_quantity",
+        "pack_count",
+        "image_url",
+    )
+    identity = json.dumps([product[key] for key in fields], default=str)
+    key = hashlib.sha256(identity.encode()).hexdigest()
+    return data_dir / "reviewed-galleries" / key[:2] / f"{key}.json"
+
+
+def _validated_photos(product: Mapping[str, Any], photos: list[VariantPhoto]) -> list[VariantPhoto]:
+    if not 2 <= len(photos) <= 12 or photos[0].image_url != product["image_url"]:
+        raise ValueError("expected a gallery starting with the item's cover")
+    if len({p.image_url for p in photos}) != len(photos):
+        raise ValueError("repeated variant photo")
+    if len({p.label.casefold() for p in photos}) != len(photos):
+        raise ValueError("repeated variant label")
+    return photos
+
+
+def variant_photos(data_dir: Path, product: Mapping[str, Any]) -> list[VariantPhoto]:
+    """Only product detail reads this small file. A missing gallery leaves the cover usable."""
+    if local_photo_key(product["image_url"] or "") is None:
+        return []
+    path = _gallery_path(data_dir, product)
+    try:
+        if path.stat().st_size > 8192:
+            return []
+        rows = json.loads(path.read_bytes())
+        if not isinstance(rows, list):
+            return []
+        return _validated_photos(product, [VariantPhoto.model_validate(row) for row in rows])
+    except OSError, ValueError:
+        return []
 
 
 def copied(url: str) -> bool:
@@ -158,11 +241,44 @@ def photo_path(url: str | None) -> str | None:
 PhotoUrl = Annotated[str | None, PlainSerializer(photo_path, return_type=str | None)]
 
 
+class FlyerWindow(BaseModel):
+    """Location of a single reviewed pack in an archived multi-offer page."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    width: int = Field(strict=True, gt=0, le=8192)
+    height: int = Field(strict=True, gt=0, le=8192)
+    box: tuple[int, int, int, int]
+
+    @field_validator("box", mode="before")
+    @classmethod
+    def require_pixels(cls, value: object) -> object:
+        if not isinstance(value, (tuple, list)) or not all(type(p) is int for p in value):
+            raise ValueError("use integer coordinates in the original page")
+        return value
+
+    def thumbnail(self, source: bytes) -> bytes:
+        """Decode only the selected product for the cache. Never use a whole page."""
+        left, top, right, bottom = self.box
+        if not (0 <= left < right <= self.width and 0 <= top < bottom <= self.height):
+            raise ValueError("photo is outside the page")
+        if (right - left) * (bottom - top) > self.width * self.height // 2:
+            raise ValueError("expected an individual product")
+        with Image.open(io.BytesIO(source)) as page:
+            if page.size != (self.width, self.height) or page.n_frames != 1:
+                raise ValueError("unexpected page dimensions")
+            if page.getexif().get(274, 1) != 1:
+                raise ValueError("unexpected page orientation")
+            return _thumbnail(page.crop(self.box).convert("RGBA"))
+
+
 def shrink(content: bytes) -> bytes:
     """The 320 px WebP of a photo, over white where it is transparent."""
     with Image.open(io.BytesIO(content)) as image:
         image.draft("RGB", (SIDE * 2, SIDE * 2))
-        small = image.convert("RGBA")
+        return _thumbnail(image.convert("RGBA"))
+
+
+def _thumbnail(small: Image.Image) -> bytes:
     small.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
     flat = Image.new("RGB", small.size, "white")
     flat.paste(small, mask=small.getchannel("A"))
@@ -214,6 +330,25 @@ class PhotoStore:
         else:
             self._write(path, content)
         return f"{PATH_PREFIX}/{key[:2]}/{key}.webp"
+
+    def install_variants(
+        self, data_dir: Path, product: Mapping[str, Any], photos: list[VariantPhoto]
+    ) -> None:
+        """Publish the manifest only after every reviewed photo is installed."""
+        _validated_photos(product, photos)
+        for option in photos:
+            key = local_photo_key(option.image_url)
+            if key is None or not self.file(key).is_file():
+                raise ValueError("missing reviewed photo")
+        path = _gallery_path(data_dir, product)
+        content = json.dumps([p.model_dump() for p in photos], ensure_ascii=False).encode()
+        if path.exists():
+            previous = variant_photos(data_dir, product)
+            if not previous or photos[: len(previous)] != previous:
+                raise ValueError("existing variants cannot be replaced or removed")
+            if previous == photos:
+                return
+        self._write(path, content)
 
     def client(self) -> httpx.Client:
         with self._lock:

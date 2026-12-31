@@ -1,7 +1,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductDetail } from "../api";
-import { FlyerPrice } from "./ProductPage";
+import { FlyerPrice, VarietyGallery } from "./ProductPage";
+
+it("presents the individual photos as previews of the same item", () => {
+  const photos = [
+    { label: "Naranja", image_url: "/api/photos/a1/a1.webp" },
+    { label: "Limón", image_url: "/api/photos/b2/b2.webp" },
+  ];
+  const markup = renderToStaticMarkup(<VarietyGallery title="Refresco" photos={photos} />);
+  expect(markup).toContain('aria-label="Fotos de las variedades"');
+  expect(markup).toContain('alt="Refresco · Naranja"');
+  expect(markup).toContain('aria-label="Ver foto de Limón"');
+  expect(markup.match(/aria-pressed="true"/g)).toHaveLength(1);
+  expect(markup).not.toContain("Añadir");
+});
 
 const url = "https://viewer.ipaper.io/el-corte-ingles/2026/eci/gc/ofertivos/supermercado/1216/ecisupermercado1226q2/?page=30";
 const ad = { price: "2.45", valid_from: "2026-12-16", valid_until: "2026-12-31", page: 30, url };

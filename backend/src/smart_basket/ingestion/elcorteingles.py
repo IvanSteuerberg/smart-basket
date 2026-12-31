@@ -125,8 +125,11 @@ _UNIT_PRICE_RE = re.compile(
     rf"\s*([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}\s*/\s*(Kg|Litro|L)\b",
     re.IGNORECASE,
 )
+# A missing amount must never capture a promotion threshold, a crossed-out
+# price or a unit price from another node lower in the same card.
 _PRICE_FALLBACK_RE = re.compile(
-    rf'<div[^>]*class="[^"]*food-prices\b[^"]*"[^>]*>.*?([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}',
+    rf'<div[^>]*class="(?:[^"]*\s)?food-prices(?:\s[^"]*)?"[^>]*>'
+    rf"\s*([0-9]+(?:[.,][0-9]{{1,2}})?)\s*{_EURO}",
     re.IGNORECASE | re.DOTALL,
 )
 # The sale type wraps its separator in a nested `<span class="lighter-gray">|</span>`,
@@ -484,6 +487,31 @@ class PlaywrightElCorteInglesTransport:
         # its shipping label. An incomplete document may lack the label entirely.
         self._check_denial()
 
+    def decline_optional_cookies(self) -> bool:
+        page = self._page
+        # Only decline optional cookies in this dedicated, signed-out context.
+        # Do not accept consent or interact with the checkout or a user profile.
+        reject = page.get_by_role("button", name=re.compile(r"^Rechazar todas$", re.I))
+        if reject.count() == 1 and reject.evaluate(
+            """button => {
+                if (button.form || button.closest('form')) return false;
+                for (let p = button.parentElement; p && p !== document.body;
+                     p = p.parentElement) {
+                    if (/configurar cookies/i.test(p.innerText) &&
+                        /aceptar todas/i.test(p.innerText) &&
+                        !p.querySelector('.food-delivery')) return true;
+                }
+                return false;
+            }"""
+        ):
+            self._check_denial()
+            if page.url != INITIAL_URL:
+                return False
+            self._stage = "optional cookies"
+            reject.click(timeout=_DELIVERY_TIMEOUT)
+            reject.wait_for(state="hidden", timeout=_DELIVERY_TIMEOUT)
+        return True
+
     def select_delivery(self, zone_code: str) -> bool:
         """Use only the public postcode form in this fresh supermarket tab, at most once."""
         from playwright.sync_api import Error
@@ -510,26 +538,8 @@ class PlaywrightElCorteInglesTransport:
                 return ready()
             if not re.fullmatch(r"Envío\s+a\s*[0-9]{5}", current, re.I):
                 return False
-            # Only decline optional cookies in this dedicated, signed-out context.
-            # Do not accept consent or interact with the checkout or a user profile.
-            reject = page.get_by_role("button", name=re.compile(r"^Rechazar todas$", re.I))
-            if reject.count() == 1 and reject.evaluate(
-                """button => {
-                    if (button.form || button.closest('form')) return false;
-                    for (let p = button.parentElement; p && p !== document.body;
-                         p = p.parentElement) {
-                        if (/configurar cookies/i.test(p.innerText) &&
-                            /aceptar todas/i.test(p.innerText) &&
-                            !p.querySelector('.food-delivery')) return true;
-                    }
-                    return false;
-                }"""
-            ):
-                if not ready():
-                    return False
-                self._stage = "optional cookies"
-                reject.click(timeout=_DELIVERY_TIMEOUT)
-                reject.wait_for(state="hidden", timeout=_DELIVERY_TIMEOUT)
+            if not self.decline_optional_cookies():
+                return False
             self._stage = "delivery panel"
             toggle = page.locator("button.food-delivery__header__change__toggle:visible")
             toggles = toggle.count()
@@ -1319,6 +1329,18 @@ class ElCorteInglesAdapter:
             yield error
             return
 
+        yield from self._read_sections(
+            sections, listing_zone, max_pages, limited=max_categories is not None
+        )
+
+    def _read_sections(
+        self,
+        sections: list[tuple[str, str]],
+        listing_zone: str,
+        max_pages: int,
+        *,
+        limited: bool,
+    ) -> Iterator[Observation]:
         # A partial replacement could combine unrelated or incomplete listings.
         incomplete = False
         pending: list[CategoryObservation] = []
@@ -1382,11 +1404,11 @@ class ElCorteInglesAdapter:
                             path, f"Only {len(section_skus)} of {advertised} products found"
                         )
                     break
-                if page_num == max_pages and max_categories is None:
+                if page_num == max_pages and not limited:
                     incomplete = True
                     yield CrawlError(page_path, f"Page limit reached after {max_pages} of {pages}")
                     break
-        if not incomplete or max_categories is not None:
+        if not incomplete or limited:
             yield from pending
             yield from catalog.values()
 

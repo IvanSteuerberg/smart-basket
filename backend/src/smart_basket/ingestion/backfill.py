@@ -32,6 +32,7 @@ from smart_basket.ingestion.aldi import (
 from smart_basket.ingestion.alimerka import GRID_URL, parse_alimerka_grid
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.dia import parse_dia_products
+from smart_basket.ingestion.eci_visible import replay_grid
 from smart_basket.ingestion.elcorteingles import STORE_PREFIX as ECI_STORE_PREFIX
 from smart_basket.ingestion.elcorteingles import (
     eci_delivery_postcode,
@@ -759,12 +760,24 @@ def _observations_from_archive(
     """
     rows = session.execute(
         text(
-            "select r.url, r.path, r.fetched_at, r.status_code from raw_response r "
+            "select r.url, r.path, r.fetched_at, r.status_code, r.sha256, i.status "
+            "from raw_response r join ingest_run i on i.id = r.run_id "
             "where r.run_id = :run order by r.id"
         ),
         {"run": run_id},
     ).all()
     observations: dict[str, ProductObservation] = {}
+    if chain_code == "elcorteingles" and any(row.status_code is None for row in rows):
+        day = rows[0].fetched_at.astimezone(UTC).date()
+        try:
+            if rows[0].status != "succeeded":
+                raise ValueError("Unpublished ECI capture")
+            catalog = replay_grid(root, rows, zone_code)
+            observations = catalog.products()
+        except ValueError, OSError, EOFError, zlib.error:
+            log.warning("skipping unverified ECI grid run %s", run_id)
+            return _ReplayedArchive({}, day, len(rows), 0, 0, 1)
+        return _ReplayedArchive(observations, day, len(rows), 0, 0, 0)
     eci_source = None
     missing = outside = unreadable = 0
     seen: set[str] = set()

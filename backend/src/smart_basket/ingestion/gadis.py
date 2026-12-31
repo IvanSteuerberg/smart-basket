@@ -273,6 +273,17 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
     image_url = None
     if isinstance(image_obj, Mapping):
         image_url = image_obj.get("image_thumbnails") or image_obj.get("image")
+        # This thumbnail shows the old 80 g pack. The full photo and the product
+        # sheet both identify the 100 g bag. Stop overriding as soon as either changes.
+        if (
+            sku == "5398951"
+            and name == "Aperitivos IFA ELIGES bolazos 100 g"
+            and image_url
+            == ("https://storage.gadisline.com/catalog/526ae9af-edd4-4931-b501-d18d0a8d1d52")
+            and image_obj.get("image")
+            == ("https://storage.gadisline.com/catalog/9a6debb3-b257-46e0-baa3-7f60eccfcc57")
+        ):
+            image_url = image_obj["image"]
         if not isinstance(image_url, str) or not image_url.startswith("http"):
             image_url = None
 

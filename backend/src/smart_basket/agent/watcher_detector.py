@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -98,6 +99,7 @@ def detect_price_jumps(
     A regular price restored when an offer expires needs a fresh sighting before it can count.
     """
     now = now or datetime.now(UTC)
+    trading_date = now.astimezone(ZoneInfo("Europe/Madrid")).date()
     window_start = now - timedelta(days=settings.watcher_peer_window_days)
     rows = session.execute(
         text(_PRICE_JUMPS_SQL),
@@ -106,7 +108,7 @@ def detect_price_jumps(
             "spike_pct": _decimal(settings.watcher_price_spike_pct),
             "drop_pct": _decimal(settings.watcher_price_drop_pct),
             "peer_move_pct": _decimal(settings.watcher_peer_move_pct),
-            "now_date": now.date(),
+            "now_date": trading_date,
             "chain_code": chain_code,
         },
     ).mappings()
@@ -127,7 +129,7 @@ def detect_price_jumps(
         delta = _delta_pct(observed, baseline)
         details = _jump_details(row)
         if "flyer_evidence" in details:
-            details["observed_on"] = now.date().isoformat()
+            details["observed_on"] = trading_date.isoformat()
         severity = _severity_jump(kind, delta)
         seen_days = details.get("previous_seen_days")
         if isinstance(seen_days, int) and seen_days > 2:
@@ -534,10 +536,10 @@ with cur_all as (
 prev_all as (
     select c.product_id, c.zone_id, h.price as previous_price,
            h.price_per_unit as previous_ppu, h.valid_from as previous_from,
-           h.valid_to as previous_to
+           h.valid_to as previous_to, h.run_id as closing_run
     from cur_all c
     cross join lateral (
-        select h.price, h.price_per_unit, h.valid_from, h.valid_to
+        select h.price, h.price_per_unit, h.valid_from, h.valid_to, h.run_id
         from price_history h
         where h.chain_product_id = c.product_id
           and h.zone_id = c.zone_id
@@ -552,7 +554,7 @@ prev_all as (
 moves_all as (
     select c.product_id, c.zone_id, c.price, c.price_per_unit, c.valid_from,
            c.announced_previous_price,
-           p.previous_price, p.previous_ppu, p.previous_from, p.previous_to,
+           p.previous_price, p.previous_ppu, p.previous_from, p.previous_to, p.closing_run,
            c.price / nullif(p.previous_price, 0) - 1 as change
     from cur_all c
     join prev_all p on p.product_id = c.product_id and p.zone_id = c.zone_id
@@ -721,30 +723,43 @@ left join lateral (
       and t.chain_product_id = e.product_id and pz.zone_id = e.zone_id
 ) offer on true
 left join lateral (
-    select (array_agg(h.price order by abs(h.price - e.price), h.valid_from desc))[1]
-               as earlier_price,
-           round(extract(epoch from sum(h.valid_to - h.valid_from)) / 86400)::int as earlier_days
+    -- Report only time spent at the selected price. Neighbouring prices in the
+    -- search band and partial days cannot establish a three-day return.
+    select h.price as earlier_price,
+           floor(extract(epoch from sum(h.valid_to - h.valid_from)) / 86400)::int as earlier_days
     from price_history h
     where h.chain_product_id = e.product_id and h.zone_id = e.zone_id
       and h.valid_from < e.previous_from
       and ({OBSERVED_HISTORY_SQL.format(alias="h")})
       and h.valid_from >= e.valid_from - interval '90 days'
       and abs(h.price - e.price) <= 0.05 * e.price
+    group by h.price
+    order by abs(h.price - e.price), max(h.valid_from) desc, h.price
+    limit 1
 ) own on true
 left join lateral (
-    select cur.started_at as current_started_at,
-           prev.started_at as previous_started_at,
-           (cur.started_at at time zone 'Europe/Madrid')::date as current_seen_date,
+    select (cur.observed_at at time zone 'Europe/Madrid')::date as current_seen_date,
            (prev.started_at at time zone 'Europe/Madrid')::date as previous_seen_date,
-           ((cur.started_at at time zone 'Europe/Madrid')::date
+           ((cur.observed_at at time zone 'Europe/Madrid')::date
             - (prev.started_at at time zone 'Europe/Madrid')::date) as previous_seen_days
     from (
-        select ir.started_at
+        -- The run closing the previous interval observed the change. A guest
+        -- capture can predate its import, and even a partial run can observe
+        -- this particular product. Expiry jobs do not attest a shelf reading.
+        select e.valid_from as observed_at, ir.started_at
         from ingest_run ir
         where ir.chain_id = e.chain_id
           and ir.zone_id is not distinct from e.zone_id
-          and ir.kind = 'catalog' and ir.status = 'succeeded'
-          and ir.started_at <= e.valid_from
+          and ir.kind = 'catalog'
+          and (
+              (ir.id = e.closing_run and e.previous_to = e.valid_from
+               and ir.status in ('succeeded', 'partial'))
+              -- Without a closing run, only a crawl covering the change can
+              -- anchor it. An older success may have seen the previous price.
+              or ((e.closing_run is null or e.previous_to <> e.valid_from)
+                  and ir.status = 'succeeded'
+                  and e.valid_from between ir.started_at and ir.finished_at)
+          )
         order by ir.started_at desc, ir.id desc
         limit 1
     ) cur
@@ -754,7 +769,7 @@ left join lateral (
         where ir.chain_id = e.chain_id
           and ir.zone_id is not distinct from e.zone_id
           and ir.kind = 'catalog' and ir.status = 'succeeded'
-          and ir.started_at < cur.started_at
+          and ir.started_at < least(cur.started_at, cur.observed_at)
         order by ir.started_at desc, ir.id desc
         limit 1
     ) prev
@@ -1311,12 +1326,12 @@ def _lower_severity(severity: WatcherSeverity) -> WatcherSeverity:
 
 
 def _seen_window(row: Any) -> str:
-    """The gap between the two observations, or the old wording when there is no ingest."""
+    """A successful catalog is a time anchor, not proof it carried this SKU."""
     previous = row["previous_seen_date"]
     current = row["current_seen_date"]
     if previous is None or current is None:
-        return "en un día"
-    return f"entre el {_fmt_date(previous)} y el {_fmt_date(current)}"
+        return "sin intervalo de lectura confirmado"
+    return f"entre las lecturas de catálogo del {_fmt_date(previous)} y del {_fmt_date(current)}"
 
 
 def _fmt_date(value: Any) -> str:

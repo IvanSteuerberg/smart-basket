@@ -10,6 +10,16 @@ El lector diario utiliza el destino mostrado al abrir el catálogo cuando es uno
 
 La fecha de cambio del lector deja de decidir qué precios pueden entrar en mínimos, ordenación, ofertas, avisos de bajada, previsiones, comparaciones del agente, alternativas, ahorro y compras guardadas. Se conservan las comprobaciones generales de disponibilidad, cantidad, vigencia de las ofertas y antigüedad de cada precio. El esquema sigue en 0045. No se han modificado los agregados históricos de BI.
 
+## Lectura diaria por secciones del 31 de diciembre
+
+El proceso mantiene un perfil de invitado. Reutiliza el documento inicial y abre las secciones mediante los enlaces de la tienda. Lee las tarjetas visibles al desplazarse, con el estado del botón de compra. Tras una recarga exige solapamiento con lo ya leído. Cada sección debe recuperar el número anunciado de referencias distintas. Una denegación del catálogo prevalece sobre un tiempo de espera. No se reintenta durante esa tanda.
+
+El archivo conserva el documento inicial y los grupos de tarjetas con fecha, sección y destino. Las lecturas del navegador no reciben un código HTTP inventado. `scripts/check_eci_archive.py --grid-run <id>` permite comprobar sus huellas y reconstruir la lectura. Se conserva la fecha de la primera tarjeta aunque el proceso termine después.
+
+En una reproducción local de las 863 páginas archivadas de la lectura 229, Chromium recuperó las 20.471 referencias con los mismos precios, pesos, unidades y cantidades. Detectó 44 promociones adicionales y descartó seis imágenes genéricas. Una ficha de Lorenzana aparecía agotada en un carrusel y disponible en el listado. Se comprobó el botón del listado. La prueba aislada de `scripts/check_eci_grid.py` también cubre la carga tardía, los elementos repetidos, la pérdida de continuidad y la denegación al navegar o desplazarse.
+
+La lectura en vivo de este cambio sigue pendiente. La última completa sigue siendo la 316 del 29. El nuevo lector no permite deducir la causa del 403 anterior.
+
 ## Diagnóstico de la lectura 338 del 31 de diciembre
 
 El proceso diario abrió `/supermercado/alimentacion-general/` con HTTP 200 y destino 28224. A las 05:22:57 de Madrid, la navegación `GET https://www.elcorteingles.es/supermercado/frescos/` devolvió HTTP 403. El cuerpo contenía una página de denegación con referencia de soporte. La navegación falló antes de enviar 24001. Un POST de medición había recibido otro 403, que el lector ignoró correctamente.

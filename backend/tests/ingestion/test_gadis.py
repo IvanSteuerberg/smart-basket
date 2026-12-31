@@ -78,6 +78,28 @@ def test_parse_gadis_products_extracts_spanish_text_decimal_and_image():
     assert p.image_url == "https://storage.gadisline.com/catalog/thumb"
 
 
+def test_only_the_known_stale_thumbnail_uses_the_matching_bag():
+    thumb = "https://storage.gadisline.com/catalog/526ae9af-edd4-4931-b501-d18d0a8d1d52"
+    full = "https://storage.gadisline.com/catalog/9a6debb3-b257-46e0-baa3-7f60eccfcc57"
+    bag = {
+        "product_code": 5398951,
+        "commercial_description": [
+            {"language": "ES", "value": "Aperitivos IFA ELIGES bolazos 100 g"}
+        ],
+        "image": {"image_thumbnails": thumb, "image": full},
+        "price": 0.99,
+    }
+    for changes, expected in (
+        ({}, full),
+        ({"product_code": 5398952}, thumb),
+        ({"commercial_description": [{"language": "ES", "value": "Bolazos 80 g"}]}, thumb),
+        ({"image": {"image_thumbnails": thumb, "image": full + "-new"}}, thumb),
+        ({"image": {"image_thumbnails": thumb + "-new", "image": full}}, thumb + "-new"),
+    ):
+        (item,) = parse_gadis_products({"elements": [bag | changes]}, category_code="snacks")
+        assert item.image_url == expected
+
+
 def test_parse_gadis_products_reads_the_multi_buys_with_their_last_day():
     def offer(icon: str, end: str = "2026-12-02") -> dict:
         return {"icon": {"name": icon}, "type": "DIPTYCH", "end_date": end, "is_gift": False}

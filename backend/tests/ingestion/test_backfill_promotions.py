@@ -863,6 +863,61 @@ def test_an_eci_card_without_the_original_price_writes_no_window(db, tmp_path):
     )
 
 
+@pytest.mark.parametrize("damage", ["none", "incomplete", "corrupt", "failed", "postcode"])
+def test_eci_grid_backfill_requires_verified_complete_capture(db, tmp_path, damage):
+    from smart_basket.ingestion.elcorteingles import BASE_URL, DEFAULT_SECTIONS, INITIAL_URL
+
+    shop_ = shop(db, "elcorteingles")
+    product_row(db, shop_, "B9001")
+    responses = [(INITIAL_URL, b"<html>start</html>")]
+    for slug, title in DEFAULT_SECTIONS:
+        link = f"{BASE_URL}/supermercado/{slug}/"
+        data = {
+            "zone": "28224" if damage != "postcode" or slug != "frescos" else "24001",
+            "section": title,
+            "count": 1,
+            "total": 1,
+            "rows": [
+                [
+                    f"{BASE_URL}/supermercado/B9001-leche/",
+                    "Leche",
+                    "1 l",
+                    "2,99 €\n3,35 €",
+                    "2,99 € / Litro",
+                    [],
+                    "",
+                    True,
+                ]
+            ],
+            "url": link,
+            "at": "2025-11-20T05:31:25+01:00",
+        }
+        responses.append((link, json.dumps(data).encode()))
+    run_id = archive(
+        db,
+        tmp_path,
+        shop=shop_,
+        day=date(2025, 11, 20),
+        status="failed" if damage == "failed" else "succeeded",
+        responses=tuple(responses[:-1] if damage == "incomplete" else responses),
+    )
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "update raw_response set status_code = null where run_id = :run "
+                "and id > (select min(id) from raw_response where run_id = :run)"
+            ),
+            {"run": run_id},
+        )
+        if damage == "corrupt":
+            conn.execute(
+                text("update raw_response set sha256 = repeat('0',64) where run_id = :run"),
+                {"run": run_id},
+            )
+    summary = backfill_promotions("elcorteingles", data_dir=tmp_path, database_url=db.url)
+    assert (summary.unreadable, summary.inserted) == ((0, 1) if damage == "none" else (1, 0))
+
+
 def test_the_html_non_product_pages_are_unreadable():
     with pytest.raises(ValueError, match="not a Lupa product page"):
         PROMOTION_PARSERS["lupa"](LUPA_HOME_URL, b"<html></html>")
