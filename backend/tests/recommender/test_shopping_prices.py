@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from smart_basket import offer_choices
 from smart_basket.config import get_settings
 from smart_basket.optimizer import BaseUnit, PriorityMode
 from smart_basket.optimizer.models import CoverRule, LinePurchase, PackPurchase, PromotionKind
@@ -74,6 +75,78 @@ def test_the_same_day_is_priced_for_the_basket_waiting_and_the_assistant(world):
     prices = line_prices(Session(bind=world.connection), query, date(2026, 11, 13), get_settings())
     assert prices[0].chain_id == world.ids["chain2"]
     assert prices[0].cost == Decimal("0.80")  # The assistant asks for two litres.
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("ends_on", [date(2026, 11, 16), date(2026, 11, 17)])
+def test_waiting_for_another_discount_requires_the_selected_variety(world, monkeypatch, ends_on):
+    # A catalog listing can remain on the shelf after its reviewed varieties expire.
+    drink = product_row(world, "R4")["id"]
+    milk = product_row(world, "L1")["id"]
+    review = offer_choices.ReviewedOffer.model_validate(
+        {
+            "chain": "mercadona",
+            "sku": "R4",
+            "zone": "24001",
+            "title": "Refresco",
+            "url": "https://example.test/drink",
+            "cover": "https://example.test/drink.webp",
+            "source": "catalog",
+            "unit": "ud",
+            "quantity": "1",
+            "count": 1,
+            "price": "0.90",
+            "start": "2026-11-13",
+            "end": ends_on,
+            "options": [
+                {"label": "Lima", "name": "Refresco de lima"},
+                {"label": "Limón", "name": "Refresco de limón"},
+            ],
+        }
+    )
+    monkeypatch.setattr(offer_choices, "reviews", lambda: {(review.chain, review.sku): [review]})
+    world.connection.execute(
+        text(
+            "update chain_product set canonical_id = null, match_method = null, "
+            "match_confidence = null, name = :name, url = :url, "
+            "image_url = :cover where id = :id"
+        ),
+        {"name": review.title, "url": review.url, "cover": review.cover, "id": drink},
+    )
+    _offer(
+        world,
+        milk,
+        world.ids["z1"],
+        "promo_price",
+        promo_price=Decimal("0.20"),
+        start="2026-11-16",
+        end="2026-11-18",
+    )
+    key = review.key(review.options[0])
+    query = replace(
+        _query(True),
+        items=(
+            Item("Refresco de lima", product_id=drink, accept="exact", variety_key=key),
+            Item("Leche", product_id=milk, accept="exact"),
+        ),
+    )
+    session = Session(bind=world.connection)
+    today = date(2026, 11, 13)
+    later = date(2026, 11, 16)
+    before = recommend(session, query, FakeRouting(), today, get_settings())
+    direct = recommend(
+        session, replace(query, shopping_date=later), FakeRouting(), today, get_settings()
+    )
+    assert before.total_cost == "1.85"
+    if later == ends_on:
+        assert [line.line_id for line in direct.missing] == [0]
+        assert before.wait is None
+    else:
+        assert not direct.missing
+        assert before.wait is not None
+        assert before.wait.starts_on == later
+        assert before.wait.total_cost == direct.total_cost == "1.10"
+        assert before.wait.savings == "0.75"
 
 
 @pytest.mark.db

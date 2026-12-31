@@ -57,9 +57,12 @@ FALLBACK_L1_CODE = "lvl0:otros"
 FALLBACK_L2_CODE = "lvl1:otros/general"
 
 _PRICE_FILTER = "currentPrice.priceValue > 0"
+# Algolia's default of 100 omitted small departments from both discovery lists.
+_FACET_LIMIT = 1000
 _FACETS_QUERY: dict[str, Any] = {
     "query": "",
     "hitsPerPage": 0,
+    "maxValuesPerFacet": _FACET_LIMIT,
     "numericFilters": [_PRICE_FILTER],
     "facets": [
         "hierarchicalCategories.lvl0",
@@ -207,6 +210,34 @@ def parse_aldi_product(
     sales_unit = str(raw.get("salesUnit") or "").strip() or None
     ppu, scale_unit = _base_price(current_price.get("basePrice"))
     base_quantity, base_unit, pack_count = parse_dia_size(sales_unit or name_raw)
+    packaging = None
+    if (
+        sku == "420500"
+        and name == "Infusión menta poleo WESTMINSTER"
+        and sales_unit == "pack de 25x2.25 g"
+    ):
+        # Preserve the exact label for the secondary mass. Rounding each bag
+        # to 2.3 g before multiplying would overstate the box by 1.25 g.
+        packaging = sales_unit
+        base_quantity, base_unit, pack_count = Decimal(25), "ud", 1
+        ppu = None
+    if base_quantity is None and scale_unit is None:
+        checked = _checked_bare_pack(sku, name, sales_unit, listed, current_price.get("basePrice"))
+        if checked is not None:
+            base_quantity, base_unit, pack_count = checked
+    if _PAPER_ROLLS.search(name):
+        rolls = _rolls_in_metered_pack(sales_unit, raw.get("shortDescription"))
+        if rolls is not None:
+            base_quantity, base_unit, pack_count = rolls, "ud", 1
+            ppu = None  # The printed rate is per metre, not per roll.
+    # One purchase at a shared price. A piece count or rate for just one
+    # alternative cannot describe the whole assortment.
+    description = raw.get("shortDescription")
+    if _different_box_counts(sales_unit, description) or _verified_assortment(
+        sku, name, sales_unit, description
+    ):
+        base_quantity, base_unit, pack_count = Decimal(1), "ud", 1
+        ppu = None
     if base_quantity is None and ppu is not None and ppu > 0 and scale_unit is not None:
         inferred_qty = (listed / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
         if inferred_qty > 0:
@@ -226,7 +257,7 @@ def parse_aldi_product(
     return ProductObservation(
         sku=sku,
         name=name,
-        packaging=None,
+        packaging=packaging,
         url=f"{BASE_WEB_URL}/productos/{slug}.html" if slug else None,
         category_code=category_code,
         base_quantity=base_quantity,
@@ -241,6 +272,109 @@ def parse_aldi_product(
         valid_until=valid_until,
         offers=offers,
     )
+
+
+# A few Aldi labels carry a bare number and the base rate has no scale. Use
+# only verified article/label pairs, and only while the published arithmetic
+# still agrees. The four flavours under article 6013147 are counted bags.
+_BARE_GRAMS = {
+    "443403": ("Caprichos crujientes con pipas y pasas BISCOTTO", "200"),
+    "601451800": ("Mini tostas EL HORNO", "350"),
+    "828302": ("Strudel de cereza FLETE", "500"),
+    "896805": ("Hamburguesa vegana ecológica con champiñones GUTBIO", "140"),
+}
+_TEA_BAGS = {
+    "601314701": "Infusión de jengibre con limón WESTMINSTER",
+    "601314702": "Infusión de jengibre con cúrcuma WESTMINSTER",
+    "601314703": "Infusión de jengibre con naranja WESTMINSTER",
+    "601314704": "Infusión de jengibre 100% WESTMINSTER",
+}
+
+
+def _checked_bare_pack(
+    sku: str, name: str, label: str | None, listed: Decimal, rates: object
+) -> tuple[Decimal, str, int] | None:
+    if not isinstance(rates, list) or len(rates) != 1 or not isinstance(rates[0], Mapping):
+        return None
+    rate = rates[0]
+    if rate.get("basePriceScale") or rate.get("basePriceAdditionalInformation"):
+        return None
+    if label == "25" and _TEA_BAGS.get(sku) == name:
+        quantity, unit, count = Decimal(1), "ud", 25
+    elif label and _BARE_GRAMS.get(sku) == (name, label):
+        quantity, unit, count = Decimal(label) / 1000, "kg", 1
+    else:
+        return None
+    expected = (listed / (quantity * count)).quantize(PRICE_STEP, rounding=ROUND_HALF_UP)
+    if expected <= 0 or _decimal(rate.get("basePriceValue"), PER_UNIT_STEP) != expected:
+        return None
+    return quantity, unit, count
+
+
+def _rolls_in_metered_pack(label: str | None, description: object) -> Decimal | None:
+    """Only take a standalone count of rolls for a pack sold by total length."""
+    if not isinstance(description, str) or not re.fullmatch(
+        r"pack de [1-9]\d*(?:[,.]\d+)? metros", (label or "").casefold()
+    ):
+        return None
+    text = description.casefold()
+    if len(re.findall(r"\brollos?\b", text)) != 1:
+        return None
+    count = re.search(r"(?m)^[ \t]*([1-9]\d?) rollos?\.?[ \t\r]*$", text)
+    return Decimal(count[1]) if count and int(count[1]) <= MAX_ROLLS else None
+
+
+# Exact labels and identifying text from the same sale. Slashes alone can
+# also denote fractions or dimensions, so do not generalize to other packs.
+_ASSORTMENTS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "602034000": (
+        "Cepillo para fregadero/ recambio de esponjas HOME CREATION",
+        "pack de 1/3 unidades",
+        ("Cepillo con depósito para jabón integrado según modelo.",),
+    ),
+    "601295100": (
+        "Cajas de almacenaje HOME CREATION",
+        "pack de 2 / 3 / 4 unidades",
+        ("Pack de 2:", "Pack de 3:", "Pack de 4:"),
+    ),
+    "601610100": (
+        "Puzle infantil RAVENSBURGER",
+        "pack de 2/3/4 unidades",
+        ("Pack de 2.", "Pack de 3.", "Pack de 4."),
+    ),
+    "600738700": (
+        "Bandejas de clasificación / Herramientas minimundo TOYLINO",
+        "1/6/7 unidades unidad / set",
+        ("Bandeja redonda.", "incluye 6 piezas.", "incluye 7 piezas."),
+    ),
+    "601623400": (
+        "Juguete arcoíris TOYLINO",
+        "8/12/20/30/73  unidad / pack",
+        tuple(f"contiene {n} piezas" for n in (8, 12, 20, 30, 73)),
+    ),
+}
+
+
+def _verified_assortment(sku: str, name: str, label: str | None, description: object) -> bool:
+    rule = _ASSORTMENTS.get(sku)
+    if not rule or (name, label) != rule[:2] or not isinstance(description, str):
+        return False
+    return all(fragment in description for fragment in rule[2])
+
+
+def _different_box_counts(label: str | None, description: object) -> bool:
+    if not isinstance(description, str):
+        return False
+    match = re.fullmatch(
+        r"pack de ([1-9]\d{0,3})\s*/\s*([1-9]\d{0,3}) (?:cápsulas|comprimidos)",
+        (label or "").casefold(),
+    )
+    if not match or match[1] == match[2]:
+        return False
+    counts = re.findall(
+        r"(?m)^[^\n:]+:\s*(\d+) (?:cápsulas|comprimidos)\s*$", description.casefold()
+    )
+    return set(counts) == set(match.groups())
 
 
 def _strike_price(current_price: Mapping[str, Any]) -> Decimal | None:
@@ -406,6 +540,7 @@ class AldiAdapter:
             listings = listings[:max_categories]
 
         seen_skus: set[str] = set()
+        observed: dict[str, set[str]] = {key: set() for key in _FACETS_QUERY["facets"]}
         for lvl1_value, category_code in listings:
             yield from self._crawl_listing(
                 filter_value=f"hierarchicalCategories.lvl1:{lvl1_value}",
@@ -413,10 +548,14 @@ class AldiAdapter:
                 default_category_code=category_code,
                 valid_category_codes=valid_codes,
                 seen_skus=seen_skus,
+                observed=observed,
             )
 
         if max_categories is None:
-            yield from self._crawl_orphan_categories(facets_payload, valid_codes, seen_skus)
+            yield from self._crawl_orphan_categories(
+                facets_payload, valid_codes, seen_skus, observed
+            )
+            yield from _facet_errors(facets_payload, observed)
             if self._include_offers:
                 yield from self._crawl_offers(valid_codes, seen_skus)
 
@@ -428,6 +567,7 @@ class AldiAdapter:
         default_category_code: str,
         valid_category_codes: set[str],
         seen_skus: set[str],
+        observed: dict[str, set[str]],
     ) -> Iterator[Observation]:
         page = 0
         while True:
@@ -455,6 +595,9 @@ class AldiAdapter:
             if payload is None:
                 yield CrawlError(url=archive_url, error="invalid JSON")
                 return
+            hits = payload.get("hits")
+            if isinstance(hits, list):
+                _record_facets(hits, observed)
             for product in parse_aldi_products(
                 payload,
                 default_category_code=default_category_code,
@@ -463,7 +606,6 @@ class AldiAdapter:
                 if product.sku not in seen_skus:
                     seen_skus.add(product.sku)
                     yield product
-            hits = payload.get("hits")
             page += 1
             if not isinstance(hits, list) or not hits or page >= _int(payload.get("nbPages"), 1):
                 return
@@ -473,6 +615,7 @@ class AldiAdapter:
         payload: Mapping[str, Any],
         valid_category_codes: set[str],
         seen_skus: set[str],
+        observed: dict[str, set[str]],
     ) -> Iterator[Observation]:
         """Sweep the `categoryIDs` facets for products the L1 listings do not surface."""
         facets = payload.get("facets")
@@ -489,6 +632,7 @@ class AldiAdapter:
                 default_category_code=FALLBACK_L2_CODE,
                 valid_category_codes=valid_category_codes,
                 seen_skus=seen_skus,
+                observed=observed,
             )
 
     def _crawl_offers(
@@ -528,6 +672,45 @@ class AldiAdapter:
                 continue
             seen_skus.add(product.sku)
             yield product
+
+
+def _record_facets(hits: list[Any], observed: dict[str, set[str]]) -> None:
+    """A hit found via its brand can reveal a leaf missing from the discovery query."""
+    for hit in hits:
+        if not isinstance(hit, Mapping):
+            continue
+        hierarchy = hit.get("hierarchicalCategories")
+        for key, values in observed.items():
+            if key == "categoryIDs":
+                labels = hit.get(key)
+            elif isinstance(hierarchy, Mapping):
+                labels = hierarchy.get(key.rsplit(".", 1)[1])
+            else:
+                continue
+            if isinstance(labels, list):
+                values.update(str(v).strip() for v in labels if v is not None and str(v).strip())
+
+
+def _facet_errors(
+    payload: Mapping[str, Any], observed: dict[str, set[str]]
+) -> Iterator[CrawlError]:
+    """Keep the available products, but inhibit removals if discovery looks incomplete.
+
+    Exhaustive counts need not include all labels. Comparing nbHits with unique accepted
+    SKUs would also count unavailable products, duplicates and the separate weekly feed.
+    """
+    facets = payload.get("facets")
+    for key, seen in observed.items():
+        names = _facet_names(facets.get(key)) if isinstance(facets, Mapping) else []
+        missing = seen.difference(names)
+        if len(names) >= _FACET_LIMIT or missing:
+            yield CrawlError(
+                url=ALGOLIA_QUERY_URL,
+                error=(
+                    f"possible facet truncation: {key} returned {len(names)} values "
+                    f"(limit {_FACET_LIMIT}), {len(missing)} more seen in listings"
+                ),
+            )
 
 
 def _facet_names(value: object) -> list[str]:

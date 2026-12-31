@@ -207,6 +207,7 @@ def _item(item: Any) -> Item:
         text=item.text,
         category_key=item.category_key,
         product_id=item.product_id,
+        variety_key=item.variety_key,
         canonical_id=item.canonical_id,
         accept=item.accept,
         variants=tuple(item.variants) if item.variants is not None else None,

@@ -123,6 +123,34 @@ def _product(row: object, slug: str) -> ProductObservation:
     )
 
 
+def section_heading_matches(slug: str, heading: str) -> bool:
+    # The visible heading "Desayunos Dulces y pan" lacks the menu's comma.
+    actual = " ".join(heading.split()).replace(",", "").casefold()
+    return slug in _SECTIONS and actual == _SECTIONS[slug].replace(",", "").casefold()
+
+
+def same_grid(expected: dict, actual: object) -> bool:
+    """A missing photo may load after capture. Never relax stock, prices or identity."""
+    if expected == actual:
+        return True
+    if not isinstance(actual, dict) or not isinstance(actual.get("rows"), list):
+        return False
+    if {**actual, "rows": expected["rows"]} != expected:
+        return False
+    if len(actual["rows"]) != len(expected["rows"]):
+        return False
+    for before, after in zip(expected["rows"], actual["rows"], strict=True):
+        if before == after:
+            continue
+        if not isinstance(after, list) or len(after) != 8 or before[6] != "":
+            return False
+        if not isinstance(after[6], str) or not _PHOTO.fullmatch(after[6]):
+            return False
+        if before != [*after[:6], "", after[7]]:
+            return False
+    return True
+
+
 def parse_fragment(data: object) -> tuple[str, datetime, int, list, str]:
     """Apply the same checks to browser snapshots and local files."""
     if (
@@ -136,9 +164,7 @@ def parse_fragment(data: object) -> tuple[str, datetime, int, list, str]:
     if not url or url[1] not in _SECTIONS:
         raise ValueError("Unknown ECI listing URL")
     slug = url[1]
-    # The visible heading "Desayunos Dulces y pan" lacks the menu's comma.
-    heading = " ".join(_text(data["section"]).split()).replace(",", "").casefold()
-    if heading != _SECTIONS[slug].replace(",", "").casefold():
+    if not section_heading_matches(slug, _text(data["section"])):
         raise ValueError(f"Section heading does not match {slug}")
     rows = data["rows"]
     if (

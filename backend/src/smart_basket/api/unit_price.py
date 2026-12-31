@@ -2,12 +2,15 @@
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from smart_basket.packet_counts import PACKETS_SQL
 from smart_basket.recommender.explanation import decimal_text
 
 # Rank before rounding. A piece without a stated size costs the shelf price.
 # A kilo or litre without a stated size cannot be compared.
 PACKAGE_QUANTITY_SQL = (
-    "(case when cp.base_quantity > 0 then cp.base_quantity * greatest(cp.pack_count, 1) "
+    # A price per pocket packet cannot participate in a ranking per tissue.
+    f"(case when {PACKETS_SQL} then null "
+    "when cp.base_quantity > 0 then cp.base_quantity * greatest(cp.pack_count, 1) "
     "when cp.base_unit = 'ud' then 1 end)"
 )
 UNIT_PRICE_SQL = f"pc.price / {PACKAGE_QUANTITY_SQL}"

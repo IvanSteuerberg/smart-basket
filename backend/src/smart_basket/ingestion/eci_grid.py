@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -17,7 +18,7 @@ from smart_basket.ingestion.base import (
     Observation,
     RawResponse,
 )
-from smart_basket.ingestion.eci_visible import VisibleCatalog
+from smart_basket.ingestion.eci_visible import VisibleCatalog, same_grid, section_heading_matches
 from smart_basket.ingestion.elcorteingles import (
     BASE_URL,
     INITIAL_URL,
@@ -44,47 +45,64 @@ _CARDS = r"""
 (start) => {
     const text = node => node?.innerText.trim() || "";
     const clean = node => text(node).replace(/\s+/g, " ");
+    // innerText falls back to textContent on display:none templates. Require
+    // layout, not viewport intersection or opacity (off-screen and hover cards).
+    const rendered = node => !node.closest('[hidden], [aria-hidden="true" i]') &&
+        node.checkVisibility({visibilityProperty: true});
+    const visible = (root, selector) => [...root.querySelectorAll(selector)].filter(rendered);
     const unique = selector => {
-        const nodes = document.querySelectorAll(selector);
+        const nodes = visible(document, selector);
         return nodes.length === 1 ? nodes[0] : null;
     };
-    const headings = new Set([...document.querySelectorAll("h1")].map(clean).filter(Boolean));
+    const headings = new Set(visible(document, "h1").map(clean).filter(Boolean));
     if (headings.size !== 1) return null;
-    const grid = unique("ul.food-plp-main-content-grid");
+    // Keep the same link offsets as the scroll locator, even on responsive pages.
+    const grids = document.querySelectorAll("ul.food-plp-main-content-grid");
+    if (grids.length !== 1) return null;
+    const grid = grids[0];
     const zone = clean(unique(".food-delivery__header__wrapper__title"))
         .match(/^Envío\s+a\s*([0-9]{5})$/i);
     const count = clean(unique("[data-lr-plp-total-pages] p"))
         .match(/^\(\s*([1-9][0-9]*(?:\.[0-9]{3})*)\s*\)$/);
-    if (!grid || !zone || !count) return null;
+    if (!count) return null;
     const rows = [];
     const links = grid.querySelectorAll("a.food-product-preview-responsive__description");
     for (let i = start; i < links.length; i++) {
         const link = links[i];
         const card = link.closest("li");
         if (!card || !grid.contains(card)) return null;
-        const field = selector => card.querySelector(selector);
-        const status = clean(field(".food-product-preview-responsive__status_flow"));
-        const add = [...card.querySelectorAll("button:enabled")].some(
+        // A responsive template can precede the displayed price. Never take
+        // innerText from a hidden copy or choose between two visible prices.
+        const prices = visible(card, ".food-prices");
+        const packs = visible(card, ".food-product-preview-responsive__sale_type");
+        const rates = visible(card, ".food-prices__measurement-unit");
+        if (prices.length !== 1 || packs.length > 1 || rates.length > 1) return null;
+        const statuses = visible(card, ".food-product-preview-responsive__status_flow");
+        if (statuses.length > 1) return null;
+        const status = clean(statuses[0]);
+        const add = visible(card, "button:enabled").some(
             b => b.getAttribute("aria-disabled") !== "true" && /^Añadir$/i.test(clean(b)));
         if (!(add && !status) && !(!add && /^Agotado temporalmente$/i.test(status))) {
             return null;
         }
-        const img = field(".food-product-preview-responsive__link img");
+        const img = card.querySelector(".food-product-preview-responsive__link img");
         const photo = img?.src.startsWith("https://cdn.grupoelcorteingles.es/SGFM/")
             ? img.src.split(/[?#]/)[0] : "";
-        const prices = text(field(".food-prices"));
-        if (!prices || !clean(link)) return null;
+        const price = text(prices[0]);
+        if (!price || !clean(link)) return null;
         rows.push([
             link.href.split(/[?#]/)[0], clean(link),
-            clean(field(".food-product-preview-responsive__sale_type")), prices,
-            clean(field(".food-prices__measurement-unit")).replace(/^\(\s*|\s*\)$/g, ""),
-            [...card.querySelectorAll(".food-promotional-actions__content__title")]
+            clean(packs[0]), price,
+            clean(rates[0]).replace(/^\(\s*|\s*\)$/g, ""),
+            visible(card, ".food-promotional-actions__content__title")
                 .map(clean).filter(Boolean),
             photo, add
         ]);
     }
+    if (!rows.length) return null;
     return {
-        zone: zone[1], section: [...headings][0], total: Number(count[1].replaceAll(".", "")),
+        zone: zone?.[1] ?? null, section: [...headings][0],
+        total: Number(count[1].replaceAll(".", "")),
         count: rows.length, rows, url: location.origin + location.pathname
     };
 }
@@ -95,19 +113,36 @@ class _GridError(ValueError):
     """Only fixed messages may be copied into an ingest error."""
 
 
+def _check_zone(data: dict, expected: str) -> None:
+    # Keep one no-retry reason for a change between polls, fragments or sections.
+    if data.get("zone") != expected:
+        raise _GridError("Unverified delivery postcode in ECI grid")
+
+
 class GridTransport(PlaywrightElCorteInglesTransport):
     """Use the supermarket menu and its lazy loader without synthesizing page requests."""
 
     _refused_document: Any = None
     _last_read: tuple[int, dict] | None = None
+    _finished_url: str | None = None
 
     def _observe_status(self, response: Any) -> None:
         previous = self._denied
         super()._observe_status(response)
+        if previous is not None or self._denied is None:
+            return
+        if response.request.resource_type in {"xhr", "fetch"}:
+            # A pending Playwright click keeps waiting for overlays to disappear.
+            # Cancel it on the first refusal, before it can navigate. The opening
+            # document itself must remain available for the normal archive path.
+            if self._page is not None and self._stage not in {"opening page", "page setup"}:
+                from playwright.sync_api import Error
+
+                with contextlib.suppress(Error):
+                    self._page.close(run_before_unload=False)
+            return
         if (
-            previous is None
-            and self._denied is not None
-            and response.request.resource_type == "document"
+            response.request.resource_type == "document"
             and response.request.method == "GET"
             and self._stage in {"section menu", "grid reload"}
         ):
@@ -133,13 +168,20 @@ class GridTransport(PlaywrightElCorteInglesTransport):
 
     def _open_section(self, slug: str) -> None:
         page = self._page
+        finished, self._finished_url = self._finished_url, None
         path = f"{STORE_PREFIX}/{slug}/"
         url = BASE_URL + path
         self._check_denial()
-        if page.url == INITIAL_URL and not self.decline_optional_cookies():
+        if finished is None and page.url == INITIAL_URL and not self.decline_optional_cookies():
             raise _GridError("Unexpected ECI landing page")
         if page.url != url:
             self._pause_grid()
+            # The optional cookie banner can appear after scrolling or a reload.
+            # Only act on the exact listing just verified, before leaving its tab.
+            if finished is not None and page.url == finished:
+                if not self.decline_optional_cookies(listing_url=finished):
+                    raise _GridError("Unexpected ECI listing during cookie choice")
+                self._check_denial()
             self._stage = "section menu"
             link = page.locator(
                 f'ul.food-supersections__sections a:is([href="{path}"],[href="{url}"]):visible'
@@ -157,7 +199,18 @@ class GridTransport(PlaywrightElCorteInglesTransport):
         page.locator(_LINK).first.wait_for(state="attached", timeout=_WAIT)
         self._check_denial()
 
-    def _read_rows(self, previous: int) -> dict:
+    def _poll_cards(self, start: int, began: float) -> dict | None:
+        # A missing destination is conclusive only on an otherwise loaded listing
+        # at the original deadline. Do not start a second wait or navigate again.
+        while True:
+            self._check_denial()
+            data = self._page.evaluate(_CARDS, start)
+            self._check_denial()
+            if not data or data["zone"] or time.monotonic() - began >= _WAIT / 1000:
+                return data
+            self._page.wait_for_timeout(250)
+
+    def _read_rows(self, previous: int, slug: str) -> dict:
         start = max(previous - 1, 0)
         began = time.monotonic()
         repositioned = False
@@ -167,19 +220,29 @@ class GridTransport(PlaywrightElCorteInglesTransport):
             count = links.count()
             self._check_denial()
             if count > previous:
-                fragment = self._page.evaluate(_CARDS, start)
-                self._check_denial()
-                if fragment and fragment["count"] > bool(previous):
+                fragment = self._poll_cards(start, began)
+                # Navigation may change the URL before replacing the old section.
+                # Wait in this tab within the same deadline, without navigating again.
+                if (
+                    fragment
+                    and fragment["count"] > bool(previous)
+                    and section_heading_matches(slug, fragment["section"])
+                ):
+                    if not fragment["zone"]:
+                        raise _GridError("Unverified delivery postcode in ECI grid")
                     # The storefront can append cards before updating the address,
                     # product links and stock. Include that wait in our pacing.
                     at = datetime.now(UTC).isoformat()
                     self._page.wait_for_timeout(max(_SETTLE_MS, self._delay_seconds * 1000))
                     self._check_denial()
-                    settled = self._page.evaluate(_CARDS, start)
-                    self._check_denial()
-                    if settled == fragment:
-                        self._last_read = start, fragment
-                        return {**fragment, "at": at}
+                    settled = self._poll_cards(start, began)
+                    if settled and (
+                        settled["zone"] or section_heading_matches(slug, settled["section"])
+                    ):
+                        _check_zone(settled, fragment["zone"])
+                    if same_grid(fragment, settled):
+                        self._last_read = start, settled
+                        return {**settled, "at": at}
                     continue
             elif (
                 previous
@@ -217,7 +280,7 @@ class GridTransport(PlaywrightElCorteInglesTransport):
             # Keep scrolling until the storefront publishes a fresh page URL.
             refreshed = {f"{BASE_URL}{STORE_PREFIX}/{slug}/"}
             for index in range(limit):
-                fragment = self._read_rows(previous)
+                fragment = self._read_rows(previous, slug)
                 url = fragment["url"]
                 if not re.fullmatch(
                     re.escape(f"{BASE_URL}{STORE_PREFIX}/{slug}/") + r"(?:[1-9][0-9]*/)?", url
@@ -262,17 +325,21 @@ class GridTransport(PlaywrightElCorteInglesTransport):
         from playwright.sync_api import Error
 
         try:
+            began = time.monotonic()
             self._pause_grid()
             if self._last_read is None:
                 raise _GridError("Missing ECI grid")
             start, expected = self._last_read
-            actual = self._page.evaluate(_CARDS, start)
+            actual = self._poll_cards(start, began)
         except Error:
             self._check_denial()
             raise _GridError("ECI grid unavailable at section end") from None
         self._check_denial()
-        if expected != actual:
+        if actual and (actual["zone"] or actual["section"] == expected["section"]):
+            _check_zone(actual, expected["zone"])
+        if not same_grid(expected, actual):
             raise _GridError("ECI grid changed at section end")
+        self._finished_url = expected["url"]
         self._last_read = None
 
 
@@ -312,11 +379,10 @@ class EciGridAdapter(ElCorteInglesAdapter):
             path = f"{STORE_PREFIX}/{slug}/"
             try:
                 for data in self._grid.fragments(slug, max_pages):
+                    _check_zone(data, listing_zone)
                     report = catalog.add(data)
                     if report.slug != slug:
                         raise _GridError("Unexpected ECI section")
-                    if catalog.source_zone != listing_zone:
-                        raise _GridError("Unverified delivery postcode in ECI grid")
                     if (
                         not catalog.captured_at
                         or catalog.captured_at.astimezone(madrid).date() != today

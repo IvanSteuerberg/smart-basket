@@ -2,6 +2,10 @@
 
 ## 2026-12-31
 
+* **Carry reviewed varieties from a product into a repeat order.** A priced assortment can have multiple choices but a single selected variety per basket line. Keep its saved identity tied to the advertised offer. Check every source, window, zone and pack on the server. Of 162 options on 49 offers, 66 have validated equivalents. Leave the remaining options available for exact purchases.
+* **Review changes of measure independently from price movements.** Match a correction to both original tariff periods and the reviewed pack. Reopen the case when any of these changes. Original records showed 254 combinations of a crossed-out price and a sale rate at Alimerka. All 61 reviewed ECI packs matched across three captures. Eleven changed price. Do not recalculate BI or change observation dates.
+* **Replay reviewed formats and browser interactions.** Check visible prices and controls, late section changes and cancellation after a refusal. Recover the full list of Aldi categories and verify packaging and quantity against saved originals. Record archive limitations and the remaining product cases in the I30 tracker.
+
 * **Read ECI through the visible section listings.** Local Chromium replay of 863 archived pages matched 20,471 distinct products and every price and pack measurement. Keep the earliest capture time, stop on a refusal and require exact coverage for live captures. A live daily pass is still pending.
 * **Verify offer images and pack identities.** Publish 165 missing covers and 79 galleries tied to the retailer, SKU, label and pack. Retain the dose count and weight of dishwasher capsules. Recheck flyer expiry at the Madrid day boundary. Compare 106,234 assignments and 961,777 characteristic values with the local database.
 * **Anchor price comparisons to observed catalogs.** Use the closing run for delayed imports. Count full days at the same earlier amount and avoid reporting a one-day movement without evidence. The second review left 43 escalations, including 31 from the original cohort of 385.

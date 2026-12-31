@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.config import Settings
 from smart_basket.loyalty import LOYALTY_PROGRAMS
+from smart_basket.offer_choices import active_choices
 from smart_basket.optimizer import (
     ENGINE_VERSION,
     LAMBDA_PRESETS,
@@ -142,6 +143,7 @@ class LineResponse(BaseModel):
     line_id: int
     text: str
     product_id: int
+    variety_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
     canonical_id: int | None
     brand: str | None
     image_url: PhotoUrl
@@ -390,7 +392,10 @@ def recommend_with_basket(
     # The catalog rows are fetched once: the exact lines' canonicals are included so the flex
     # savings (which accept equivalents of the chosen products) can reuse the same rows.
     headers = load_product_headers(
-        session, sorted({item.product_id for item in query.items if item.product_id is not None})
+        session,
+        sorted({item.product_id for item in query.items if item.product_id is not None}),
+        items=query.items,
+        day=day,
     )
     prefetched_rows = fetch_catalog_rows(
         session,
@@ -518,6 +523,11 @@ def recommend_with_basket(
             settings=settings,
             routing=routing,
             catalog_zones=meaning_zone_ids,
+            selected_choices={
+                (pid, header["variety_zone"]): header["variety_key"]
+                for pid, header in headers.items()
+                if header.get("variety_key")
+            },
         )
         if verified and travel is not None and persist
         else None
@@ -542,6 +552,13 @@ def recommend_with_basket(
     addresses_by_id = {c.store_id: c.address for c in candidates}
     seen = observations.seen
     product_categories = {r["product_id"]: r.get("category_name") for r in prefetched_rows}
+    product_categories.update(
+        {
+            pid: h["category_name"]
+            for pid, h in headers.items()
+            if h.get("variety_key") and h.get("category_name")
+        }
+    )
     line_times = {
         (store.store_id, line.line_id): min(
             seen[pack.product_id, stores_by_id[store.store_id].zone_id] for pack in line.packs
@@ -665,7 +682,10 @@ def line_prices(
     zone_ids = {c.zone_id for c in candidates}
     meaning_zone_ids = zone_ids | other_chain_zones(session, {c.chain_id for c in candidates})
     headers = load_product_headers(
-        session, sorted({item.product_id for item in query.items if item.product_id is not None})
+        session,
+        sorted({item.product_id for item in query.items if item.product_id is not None}),
+        items=query.items,
+        day=day,
     )
     rows = fetch_catalog_rows(
         session,
@@ -897,6 +917,7 @@ def _wait_saving(
     settings: Settings,
     routing: RoutingEngine,
     catalog_zones: set[int],
+    selected_choices: Mapping[tuple[int, int], str],
 ) -> WaitSaving | None:
     """What the list would cost from the day an announced offer starts, when it saves enough.
 
@@ -934,6 +955,15 @@ def _wait_saving(
     names = {pid: name for entry in entries for pid, name in entry.product_names.items()}
     best: tuple[Decimal, WaitSaving] | None = None
     for day in sorted({offer.promotion.valid_from for offer in coming}):
+        # A reviewed variety can expire while its parent SKU remains on the shelf.
+        # Reuse the projected entries only if a fresh query would keep each choice.
+        if selected_choices:
+            choices = active_choices(session, [pid for pid, _ in selected_choices], day)
+            if any(
+                not any(option.key == key for option in choices.get(place, ()))
+                for place, key in selected_choices.items()
+            ):
+                continue
         shops = _candidates(session, query, day, settings)
         # Do not quote a partial comparison if a newly open shop needs an unloaded zone.
         if not shops or any(shop.zone_id not in catalog_zones for shop in shops):
@@ -1400,6 +1430,7 @@ def _line(
         line_id=int(purchase.line_id),
         text=texts[purchase.line_id],
         product_id=product_id,
+        variety_key=item.variety_key if product_id == item.product_id else None,
         canonical_id=canonicals.get(product_id),
         brand=brands.get(product_id),
         image_url=images.get(product_id),

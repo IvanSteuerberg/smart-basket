@@ -51,7 +51,7 @@ from smart_basket.ingestion.verified_sizes import (
     verified_name,
     verified_size,
 )
-from smart_basket.photos import placeholder
+from smart_basket.photos import listing_photo, placeholder
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 
 log = logging.getLogger("smart_basket.ingestion")
@@ -291,6 +291,10 @@ def _quality_checked(product: ProductObservation, *, chain_code: str = "") -> Pr
                 Decimal("0.0001"), rounding=ROUND_HALF_UP
             ),
         )
+    elif whole is not None and (title := verified_name(chain_code, product)) != product.name:
+        # A reviewed label may be the only discrepancy. Keep the published
+        # unit price, subject to the same checks as any other unchanged size.
+        product = replace(product, name=title)
     pricing = sanitize_unit_pricing(
         product.name,
         product.price,
@@ -707,7 +711,7 @@ def _upsert_product(
     """
     stated = (product.base_quantity, product.base_unit, product.pack_count)
     measures = observed_measures(chain_code, product)
-    image = normalize_image_url(product.image_url)
+    image = listing_photo(normalize_image_url(product.image_url))
     row = session.execute(
         text(
             "insert into chain_product (chain_id, chain_sku, name, packaging, url, image_url, "

@@ -18,6 +18,10 @@ El archivo conserva el documento inicial y los grupos de tarjetas con fecha, sec
 
 En una reproducción local de las 863 páginas archivadas de la lectura 229, Chromium recuperó las 20.471 referencias con los mismos precios, pesos, unidades y cantidades. Detectó 44 promociones adicionales y descartó seis imágenes genéricas. Una ficha de Lorenzana aparecía agotada en un carrusel y disponible en el listado. Se comprobó el botón del listado. La prueba aislada de `scripts/check_eci_grid.py` también cubre la carga tardía, los elementos repetidos, la pérdida de continuidad y la denegación al navegar o desplazarse.
 
+En otra reproducción de la lectura 316 se recuperaron las 20.771 referencias, 18.784 disponibles, con 21 recargas que conservaron las 24 tarjetas de solapamiento. Las pruebas en Chromium cubren controles y precios ocultos, aparición tardía del aviso de cookies, actualización demorada del destino y cancelación de la navegación pendiente al recibir un rechazo. En un caso de prueba el lector anterior elegía 9,99 € ocultos en lugar de los 1,85 € visibles. Un lote que no se ha podido publicar no cuenta como éxito.
+
+El comprobador de formatos acepta `--eci-html-run 229` para los documentos históricos y `--grid-dir <directorio>` para los grupos de tarjetas de la lectura 316. Ambos modos se eligen expresamente. No se utiliza una fuente como sustituto silencioso de otra. De las 228 referencias con reglas en el corte de esta revisión, la lectura 229 confirma 143, carece de 81 y registra diferencias en Oro Bailén, Yosoy, Smint y unos pañuelos. Esas cuatro diferencias mantienen la salida de error. La lectura 316 confirma 227 y no incluye MAGIC. La referencia de MAGIC aparece en el documento 23438 de la 229 con diez cajas de cuarenta fósforos.
+
 La lectura en vivo de este cambio sigue pendiente. La última completa sigue siendo la 316 del 29. El nuevo lector no permite deducir la causa del 403 anterior.
 
 ## Diagnóstico de la lectura 338 del 31 de diciembre

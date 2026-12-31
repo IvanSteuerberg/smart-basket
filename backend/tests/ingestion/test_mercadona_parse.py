@@ -146,6 +146,41 @@ def test_a_box_sold_as_one_unit_holds_its_total_units():
     assert observation.base_quantity == 1
 
 
+@pytest.mark.parametrize(
+    ("price", "count", "reference", "expected"),
+    [("1.15", 300, "0.004", "0.0038"), ("1.25", 500, "0.003", "0.0025")],
+)
+def test_cent_rounded_zero_uses_the_confirmed_price_per_piece(price, count, reference, expected):
+    raw = make_product(unit_price=price, bulk_price="0.00", unit_size=count, size_format="ud")
+    raw["price_instructions"].update(reference_format="ud", reference_price=reference)
+    observation = parse_product(raw, "420")
+    assert observation is not None
+    assert (observation.base_quantity, observation.pack_count) == (count, 1)
+    assert observation.price_per_unit == D(expected)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"reference_format": "kg"},
+        {"reference_price": None},
+        {"reference_price": "0.002"},
+        {"unit_price": "2.50", "reference_price": "0.005"},
+        {"is_pack": True, "total_units": 2},
+        {"unit_size": 1, "total_units": 500},
+    ],
+)
+def test_zero_bulk_price_cannot_confirm_other_sizes_or_counts(override):
+    raw = make_product(unit_price="1.25", bulk_price="0.00", unit_size=500, size_format="ud")
+    raw["price_instructions"].update(reference_format="ud", reference_price="0.003")
+    raw["price_instructions"].update(override)
+    observation = parse_product(raw, "420")
+    assert observation is not None
+    assert observation.price_per_unit is None
+    if override.get("unit_size") == 1:
+        assert observation.base_quantity == 1
+
+
 def test_unknown_size_format_keeps_both_size_columns_empty():
     observation = parse_product(make_product(unit_size=12, size_format="oz"), "420")
     assert observation is not None

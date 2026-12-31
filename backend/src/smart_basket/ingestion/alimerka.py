@@ -27,6 +27,8 @@ from smart_basket.ingestion.base import (
 )
 from smart_basket.ingestion.dia import parse_dia_size
 from smart_basket.ingestion.offers import multibuy_offer
+from smart_basket.ingestion.sizes import LOOSE_PACKAGING
+from smart_basket.packet_counts import NAIL_FILE_PACK
 
 BASE_URL = "https://www.alimerkaonline.es"
 DW_BASE = f"{BASE_URL}/on/demandware.store/Sites-Alimerka-Site/default"
@@ -68,8 +70,10 @@ _SALES_PRICE_RE = re.compile(
     r'class="sales">\s*(?:<span class="value"[^>]*content="(\d+(?:[.,]\d+)?)")',
     re.IGNORECASE,
 )
+_SALES_TEXT_RE = re.compile(r"[^>]*>([^<]*)</span>", re.IGNORECASE)
+_KILO_RATE_RE = re.compile(r"\s*(\d+(?:[.,]\d{1,2})?)\s*€\s*/\s*kg\s*", re.IGNORECASE)
 _UNIT_PRICE_RE = re.compile(
-    r'class="unit-price-per-unit"[^>]*>\s*\(\s*(\d+(?:[.,]\d+)?)\s*(?:€|&euro;|&#8364;)\s*/\s*([a-zA-Z]+)\s*\)',
+    r'class="unit-price-per-unit"[^>]*>\s*\(\s*(\d+(?:[.,]\d+)?)\s*(?:€|&euro;|&#8364;)\s*/\s*(ud\.|[a-zA-Z]+)\s*\)',
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -116,7 +120,8 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
             continue
         # Only parse the outer tile container that holds `.pdp-link` and `.price`.
         pdp = _PDP_LINK_RE.search(chunk)
-        price_match = _SALES_PRICE_RE.search(chunk) or _PRICE_RE.search(chunk)
+        sales = _SALES_PRICE_RE.search(chunk)
+        price_match = sales or _PRICE_RE.search(chunk)
         if pdp is None or price_match is None:
             continue
         url = pdp.group(1).strip()
@@ -133,10 +138,38 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
         ppu: Decimal | None = None
         printed_unit: str | None = None
         up_match = _UNIT_PRICE_RE.search(chunk)
+        rate_unit = ""
         if up_match is not None:
             ppu = _decimal(up_match.group(1), PER_UNIT_STEP)
-            printed_unit = _PRINTED_UNITS.get(up_match.group(2).strip().lower())
-        base_quantity, base_unit, pack_count = alimerka_size(name, price, ppu, printed_unit)
+            rate_unit = up_match.group(2).lower()
+            printed_unit = _PRINTED_UNITS.get(rate_unit.rstrip("."))
+        packaging = None
+        # Only the selling value itself can mark a loose rate. A fixed pack
+        # often has a separate €/kg comparison or a struck reference price.
+        sales_text = _SALES_TEXT_RE.match(chunk, sales.end()) if sales else None
+        kilo_rate = _KILO_RATE_RE.fullmatch(hmod.unescape(sales_text[1])) if sales_text else None
+        if kilo_rate and _decimal(kilo_rate[1], PRICE_STEP) == price and up_match is None:
+            packaging = LOOSE_PACKAGING
+            base_quantity, base_unit, pack_count = Decimal("1.0000"), "kg", 1
+        # This exact tile says 120 files but charges 1.10 at 0.11 per file.
+        # Neither figure proves the count. Sell only the complete pack.
+        elif (
+            sku == "8000609"
+            and name == "Lima para manicura 120uds Alimerka"
+            and price == Decimal("1.10")
+            and printed_unit == "ud"
+            and ppu == Decimal("0.11")
+        ):
+            name = NAIL_FILE_PACK
+            packaging = "Envase de limas"
+            base_quantity, base_unit, pack_count = Decimal("1.0000"), "ud", 1
+            ppu = price
+        else:
+            # Newly recognised /ud. rates are evidence, not a way to infer
+            # fractional pieces or replace a precise rate by a rounded one.
+            if rate_unit == "ud.":
+                ppu = None
+            base_quantity, base_unit, pack_count = alimerka_size(name, price, ppu, printed_unit)
         if base_quantity is None and ppu is not None and ppu > 0 and printed_unit is not None:
             inferred_qty = (price / ppu).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
             if inferred_qty > 0:
@@ -174,7 +207,7 @@ def parse_alimerka_grid(grid_html: str, *, category_code: str) -> list[ProductOb
             ProductObservation(
                 sku=sku,
                 name=name,
-                packaging=None,
+                packaging=packaging,
                 url=url if url.startswith("http") else f"{BASE_URL}{url}",
                 category_code=category_code,
                 base_quantity=base_quantity,

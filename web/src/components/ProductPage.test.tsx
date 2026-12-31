@@ -1,7 +1,65 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductDetail } from "../api";
-import { FlyerPrice, VarietyGallery } from "./ProductPage";
+import { FlyerPrice, packSummary, VarietyGallery, VarietyPicker } from "./ProductPage";
+import { varietyLine } from "../listStore";
+
+describe("pack totals on product details", () => {
+  it("uses the reviewed piece count and total weight even when there are two tins", () => {
+    expect(packSummary({
+      base_unit: "kg", pack_quantity: "0.0700", pack_pieces: 100, unit_price: "62.1429",
+    })).toBe("100 uds. · 70 g en total · 62,14 €/kg");
+  });
+
+  it("keeps the total of small tubes even if there is no quoted rate", () => {
+    expect(packSummary({
+      base_unit: "l", pack_quantity: "0.018", pack_pieces: 3, unit_price: null,
+    })).toBe("3 uds. · 18 ml en total");
+  });
+
+  it("never infers a count from price, an old response or inconsistent sizes", () => {
+    const item = { base_unit: "kg" as const, unit_price: "5", pack_quantity: "0.2" };
+    for (const pack_pieces of [undefined, null, 0, 1, 2.5]) {
+      expect(packSummary({ ...item, pack_pieces })).toBe("5,00 €/kg");
+    }
+    expect(packSummary({ ...item, pack_pieces: 2, pack_quantity: null })).toBe("5,00 €/kg");
+    expect(packSummary({ ...item, pack_pieces: 2, base_unit: "ud", unit_price: null })).toBe("");
+  });
+});
+
+it("offers only reviewed choices and distinguishes changing from adding again", () => {
+  const product: ProductDetail = {
+    id: 5, name: "Refresco", chain: "eleclerc", brand: null, private_label: false,
+    packaging: null, image_url: null, price: "1.00", unit_price: null, base_unit: "l",
+    base_quantity: "1", canonical: null, alternatives: [],
+    variant_photos: [{ label: "Lima", image_url: "/api/photos/a1/a1.webp" }],
+  };
+  const orange = { key: "c".repeat(32), name: "Refresco naranja", label: "Naranja",
+    canonical: null, image_url: null };
+  const lemon = { ...orange, key: "d".repeat(32), name: "Refresco limón", label: "Limón" };
+  const render = () => renderToStaticMarkup(
+    <VarietyPicker product={product} current={varietyLine(product, orange)} onChooseVariety={vi.fn()} />,
+  );
+  expect(renderToStaticMarkup(
+    <VarietyPicker product={product} current={null} onChooseVariety={vi.fn()} />,
+  )).toBe("");
+  expect(render()).toContain("Esta variedad ya no figura en la oferta");
+  product.variety_choices = [orange, lemon];
+  const html = render();
+  expect(html).toContain("Añadir otra unidad de Naranja");
+  expect(html).toContain("Cambiar a Limón");
+  expect(html).not.toContain("Lima");
+  const conflict = renderToStaticMarkup(
+    <VarietyPicker product={product} current={null} lineCount={2} onChooseVariety={vi.fn()} />,
+  );
+  expect(conflict).toContain("Revisa tu lista");
+  expect(conflict).not.toContain("<button");
+  const merged = renderToStaticMarkup(
+    <VarietyPicker product={product} current={{ ...varietyLine(product, orange), quantity: "3", varietyKey: undefined }}
+      lineCount={2} onChooseVariety={vi.fn()} />,
+  );
+  expect(merged).toContain("las 2 líneas en una de 3 envases");
+});
 
 it("presents the individual photos as previews of the same item", () => {
   const photos = [

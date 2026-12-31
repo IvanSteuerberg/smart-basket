@@ -353,6 +353,87 @@ def test_only_an_unambiguous_name_and_matching_rate_override_the_card_size(
     assert product.price_per_unit == Decimal(per_unit)
 
 
+@pytest.mark.parametrize(
+    ("name", "grams", "amount", "rate", "kg"),
+    [
+        ("Castañas crudas al peso.", "375", "4.50", "8.99", "0.5"),
+        ("Mandarina al peso.", "750", "1.99", "1.99", "1"),
+        ("Pastrami al corte.", "112.5", "4.13", "27.50", "0.15"),
+        ("Jamón cocido - Loncha normal 2 a 3 mm", "112.5", "2.69", "17.90", "0.15"),
+        ("Queso azul - Tapeo 3 a 5 mm", "225", "8.37", "27.90", "0.30"),
+        ("Dorada mostrador - Filetes", "450", "5.97", "9.95", "0.60"),
+    ],
+)
+def test_alcampo_counter_portion_keeps_the_printed_rate(name, grams, amount, rate, kg):
+    row = {
+        "key": "/alcampo/p/test",
+        "name": name,
+        "size": grams,
+        "unit": "g",
+        "price": amount,
+        "unit_price": rate,
+        "unit_price_unit": "kg",
+    }
+    product = parse_radarsuper_product(row, category_code="", chain_slug="alcampo")
+    assert product is not None
+    assert (product.base_unit, product.base_quantity, product.pack_count) == ("kg", Decimal(kg), 1)
+    assert product.price == Decimal(amount)
+    assert product.price_per_unit == Decimal(rate)
+
+
+@pytest.mark.parametrize(
+    ("chain", "name", "grams", "amount", "rate"),
+    [
+        ("carrefour", "Castañas al peso", "375", "4.50", "8.99"),
+        ("alcampo", "Castañas", "375", "4.50", "8.99"),
+        ("alcampo", "Castañas al peso", "375", "4.51", "8.99"),
+        ("alcampo", "Castañas al peso", "374.9", "4.50", "8.99"),
+        ("alcampo", "Castañas al peso", "375", "4.50", "8.98"),
+        ("alcampo", "Castañas al peso", "375", "4.50", None),
+        ("alcampo", "Castañas al peso 375 g", "375", "4.50", "8.99"),
+        ("alcampo", "Castañas al peso de 300 a 500 g", "375", "4.50", "8.99"),
+        ("alcampo", "Castañas al peso 2 unidades", "375", "4.50", "8.99"),
+        ("alcampo", "Castañas al peso en bolsa", "375", "4.50", "8.99"),
+        ("alcampo", "Pipas de girasol blanquilla 150 g.", "150", "2.85", "14.25"),
+        ("alcampo", "Queso - Trozo", "225", "8.37", "27.90"),
+    ],
+)
+def test_only_confirmed_alcampo_counter_endpoints_change(chain, name, grams, amount, rate):
+    row = {
+        "key": f"/{chain}/p/test",
+        "name": name,
+        "size": grams,
+        "unit": "g",
+        "price": amount,
+        "unit_price": rate,
+        "unit_price_unit": "kg",
+    }
+    product = parse_radarsuper_product(row, category_code="", chain_slug=chain)
+    assert product is not None
+    assert product.base_quantity * product.pack_count == Decimal(grams) / 1000
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"stale": True}, {"unit_price_unit": "l"}, {"unit": "ud"}],
+)
+def test_counter_portion_requires_a_current_mass_and_kilo_rate(change):
+    row = {
+        "key": "/alcampo/p/test",
+        "name": "Dorada mostrador - Filetes",
+        "size": "375",
+        "unit": "g",
+        "price": "4.50",
+        "unit_price": "8.99",
+        "unit_price_unit": "kg",
+        **change,
+    }
+    product = parse_radarsuper_product(row, category_code="", chain_slug="alcampo")
+    assert product is not None
+    expected = ("ud", Decimal(375)) if row["unit"] == "ud" else ("kg", Decimal("0.375"))
+    assert (product.base_unit, product.base_quantity) == expected
+
+
 def test_a_card_without_size_takes_its_weight_from_the_price_per_kilo():
     card = (
         '<article class="rs-tp"><span class="rs-sello barato">Oferta</span><p class="rs-tp-nombre">'
@@ -443,6 +524,63 @@ INDEX = "/carrefour"
 FRUIT = "/carrefour/c/fruta-27"
 OIL = "/carrefour/c/aceite-vinagre-sal-112"
 NEXT = f"{OIL}/pagina/2"
+
+
+@pytest.mark.parametrize("missing", [FRUIT, NEXT])
+def test_homepage_cannot_publish_deals_or_claim_an_advertised_category(missing):
+    homepage = (
+        '<link rel="canonical" href="https://radarsuper.com"/>'
+        '<h1 id="hero-title">Comparador de precios de supermercados</h1>'
+        '<h2 id="t-ofertas">Ofertas en tu súper</h2>'
+        '<article class="rs-tp"><a class="rs-tp-enl" href="/carrefour/p/deal">Deal</a>'
+        '<span class="rs-precio">0,95 €</span></article>' + CAT_PAGE_2_HTML.replace("14.25", "0.95")
+    )
+    pages = {
+        INDEX: INDEX_HTML,
+        FRUIT: "<h1>Fruta</h1>",
+        OIL: CAT_PAGE_1_HTML,
+        NEXT: CAT_PAGE_2_HTML,
+    }
+    pages[missing] = homepage
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, text=pages[request.url.path])
+
+    assert not parse_radarsuper_items(homepage, "carrefour")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=0, client=client), "0000GV")
+    assert calls == list(pages)
+    assert result.status == "partial"
+    assert not result.complete
+    assert len(result.errors) == 1
+    assert result.errors[0].url.endswith(missing)
+    assert "homepage" in result.errors[0].error
+    assert [r.body for r in result.raw if r.url.endswith(missing)] == [homepage.encode()]
+    assert all("Comparador" not in cat.name for cat in result.categories)
+    expected = ["6.89", "14.25"] if missing == FRUIT else ["6.89"]
+    assert [p.price for p in result.products] == [Decimal(value) for value in expected]
+
+
+def test_category_with_offers_heading_and_empty_first_category_are_not_homepages():
+    pages = {
+        INDEX: INDEX_HTML,
+        FRUIT: '<h1>Fruta</h1><h2 id="t-ofertas">Ofertas</h2>',
+        OIL: (
+            f'<link rel="canonical" href="https://radarsuper.com{OIL}"/>'
+            '<h2 id="t-ofertas">Ofertas</h2>' + CAT_PAGE_2_HTML
+        ),
+    }
+
+    def handler(request):
+        return httpx.Response(200, text=pages[request.url.path])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(CarrefourAdapter(delay=0, client=client), "0000GV")
+    assert result.complete
+    assert len(result.products) == 1
+    assert not result.errors
 
 
 @pytest.mark.parametrize("slow", [INDEX, OIL, NEXT])

@@ -1,5 +1,5 @@
 import type { BaseUnit, BasketLine, Recommendation, RecommendationItemRequest } from "./api";
-import { GENERIC_DEFAULTS, isUnit, newId, type DraftItem } from "./draft";
+import { GENERIC_DEFAULTS, isUnit, isVarietyKey, newId, type DraftItem } from "./draft";
 import { boughtAmount, parseDecimal } from "./format";
 import type { UnifiedLine } from "./listStore";
 import { packDetails } from "./packDetails";
@@ -14,6 +14,7 @@ export interface RepeatItem extends RecommendationItemRequest {
 /** For display only. Do not copy the previous prices, brand or product into the request. */
 export interface PurchasedPack {
   product_id: number;
+  variety_key?: string;
   packs: number;
   quantity_bought: number;
   base_unit: BaseUnit;
@@ -24,8 +25,9 @@ export interface PurchasedPack {
 
 function packOf(value: unknown): PurchasedPack | null {
   if (!value || typeof value !== "object") return null;
-  const { product_id, packs, quantity_bought, base_unit, image_url, product_ids, cost } =
+  const { product_id, variety_key, packs, quantity_bought, base_unit, image_url, product_ids, cost } =
     value as Partial<BasketLine>;
+  if (variety_key != null && !isVarietyKey(variety_key)) return null;
   if (!isId(product_id) || typeof packs !== "number" || !Number.isSafeInteger(packs) || packs < 1 ||
       (base_unit !== "kg" && base_unit !== "l" && base_unit !== "ud") ||
       (typeof quantity_bought !== "string" && typeof quantity_bought !== "number") ||
@@ -34,6 +36,7 @@ function packOf(value: unknown): PurchasedPack | null {
   const amount = parseDecimal(quantity_bought);
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const pack: PurchasedPack = { product_id, packs, quantity_bought: amount, base_unit,
+    ...(variety_key ? { variety_key } : {}),
     image_url: isTripPhoto(image_url) ? image_url : null };
   if (product_ids && product_ids.length > 1) {
     if (product_ids.length !== 2 || !isId(product_ids[1]) || product_ids[1] === product_id ||
@@ -56,7 +59,8 @@ export function readPurchasedPacks(
   const packs = value.map((raw, index) => {
     const pack = packOf(raw);
     const id = items[index].product_id;
-    return id != null && (id !== pack?.product_id || pack.second_image_url !== undefined) ? null : pack;
+    return id != null && (id !== pack?.product_id || pack.second_image_url !== undefined ||
+      items[index].variety_key !== pack.variety_key) ? null : pack;
   });
   return packs.some(Boolean) ? packs : undefined;
 }
@@ -73,6 +77,7 @@ export function withPurchasePreviews(lines: UnifiedLine[], history: AcceptedBask
     const pack = receipt?.repeat_packs?.[source.position];
     if (!pack || !item || line.text !== item.text ||
         line.productId !== (item.product_id ?? null) ||
+        line.varietyKey !== item.variety_key ||
         line.categoryKey !== (item.category_key ?? null) ||
         line.canonicalId !== (item.canonical_id ?? null)) return line;
     return { ...line, previousPack: pack };
@@ -89,6 +94,7 @@ export function previousAmount(pack: PurchasedPack): string {
 export function changedPack(line: BasketLine, draft?: UnifiedLine): string | null {
   const old = draft?.previousPack;
   if (!old || draft?.productId !== line.product_id || old.product_id !== line.product_id ||
+      old.variety_key !== (line.variety_key ?? undefined) ||
       !(draft.pinBrand || draft.exactOnly) || draft.text !== line.text) return null;
   const current = packOf(line);
   if (!current || current.second_image_url !== undefined || old.second_image_url !== undefined) return null;
@@ -116,7 +122,8 @@ function repeatItem(value: unknown): RepeatItem | undefined {
   const item = value as Partial<RepeatItem>;
   const { text, unit, category_key, product_id, canonical_id, family, nav, values,
     variants, brand, private_label_ok, exact_only } = item;
-  const { accept = "equivalent" } = item;
+  const { accept = "equivalent", variety_key } = item;
+  if (variety_key != null && (product_id == null || !isVarietyKey(variety_key))) return;
   // The decimal input accepts «,5» and sends «.5». Keep the exact decimal string.
   if (!nonempty(item.quantity) || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(item.quantity)) return;
   const quantity = item.quantity.replace(/^\./, "0.").replace(/\.$/, "");
@@ -134,7 +141,12 @@ function repeatItem(value: unknown): RepeatItem | undefined {
   if (product_id != null) {
     if (!isId(product_id) || category_key != null || canonical_id != null || family != null ||
         nav != null || values != null || unit !== "ud" || accept === "any") return;
-    return { ...common, product_id, ...(exact_only ? { exact_only: true } : {}) };
+    return {
+      ...common,
+      product_id,
+      ...(variety_key ? { variety_key } : {}),
+      ...(exact_only ? { exact_only: true } : {}),
+    };
   }
   if (!nonempty(category_key) || exact_only || accept === "exact") return;
   if (family != null) {
@@ -151,9 +163,16 @@ function repeatItem(value: unknown): RepeatItem | undefined {
 export function readRepeatItems(value: unknown, count: number): RepeatItem[] | undefined {
   if (!Array.isArray(value) || !value.length || value.length !== count) return;
   const items: RepeatItem[] = [];
+  const products = new Map<number, boolean>();
   for (const raw of value) {
     const item = repeatItem(raw);
     if (!item) return;
+    if (item.product_id != null) {
+      // One reviewed offer cannot be replayed as multiple independent lines.
+      const previous = products.get(item.product_id);
+      if (previous !== undefined && (previous || item.variety_key)) return;
+      products.set(item.product_id, !!item.variety_key);
+    }
     items.push(item);
   }
   return items;
@@ -172,6 +191,7 @@ export function purchasedItems(
     if (!Number.isSafeInteger(id) || id < 0 || lines[index - 1]?.line_id === id) return;
     const item = repeatItem(requestItems[id]);
     if (!item || !nonempty(line.text) || item.text.trim() !== line.text.trim()) return;
+    if (item.product_id === line.product_id && item.variety_key !== (line.variety_key ?? undefined)) return;
     if (item.accept === "exact" || line.exact_only) {
       if (item.product_id !== line.product_id ||
           (line.product_ids != null && (!Array.isArray(line.product_ids) ||
@@ -196,6 +216,7 @@ export function repeatDraft(items: RepeatItem[], receiptId?: string): DraftItem[
     brand: item.brand ?? "",
     privateLabelOk: item.private_label_ok,
     productId: item.product_id ?? null,
+    ...(item.variety_key ? { varietyKey: item.variety_key } : {}),
     accept: item.accept ?? "equivalent",
     locked: item.accept === "exact",
     exactOnly: item.exact_only ?? false,

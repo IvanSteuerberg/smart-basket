@@ -629,6 +629,48 @@ test("browsing a variety gallery only changes its preview", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Tu lista 1", exact: true })).toBeVisible();
 });
 
+test("reviewed varieties keep one offer and quantity across switching, reload and planning", async ({ page }) => {
+  const key = "a".repeat(32);
+  const second = "b".repeat(32);
+  const firstName = "Batido de fresa 1 L";
+  const secondName = "Batido de vainilla 1 L";
+  await mockJson(page, "**/api/products/1", {
+    ...leche, name: "Batidos", canonical: null, alternatives: [],
+    variant_photos: [
+      { label: "Fresa", image_url: PHOTO },
+      { label: "Vainilla", image_url: "https://photos.test/second.png" },
+    ],
+    variety_choices: [
+      { key, label: "Fresa", name: firstName, image_url: PHOTO, canonical: null },
+      { key: second, label: "Vainilla", name: secondName, image_url: null, canonical: leche.canonical },
+    ],
+  });
+  await mockJson(page, "**/api/recommendations", emptyRecommendation);
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto("/#/producto/1");
+  await page.getByRole("button", { name: "Añadir sin elegir variedad" }).click();
+  await page.getByRole("button", { name: "Cambiar a Fresa" }).click();
+  await page.getByRole("button", { name: "Añadir otra unidad de Fresa" }).click();
+  await page.getByRole("button", { name: "Ver foto de Vainilla" }).click();
+  await expect(page.getByText(/En tu lista: 2 × Batido de fresa/)).toBeVisible();
+  await page.getByRole("button", { name: "Cambiar a Vainilla" }).click();
+  await expect(page.getByText(/En tu lista: 2 × Batido de vainilla/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Cambiar a Fresa" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("button", { name: "Tu lista 1", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: /Tu lista/ });
+  await expect(drawer.getByText(secondName, { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Solo esta marca" }).click();
+  await drawer.getByRole("button", { name: "Calcular plan" }).click();
+  await page.locator(".map").click();
+  const sent = page.waitForRequest("**/api/recommendations");
+  await page.getByRole("button", { name: "Calcular plan", exact: true }).click();
+  expect((await sent).postDataJSON().items).toEqual([expect.objectContaining({
+    product_id: 1, variety_key: second, quantity: "2", text: secondName, accept: "equivalent",
+  })]);
+});
+
 test("the selected chains travel in the recommendation request", async ({ page }) => {
   await mockJson(page, "**/api/recommendations", emptyRecommendation);
   await page.goto("/#/producto/1");

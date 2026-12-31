@@ -434,12 +434,37 @@ def _load_twins(session: Session, scope: ChainScope) -> list[Twin]:
     return twins_from_rows(rows)
 
 
-def flyer_product_name(offer: FlyerOffer, index: int, variety_name: str = "") -> str:
+# These Carrefour Extra panels print one price and one size for both pictured
+# alternatives. A cross-chain twin names only the first flavour in each pair.
+_CARREFOUR_SHARED_RANGES = {
+    ("Empanada cochinita pibil o carne al pastor Carrefour Extra", "160 g"): (
+        "Cochinita pibil o carne al pastor"
+    ),
+    ("Chocolate blanco con galleta al cacao o coco y limón Carrefour Extra", "120 g"): (
+        "Con galleta al cacao o coco y limón"
+    ),
+}
+
+
+def flyer_product_name(
+    offer: FlyerOffer, index: int, variety_name: str = "", *, single_choice: bool = False
+) -> str:
     """The product as the flyer prints it: name, brand, variant and size, each once; an item
     priced by the kilo or litre ends «al peso» in place of «El kg». An offer of several
     varieties makes one product per variety, named by the twin model («Paté de perdiz
-    Carrefour Extra»): the printed alternatives («Rojas o negras») are left out."""
+    Carrefour Extra»). A verified shared range with only one choice keeps its full title."""
     option = offer.options[index]
+    if (
+        single_choice
+        and offer.brand == "Carrefour Extra"
+        and offer.own_brand
+        and offer.covers_range
+        and len(offer.options) == 1
+        and offer.size
+        and option.variant
+        and _CARREFOUR_SHARED_RANGES.get((offer.product, offer.size)) == option.variant
+    ):
+        variety_name = ""
     variant = None if variety_name else option.variant
     size = offer.size
     if size:
@@ -1210,7 +1235,12 @@ class FlyerRefresher:
                 text("select name from canonical_product where id = :id"), {"id": canonical_id}
             ).scalar_one_or_none()
             variety = canonical_variety_name(offer, option, str(canonical_name or ""))
-        name = flyer_product_name(offer, index, variety)
+        name = flyer_product_name(
+            offer,
+            index,
+            variety,
+            single_choice=scope.code == "carrefour" and len(row.choices) == 1,
+        )
         quantity = measure.quantity
         measures = product_measures(quantity, measure.unit, measure.pack_count, name)
         # The SKU encodes the printed choice. Replaying that same choice refreshes its

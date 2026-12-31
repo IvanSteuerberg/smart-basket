@@ -355,7 +355,7 @@ def parse_eleclerc_page_text(
     flyer_url: str,
     image_url: str | None = None,
 ) -> list[ProductObservation]:
-    """Parse one OCR page line into at most one product observation.
+    """Parse one OCR page line into observations supported by its price references.
 
     A line with `ANTES:` is a regular-vs-offer pair; without it, the line is a plain offer
     with an optional `(El kg a ... €)` reference used for `price_per_unit`. Lines without a
@@ -365,9 +365,28 @@ def parse_eleclerc_page_text(
         return _parse_antes_ahora(
             text, category_code=category_code, flyer_url=flyer_url, image_url=image_url
         )
-    return _parse_unit_price(
+    products = _parse_unit_price(
         text, category_code=category_code, flyer_url=flyer_url, image_url=image_url
     )
+    # Keep the original OCR-derived SKUs on replay. The visual corrections apply
+    # only to the two verified panels of Felices Precios León, not later issues.
+    issue = "/2026/nacional/multiofertas/felices_precios_leon/?page="
+    if flyer_url.endswith(issue + "9") and "CANELONES O LASAÑA “LA COCINERA”" in text:
+        return [
+            replace(p, name="CANELONES O " + p.name)
+            if p.name == "LASAÑA “LA COCINERA”. Distintas variedades.** 280 g"
+            else p
+            for p in products
+        ]
+    if flyer_url.endswith(issue + "24") and "CAVA “RAIMAT”" in text:
+        # The organic badge is above Raimat in the right column, not the wine on the left.
+        return [
+            replace(p, name=p.name.removeprefix("PRODUCTO ECOLÓGICO "))
+            if p.name.startswith("PRODUCTO ECOLÓGICO VINO BLANCO “PATA NEGRA”. ")
+            else p
+            for p in products
+        ]
+    return products
 
 
 class ELeclercAdapter:
@@ -536,7 +555,15 @@ def _parse_unit_price(
 
 def _unit_price_items(body: str) -> list[tuple[str, str]]:
     """Keep each product paired with the printed evidence for its own price."""
-    parts = _FILLING_SPLIT.split(body)
+    # Two independent frozen products on the same panel. Each has a full name
+    # and its own numbered reference. Never use the other's price to confirm it.
+    frozen_pair = "CROQUETAS CASERAS “MAHESO”" in body and "TENDERS “FRIPOZO”" in body
+    if frozen_pair:
+        parts = re.split(r"\(1\)\s+O\s+(?=TENDERS “FRIPOZO”)", body)
+        if len(parts) != 2:
+            return []
+    else:
+        parts = _FILLING_SPLIT.split(body)
     if len(parts) == 1:
         name = _single_product_name(body, needs_size=True)
         if not name or name.startswith("SABOR "):
@@ -545,16 +572,20 @@ def _unit_price_items(body: str) -> list[tuple[str, str]]:
     if len(parts) != 2:
         return []
     first = _single_product_name(parts[0], needs_size=True)
-    base = _FILLING_BASE.match(first or "")
     second_parts = _SECOND_ALTERNATIVE_RE.split(parts[1], maxsplit=1)
-    if not first or not base or len(second_parts) != 2:
+    if not first or len(second_parts) != 2:
         return []
     filling, prices = second_parts
     refs = list(_NUMBERED_PRICE.finditer(prices))
     if [m[1] for m in refs] != ["1", "2"] or len(_UNIT_PRICE_RE.findall(body)) != 2:
         return []
-    filling = re.sub(r"\.\*+(?=\s)", "", filling)
-    second = _single_product_name(f"{base[1]} {filling}", needs_size=True)
+    if not frozen_pair:
+        base = _FILLING_BASE.match(first)
+        if not base:
+            return []
+        filling = re.sub(r"\.\*+(?=\s)", "", filling)
+        filling = f"{base[1]} {filling}"
+    second = _single_product_name(filling, needs_size=True)
     if not second:
         return []
     return [(first, refs[0][2]), (second, refs[1][2])]

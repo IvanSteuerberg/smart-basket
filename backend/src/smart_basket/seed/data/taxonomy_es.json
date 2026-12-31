@@ -5301,6 +5301,19 @@
    "name": "Despensa",
    "children": [
     {
+     "key": "lotes_alimentacion",
+     "name": "Lotes de alimentación",
+     "children": [
+      {
+       "key": "lotes_mixtos",
+       "name": "Lotes mixtos",
+       "base_unit": "ud",
+       "exact_only": true,
+       "forms": []
+      }
+     ]
+    },
+    {
      "key": "aceite_condimentos",
      "name": "Aceite, vinagre y condimentos",
      "vague": true,

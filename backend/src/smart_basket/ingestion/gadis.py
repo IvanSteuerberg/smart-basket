@@ -244,6 +244,11 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
     sku = str(sku_raw).strip()
     base_quantity, base_unit, pack_count = parse_dia_size(name)
     ppu = _decimal(raw.get("price_kilo_litre"), PER_UNIT_STEP)
+    # Gadis can round a non-free item's unit price to zero (e.g. 850 tablets for €1.15).
+    # Let the stated pack size supply it, or leave it unknown if there is no size.
+    rounded_to_zero = ppu == 0 and price > 0
+    if rounded_to_zero:
+        ppu = None
     if _BY_THE_KILO.search(name) and ppu is not None and ppu == price:
         # «Chirimoya (peso pieza 250-350 g) kilo» at 4,49 €/kg: the weight printed is the one
         # of a piece, and the price is the one of a kilogram.
@@ -261,7 +266,12 @@ def _parse_gadis_product(raw: Mapping[str, Any], category_code: str) -> ProductO
                 base_quantity, base_unit = inferred_qty, inferred_unit
     if base_quantity is None or base_unit is None:
         base_quantity, base_unit = None, None
-    if ppu is None and base_quantity is not None and base_unit is not None:
+    if (
+        ppu is None
+        and base_quantity is not None
+        and base_unit is not None
+        and not (rounded_to_zero and _BY_THE_KILO.search(name))
+    ):
         total = base_quantity * pack_count
         if total > 0:
             ppu = (price / total).quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)

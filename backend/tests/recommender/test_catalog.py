@@ -337,8 +337,11 @@ def test_a_concrete_equivalent_line_accepts_its_whole_canonical(world):
     assert catalog_entry.exact is False
 
 
-def test_a_concrete_product_without_a_canonical_behaves_as_exact(world):
-    catalog_entry = entry(world, "sarten", product="S1", unit="ud")
+@pytest.mark.parametrize("accept", ["exact", "equivalent"])
+def test_a_concrete_product_without_a_canonical_behaves_as_exact(world, accept):
+    catalog_entry = entry(world, "sarten", product="S1", unit="ud", accept=accept)
+    assert catalog_entry.exact_only
+    assert not catalog_entry.exact  # Not eligible for the flexible savings comparison.
     assert names(catalog_entry) == {"Sartén antiadherente"}
 
 

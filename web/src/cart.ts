@@ -151,8 +151,8 @@ export function cartItemCount(lines: CartLine[]): number {
 
 /** A specific product: its own brand and packaging, its canonical for the basket. */
 export function specificLine(product: Product, anyBrand = false): CartLine {
-  // A product with shades is never swapped, wherever it was added from.
-  const exactOnly = product.canonical?.exact_only ?? false;
+  // Without a reviewed equivalent, even the global brand switch must keep this SKU.
+  const exactOnly = product.canonical?.exact_only ?? true;
   return {
     id: newId(),
     product_id: product.id,

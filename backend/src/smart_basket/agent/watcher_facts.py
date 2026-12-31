@@ -167,8 +167,30 @@ def _jump(observation: WatcherObservation) -> list[str]:
     return facts
 
 
+def _measurement_facts(details: Mapping[str, Any]) -> list[str]:
+    reasons = {
+        "archived_inputs": "La revisión de los originales detectó dos bases de cálculo distintas.",
+        "whole_item": "La tarifa anterior coincide con el importe del envase completo.",
+        "counter_portion": (
+            "Se vende al peso y la tarifa anterior coincide con el importe de una porción."
+        ),
+        "secondary_count": "La tarifa anterior encaja con el número de piezas del envase.",
+        "reviewed_input": "La tarifa anterior encaja con una lectura de cantidad ya corregida.",
+    }
+    reason = reasons.get(str(details.get("measurement_basis")))
+    if not reason:
+        return []
+    return [
+        reason,
+        "El histórico no indica la unidad anterior. Estas tarifas no demuestran una reducción "
+        "del envase.",
+    ]
+
+
 def _contents(details: Mapping[str, Any], observation: WatcherObservation) -> list[str]:
     """Whether the stored content is the one in the title, whatever unit each one is in."""
+    if basis := _measurement_facts(details):
+        return basis
     stored, title = (
         _number(details.get("current_net_content")),
         _number(details.get("title_net_content")),
@@ -250,6 +272,8 @@ def _promotion(details: Mapping[str, Any]) -> list[str]:
 
 
 def _shrinkage(details: Mapping[str, Any]) -> list[str]:
+    if basis := _measurement_facts(details):
+        return basis
     old, new = (
         _number(details.get("previous_net_content")),
         _number(details.get("current_net_content")),

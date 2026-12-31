@@ -35,10 +35,12 @@ import {
   type UsualChoice,
 } from "./draft";
 import {
+  conflictingOffers,
   listReducer,
   migrateCartToUnified,
   toDraftItems,
   unifiedLineCount,
+  varietyLine,
   type UnifiedLine,
   withProduct,
 } from "./listStore";
@@ -980,6 +982,10 @@ export default function App() {
     targetOptions: RouteOptions,
     isDegraded: boolean = degraded,
   ) {
+    if (conflictingOffers(targetLines).size) {
+      setCalcError("Hay varias líneas para una oferta con variedad. Revisa la cantidad y conserva una sola línea por oferta.");
+      return;
+    }
     await submitRecommendation(targetLines, buildRequest(targetLines, targetOrigin, targetOptions, isDegraded));
   }
 
@@ -1242,6 +1248,9 @@ export default function App() {
     const items = readRepeatItems(active.items, active.items.length);
     const item = items?.[lineId];
     if (!items || !item) return setCalcError(stale);
+    if (items.some((entry) => entry.product_id === product.id && entry.variety_key)) {
+      return setCalcError("Esta oferta ya tiene una variedad elegida. Cámbiala en la ficha del producto.");
+    }
     const preview = swapPreview(item, planLine.packs, product, planLine);
     if (preview.blocked || preview.packs !== packs) return setCalcError(preview.blocked ?? stale);
     // Keep pictures and local choices on untouched lines. A newer draft may have
@@ -1688,6 +1697,12 @@ export default function App() {
               lines={lines}
               onAddSpecific={handleAddSpecific}
               onAddGeneric={handleAddGeneric}
+              onChooseVariety={(product, choice, replaceId) => {
+                const line = varietyLine(product, choice);
+                dispatchList(replaceId
+                  ? { type: "changeVariety", id: replaceId, line }
+                  : { type: "add", line });
+              }}
               onUpdateLineQuantity={handleSetLineQuantity}
               onRemoveLine={handleRemoveLine}
             />

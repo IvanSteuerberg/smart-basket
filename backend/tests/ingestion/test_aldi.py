@@ -15,6 +15,7 @@ from smart_basket.ingestion.aldi import (
     parse_aldi_product,
 )
 from smart_basket.ingestion.base import OfferError, collect
+from smart_basket.ingestion.verified_sizes import observed_measures
 
 CATEGORY_PAYLOAD = {
     "facets": {
@@ -79,6 +80,87 @@ def test_parse_aldi_categories_builds_l1_and_l2_tree():
     ]
 
 
+@pytest.mark.parametrize(
+    ("sku", "name", "brand", "label", "price", "rate", "kg"),
+    [
+        (
+            "443403",
+            "Caprichos crujientes con pipas y pasas",
+            "BISCOTTO",
+            "200",
+            2.99,
+            14.95,
+            "0.200",
+        ),
+        ("601451800", "Mini tostas", "EL HORNO", "350", 1.99, 5.69, "0.350"),
+        ("828302", "Strudel de cereza", "FLETE", "500", 2.99, 5.98, "0.500"),
+        (
+            "896805",
+            "Hamburguesa vegana ecológica con champiñones",
+            "GUTBIO",
+            "140",
+            2.69,
+            19.21,
+            "0.140",
+        ),
+    ],
+)
+def test_checked_pack_requires_the_same_sku_label_and_rate(
+    sku, name, brand, label, price, rate, kg
+):
+    raw = {
+        "objectID": sku,
+        "name": name,
+        "brandName": brand + "®",
+        "salesUnit": label,
+        "currentPrice": {"priceValue": price, "basePrice": [{"basePriceValue": rate}]},
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert (product.base_unit, product.base_quantity, product.pack_count) == ("kg", Decimal(kg), 1)
+    for extra in (
+        {"objectID": sku + "0"},
+        {"name": name + " con otra receta"},
+        {"brandName": "Otra"},
+        {"salesUnit": str(int(label) + 1)},
+        {"currentPrice": {"priceValue": price, "basePrice": [{"basePriceValue": rate + 1}]}},
+        {
+            "currentPrice": {
+                "priceValue": price,
+                "basePrice": [{"basePriceValue": rate, "basePriceScale": "m"}],
+            }
+        },
+        {"currentPrice": {"priceValue": price, "basePrice": [{"basePriceValue": rate}] * 2}},
+        {"currentPrice": {"priceValue": price}},
+    ):
+        other = parse_aldi_product({**raw, **extra})
+        assert other is not None
+        assert other.base_quantity is None
+
+
+@pytest.mark.parametrize("suffix", ["con limón", "con cúrcuma", "con naranja", "100%"])
+def test_westminster_bare_count_uses_bags_and_exact_unit_price(suffix):
+    number = ["con limón", "con cúrcuma", "con naranja", "100%"].index(suffix) + 1
+    raw = {
+        "objectID": f"60131470{number}",
+        "name": f"Infusión de jengibre {suffix}",
+        "brandName": "WESTMINSTER®",
+        "salesUnit": "25",
+        "currentPrice": {"priceValue": 1.49, "basePrice": [{"basePriceValue": 0.06}]},
+    }
+    tea = parse_aldi_product(raw)
+    assert tea is not None
+    assert (tea.base_quantity, tea.base_unit, tea.pack_count) == (1, "ud", 25)
+    assert tea.price_per_unit == Decimal("0.0596")
+    changed = parse_aldi_product({**raw, "salesUnit": "50 g"})
+    assert changed is not None
+    assert (changed.base_quantity, changed.base_unit, changed.pack_count) == (
+        Decimal("0.05"),
+        "kg",
+        1,
+    )
+
+
 def test_the_sheets_of_a_paper_roll_are_not_rolls():
     raw = {
         "objectID": "000000000000400124",
@@ -93,6 +175,50 @@ def test_the_sheets_of_a_paper_roll_are_not_rolls():
     rolls = parse_aldi_product({**raw, "salesUnit": "12 ud"})
     assert rolls is not None
     assert rolls.base_quantity == 12
+
+
+@pytest.mark.parametrize(
+    ("name", "length", "description", "count", "price", "rate"),
+    [
+        ("Papel higiénico  XXL", "962,4", "24 rollos.\nCompacto con 2 capas.", 24, 7.49, "0.3121"),
+        ("Papel de cocina compacto", "72", "3 rollos.", 3, 2.12, "0.7067"),
+        ("Papel higiénico reciclado", "240", "12 rollos\n3 capas", 12, 4.19, "0.3492"),
+        ("Papel higiénico compacto", "481,2", "12 rollos\nCelulosa", 12, 4.39, "0.3658"),
+    ],
+)
+def test_metered_paper_uses_the_stated_roll_count(name, length, description, count, price, rate):
+    product = parse_aldi_product(
+        {
+            "objectID": "1",
+            "name": name,
+            "salesUnit": f"pack de {length} metros",
+            "shortDescription": description,
+            "currentPrice": {
+                "priceValue": price,
+                "basePrice": [{"basePriceValue": 0.01, "basePriceScale": "m-(metro)"}],
+            },
+        }
+    )
+    assert product is not None
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (count, "ud", 1)
+    assert product.price_per_unit == Decimal(rate)
+
+
+@pytest.mark.parametrize(
+    "description", [None, "240 hojas", "12 o 24 rollos", "12 rollos.\n24 rollos.", "72 rollos"]
+)
+def test_metered_paper_needs_one_unambiguous_roll_count(description):
+    raw = {
+        "objectID": "1",
+        "name": "Papel higiénico",
+        "salesUnit": "pack de 240 metros",
+        "shortDescription": description,
+        "currentPrice": {"priceValue": 4.19},
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert product.base_quantity is None
+    assert product.price_per_unit is None
 
 
 def test_parse_aldi_product_extracts_brand_price_size_and_image():
@@ -264,6 +390,123 @@ def test_parse_aldi_product_infers_quantity_from_base_price_and_handles_100g_sca
     assert milk.category_code == "lvl1:otros/general"
 
 
+def test_mixed_box_counts_do_not_inherit_the_first_unit_price():
+    raw = {
+        "objectID": "test-mix",
+        "name": "Complementos",
+        "currentPrice": {
+            "priceValue": 7.99,
+            "basePrice": [{"basePriceValue": 0.09, "basePriceScale": "capsula"}],
+        },
+        "salesUnit": "pack de 90 / 180 cápsulas",
+        "shortDescription": "Tipos:\n· A: 90 cápsulas\n· B: 90 comprimidos\n· C: 180 cápsulas",
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert product.price == product.price_per_unit == Decimal("7.99")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (1, "ud", 1)
+    # A promotion of one format and a different description use the regular parser.
+    plain = parse_aldi_product({**raw, "salesUnit": "pack de 90 cápsulas"})
+    partial = parse_aldi_product({**raw, "shortDescription": "A: 90 cápsulas"})
+    assert plain is not None
+    assert plain.base_quantity * plain.pack_count == 90
+    assert partial is not None
+    assert partial.base_quantity * partial.pack_count == 90
+
+
+def test_brush_or_refills_have_one_price_per_purchase():
+    raw = {
+        "objectID": "602034000",
+        "name": "Cepillo para fregadero/ recambio de esponjas",
+        "brandName": "HOME CREATION®",
+        "shortDescription": "Cepillo con depósito para jabón integrado según modelo.",
+        "salesUnit": "pack de 1/3 unidades",
+        "currentPrice": {
+            "priceValue": 1.99,
+            "basePrice": [{"basePriceValue": 0.66, "basePriceScale": "unidad"}],
+        },
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (1, "ud", 1)
+    assert product.price_per_unit == product.price == Decimal("1.99")
+    for changed in (
+        {"objectID": "other"},
+        {"name": "Recambio de esponjas"},
+        {"shortDescription": "Solo recambios"},
+        {"salesUnit": "pack de 3 unidades"},
+    ):
+        other = parse_aldi_product({**raw, **changed})
+        assert other is not None
+        assert other.price_per_unit == Decimal("0.66")
+
+
+@pytest.mark.parametrize(
+    ("sku", "name", "sales_unit", "options"),
+    [
+        (
+            "601295100",
+            "Cajas de almacenaje HOME CREATION",
+            "pack de 2 / 3 / 4 unidades",
+            ["Pack de 2:", "Pack de 3:", "Pack de 4:"],
+        ),
+        (
+            "601610100",
+            "Puzle infantil RAVENSBURGER",
+            "pack de 2/3/4 unidades",
+            ["Pack de 2.", "Pack de 3.", "Pack de 4."],
+        ),
+        (
+            "600738700",
+            "Bandejas de clasificación / Herramientas minimundo TOYLINO",
+            "1/6/7 unidades unidad / set",
+            ["Bandeja redonda.", "incluye 6 piezas.", "incluye 7 piezas."],
+        ),
+        (
+            "601623400",
+            "Juguete arcoíris TOYLINO",
+            "8/12/20/30/73  unidad / pack",
+            [f"contiene {n} piezas" for n in (8, 12, 20, 30, 73)],
+        ),
+    ],
+)
+def test_assortment_does_not_take_the_first_or_last_model_count(sku, name, sales_unit, options):
+    raw = {
+        "objectID": sku,
+        "name": name,
+        "shortDescription": "\n".join(options),
+        "salesUnit": sales_unit,
+        "currentPrice": {"priceValue": 9.99},
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (1, "ud", 1)
+    assert product.price_per_unit == product.price == Decimal("9.99")
+    partial = parse_aldi_product({**raw, "shortDescription": "\n".join(options[:-1])})
+    assert partial is not None
+    assert partial.price_per_unit != product.price_per_unit
+
+
+def test_menta_poleo_keeps_the_count_and_rounds_the_full_mass_once():
+    raw = {
+        "objectID": "420500",
+        "name": "Infusión menta poleo",
+        "brandName": "WESTMINSTER®",
+        "salesUnit": "pack de 25x2.25 g",
+        "currentPrice": {
+            "priceValue": 0.85,
+            "basePrice": [{"basePriceValue": 0.03, "basePriceScale": "bolsita"}],
+        },
+    }
+    product = parse_aldi_product(raw)
+    assert product is not None
+    assert product.price_per_unit == Decimal("0.0340")
+    assert observed_measures("aldi", product) == {"ud": 25, "kg": Decimal("0.0563")}
+    changed = parse_aldi_product({**raw, "salesUnit": "pack de 25x2 g"})
+    assert changed is not None
+    assert observed_measures("aldi", changed) == {"ud": 25, "kg": Decimal("0.0500")}
+
+
 def test_parse_aldi_product_skips_unpriced_or_recalled_items():
     base = {"objectID": "1", "name": "Producto", "currentPrice": {"priceValue": 1.00}}
     assert parse_aldi_product({**base, "isRecall": True}) is None
@@ -283,6 +526,7 @@ def test_aldi_adapter_crawls_categories_paginates_and_merges_offers():
             return httpx.Response(200, json={"algoliaDataMap": {"OFFER-9": OFFER}})
         body = json.loads(request.content)
         if body.get("hitsPerPage") == 0:
+            assert body["maxValuesPerFacet"] == 1000
             assert body["facets"] == [
                 "hierarchicalCategories.lvl0",
                 "hierarchicalCategories.lvl1",
@@ -321,6 +565,58 @@ def test_aldi_adapter_crawls_categories_paginates_and_merges_offers():
     assert offers.category_code == "lvl1:otros/general"
     assert offers.price == Decimal("2.00")
     assert offers.base_quantity == Decimal("1.0000")
+
+
+def test_small_leaf_beyond_default_facets_is_read_once_and_paginated():
+    leaves = {f"Despensa > Sección {i}": 10 for i in range(100)}
+    leaves["Despensa > Legumbres"] = 2
+    requested = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["hitsPerPage"] == 0:
+            names = list(leaves.items())[: body.get("maxValuesPerFacet", 100)]
+            facets = {"hierarchicalCategories.lvl1": dict(names)}
+            return httpx.Response(200, json={"facets": facets, "nbHits": 1002})
+        key = body["facetFilters"][0][0]
+        requested.append((key, body["page"]))
+        if key == "hierarchicalCategories.lvl1:Despensa > Legumbres":
+            hit = {**FISH, "objectID": str(body["page"]), "name": "Lentejas"}
+            return httpx.Response(200, json={"hits": [hit], "nbPages": 2})
+        return httpx.Response(200, json={"hits": [FISH], "nbPages": 1})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(AldiAdapter(client=client, delay=0, include_offers=False), "all")
+
+    assert len(set(requested)) == len(requested) == 102
+    assert [p.sku for p in result.products] == ["A1", "0", "1"]
+    assert result.complete
+
+
+@pytest.mark.parametrize("at_limit", [True, False])
+def test_incomplete_facets_retain_products_but_prevent_removals(at_limit):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["hitsPerPage"] == 0:
+            facets = dict(CRAWL_PAYLOAD["facets"])
+            if at_limit:
+                # Top-level entries alone do not trigger extra listing requests.
+                facets["hierarchicalCategories.lvl0"] = {f"Top {i}": 1 for i in range(1000)}
+            return httpx.Response(200, json={"facets": facets, "exhaustiveFacetsCount": True})
+        hit = dict(FISH)
+        if not at_limit:
+            hit["categoryIDs"] = ["8123", "missing"]
+            hit["hierarchicalCategories"] = {"lvl1": ["Despensa > Legumbres"]}
+        return httpx.Response(200, json={"hits": [hit], "nbPages": 1})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = collect(AldiAdapter(client=client, delay=0, include_offers=False), "all")
+
+    assert result.status == "partial"
+    assert not result.complete
+    assert [p.sku for p in result.products] == ["A1"]
+    assert len(result.errors) == (1 if at_limit else 2)
+    assert all("possible facet truncation" in e.error for e in result.errors)
 
 
 @pytest.mark.parametrize(

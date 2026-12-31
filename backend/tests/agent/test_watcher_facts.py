@@ -163,6 +163,26 @@ def test_a_smaller_pack_can_explain_the_price() -> None:
     assert "no basta para explicar" in _facts(Kind.PRICE_DROP, "0.40", "2.00", **change)
 
 
+@pytest.mark.parametrize(
+    "basis",
+    ["whole_item", "counter_portion", "reviewed_input", "secondary_count", "archived_inputs"],
+)
+def test_uncertain_previous_measure_never_becomes_a_unit_price_increase(basis):
+    evidence = {
+        "previous_net_content": "50",
+        "current_net_content": "0.07",
+        "previous_price": "4.55",
+        "current_price": "4.55",
+        "measurement_basis": basis,
+    }
+    for kind in (Kind.SHRINKFLATION, Kind.PRICE_SPIKE):
+        facts = _facts(kind, "4.55", "3.12", **evidence)
+        assert "no indica la unidad anterior" in facts
+        assert "envases distintos" not in facts
+        assert "El precio por cantidad" not in facts
+        assert "Por cantidad, el precio" not in facts
+
+
 def test_promotions_and_shrinkage() -> None:
     assert "es una oferta imposible" in _facts(
         Kind.PROMO_ANOMALY, "2.49", "2.49", promo_price="2.49", regular_price="2.49"

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { MAX_QUANTITY, MIN_QUANTITY } from "../cart";
-import { unifiedLineCount, type UnifiedLine } from "../listStore";
+import { conflictingOffers, unifiedLineCount, type UnifiedLine } from "../listStore";
 import { previousAmount } from "../repeatPurchase";
 import type { SavedList } from "../storage";
 import {
@@ -59,7 +59,8 @@ export function lineTitle(line: UnifiedLine): string {
 
 /** Second line of a row: brand and size of a pinned product, or the brand rule otherwise (B5). */
 export function lineSubline(line: UnifiedLine): string {
-  const description = brandDescription(line);
+  const description = [line.varietyKey && "Variedad elegida", brandDescription(line)]
+    .filter(Boolean).join(" · ");
   if (!line.previousPack) return description;
   return [description, `Compra anterior · ${previousAmount(line.previousPack)}`].filter(Boolean).join(" · ");
 }
@@ -240,6 +241,7 @@ export function CartDrawer({
   const dialog = useModalDialog(open, onClose);
   const titleId = useId();
   const [listsOpen, setListsOpen] = useState(false);
+  const conflicts = conflictingOffers(lines);
 
   function toggleChain(code: string) {
     const current = chainFilter ?? [];
@@ -339,6 +341,11 @@ export function CartDrawer({
                           <p className="line-clamp-2 text-[0.9375rem] font-semibold">
                             {lineTitle(line)}
                           </p>
+                          {line.productId !== null && conflicts.has(line.productId) && (
+                            <p role="alert" className="text-sm font-semibold text-[var(--alert-fg)]">
+                              Esta oferta aparece varias veces. Conserva una sola línea con la variedad y la cantidad que quieres.
+                            </p>
+                          )}
                           {resolved ? (
                             <p className="text-[0.8125rem] text-[var(--ink-secondary)]">
                               {lineSubline(line)}

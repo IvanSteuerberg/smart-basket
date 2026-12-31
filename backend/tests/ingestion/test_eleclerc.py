@@ -356,6 +356,73 @@ def test_parse_eleclerc_page_text_keeps_the_alternative_the_price_belongs_to():
     assert product.price_per_unit == D("9.9600")
 
 
+FELICES = "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page="
+FROZEN = (
+    "CROQUETAS CASERAS “MAHESO” Pollo, bacalao o jamón, 500 g (1) "
+    "O TENDERS “FRIPOZO”. Barbacoa y miel o cajún, 250 g (2) . "
+    "(1)(El kg a 6,38 € ). 3 € (2)(El kg a 12,76 € ). ,19 LA UNIDAD"
+)
+
+
+def test_frozen_panel_keeps_both_products_at_their_own_numbered_prices():
+    items = parse_eleclerc_page_text(FROZEN, category_code="frozen", flyer_url=FELICES + "9")
+    assert [(p.sku, p.base_quantity, p.price, p.price_per_unit) for p in items] == [
+        (
+            "eleclerc-croquetas-caseras-maheso-pollo-bacalao-o-jamon-500-g",
+            D(".5"),
+            D("3.19"),
+            D("6.38"),
+        ),
+        (
+            "eleclerc-tenders-fripozo-barbacoa-y-miel-o-cajun-250-g",
+            D(".25"),
+            D("3.19"),
+            D("12.76"),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        FROZEN.replace("(2)(El", "(1)(El"),
+        FROZEN.replace("6,38", "12,76").replace("12,76 € ). ,19", "6,38 € ). ,19"),
+    ],
+)
+def test_frozen_panel_cannot_borrow_the_other_reference(text):
+    assert not parse_eleclerc_page_text(text, category_code="frozen", flyer_url=FELICES + "9")
+
+
+def test_canelones_and_lasagna_share_one_size_and_keep_the_existing_sku():
+    text = (
+        "Congelados 2 € CANELONES O LASAÑA “LA COCINERA”. Distintas variedades.** 280 g. "
+        "(El kg a 10,68 € ). ,99 LA UNIDAD"
+    )
+    (item,) = parse_eleclerc_page_text(text, category_code="frozen", flyer_url=FELICES + "9")
+    assert item.sku == "eleclerc-lasana-la-cocinera-distintas-variedades-280-g"
+    assert item.name == "CANELONES O LASAÑA “LA COCINERA”. Distintas variedades.** 280 g"
+    assert item.price == D("2.99")
+    assert item.base_quantity == D("0.28")
+    (single,) = parse_eleclerc_page_text(
+        text.replace("CANELONES O ", ""), category_code="frozen", flyer_url=FELICES + "9"
+    )
+    assert single.name.startswith("LASAÑA ")
+
+
+def test_organic_badge_in_the_raimat_column_does_not_describe_pata_negra():
+    text = (
+        "PRODUCTO ECOLÓGICO 4 € VINO BLANCO “PATA NEGRA”. Verdejo, Sauvignon blanc o "
+        "Sauvignon blanc-verdejo. 75 cl. (El litro a 6,65 € ). ,99 LA UNIDAD "
+        "11 € CAVA “RAIMAT”. Brut nature. 75 cl. (El litro a 15,93 € ). LA UNIDAD ,95"
+    )
+    (wine,) = parse_eleclerc_page_text(text, category_code="wine", flyer_url=FELICES + "24")
+    (other,) = parse_eleclerc_page_text(text, category_code="wine", flyer_url=INDEX_URL)
+    assert wine.sku == other.sku
+    assert other.name == "PRODUCTO ECOLÓGICO " + wine.name
+    assert wine.name.startswith("VINO BLANCO “PATA NEGRA”")
+    assert wine.price == D("4.99")
+
+
 FILLED = (
     "Panadería y pastelería ROSCÓN DE REYES RELLENO DE CREMA 1200 g aprox. (1) "
     "O SABOR NATA.* 850 g aprox. (2) (1)(El kg a 10,79 € ). 12 € "

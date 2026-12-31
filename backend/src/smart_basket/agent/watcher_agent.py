@@ -297,6 +297,12 @@ def forbidden_watcher_actions(
     forbidden: set[WatcherActionKind] = set(_silencing_rules(observation))
     if _is_extreme_outlier(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
+    # The old tariff can describe a different unit or a known parser error.
+    # A separate, corroborated jump in the sale price remains actionable.
+    if observation.kind is WatcherObservationKind.SHRINKFLATION and observation.details.get(
+        "measurement_basis"
+    ):
+        forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
     if _lacks_backing(observation):
         forbidden.add(WatcherActionKind.REGISTRAR_ALERTA)
     if _content_is_verified(observation):

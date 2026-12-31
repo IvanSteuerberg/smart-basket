@@ -42,6 +42,7 @@ from smart_basket.agent.watcher_agent import (
     DefaultWatcherPolicy,
     WatcherActionKind,
     WatcherObservation,
+    WatcherObservationKind,
     WatcherState,
     _NoOpWatcher,
     _WatcherExecutor,
@@ -303,6 +304,16 @@ def _review_batch(
         severity = {"critical": 0, "high": 1, "medium": 2, "low": 3}[item.severity.value]
         if previous is None:
             priority = (0, severity, 0, index)
+        elif (
+            item.kind is WatcherObservationKind.SHRINKFLATION
+            and previous.classification == "data_error"
+            and previous.evidence_json.get("measurement_basis") == "archived_inputs"
+        ):
+            # A reviewed tariff pair is settled for both policies. When either
+            # period or the pack changes, even the fallback must see it again.
+            if unchanged and previous.status == "open":
+                continue
+            priority = (0, severity, 1, previous.last_seen_at.timestamp())
         elif not unchanged:
             # Nearby peer prices and counts drift daily. A fallback escalation
             # alone should not erase a prior judgement about an unchanged price.

@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import { toRequestItem, GENERIC_DEFAULTS, type DraftItem } from "./draft";
 import type { CartLine } from "./cart";
 import type { Product } from "./api";
+import { readRepeatItems, repeatDraft } from "./repeatPurchase";
 import {
+  combinedOfferLine,
+  conflictingOffers,
   listReducer,
   migrateCartToUnified,
   toDraftItems,
   unifiedLineCount,
+  varietyLine,
   type UnifiedLine,
   withProduct,
 } from "./listStore";
@@ -74,6 +78,110 @@ function draftItem(overrides: Partial<DraftItem> = {}): DraftItem {
     ...overrides,
   };
 }
+
+describe("reviewed varieties", () => {
+  const product: Product = {
+    id: 8, name: "Batido", brand: "Marca", packaging: "6 × 200 ml", private_label: false,
+    image_url: "offer.jpg", price: "1.50", unit_price: null, base_unit: "l", base_quantity: "1.2",
+    canonical: null, chain: "eleclerc",
+  };
+  const strawberry = {
+    key: "a".repeat(32), name: "Batido de fresa 6 × 200 ml", label: "Fresa",
+    image_url: "fresa.jpg", canonical: {
+      id: 12, category_key: "batido", category_name: "Batidos", name: "Batido de fresa",
+      exact_only: false,
+    },
+  };
+  const vanilla = {
+    key: "b".repeat(32), name: "Batido de vainilla 6 × 200 ml", label: "Vainilla",
+    image_url: null, canonical: null,
+  };
+
+  it("pins a reviewed choice and retains the key through drafts and repeated trips", () => {
+    const first = varietyLine(product, strawberry);
+    expect(first).toMatchObject({
+      productId: 8, pinBrand: true, exactOnly: false, imageUrl: "fresa.jpg",
+      text: strawberry.name, categoryKey: "batido",
+    });
+    const restored = migrateCartToUnified([], toDraftItems([first]));
+    const [item] = toDraftItems(restored);
+    const request = toRequestItem(item);
+    expect(request).toMatchObject({
+      product_id: 8, variety_key: strawberry.key, text: strawberry.name, accept: "exact",
+    });
+    expect(request).not.toHaveProperty("canonical_id");
+    const repeat = readRepeatItems([request], 1)!;
+    expect(repeatDraft(repeat).map(toRequestItem)).toEqual([request]);
+    expect(readRepeatItems([{ ...request, variety_key: "bad" }], 1)).toBeUndefined();
+    expect(readRepeatItems([request, { ...request, variety_key: vanilla.key }], 2)).toBeUndefined();
+    expect(readRepeatItems([request, { ...request, variety_key: undefined }], 2)).toBeUndefined();
+    expect(readRepeatItems([{ ...request, product_id: null, category_key: "batido" }], 1)).toBeUndefined();
+    const any = listReducer(restored, { type: "setPinBrand", id: first.id, pinBrand: false });
+    expect(toRequestItem(toDraftItems(any)[0])).toMatchObject({
+      accept: "equivalent", variety_key: strawberry.key,
+    });
+    expect(toRequestItem({ ...item, productId: null })).not.toHaveProperty("variety_key");
+  });
+
+  it("counts the same choice, refuses implicit changes and preserves quantity on a switch", () => {
+    const first = varietyLine(product, strawberry);
+    const second = varietyLine(product, vanilla);
+    const two = listReducer([first], { type: "add", line: varietyLine(product, strawberry) });
+    expect(two).toEqual([{ ...first, quantity: "2" }]);
+    expect(listReducer(two, { type: "add", line: second })).toEqual(two);
+    const plain = line({ productId: 8 });
+    expect(listReducer([], { type: "replace", lines: [first, first] })).toEqual(two);
+    const mixed = migrateCartToUnified([cartLine({ product_id: 8 })], toDraftItems([first, second]));
+    expect(mixed.map((item) => item.varietyKey)).toEqual([undefined, strawberry.key, vanilla.key]);
+    expect(conflictingOffers(mixed)).toEqual(new Set([8]));
+    expect(listReducer([], { type: "replace", lines: mixed })).toEqual(mixed);
+    expect(listReducer(two, { type: "add", line: plain })).toEqual(two);
+    expect(listReducer([plain], { type: "add", line: second })).toEqual([plain]);
+    const next = listReducer(two, { type: "changeVariety", id: first.id, line: second });
+    expect(next).toEqual([{ ...second, id: first.id, quantity: "2" }]);
+    expect(next[0]).toMatchObject({ exactOnly: true, imageUrl: null, pinBrand: true });
+    expect(listReducer(next, { type: "setPinBrand", id: first.id, pinBrand: false })).toEqual(next);
+  });
+
+  it("applies an explicit choice to all repeated packs without changing other lines", () => {
+    const plain = { text: product.name, quantity: "1", product_id: product.id,
+      brand: null, unit: "ud", accept: "exact", private_label_ok: false };
+    const items = readRepeatItems([plain, { ...plain, quantity: "2" }], 2)!;
+    const [first, second] = migrateCartToUnified([], repeatDraft(items));
+    const other = line({ id: "other", productId: 7 });
+    expect(combinedOfferLine([first, second])?.quantity).toBe("3");
+    const updated = listReducer([first, other, second], {
+      type: "changeVariety", id: first.id, line: varietyLine(product, strawberry),
+    });
+    expect(updated).toHaveLength(2);
+    expect(updated[1]).toBe(other);
+    expect(updated[0]).toMatchObject({
+      quantity: "3", id: first.id, privateLabelOk: false, varietyKey: strawberry.key,
+    });
+    const restored = migrateCartToUnified([], toDraftItems(updated));
+    expect(readRepeatItems(toDraftItems(restored).map(toRequestItem), 2)?.[0])
+      .toMatchObject({ quantity: "3", variety_key: strawberry.key });
+  });
+
+  it("never drops conflicting flavours, filters or quantities over the limit on restore", () => {
+    const first = varietyLine(product, strawberry);
+    for (const other of [
+      varietyLine(product, vanilla),
+      { ...first, id: "b", privateLabelOk: false },
+      { ...first, id: "b", variants: ["sin_gluten"] },
+      { ...first, id: "b", pinBrand: false },
+      { ...first, id: "b", quantity: "99" },
+    ]) {
+      const restored = migrateCartToUnified([], toDraftItems([first, other]));
+      expect(restored).toHaveLength(2);
+      expect(combinedOfferLine(restored)).toBeNull();
+      expect(conflictingOffers(restored)).toEqual(new Set([8]));
+      expect(listReducer(restored, { type: "changeVariety", id: first.id, line: first })).toEqual(restored);
+      const resolved = listReducer(restored, { type: "remove", id: other.id });
+      expect(conflictingOffers(resolved).size).toBe(0);
+    }
+  });
+});
 
 describe("listReducer", () => {
   it("merges the same generic category and sums quantities", () => {

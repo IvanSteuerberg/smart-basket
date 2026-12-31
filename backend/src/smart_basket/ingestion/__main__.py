@@ -404,7 +404,11 @@ def main(argv: list[str] | None = None) -> int:
                     **({"now": local.captured_at} if local is not None else {}),
                 )
                 log_ingest_summary(summary)
-                failed |= summary.status == "failed" or (local is not None and not summary.complete)
+                failed |= (
+                    summary.status == "failed"
+                    or (local is not None and not summary.complete)
+                    or (args.chain == "elcorteingles" and summary.status == "partial")
+                )
             except IngestSetupError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 2

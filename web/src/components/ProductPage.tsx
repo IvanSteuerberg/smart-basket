@@ -6,9 +6,11 @@ import {
   type PriceSignal,
   type Product,
   type ProductDetail,
+  type VarietyChoice,
 } from "../api";
 import {
   afterOfferText,
+  boughtAmount,
   buyNowText,
   dropPercent,
   formatDay,
@@ -19,7 +21,8 @@ import {
   shoppingDay,
   upcomingText,
 } from "../format";
-import type { UnifiedLine } from "../listStore";
+import { combinedOfferLine, type UnifiedLine } from "../listStore";
+import { LIST_HASH } from "../router";
 import { ADD_GENERIC_PREFIX, ADD_SPECIFIC } from "../texts";
 import { chainCode, ChainLogoPlate } from "./ChainLogo";
 import { isPriceStale, PriceDate } from "./PriceDate";
@@ -35,6 +38,7 @@ export interface ProductPageProps {
   backHref: string;
   lines: UnifiedLine[];
   onAddSpecific: (product: Product) => void;
+  onChooseVariety: (product: Product, choice: VarietyChoice, replaceId?: string) => void;
   onAddGeneric: (product: Product) => void;
   onUpdateLineQuantity: (id: string, quantity: string) => void;
   onRemoveLine: (id: string) => void;
@@ -217,11 +221,91 @@ function ProductPicture({ product }: { product: ProductDetail }) {
   );
 }
 
+/** Only reviewed choices can change the list. Gallery position has no role here. */
+export function VarietyPicker({ product, current, lineCount = 0, onChooseVariety }: {
+  product: ProductDetail;
+  current: UnifiedLine | null;
+  lineCount?: number;
+  onChooseVariety: ProductPageProps["onChooseVariety"];
+}) {
+  const choices = product.variety_choices;
+  if (!current && lineCount > 1) {
+    return (
+      <p role="alert" className="text-sm text-[var(--alert-fg)]">
+        Esta oferta tiene varias líneas que no se pueden juntar.{" "}
+        <a href={LIST_HASH} className="font-bold underline">Revisa tu lista</a> y conserva una
+        sola línea para elegir variedad.
+      </p>
+    );
+  }
+  const unavailable = current?.varietyKey && !choices?.some((choice) => choice.key === current.varietyKey);
+  if (!choices?.length && !unavailable) return null;
+  return (
+    <fieldset className="min-w-0 rounded-2xl border border-[var(--border-subtle)] p-3">
+      <legend className="px-1 text-base font-bold">Variedad para tu lista</legend>
+      <p className="mb-3 text-sm text-[var(--ink-secondary)]" aria-live="polite">
+        {unavailable
+          ? `Tu lista conserva ${current.quantity} × ${current.text}. Esta variedad ya no figura en la oferta.`
+          : current && lineCount > 1
+          ? `Al elegir variedad se juntarán las ${lineCount} líneas en una de ${current.quantity} envases.`
+          : current
+          ? `En tu lista: ${current.quantity} × ${current.text}. Al cambiar se mantiene la cantidad.`
+          : "Puedes elegir una variedad de esta oferta. La disponibilidad depende de la tienda."}
+      </p>
+      <div className="grid gap-2">
+        {choices?.map((choice) => {
+          const selected = current?.varietyKey === choice.key;
+          const replace = current && !selected;
+          const action = selected ? "Añadir otra unidad" : replace ? "Cambiar a" : "Añadir";
+          return (
+            <button
+              key={choice.key}
+              type="button"
+              onClick={() => onChooseVariety(product, choice, replace ? current.id : undefined)}
+              aria-label={`${action}${selected ? " de" : ""} ${choice.label}`}
+              className={`flex min-h-11 w-full flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm hover:bg-[var(--accent-soft)] ${FOCUS} ${
+                selected ? "border-[var(--accent-primary)] bg-[var(--accent-soft)]" : "border-[var(--border-subtle)]"
+              }`}
+            >
+              {choice.image_url && (
+                <span className="size-10 shrink-0">
+                  <ProductImage src={choice.image_url} alt="" className="rounded-lg" thumb />
+                </span>
+              )}
+              <span className="min-w-0 flex-1 text-base font-bold [overflow-wrap:anywhere]">
+                {choice.label}
+              </span>
+              <span className="font-semibold text-[var(--accent-primary)]">
+                {selected ? "Añadir otra unidad" : replace ? "Cambiar" : "Añadir"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Keep the total and unit price together when the shelf label only quotes one piece. */
+export function packSummary({
+  base_unit, pack_quantity, pack_pieces, unit_price,
+}: Pick<Product, "base_unit" | "pack_quantity" | "pack_pieces" | "unit_price">): string {
+  const rate = formatUnitPrice(unit_price, base_unit);
+  if (
+    (base_unit !== "kg" && base_unit !== "l") || pack_quantity == null ||
+    !pack_pieces || !Number.isSafeInteger(pack_pieces) || pack_pieces < 2
+  ) return rate;
+  const total = boughtAmount(pack_quantity, base_unit);
+  if (!total) return rate;
+  return [`${pack_pieces} uds.`, `${total} en total`, rate].filter(Boolean).join(" · ");
+}
+
 export function ProductPage({
   id,
   backHref,
   lines,
   onAddSpecific,
+  onChooseVariety,
   onAddGeneric,
   onUpdateLineQuantity,
   onRemoveLine,
@@ -229,6 +313,10 @@ export function ProductPage({
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const group = lines.filter((line) => line.productId === id);
+  const current = combinedOfferLine(group);
+  const hasSelection = group.some((line) => line.varietyKey);
+  const reviewed = hasSelection || !!product?.variety_choices?.length;
 
   // A layout effect, so what is already in memory is painted at once.
   useLayoutEffect(() => {
@@ -295,7 +383,7 @@ export function ProductPage({
               )}
             </div>
             <p className="text-[0.8125rem] tabular-nums text-[var(--ink-secondary)]">
-              {formatUnitPrice(product.unit_price, product.base_unit)}
+              {packSummary(product)}
             </p>
             <PriceDate seenAt={product.price_seen_at} chain={product.chain} />
             <FlyerPrice chain={product.chain} price={product.price} advertised_price={product.advertised_price} />
@@ -309,13 +397,21 @@ export function ProductPage({
             )}
 
             <div className="mt-5 grid gap-2">
-              <button
-                type="button"
-                onClick={() => onAddSpecific(product)}
-                className={`min-h-11 w-full rounded-xl bg-[var(--accent-primary)] px-4 text-[0.9375rem] font-bold text-[var(--accent-on-primary)] transition-colors hover:bg-[var(--accent-primary-hover)] ${FOCUS}`}
-              >
-                {ADD_SPECIFIC}
-              </button>
+              <VarietyPicker
+                product={product}
+                current={current}
+                lineCount={reviewed ? group.length : 0}
+                onChooseVariety={onChooseVariety}
+              />
+              {!hasSelection && !(reviewed && group.length && !current) && (
+                <button
+                  type="button"
+                  onClick={() => onAddSpecific(product)}
+                  className={`min-h-11 w-full rounded-xl bg-[var(--accent-primary)] px-4 text-[0.9375rem] font-bold text-[var(--accent-on-primary)] transition-colors hover:bg-[var(--accent-primary-hover)] ${FOCUS}`}
+                >
+                  {product.variety_choices?.length ? "Añadir sin elegir variedad" : ADD_SPECIFIC}
+                </button>
+              )}
               {product.canonical && !product.canonical.exact_only && (
                 <button
                   type="button"

@@ -62,6 +62,7 @@ from smart_basket.matching.characteristics import (
 from smart_basket.matching.comparable import sync_comparable_sizes
 from smart_basket.matching.links import name_words as stems
 from smart_basket.navigation.service import SILENT_VALUES
+from smart_basket.offer_choices import grouped_offers
 from smart_basket.preprocessor.text import fold as fold_text
 
 log = logging.getLogger(__name__)
@@ -1267,6 +1268,7 @@ def load_products(
         "left join chain_category cc on cc.id = p.chain_category_id "
         "left join price_current pc on pc.chain_product_id = p.id "
         "where p.is_active and p.canonical_id is null and p.chain_sku not like 'flyer:%' "
+        "and not (p.id = any(cast(:groups as bigint[]))) "
         "and not exists (select 1 from catalog_entry e where e.chain_product_id = p.id "
         "and e.canonical_id is null and e.undone_at is null and e.item_name = p.name "
         + ("and e.model <> 'offline-queue' " if offline else "")
@@ -1277,7 +1279,11 @@ def load_products(
     )
     items = []
     for row in session.execute(
-        text(sql), {key: value for key, value in (("chain", chain), ("limit", limit)) if value}
+        text(sql),
+        {
+            "groups": sorted(grouped_offers(session)),
+            **{key: value for key, value in (("chain", chain), ("limit", limit)) if value},
+        },
     ):
         size = (row.base_quantity, row.base_unit, int(row.pack_count or 1))
         # A package assumed for a product that states no size says nothing about how its

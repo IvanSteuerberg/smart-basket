@@ -137,7 +137,7 @@ export function sameShoppingPlan(a: Recommendation, b: Recommendation): boolean 
     plan.stores.map((store) => [
       store.store_id, store.position, store.subtotal,
       store.lines.map((line) => [
-        line.line_id, line.product_id, line.product_ids, line.packs, line.quantity_bought, line.cost,
+        line.line_id, line.product_id, line.variety_key, line.product_ids, line.packs, line.quantity_bought, line.cost,
         line.price_basis, line.lacks, line.quantity_requested, line.base_unit,
         packDetails(line).map((part) => [part.product_id, part.packs, part.quantity_bought, part.cost]),
       ]),

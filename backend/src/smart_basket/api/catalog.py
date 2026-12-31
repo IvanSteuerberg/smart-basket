@@ -39,7 +39,7 @@ from smart_basket.brands import brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.geo.nominatim import GeocodingError, NominatimGeocoder
-from smart_basket.ingestion.sizes import pieces_in_pack
+from smart_basket.ingestion.verified_sizes import listed_pieces
 from smart_basket.llm.base import LLMError, LLMProvider, provider_from_settings
 from smart_basket.llm.interpret import Interpretation, interpret_unresolved
 from smart_basket.navigation.freshness import expired, watch
@@ -680,8 +680,8 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
             select opt.key as option_key, opt.name as option_name,
                    opt.base_unit as option_base_unit,
                    cp.id as product_id, cp.chain_id, cp.base_unit, cp.image_url,
-                   cp.name as product_name, cp.canonical_id,
-                   cp.base_quantity, cp.pack_count, (cp.measures->>'ud')::numeric as pieces,
+                   cp.name, cp.packaging, cp.chain_sku, ch.code as chain_code, cp.canonical_id,
+                   cp.base_quantity, cp.pack_count, (cp.measures->>'ud')::numeric as stated_pieces,
                    {UNIT_PRICE_SQL} as unit_price, pc.last_seen_at,
                    {VERIFIED_ZONE_SQL} as verified, {FRESH_PRICE_SQL} as fresh
             from category opt
@@ -732,11 +732,9 @@ def _read_option_prices(session: Session, keys: set[str]) -> dict[str, dict[str,
                 pid = row["product_id"]
                 if pid not in candidates:
                     quantity, count = row["base_quantity"], row["pack_count"]
-                    pieces = pieces_in_pack(quantity, unit, count, row["pieces"])
+                    pieces = listed_pieces(row, quantity, unit, count)
                     candidates[pid] = PhotoCandidate(
-                        reviewed_label(
-                            row["product_name"], row["image_url"], quantity, unit, count
-                        ),
+                        reviewed_label(row["name"], row["image_url"], quantity, unit, count),
                         row["image_url"],
                         pieces,
                         unit,

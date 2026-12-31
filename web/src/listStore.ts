@@ -2,7 +2,7 @@
 // (specific or generic) and lines interpreted from text live in the same shape. A single brand
 // switch (`pinBrand`) replaces the old `accept` + `locked` pair.
 
-import type { InterpretOption, Product, Unit } from "./api";
+import type { InterpretOption, Product, Unit, VarietyChoice } from "./api";
 import { MAX_QUANTITY, MIN_QUANTITY, sameName, sameValues, specificLine, type CartLine } from "./cart";
 import { GENERIC_DEFAULTS, newId, type DraftItem } from "./draft";
 import type { PurchasedPack } from "./repeatPurchase";
@@ -18,6 +18,7 @@ export interface UnifiedLine {
   categoryName: string;
   /** Concrete product the line was added from; null for a generic line ("Cualquier X"). */
   productId: number | null;
+  varietyKey?: string;
   /** Brand typed by the user (generic text line) or of the picked product. */
   brand: string;
   packaging: string | null;
@@ -53,6 +54,7 @@ export interface UnifiedLine {
 
 export type ListAction =
   | { type: "add"; line: UnifiedLine }
+  | { type: "changeVariety"; id: string; line: UnifiedLine }
   | { type: "replace"; lines: UnifiedLine[] }
   | { type: "update"; id: string; patch: Partial<Omit<UnifiedLine, "id">> }
   | { type: "setQuantity"; id: string; quantity: string }
@@ -79,6 +81,9 @@ function pinned(line: Pick<UnifiedLine, "pinBrand" | "exactOnly">): boolean {
 }
 
 function sameLine(a: UnifiedLine, b: UnifiedLine): boolean {
+  if (a.varietyKey || b.varietyKey) {
+    return a.productId !== null && a.productId === b.productId && a.varietyKey === b.varietyKey;
+  }
   if (a.unit !== b.unit) return false;
   if ((a.variants === undefined) !== (b.variants === undefined) ||
       !sameValues(a.variants ?? [], b.variants ?? [])) return false;
@@ -112,9 +117,92 @@ export function withProduct(line: UnifiedLine, product: Product, packs: number):
   };
 }
 
+/** A reviewed choice starts exact, even when the global brand switch is on. */
+export function varietyLine(product: Product, choice: VarietyChoice): UnifiedLine {
+  const line = fromCartLine(specificLine({
+    ...product,
+    name: choice.name,
+    image_url: choice.image_url,
+    canonical: choice.canonical,
+  }));
+  return { ...line, varietyKey: choice.key, exactOnly: choice.canonical?.exact_only ?? true };
+}
+
+/** The picker and reducer must agree on every pack the shopper is changing.
+ * A saved cart may contain unqualified rows or different filters for one SKU. */
+export function combinedOfferLine(group: UnifiedLine[]): UnifiedLine | null {
+  const first = group[0];
+  if (!first || first.productId === null) return null;
+  if (group.length === 1) return first;
+  let total = 0;
+  for (const line of group) {
+    const count = parseQuantity(line.quantity);
+    if (line.productId !== first.productId || line.varietyKey !== first.varietyKey ||
+        line.unit !== "ud" || !Number.isSafeInteger(count) || count < MIN_QUANTITY ||
+        line.privateLabelOk !== first.privateLabelOk || pinned(line) !== pinned(first) ||
+        (line.variants === undefined) !== (first.variants === undefined) ||
+        !sameValues(line.variants ?? [], first.variants ?? [])) return null;
+    total += count;
+  }
+  return total <= MAX_QUANTITY ? { ...first, quantity: String(total) } : null;
+}
+
+function repeatedOffers(lines: UnifiedLine[]): Map<number, UnifiedLine[]> {
+  const offers = new Set(lines.filter((line) => line.varietyKey).map((line) => line.productId));
+  const groups = new Map<number, UnifiedLine[]>();
+  if (!offers.size) return groups;
+  for (const line of lines) {
+    if (line.productId === null || !offers.has(line.productId)) continue;
+    const group = groups.get(line.productId);
+    if (group) group.push(line);
+    else groups.set(line.productId, [line]);
+  }
+  for (const [id, group] of groups) if (group.length === 1) groups.delete(id);
+  return groups;
+}
+
+/** Leave conflicts visible until the shopper resolves them. A repeated choice
+ * can share one line only when doing so loses neither quantity nor filters. */
+function restoreChoices(lines: UnifiedLine[]): UnifiedLine[] {
+  const groups = repeatedOffers(lines);
+  if (!groups.size) return lines;
+  const merged = new Set<number>();
+  return lines.flatMap((line) => {
+    if (line.productId === null) return [line];
+    if (merged.has(line.productId)) return [];
+    const group = groups.get(line.productId);
+    if (!group) return [line];
+    const combined = combinedOfferLine(group);
+    if (combined) merged.add(line.productId);
+    else groups.delete(line.productId);
+    return [combined ?? line];
+  });
+}
+
+export function conflictingOffers(lines: UnifiedLine[]): Set<number> {
+  return new Set(repeatedOffers(lines).keys());
+}
+
 export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLine[] {
   switch (action.type) {
+    case "changeVariety": {
+      if (action.line.productId === null || !action.line.varietyKey) return lines;
+      const group = lines.filter((line) => line.productId === action.line.productId);
+      const current = combinedOfferLine(group);
+      if (!current || current.id !== action.id) return lines;
+      const changed = {
+        ...action.line, id: current.id, quantity: current.quantity, privateLabelOk: current.privateLabelOk,
+        ...(current.variants ? { variants: current.variants } : {}),
+      };
+      return lines.flatMap((line) =>
+        line === group[0] ? [changed] : line.productId === current.productId ? [] : [line]);
+    }
     case "add": {
+      // Changing the selected variety (including from an unqualified offer) needs a
+      // separate user action. A catalogue click must never erase the current choice.
+      if (action.line.productId !== null && lines.some((line) =>
+        line.productId === action.line.productId && line.varietyKey !== action.line.varietyKey
+      )) return lines;
       const index = lines.findIndex((line) => sameLine(line, action.line));
       if (index === -1) {
         return [
@@ -129,7 +217,7 @@ export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLi
       });
     }
     case "replace":
-      return action.lines;
+      return restoreChoices(action.lines);
     case "update":
       return lines.map((line) =>
         line.id === action.id ? { ...line, ...action.patch, id: line.id } : line,
@@ -145,7 +233,7 @@ export function listReducer(lines: UnifiedLine[], action: ListAction): UnifiedLi
         line.id === action.id && !line.exactOnly ? { ...line, pinBrand: action.pinBrand } : line,
       );
     case "remove":
-      return lines.filter((line) => line.id !== action.id);
+      return restoreChoices(lines.filter((line) => line.id !== action.id));
     case "clear":
       return [];
   }
@@ -188,6 +276,7 @@ function fromDraftItem(item: DraftItem): UnifiedLine {
     categoryKey: item.categoryKey,
     categoryName: item.categoryName,
     productId: item.productId,
+    ...(concrete && item.varietyKey ? { varietyKey: item.varietyKey } : {}),
     brand: item.brand,
     packaging: null,
     imageUrl: item.imageUrl,
@@ -214,7 +303,7 @@ export function migrateCartToUnified(
   cart: CartLine[],
   draftItems: DraftItem[] = [],
 ): UnifiedLine[] {
-  return [...cart.map(fromCartLine), ...draftItems.map(fromDraftItem)];
+  return restoreChoices([...cart.map(fromCartLine), ...draftItems.map(fromDraftItem)]);
 }
 
 /** The editable lines the recommender flow sends; `locked` mirrors the single brand switch. */
@@ -234,6 +323,7 @@ export function toDraftItems(lines: UnifiedLine[]): DraftItem[] {
       ...(line.variants ? { variants: line.variants } : {}),
       ...GENERIC_DEFAULTS,
       productId: line.productId,
+      ...(line.productId !== null && line.varietyKey ? { varietyKey: line.varietyKey } : {}),
       accept: exact ? "exact" : "equivalent",
       locked: exact && line.pinBrand,
       imageUrl: line.imageUrl,

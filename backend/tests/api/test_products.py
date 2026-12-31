@@ -451,6 +451,37 @@ def test_swapping_uses_the_whole_pack_in_catalog_detail_and_alternatives(client,
         assert row["unit_price"] == "5"
 
 
+def test_reviewed_inner_count_matches_in_search_product_and_canonical(
+    client, session, catalog, monkeypatch
+):
+    from smart_basket.ingestion.verified_sizes import _PIECES
+
+    pid = catalog.products["platano-1"]
+    session.execute(
+        text(
+            "update chain_product set base_quantity=0.1, pack_count=2, packaging=null, "
+            "measures=jsonb_build_object('ud',6) where id=:pid"
+        ),
+        {"pid": pid},
+    )
+    monkeypatch.setitem(
+        _PIECES,
+        ("mercadona", "platano-1"),
+        ("Plátano de Canarias", None, (Decimal("0.1"), "kg", 2), Decimal(6)),
+    )
+    detail = client.get(f"/api/products/{pid}").json()
+    canonical = client.get(f"/api/canonicals/{detail['canonical']['id']}").json()
+    for row in (
+        detail,
+        next(p for p in _items(client) if p["id"] == pid),
+        next(p for p in canonical["products"] if p["id"] == pid),
+    ):
+        assert row["pack_pieces"] == 6
+        assert row["pack_quantity"] == "0.2"
+    session.execute(text("update chain_product set packaging='new' where id=:pid"), {"pid": pid})
+    assert client.get(f"/api/products/{pid}").json()["pack_pieces"] is None
+
+
 def test_pack_pieces_use_the_stated_count_only_when_consistent(client, session, catalog):
     pid = catalog.products["platano-1"]
     for packs, expected in [(1, 4), (4, 4), (2, None)]:

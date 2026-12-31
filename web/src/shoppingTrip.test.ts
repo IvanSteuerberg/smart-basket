@@ -23,6 +23,14 @@ const plan: Recommendation = {
 };
 
 describe("in-store checklist", () => {
+  it("rechecks a different variety of the same offer", () => {
+    const first = { ...bread, variety_key: "a".repeat(32) };
+    const other = { ...first, variety_key: "b".repeat(32) };
+    const trip = { ...newTrip(plan), checked: [lineKey(store, first)], receipts: { "1": "1.15" } };
+    expect(transferTrip(trip, { ...plan, stores: [{ ...store, lines: [other] }] }))
+      .toMatchObject({ checked: [], receipts: {} });
+    expect(lineKey(store, first)).not.toBe(lineKey(store, bread));
+  });
   it("caches both photos and rechecks a different mix even if the total and count match", () => {
     const a = "/api/photos/ab/" + "ab".repeat(16) + ".webp";
     const b = "/api/photos/cd/" + "cd".repeat(16) + ".webp";

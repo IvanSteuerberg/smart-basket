@@ -12,6 +12,8 @@ The module is read-only: it only calls `session.execute(text(sql), params).mappi
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import statistics
 import unicodedata
@@ -31,7 +33,10 @@ from smart_basket.agent.watcher_agent import (
     WatcherSeverity,
 )
 from smart_basket.config import Settings, get_settings
+from smart_basket.ingestion.carrefour import is_counter_sale
 from smart_basket.ingestion.sizes import parse_size, whole_pack_size
+from smart_basket.ingestion.verified_sizes import reviewed_input_size
+from smart_basket.packet_counts import PACKETS_SQL
 from smart_basket.price_quality import OBSERVED_HISTORY_SQL
 
 #: Decimal step of money.
@@ -176,9 +181,9 @@ def detect_unit_price_outliers(
     rows = list(session.execute(text(_UNIT_OUTLIERS_SQL)).mappings())
     high = _decimal(settings.watcher_unit_outlier_high)
     low = _decimal(settings.watcher_unit_outlier_low)
-    groups: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
+    groups: dict[tuple[int, str, bool], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        groups[(row["canonical_id"], row["base_unit"])].append(dict(row))
+        groups[(row["canonical_id"], row["base_unit"], row["packets_only"])].append(dict(row))
 
     observations: list[WatcherObservation] = []
     for members in groups.values():
@@ -203,14 +208,15 @@ def detect_unit_price_outliers(
                 else WatcherSeverity.MEDIUM
             )
             peer_count = _unit_peer_count(item)
+            label = "paquete" if item["packets_only"] else item["base_unit"]
             observations.append(
                 WatcherObservation(
                     kind=WatcherObservationKind.UNIT_PRICE_OUTLIER,
                     summary=(
-                        f"Precio por {item['base_unit']} del producto {item['product_id']} en "
-                        f"{item['chain_code']}: {_unit_eur(price_per_unit)}/{item['base_unit']}, "
+                        f"Precio por {label} del producto {item['product_id']} en "
+                        f"{item['chain_code']}: {_unit_eur(price_per_unit)}/{label}, "
                         f"{_ratio(ratio).replace('.', ',')} veces la mediana de su canónico "
-                        f"({_unit_eur(median)}/{item['base_unit']}, {peer_count} productos)."
+                        f"({_unit_eur(median)}/{label}, {peer_count} productos)."
                     ),
                     chain_code=item["chain_code"],
                     severity=severity,
@@ -227,6 +233,106 @@ def detect_unit_price_outliers(
                 )
             )
     return observations
+
+
+def _matches_rate(amount: Decimal, rate: Decimal, size: Decimal) -> bool:
+    """Match printed and recomputed tariffs, including rounded prices for loose goods."""
+    if size <= 0 or rate <= 0 or amount <= 0:
+        return False
+    return rate in (_quantize(amount / size), _quantize(amount / size, Decimal("0.0001")))
+
+
+def _measurement_basis(row: Mapping[str, Any]) -> dict[str, str]:
+    """Recognise incompatible bases without assigning today's unit to an older rate.
+
+    Price history does not identify a unit. Retain the observation for review
+    even when its old tariff matches an earlier parser input or a piece count.
+    A verified format alone never proves that an earlier package was identical.
+    """
+    size = _dec(row.get("pack_size"))
+    unit = row.get("base_unit")
+    if not size or size <= 0 or not unit:
+        return {}
+    amount, rate = _dec(row["price"]), _dec(row["price_per_unit"])
+    old, old_rate = _dec(row["previous_price"]), _dec(row["previous_ppu"])
+    if not amount or not rate or not old or not old_rate:
+        return {}
+    if not _matches_rate(amount, rate, size) and _quantize(rate * size) != amount:
+        return {}
+    chain, name = row["chain_code"], row["product_name"]
+    prior = reviewed_input_size(
+        chain,
+        row["chain_sku"],
+        name,
+        row["packaging"],
+        (row["base_quantity"], unit, row["pack_count"]),
+        row["image_url"],
+    )
+    if prior:
+        qty, before_unit, count = prior
+        if qty is None and before_unit is None and count == 1 and old == old_rate:
+            return {"measurement_basis": "whole_item"}
+        if qty and before_unit and _matches_rate(old, old_rate, qty * count):
+            return {"measurement_basis": "reviewed_input", "possible_previous_unit": before_unit}
+    pieces = _dec((row.get("measures") or {}).get("ud"))
+    if (
+        unit in ("kg", "l")
+        and pieces
+        and pieces > 1
+        and pieces == pieces.to_integral_value()
+        and _matches_rate(old, old_rate, pieces)
+    ):
+        return {"measurement_basis": "secondary_count", "possible_previous_unit": "ud"}
+    if chain == "alcampo" and unit == "kg" and old == old_rate and is_counter_sale(name):
+        return {"measurement_basis": "counter_portion"}
+    return {}
+
+
+def measurement_review_fields(row: Mapping[str, Any], digest: str) -> dict[str, str]:
+    """Bind an offline review to one exact pair of tariffs and one shelf presentation.
+
+    The digest identifies a separate journal with the reviewed source material. It is
+    supplied by the reviewer, never derived from product text or a model response.
+    Re-reading an unchanged price does not create a new interval. Repackaging or a
+    correction to either recorded rate does invalidate the review.
+    """
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Expected the SHA-256 of the reviewed evidence")
+    fields = (
+        "chain_id",
+        "zone_id",
+        "product_id",
+        "chain_sku",
+        "product_name",
+        "packaging",
+        "base_quantity",
+        "base_unit",
+        "pack_count",
+        "image_url",
+        "measures",
+        "previous_history_id",
+        "previous_price",
+        "previous_ppu",
+        "price",
+        "price_per_unit",
+    )
+    values = [row[name] for name in fields]
+    values.append(row["valid_from"].astimezone(UTC).isoformat())
+    payload = json.dumps(values, sort_keys=True, default=str).encode()
+    return {
+        "measurement_basis": "archived_inputs",
+        "measurement_pair": hashlib.sha256(payload).hexdigest(),
+        "measurement_evidence": digest,
+    }
+
+
+def _archived_basis(row: Mapping[str, Any]) -> dict[str, str]:
+    """Use only the review on an open data error, for the precise pair it covered."""
+    source = row.get("review_evidence")
+    if not isinstance(source, str) or not re.fullmatch(r"[a-f0-9]{64}", source):
+        return {}
+    review = measurement_review_fields(row, source)
+    return review if review["measurement_pair"] == row.get("review_pair") else {}
 
 
 def detect_shrinkflation(
@@ -263,15 +369,33 @@ def detect_shrinkflation(
             details["title_net_content"] = _content(title)
         if row["base_unit"] is not None:
             details["base_unit"] = row["base_unit"]
+        checked = _archived_basis(row)
+        details.update(checked or _measurement_basis(row))
+        if checked:
+            delta = None
+            summary = (
+                f"Tarifas no comparables en {row['chain_code']} (producto {row['product_id']}). "
+                "Las lecturas originales muestran un cambio en el cálculo. "
+                f"Precio {_eur(row['previous_price'])} → {_eur(row['price'])}."
+            )
+        elif details.get("measurement_basis"):
+            delta = None
+            summary = (
+                f"Posible cambio de medida en {row['chain_code']} (producto {row['product_id']}). "
+                f"Cantidad actual {_content(row['pack_size'])} {row['base_unit']}. "
+                f"Precio {_eur(row['previous_price'])} → {_eur(row['price'])}."
+            )
+        else:
+            summary = (
+                f"Contenido neto del producto {row['product_id']} en {row['chain_code']} de "
+                f"{_content(previous)} {row['base_unit']} a {_content(current)} "
+                f"{row['base_unit']} con precio {_eur(row['previous_price'])} → "
+                f"{_eur(row['price'])}."
+            )
         observations.append(
             WatcherObservation(
                 kind=WatcherObservationKind.SHRINKFLATION,
-                summary=(
-                    f"Contenido neto del producto {row['product_id']} en {row['chain_code']} de "
-                    f"{_content(previous)} {row['base_unit']} a {_content(current)} "
-                    f"{row['base_unit']} con precio {_eur(row['previous_price'])} → "
-                    f"{_eur(row['price'])}."
-                ),
+                summary=summary,
                 chain_code=row["chain_code"],
                 severity=WatcherSeverity.MEDIUM,
                 chain_id=row["chain_id"],
@@ -520,6 +644,16 @@ def collect_watcher_observations(
 
 # -- SQL ----------------------------------------------------------------------------------
 
+# A shelf rate in cents and a computed four-decimal rate can describe the same pack.
+# Suppress only the apparent content change, never the price jump. A match at just
+# one end tells us nothing about the content at the other end.
+_BOTH_RATES_FIT_PACK_SQL = """
+    pack_size is not null
+    and price_per_unit in (round(price / pack_size, 2), round(price / pack_size, 4))
+    and previous_ppu in (round(previous_price / pack_size, 2),
+                         round(previous_price / pack_size, 4))
+"""
+
 _PRICE_JUMPS_SQL = f"""
 with cur_all as (
     select pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit,
@@ -562,18 +696,19 @@ moves_all as (
 ),
 peer_moves as (
     select cp.canonical_id, cp.chain_id, cp.base_unit,
-           cp.base_quantity * cp.pack_count as content,
+           {PACKETS_SQL} as packets_only, cp.base_quantity * cp.pack_count as content,
            bool_or(m.change * 100 >= :peer_move_pct) as moved_up,
            bool_or(m.change * 100 <= -:peer_move_pct) as moved_down
     from moves_all m
     join chain_product cp on cp.id = m.product_id and cp.is_active
     where cp.canonical_id is not null and cp.base_quantity > 0
-    group by cp.canonical_id, cp.chain_id, cp.base_unit, cp.base_quantity * cp.pack_count
+    group by cp.canonical_id, cp.chain_id, cp.base_unit, {PACKETS_SQL},
+             cp.base_quantity * cp.pack_count
 ),
 peer_price as (
     select distinct on (cp.canonical_id, cp.id)
            cp.canonical_id, cp.chain_id, cp.id as product_id, cp.base_unit,
-           cp.base_quantity * cp.pack_count as content, pc.price
+           {PACKETS_SQL} as packets_only, cp.base_quantity * cp.pack_count as content, pc.price
     from chain_product cp
     join price_current pc on pc.chain_product_id = cp.id
     left join chain_product_zone cpz
@@ -595,7 +730,10 @@ picked as (
 ),
 enriched as (
     select p.*, cp.chain_id, c.code as chain_code, cp.name as product_name, cp.brand_id,
-           cp.base_unit, cp.base_quantity * cp.pack_count as content,
+           cp.base_unit, {PACKETS_SQL} as packets_only,
+           cp.chain_sku, cp.packaging, cp.base_quantity, cp.pack_count, cp.image_url, cp.measures,
+           case when cp.base_unit is not null and cp.base_quantity > 0 and cp.pack_count > 0
+                then cp.base_quantity * cp.pack_count end as pack_size,
            cp.canonical_id, can.name as canonical_name, can.category_id as canonical_category_id
     from picked p
     join chain_product cp on cp.id = p.product_id and cp.is_active
@@ -604,6 +742,7 @@ enriched as (
     where (cast(:chain_code as text) is null or c.code = :chain_code)
 )
 select e.*,
+       ({_BOTH_RATES_FIT_PACK_SQL}) as both_rates_fit_pack,
        peers.checked as peer_chains_checked,
        ps.moved as peer_chains_moved,
        peers.peer_count,
@@ -616,8 +755,10 @@ select e.*,
        own.earlier_price as own_earlier_price,
        own.earlier_days as own_earlier_days,
        seen.previous_seen_days,
-       seen.previous_seen_date,
-       seen.current_seen_date
+       seen.previous_catalog_date,
+       (e.previous_from at time zone 'Europe/Madrid')::date as previous_price_from,
+       seen.current_price_from,
+       seen.observed_change
 from enriched e
 left join lateral (
     select case when e.canonical_id is null then null
@@ -627,7 +768,8 @@ left join lateral (
                 ) end as moved
     from peer_moves pm
     where pm.canonical_id = e.canonical_id
-      and pm.base_unit = e.base_unit and pm.content = e.content
+      and pm.base_unit = e.base_unit and pm.content = e.pack_size
+      and pm.packets_only = e.packets_only
 ) ps on true
 left join lateral (
     select case when e.canonical_id is null then null else count(*) end as peer_count,
@@ -638,7 +780,8 @@ left join lateral (
            (percentile_cont(0.5) within group (order by pp.price))::numeric as peer_median
     from peer_price pp
     where pp.canonical_id = e.canonical_id and pp.product_id <> e.product_id
-      and pp.base_unit = e.base_unit and pp.content = e.content
+      and pp.base_unit = e.base_unit and pp.content = e.pack_size
+      and pp.packets_only = e.packets_only
 ) peers on true
 left join lateral (
     select p.raw_text as evidence
@@ -738,19 +881,23 @@ left join lateral (
     limit 1
 ) own on true
 left join lateral (
-    select (cur.observed_at at time zone 'Europe/Madrid')::date as current_seen_date,
-           (prev.started_at at time zone 'Europe/Madrid')::date as previous_seen_date,
+    select (cur.observed_at at time zone 'Europe/Madrid')::date as current_price_from,
+           cur.observed_change,
+           (prev.started_at at time zone 'Europe/Madrid')::date as previous_catalog_date,
            ((cur.observed_at at time zone 'Europe/Madrid')::date
             - (prev.started_at at time zone 'Europe/Madrid')::date) as previous_seen_days
     from (
         -- The run closing the previous interval observed the change. A guest
         -- capture can predate its import, and even a partial run can observe
-        -- this particular product. Expiry jobs do not attest a shelf reading.
-        select e.valid_from as observed_at, ir.started_at
+        -- this particular product. Expiry can copy the last catalog run id
+        -- into history even though that run finished before the price changed.
+        select e.valid_from as observed_at, ir.started_at,
+               (ir.id = e.closing_run and e.previous_to = e.valid_from) as observed_change
         from ingest_run ir
         where ir.chain_id = e.chain_id
           and ir.zone_id is not distinct from e.zone_id
           and ir.kind = 'catalog'
+          and ir.finished_at >= e.valid_from and ir.products_seen > 0
           and (
               (ir.id = e.closing_run and e.previous_to = e.valid_from
                and ir.status in ('succeeded', 'partial'))
@@ -763,7 +910,9 @@ left join lateral (
         order by ir.started_at desc, ir.id desc
         limit 1
     ) cur
-    cross join lateral (
+    -- A catalog gap informs severity only. A successful crawl need not have
+    -- included this SKU, and a first crawl can already confirm the new price.
+    left join lateral (
         select ir.started_at
         from ingest_run ir
         where ir.chain_id = e.chain_id
@@ -772,12 +921,12 @@ left join lateral (
           and ir.started_at < least(cur.started_at, cur.observed_at)
         order by ir.started_at desc, ir.id desc
         limit 1
-    ) prev
+    ) prev on true
 ) seen on true
 order by e.kind, e.product_id
 """
 
-_UNIT_OUTLIERS_SQL = """
+_UNIT_OUTLIERS_SQL = f"""
 with current_price as (
     select distinct on (pc.chain_product_id)
            pc.chain_product_id as product_id, pc.zone_id, pc.price, pc.price_per_unit, pc.valid_from
@@ -792,6 +941,7 @@ candidates as (
     select cp.id as product_id, cp.chain_id, c.code as chain_code, cp.canonical_id,
            can.name as canonical_name, cp.base_unit, cp.name as product_name, cp.brand_id,
            b.is_private_label, cp.base_quantity, cp.pack_count,
+           {PACKETS_SQL} as packets_only,
            current_price.zone_id, current_price.price, current_price.price_per_unit
     from chain_product cp
     join canonical_product can on can.id = cp.canonical_id
@@ -801,16 +951,17 @@ candidates as (
     where cp.is_active and cp.base_unit is not null
 ),
 grouped as (
-    select canonical_id, base_unit, count(*) as group_size,
+    select canonical_id, base_unit, packets_only, count(*) as group_size,
            count(distinct chain_id) as group_chains,
            (percentile_cont(0.5) within group (order by price_per_unit))::numeric as median_ppu
     from candidates
     where price_per_unit > 0
-    group by canonical_id, base_unit
+    group by canonical_id, base_unit, packets_only
 )
 select c.*, g.group_size, g.group_chains, g.median_ppu
 from candidates c
 join grouped g on g.canonical_id = c.canonical_id and g.base_unit = c.base_unit
+              and g.packets_only = c.packets_only
 where g.group_size >= 3 and g.group_chains >= 2
 order by c.canonical_id, c.base_unit, c.product_id
 """
@@ -831,10 +982,11 @@ with cur as (
       and (cast(:chain_code as text) is null or c.code = :chain_code)
 ),
 prev as (
-    select c.product_id, c.zone_id, h.price as previous_price, h.price_per_unit as previous_ppu
+    select c.product_id, c.zone_id, h.id as previous_history_id,
+           h.price as previous_price, h.price_per_unit as previous_ppu
     from cur c
     cross join lateral (
-        select h.price, h.price_per_unit
+        select h.id, h.price, h.price_per_unit
         from price_history h
         where h.chain_product_id = c.product_id
           and h.zone_id = c.zone_id
@@ -847,7 +999,7 @@ prev as (
     ) h
 ),
 content as (
-    select c.*, p.previous_price, p.previous_ppu,
+    select c.*, p.previous_history_id, p.previous_price, p.previous_ppu,
            round(p.previous_price / nullif(p.previous_ppu, 0), 3) as previous_net_content,
            round(c.price / nullif(c.price_per_unit, 0), 3) as current_net_content
     from cur c
@@ -861,14 +1013,7 @@ shrinking as (
     where previous_net_content > 0 and current_net_content > 0
       and current_net_content <= previous_net_content * (1 - :min_drop_pct / 100)
       and price >= previous_price
-      -- A displayed rate in cents and a computed four-decimal rate can describe
-      -- the same pack. Keep the signal unless that pack explains BOTH rates.
-      and not (
-          pack_size is not null
-          and price_per_unit in (round(price / pack_size, 2), round(price / pack_size, 4))
-          and previous_ppu in (round(previous_price / pack_size, 2),
-                               round(previous_price / pack_size, 4))
-      )
+      and not ({_BOTH_RATES_FIT_PACK_SQL})
 ),
 picked as (
     select distinct on (product_id) *
@@ -876,11 +1021,19 @@ picked as (
     order by product_id, content_pct asc, zone_id
 )
 select p.*, cp.chain_id, c.code as chain_code, cp.name as product_name, cp.base_unit,
-       cp.canonical_id, can.name as canonical_name
+       cp.chain_sku, cp.packaging, cp.base_quantity, cp.pack_count, cp.image_url, cp.measures,
+       cp.canonical_id, can.name as canonical_name,
+       a.evidence_json ->> 'measurement_pair' as review_pair,
+       a.evidence_json ->> 'measurement_evidence' as review_evidence
 from picked p
 join chain_product cp on cp.id = p.product_id
 join chain c on c.id = cp.chain_id
 left join canonical_product can on can.id = cp.canonical_id
+left join price_anomaly a
+  on a.anomaly_kind = 'shrinkflation' and a.chain_id = cp.chain_id
+ and a.product_id = p.product_id and a.zone_id = p.zone_id
+ and a.status = 'open' and a.classification = 'data_error'
+ and a.evidence_json ->> 'measurement_basis' = 'archived_inputs'
 order by p.product_id
 """
 
@@ -1082,6 +1235,12 @@ def _jump_details(row: Any) -> dict[str, Any]:
         details["own_earlier_days"] = int(row["own_earlier_days"] or 0)
     if row["previous_seen_days"] is not None:
         details["previous_seen_days"] = int(row["previous_seen_days"])
+        details["previous_catalog_date"] = row["previous_catalog_date"].isoformat()
+    if row["current_price_from"] is not None:
+        details["previous_price_from"] = row["previous_price_from"].isoformat()
+        details["current_price_from"] = row["current_price_from"].isoformat()
+        if row["observed_change"]:
+            details["current_price_seen_on"] = row["current_price_from"].isoformat()
     backing: list[str] = []
     if row["peer_chains_moved"] is not None and int(row["peer_chains_moved"]) >= 1:
         backing.append("peer_moved")
@@ -1102,10 +1261,12 @@ def _jump_details(row: Any) -> dict[str, Any]:
     if (
         previous_content is not None
         and current_content is not None
+        and not row["both_rates_fit_pack"]
         and _quantize(previous_content, _MILLI) != _quantize(current_content, _MILLI)
     ):
         details["previous_net_content"] = _content(previous_content)
         details["current_net_content"] = _content(current_content)
+        details.update(_measurement_basis(row))
         title = _title_net_content(row["product_name"], row["base_unit"])
         if title is not None:
             details["title_net_content"] = _content(title)
@@ -1326,12 +1487,16 @@ def _lower_severity(severity: WatcherSeverity) -> WatcherSeverity:
 
 
 def _seen_window(row: Any) -> str:
-    """A successful catalog is a time anchor, not proof it carried this SKU."""
-    previous = row["previous_seen_date"]
-    current = row["current_seen_date"]
-    if previous is None or current is None:
+    """History retains each price's start, not the last sighting of the old price."""
+    current = row["current_price_from"]
+    if current is None:
         return "sin intervalo de lectura confirmado"
-    return f"entre las lecturas de catálogo del {_fmt_date(previous)} y del {_fmt_date(current)}"
+    previous = row["previous_price_from"]
+    change = "observado el" if row["observed_change"] else "registrado desde el"
+    return (
+        f"con precio anterior registrado desde el {_fmt_date(previous)} "
+        f"y nuevo precio {change} {_fmt_date(current)}"
+    )
 
 
 def _fmt_date(value: Any) -> str:

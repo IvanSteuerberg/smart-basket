@@ -32,9 +32,11 @@ from smart_basket.brands import Brands, brand_parts, brands_for
 from smart_basket.config import get_settings
 from smart_basket.db.engine import get_session
 from smart_basket.flyers.eci_store import AdvertisedPrice, advertised_price
-from smart_basket.ingestion.sizes import pieces_in_pack
+from smart_basket.ingestion.verified_sizes import listed_pieces
 from smart_basket.navigation.freshness import expired
 from smart_basket.navigation.service import KeyedCache
+from smart_basket.offer_choices import CanonicalOut, VarietyChoice, detail_choices
+from smart_basket.packet_counts import counts_packets, whole_lot_only
 from smart_basket.photos import (
     COPIED_SQL,
     USABLE_PHOTO_SQL,
@@ -218,8 +220,8 @@ cp.id in (
 _PRODUCT_COLUMNS = f"""
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
     cp.pack_count, cp.dietary_tags, (cp.measures->>'ud')::numeric as stated_pieces,
-    cp.chain_id, ch.name as chain_name, pc.price, pc.last_seen_at,
-    cp.canonical_id, canon.name as canonical_name,
+    cp.chain_id, ch.code as chain_code, cp.chain_sku, ch.name as chain_name,
+    pc.price, pc.last_seen_at, cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
     ({VERIFIED_ZONE_SQL} and ({_PROMO_LOOKUP_SQL})) as on_promo
@@ -237,7 +239,7 @@ _PRODUCT_FROM = _ACTIVE_PRICED_PRODUCT_FROM + _PRODUCT_CATEGORY_JOINS
 # use a flyer as their catalog, a retained staple can still carry an expired URL.
 # Tie the offer to the same SKU, zone and observation as the current price.
 _DETAIL_SOURCE_COLUMNS = """
-    ch.code as chain_code, cp.chain_sku, cp.url as retailer_url, pg.page as flyer_page,
+    cz.zone_id, cp.url as retailer_url, pg.page as flyer_page,
     case
         when cp.image_url is not null and cp.image_url not like '/api/photos/%' then null
         when ch.code in ('carrefour', 'alcampo') then pg.image_url
@@ -406,15 +408,6 @@ class SectionsResponse(BaseModel):
     sections: list[SectionSummary]
 
 
-class CanonicalOut(BaseModel):
-    id: int
-    name: str
-    category_key: str
-    category_name: str
-    #: Only concrete products are bought in this category (shades): never swapped.
-    exact_only: bool
-
-
 class ProductOut(BaseModel):
     id: int
     name: str
@@ -449,6 +442,7 @@ class ProductsResponse(BaseModel):
 class ProductDetail(ProductOut):
     alternatives: list[ProductOut]
     variant_photos: list[VariantPhoto] = Field(default_factory=list)
+    variety_choices: list[VarietyChoice] = Field(default_factory=list)
     #: The retailer's item page, opened only on request if the photo fails.
     retailer_url: str | None = None
     flyer_url: str | None = None
@@ -892,7 +886,7 @@ def _to_product(row: Mapping[str, Any], brands: Brands) -> ProductOut:
             name=row["canonical_name"],
             category_key=row["category_key"],
             category_name=row["category_name"],
-            exact_only=row["exact_only"],
+            exact_only=row["exact_only"] or whole_lot_only(row),
         )
     return ProductOut(
         id=row["id"],
@@ -910,7 +904,9 @@ def _to_product(row: Mapping[str, Any], brands: Brands) -> ProductOut:
         chain=row["chain_name"],
         price=decimal_text(row["price"]),
         price_seen_at=row["last_seen_at"],
-        unit_price=unit_price_text(
+        unit_price=None
+        if counts_packets(row)
+        else unit_price_text(
             row["price"], row["base_quantity"], row["base_unit"], row.get("pack_count")
         ),
         base_unit=row["base_unit"],
@@ -918,8 +914,8 @@ def _to_product(row: Mapping[str, Any], brands: Brands) -> ProductOut:
             decimal_text(row["base_quantity"]) if row["base_quantity"] is not None else None
         ),
         pack_quantity=decimal_text(total) if total is not None else None,
-        pack_pieces=pieces_in_pack(
-            row["base_quantity"], row["base_unit"], row.get("pack_count"), row.get("stated_pieces")
+        pack_pieces=listed_pieces(
+            row, row["base_quantity"], row["base_unit"], row.get("pack_count")
         ),
         canonical=canonical,
         dietary_tags=list(row.get("dietary_tags") or ()),
@@ -1447,6 +1443,7 @@ def product(
         **_to_product(row, brands).model_dump(exclude={"image_url"}),
         image_url=row["image_url"],
         variant_photos=variant_photos(get_settings().data_dir, row),
+        variety_choices=detail_choices(session, row, today),
         retailer_url=_retailer_reference(
             row["chain_code"], row["chain_sku"], row["name"], row["retailer_url"]
         ),

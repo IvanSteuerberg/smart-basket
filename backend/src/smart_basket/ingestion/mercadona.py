@@ -6,7 +6,7 @@ so both are normalized here.
 """
 
 from collections.abc import Iterator, Mapping
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -87,6 +87,27 @@ def parse_product_or_reason(
     )
     pack_count = _pack_count(instructions)
     bulk_price = _decimal(instructions.get("bulk_price"), PER_UNIT_STEP)
+    if price > 0 and bulk_price == 0:
+        # A cent-rounded zero cannot establish a pack count. For explicitly counted
+        # pieces the API also quotes the price to the nearest thousandth of a euro.
+        bulk_price = None
+        if (
+            base_unit == "ud"
+            and base_quantity is not None
+            and base_quantity > 1
+            and base_quantity == base_quantity.to_integral_value()
+            and not instructions.get("is_pack")
+            and instructions.get("reference_format") == "ud"
+        ):
+            each = price / base_quantity
+            reference = _decimal(instructions.get("reference_price"), PER_UNIT_STEP)
+            if (
+                reference is not None
+                and reference > 0
+                and each.quantize(PRICE_STEP, rounding=ROUND_HALF_UP) == 0
+                and each.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP) == reference
+            ):
+                bulk_price = each.quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
     if base_unit == "ud" and base_quantity == 1 and pack_count == 1 and bulk_price is not None:
         # A box of 40 bags arrives as one unit, with the bags in `total_units`. The unit price
         # tells them from the 375 sheets of a roll, which is sold as one.
@@ -97,10 +118,13 @@ def parse_product_or_reason(
     per_pack = base_quantity is not None and _size_is_per_pack(
         base_quantity, pack_count, price, bulk_price
     )
-    if base_quantity is not None and per_pack:
+    drained = _drained_pricing(instructions, price, bulk_price, base_quantity, pack_count)
+    if drained is not None:
+        base_quantity, bulk_price = drained
+        base_unit = "kg"
+    elif base_quantity is not None and per_pack:
         # `unit_size` is the whole pack (6 x 125 g arrives as 0.75 kg), while `base_quantity`
-        # is the size of one item. `pack_size` is not used: in canned fish it is the drained
-        # weight, which would not add up to the pack.
+        # is the size of one item. A lone `pack_size` cannot establish a drained weight.
         base_quantity = (base_quantity / pack_count).quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP)
     observation = ProductObservation(
         sku=str(sku),
@@ -256,6 +280,60 @@ def _decimal(value: object, step: Decimal) -> Decimal | None:
     if not number.is_finite() or number < 0:
         return None
     return number.quantize(step, rounding=ROUND_HALF_UP)
+
+
+def _drained_pricing(
+    instructions: Mapping[str, Any],
+    price: Decimal,
+    bulk_price: Decimal | None,
+    net: Decimal | None,
+    count: int,
+) -> tuple[Decimal, Decimal] | None:
+    """Return kilograms per item and the drained rate for a corroborated fixed pack."""
+    if (
+        not instructions.get("drained_weight")
+        or instructions.get("size_format") != "kg"
+        or instructions.get("reference_format") != "kg"
+        or instructions.get("approx_size")
+        or price <= 0
+        or not bulk_price
+    ):
+        return None
+    drained = _decimal(instructions["drained_weight"], QUANTITY_STEP)
+    if not drained or drained != Decimal(str(instructions["drained_weight"])):
+        return None
+    # bulk_price uses the entire net pack, except on fixed frozen goods that
+    # declare only the unglazed weight. There both rates must use that weight.
+    if net is None:
+        if (
+            instructions.get("unit_size") is not None
+            or instructions.get("approx_size") is not False
+        ):
+            return None
+    elif drained >= net:
+        return None
+    if (price / (net or drained)).quantize(PRICE_STEP, rounding=ROUND_HALF_UP) != bulk_price:
+        return None
+    # Mercadona rounds the reference rate *up* to a thousandth (1.65 / 0.36 = 4.584).
+    rate = price / drained
+    reference = _decimal(instructions.get("reference_price"), PER_UNIT_STEP)
+    if rate.quantize(Decimal("0.001"), rounding=ROUND_CEILING) != reference:
+        return None
+    if instructions.get("is_pack"):
+        each = _decimal(instructions.get("pack_size"), QUANTITY_STEP)
+        if (
+            count <= 1
+            or instructions.get("total_units") != count
+            or each is None
+            or each != Decimal(str(instructions["pack_size"]))
+            or each * count != drained
+        ):
+            return None
+    else:
+        if instructions.get("total_units") not in (None, 1) or instructions.get("pack_size"):
+            return None
+        each = drained
+    return each, rate.quantize(PER_UNIT_STEP, rounding=ROUND_HALF_UP)
 
 
 def _announced_previous_price(instructions: Mapping[str, Any], price: Decimal) -> Decimal | None:

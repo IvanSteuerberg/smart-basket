@@ -81,6 +81,24 @@ def test_only_yesterdays_files_leave_the_live_reader_enabled(source):
     assert "now" not in source.store.call_args.kwargs
 
 
+@pytest.mark.parametrize("scheduled", [True, False])
+def test_live_coverage_rejection_is_not_success_or_a_retry(source, scheduled):
+    source.store.return_value = SimpleNamespace(status="partial", complete=False, errors=())
+    if scheduled:
+        assert jobs._ingest_zone(source.settings, CHAIN, ZONE, refused=set()) is None
+    else:
+        assert cli.main([CHAIN]) == 1
+    source.store.assert_called_once()
+    source.live.return_value.close.assert_called_once()
+
+
+def test_partial_catalog_that_keeps_observations_in_another_chain_still_counts(source):
+    jobs.ADAPTERS["other"] = cli.ChainEntry(source.live, lambda _: [ZONE])
+    source.store.return_value = SimpleNamespace(status="partial", complete=False, errors=())
+    assert jobs._ingest_zone(source.settings, "other", ZONE, refused=set()) is True
+    assert cli.main(["other"]) == 0
+
+
 def test_cli_can_require_local_files_even_when_todays_folder_is_missing(source):
     source.folder.rmdir()
     assert cli.main([CHAIN, "--require-captures"]) == 1

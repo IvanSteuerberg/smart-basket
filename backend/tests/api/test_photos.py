@@ -26,6 +26,7 @@ from smart_basket.photos import (
     VariantPhoto,
     copied,
     large_photo,
+    listing_photo,
     photo_key,
     photo_path,
     variant_photos,
@@ -212,17 +213,90 @@ def test_verified_placeholders_are_neither_shown_nor_requested(tmp_path):
         assert large_photo(url) == url
 
 
+def test_missing_or_unreadable_alimerka_files_can_be_replaced():
+    base = "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/default/"
+    for path in (
+        "v1798630844164/principal/0/10030300.000.png",
+        "v1798630844164/principal/8/10032768.000.png",
+        "dw483c6b50/principal/2/00765152.000.png",
+        "dwfc519902/principal/8/10001868.000.png",
+    ):
+        assert photo_path(base + path) is None
+        assert large_photo(base + path) is None
+        assert copied(base + "dw0101abcd/" + path.split("/", 1)[1])
+
+
+@pytest.mark.parametrize("suffix", ["0/10030300", "8/10032768"])
+def test_rotating_path_needs_a_decodable_copy_for_that_address(tmp_path, monkeypatch, suffix):
+    base = "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/default/"
+    url = f"{base}v1798543270767/principal/{suffix}.000.png"
+    monkeypatch.setattr("smart_basket.config.get_settings", lambda: Mock(photos_dir=tmp_path))
+    assert photo_path(url) is None
+    assert large_photo(url) is None
+    assert warm(PhotoStore(tmp_path), [url]) == {}
+    assert listing_photo(url) == url
+    key = photo_key(url)
+    path = PhotoStore(tmp_path).file(key)
+    path.parent.mkdir()
+    path.write_bytes(b"corrupt")
+    assert listing_photo(url) == url
+    Image.new("RGB", (95, 98), "white").save(path, "WEBP")
+    assert listing_photo(url) == url
+    Image.new("RGB", (95, 98), "green").save(path, "WEBP")
+    local = f"/api/photos/{key[:2]}/{key}.webp"
+    assert listing_photo(url) == photo_path(local) == large_photo(local) == local
+    other = url.replace("v1798543270767", "v1798518666829")
+    assert listing_photo(other) == other
+    assert photo_path(other) is None
+    assert copied(url.replace(suffix, "1/10030300"))
+    assert copied(url.replace("v1798543270767", "dw0101abcd"))
+
+
+@pytest.mark.parametrize("flavour", ["fruits", "berries"])
+def test_only_the_swapped_mads_artwork_is_ignored(flavour):
+    base = f"https://radarsuper.com/img/p/chupa-chups-caramelo-mads-{flavour}-45-g-alcampo"
+    assert photo_path(base + "?v=5") is None
+    assert large_photo(base + "?v=5") is None
+    assert copied(base + "?v=6")
+    assert copied(base.replace("-45-", "-115-") + "?v=5")
+
+
+def test_only_the_portomar_brine_photo_on_the_pickled_listing_is_hidden():
+    url = (
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202003/09/00118015100714____3__325x325.jpg"
+    )
+    assert photo_path(url) is None
+    assert large_photo(url) is None
+    assert not copied(url)
+    assert copied(url.replace("____3__", "____4__"))
+    assert copied(url.replace("100714", "100557"))
+
+
 def test_only_the_mismatched_pack_revision_is_hidden():
+    pork = (
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/2/8/28085.jpg"
+    )
+    assert large_photo(pork) == pork
     for url in (
         "https://www.lupaonline.com/media/catalog/product/cache/"
         "981da5780e3a100e798e576c90a12135/7/2/722160_3.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/4/14223_5.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/6/160027_4.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/5/153305_3.jpg",
+        "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/"
+        "default/dwf99070f3/principal/1/00760221.000.png",
         "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
         "202612/21/00128011300101____4__325x325.jpg",
     ):
         assert photo_path(url) is None
         assert large_photo(url) is None
         assert _representative_photo([url, ALDI]) == ALDI
-        assert copied(url.replace(".jpg", "_new.jpg"))
+        assert copied(url.replace(".jpg", "_new.jpg").replace(".png", "_new.png"))
 
 
 def test_a_placeholder_cannot_hide_a_real_external_alternative():

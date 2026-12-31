@@ -130,6 +130,33 @@ describe("repeating a completed purchase", () => {
   const capsules = line({ line_id: 0, text: coffee.text, base_unit: "ud", image_url: photo,
     quantity_bought: "16" });
 
+  it("repeats the chosen variety and never borrows a sibling's picture", () => {
+    const storage = memoryStorage();
+    const requested = { ...coffee, text: "Café de vainilla", variety_key: "a".repeat(32) };
+    const bought = { ...capsules, text: requested.text, variety_key: requested.variety_key };
+    const plan = recommendation({ stores: [store({ lines: [bought] })] });
+    completePurchase(plan, { 1: 195 }, storage, [requested]);
+    const history = loadAcceptedBaskets(storage);
+    const draft = repeatDraft(history[0].repeat_items!, history[0].recommendation_id);
+    saveDraft({ draftItems: draft, draftText: "" }, storage);
+    const restored = migrateCartToUnified([], loadDraft(storage).draftItems);
+    expect(toDraftItems(restored).map(toRequestItem)).toEqual([requested]);
+    expect(withPurchasePreviews(restored, history)[0].previousPack?.image_url).toBe(photo);
+    const sibling = { ...restored[0], varietyKey: "b".repeat(32) };
+    expect(withPurchasePreviews([sibling], history)[0].previousPack).toBeUndefined();
+    expect(readPurchasedPacks([{ ...bought, variety_key: sibling.varietyKey }], [requested])).toBeUndefined();
+  });
+
+  it("retains the requested variety when another equivalent product was bought", () => {
+    const requested: RecommendationItemRequest = {
+      ...coffee, accept: "equivalent", variety_key: "a".repeat(32),
+    };
+    const bought = { ...capsules, product_id: 102, product_ids: [102], exact_only: false };
+    const plan = recommendation({ stores: [store({ lines: [bought] })] });
+    expect(purchasedItems(plan, [requested])).toEqual([requested]);
+    expect(readPurchasedPacks([bought], [requested])).toBeUndefined();
+  });
+
   it("keeps historical photos and pack amounts out of editable lines and current requests", () => {
     const storage = memoryStorage();
     const plan = recommendation({ stores: [store({ lines: [capsules] })] });

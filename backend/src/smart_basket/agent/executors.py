@@ -102,6 +102,7 @@ def item_to_dict(item: Item) -> dict[str, Any]:
         "text": item.text,
         "category_key": item.category_key,
         "product_id": item.product_id,
+        **({"variety_key": item.variety_key} if item.variety_key is not None else {}),
         "canonical_id": item.canonical_id,
         "accept": item.accept,
         "variants": list(item.variants) if item.variants is not None else None,
@@ -123,6 +124,7 @@ def item_from_dict(entry: Mapping[str, Any]) -> Item:
         text=entry["text"],
         category_key=entry.get("category_key"),
         product_id=entry.get("product_id"),
+        variety_key=entry.get("variety_key"),
         canonical_id=entry.get("canonical_id"),
         accept=entry.get("accept", "equivalent"),
         variants=words("variants"),
@@ -1665,6 +1667,7 @@ class _RecommenderEngine:
                     item,
                     category_key=None,
                     product_id=product_id,
+                    variety_key=item.variety_key if item.product_id == product_id else None,
                     accept="equivalent",
                     quantity=quantity,
                     unit=Unit.UD,
@@ -1789,7 +1792,11 @@ class _RecommenderEngine:
         item = items.get(index)
         if item is not None:
             items[index] = replace(
-                item, category_key=category_key, product_id=None, canonical_id=None
+                item,
+                category_key=category_key,
+                product_id=None,
+                canonical_id=None,
+                variety_key=None,
             )
         cleared = _update(state, index, status="ok", candidate_options=(), substitute_options=())
         return self._commit(cleared, items=items)

@@ -17,6 +17,8 @@ import {
   type ViewLineInput,
 } from "./cart";
 import { toRequestItem } from "./draft";
+import { listReducer, migrateCartToUnified, toDraftItems } from "./listStore";
+import { readRepeatItems, repeatDraft } from "./repeatPurchase";
 
 function product(overrides: Partial<Product> = {}): Product {
   return {
@@ -58,12 +60,25 @@ describe("specificLine", () => {
     expect(added.quantity).toBe(1);
   });
 
-  it("keeps the product even when it has no canonical", () => {
-    const added = specificLine(product({ canonical: null }));
+  it("keeps an unassigned product exact with any brand, on restore and on repeat", () => {
+    const added = specificLine(product({ canonical: null }), true);
 
     expect(added.product_id).toBe(1);
     expect(added.category_key).toBeNull();
     expect(added.category_name).toBeNull();
+    expect(added).toMatchObject({ exact_only: true, accept: "exact" });
+    const draft = toDraftItems(migrateCartToUnified([added]));
+    const [restored] = migrateCartToUnified([], draft);
+    expect(restored).toMatchObject({ exactOnly: true, pinBrand: true });
+    const request = toRequestItem(draft[0]);
+    expect(request).toMatchObject({ product_id: 1, unit: "ud", accept: "exact" });
+    const receipt = readRepeatItems([{ ...request, exact_only: true }], 1)!;
+    const repeated = migrateCartToUnified([], repeatDraft(receipt));
+    const changed = listReducer(repeated, {
+      type: "setPinBrand", id: repeated[0].id, pinBrand: false,
+    });
+    expect(changed[0].exactOnly).toBe(true);
+    expect(toDraftItems(changed).map(toRequestItem)).toEqual([request]);
   });
 });
 

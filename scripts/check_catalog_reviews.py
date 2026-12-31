@@ -88,7 +88,11 @@ def main() -> None:
             statuses = Counter(item["entry_status"] for item in report.unassigned)
             print(
                 f"entry_ready={statuses['ready']} deferred={statuses['deferred']} "
-                f"flyer={statuses['flyer']}"
+                f"flyer={statuses['flyer']} reviewed_groups={statuses['reviewed options']}"
+            )
+            print(
+                "reviewed_options="
+                f"{sum(len(row.get('reviewed_options', [])) for row in report.unassigned)}"
             )
             for key in ("possible_alternatives", "unknown_attributes", "same_label_references"):
                 print(f"{key}={sum(bool(item[key]) for item in report.unassigned)}")

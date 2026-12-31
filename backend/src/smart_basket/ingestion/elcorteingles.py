@@ -487,7 +487,7 @@ class PlaywrightElCorteInglesTransport:
         # its shipping label. An incomplete document may lack the label entirely.
         self._check_denial()
 
-    def decline_optional_cookies(self) -> bool:
+    def decline_optional_cookies(self, *, listing_url: str = INITIAL_URL) -> bool:
         page = self._page
         # Only decline optional cookies in this dedicated, signed-out context.
         # Do not accept consent or interact with the checkout or a user profile.
@@ -505,11 +505,13 @@ class PlaywrightElCorteInglesTransport:
             }"""
         ):
             self._check_denial()
-            if page.url != INITIAL_URL:
+            if page.url != listing_url:
                 return False
             self._stage = "optional cookies"
             reject.click(timeout=_DELIVERY_TIMEOUT)
+            self._check_denial()
             reject.wait_for(state="hidden", timeout=_DELIVERY_TIMEOUT)
+            self._check_denial()
         return True
 
     def select_delivery(self, zone_code: str) -> bool:

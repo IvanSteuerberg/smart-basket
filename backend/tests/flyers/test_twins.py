@@ -1,6 +1,6 @@
 """A flyer offer the chain's shop lacks, matched to the same item in other chains' products.
 
-Every brand, product and price here is made up for the test.
+Synthetic offers include the two Carrefour Extra range titles used for regression checks.
 """
 
 import json
@@ -36,6 +36,38 @@ def offer(**fields: Any) -> FlyerOffer:
     }
     raw.update(fields)
     return FlyerOffer.from_reading(raw)
+
+
+@pytest.mark.parametrize(
+    ("product", "variant", "size", "short"),
+    [
+        (
+            "Empanada cochinita pibil o carne al pastor Carrefour Extra",
+            "Cochinita pibil o carne al pastor",
+            "160 g",
+            "Empanada cochinita pibil Carrefour Extra",
+        ),
+        (
+            "Chocolate blanco con galleta al cacao o coco y limón Carrefour Extra",
+            "Con galleta al cacao o coco y limón",
+            "120 g",
+            "Chocolate blanco con galleta Carrefour Extra",
+        ),
+    ],
+)
+def test_shared_carrefour_title_only_for_one_choice(
+    product: str, variant: str, size: str, short: str
+) -> None:
+    item = offer(
+        product=product,
+        brand="Carrefour Extra",
+        own_brand=True,
+        size=size,
+        covers_range=True,
+        options=[{"variant": variant, "price": 2.49}],
+    )
+    assert flyer_product_name(item, 0, short, single_choice=True) == f"{product} {size}"
+    assert flyer_product_name(item, 0, short) == f"{short} {size}"
 
 
 def twin(id_: int, name: str, canonical: int, price: str, q: str, unit: str, pack: int = 1) -> Twin:

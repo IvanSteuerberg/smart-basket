@@ -28,6 +28,7 @@ export interface DraftItem {
   variants?: string[];
   /** Concrete product the line was added from; null for a generic line ("Cualquier X"). */
   productId: number | null;
+  varietyKey?: string;
   /** Only meaningful with `productId`: "exact" buys that product, "equivalent" any of its canonical. */
   accept: Accept;
   /** Pinned with the padlock: the global "Me da igual la marca" switch leaves it "exact". */
@@ -277,6 +278,10 @@ export function normalizeQuantity(value: string): string {
   return value.trim().replace(",", ".");
 }
 
+export function isVarietyKey(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+}
+
 export function toRequestItem(item: DraftItem): RecommendationItemRequest {
   const brand = item.brand.trim();
   // A generic line with no option picked accepts anything below its vague node.
@@ -284,7 +289,12 @@ export function toRequestItem(item: DraftItem): RecommendationItemRequest {
     item.generic && item.genericKey !== null && item.categoryKey === item.genericKey;
   const target =
     item.productId !== null
-      ? { product_id: item.productId, accept: item.accept, unit: "ud" as const }
+      ? {
+          product_id: item.productId,
+          ...(item.varietyKey ? { variety_key: item.varietyKey } : {}),
+          accept: item.accept,
+          unit: "ud" as const,
+        }
       : anyOfGeneric
         ? { category_key: item.genericKey, accept: "any" as const, unit: item.unit }
         : {

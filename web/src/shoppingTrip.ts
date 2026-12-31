@@ -24,6 +24,7 @@ export function lineKey(store: BasketStore, line: BasketLine): string {
   return JSON.stringify([
     String(store.store_id), line.line_id, line.product_ids?.length ? line.product_ids : [line.product_id],
     line.packs, parseDecimal(line.quantity_bought),
+    ...(line.variety_key ? [line.variety_key] : []),
     // Keep old keys readable. A different distribution requires a fresh check.
     ...parts.map((part) => [part.packs, parseDecimal(part.quantity_bought)]),
   ]);

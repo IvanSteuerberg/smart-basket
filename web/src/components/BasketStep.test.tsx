@@ -218,6 +218,10 @@ describe("shelf reports", () => {
   it("requires another confirmation on a price, store, pack or coverage change", () => {
     const plan = sampleRecommendation();
     expect(sameShoppingPlan(plan, { ...plan, id: "another" })).toBe(true);
+    const choice = (key: string) => ({
+      ...plan, stores: [store({ lines: [line({ variety_key: key.repeat(32) })] })],
+    });
+    expect(sameShoppingPlan(choice("a"), choice("b"))).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, total_cost: "31.99" })).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, stores: [store({ store_id: 99 })] })).toBe(false);
     expect(sameShoppingPlan(plan, { ...plan, stores: [store({ lines: [line({ packs: 2 })] })] })).toBe(false);

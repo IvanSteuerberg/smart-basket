@@ -2,7 +2,7 @@
 
 import type { AgentRunResponse, PriorityMode, Recommendation, RecommendationRequest, TravelMode } from "./api";
 import { withCartDefaults, type CartLine, type StoredCartLine } from "./cart";
-import { isUnit, newId, withLineDefaults, type DraftItem } from "./draft";
+import { isUnit, isVarietyKey, newId, withLineDefaults, type DraftItem } from "./draft";
 
 export const STORAGE_KEY = "smart-basket.lists";
 export const LAST_PLAN_KEY = "smart-basket.last-plan";
@@ -102,6 +102,8 @@ function isDraftItem(value: unknown): value is StoredDraftItem {
     (value.variants === undefined ||
       (Array.isArray(value.variants) && value.variants.every((item) => typeof item === "string"))) &&
     (value.productId === undefined || value.productId === null || isId(value.productId)) &&
+    (value.varietyKey === undefined ||
+      (isId(value.productId) && value.unit === "ud" && isVarietyKey(value.varietyKey))) &&
     (value.accept === undefined || value.accept === "exact" || value.accept === "equivalent") &&
     (value.locked === undefined || typeof value.locked === "boolean") &&
     (value.exactOnly === undefined || typeof value.exactOnly === "boolean") &&

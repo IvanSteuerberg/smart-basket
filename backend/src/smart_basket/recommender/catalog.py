@@ -15,17 +15,21 @@ import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from functools import cache, lru_cache
 from itertools import pairwise
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from smart_basket.brands import Brands, brands_for, matches_brand
+from smart_basket.config import get_settings
 from smart_basket.ingestion.quality import extract_dietary_tags
-from smart_basket.ingestion.sizes import pieces_in_pack, sold_by_the_kilo
+from smart_basket.ingestion.sizes import sold_by_the_kilo
+from smart_basket.ingestion.verified_sizes import listed_pieces
 from smart_basket.navigation.sections import (
     NavCatalog,
     Rule,
@@ -36,6 +40,7 @@ from smart_basket.navigation.sections import (
     matches,
     parse_view_values,
 )
+from smart_basket.offer_choices import active_choices
 from smart_basket.optimizer.models import (
     UNIT_TO_BASE,
     BaseUnit,
@@ -44,6 +49,7 @@ from smart_basket.optimizer.models import (
     Product,
     Unit,
 )
+from smart_basket.packet_counts import counts_packets, whole_lot_only
 from smart_basket.preprocessor import rules_es as R
 from smart_basket.preprocessor.diapers import diaper_size, requested_diaper_size, reviewed_label
 from smart_basket.preprocessor.preprocessor import MOST_COUNTED
@@ -100,6 +106,8 @@ class Item:
     private_label_ok: bool = True
     #: The marks the reader of the shelves gave the products for this line (decision 0042).
     marks: Marks | None = field(default=None, compare=False, repr=False)
+    #: Reviewed variety of a single retailer offer. Only affects this concrete line.
+    variety_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -551,7 +559,7 @@ def build_catalog(
     headers = (
         prefetched_headers
         if prefetched_headers is not None
-        else load_product_headers(session, _requested_product_ids(items))
+        else load_product_headers(session, _requested_product_ids(items), items=items)
     )
     rows = (
         prefetched_rows
@@ -678,7 +686,11 @@ def _requested_product_ids(items: Sequence[Item]) -> list[int]:
 
 
 def load_product_headers(
-    session: Session, product_ids: Iterable[int]
+    session: Session,
+    product_ids: Iterable[int],
+    *,
+    items: Sequence[Item] = (),
+    day: date | None = None,
 ) -> dict[int, Mapping[str, Any]]:
     """Resolve the identity of a saved product even after it leaves the shelf.
 
@@ -695,7 +707,7 @@ def load_product_headers(
             "p.stated_pack_count, p.name, p.image_url, c.key as canonical_leaf, "
             "case when c.key is distinct from 'panales' then (p.measures->>'kg')::numeric end "
             "as stated_kg, (p.measures->>'l')::numeric as stated_l, "
-            "coalesce(c.exact_only, false) as exact_only "
+            "(p.canonical_id is null or c.exact_only) as exact_only "
             "from chain_product p "
             "left join canonical_product cp on cp.id = p.canonical_id "
             "left join category c on c.id = cp.category_id "
@@ -703,9 +715,34 @@ def load_product_headers(
         ),
         {"ids": ids},
     ).mappings()
-    headers = {row["id"]: row for row in rows}
+    headers: dict[int, Mapping[str, Any]] = {
+        row["id"]: {**row, "exact_only": True} if whole_lot_only(row) else row for row in rows
+    }
     if len(headers) != len(ids):
         raise UnknownProduct
+    wanted = {
+        item.product_id: item.variety_key
+        for item in items
+        if item.product_id is not None and item.variety_key is not None
+    }
+    if wanted:
+        on_day = day or datetime.now(ZoneInfo(get_settings().timezone)).date()
+        for (pid, zone), choices in active_choices(session, sorted(wanted), on_day).items():
+            for choice in choices:
+                if choice.key == wanted[pid]:
+                    card = choice.canonical
+                    headers[pid] = {
+                        **headers[pid],
+                        "variety_key": choice.key,
+                        "variety_zone": zone,
+                        "pack_count": choice.pack_count or headers[pid]["pack_count"],
+                        "name": choice.name,
+                        "image_url": choice.image_url,
+                        "canonical_id": card.id if card else None,
+                        "canonical_leaf": card.category_key if card else None,
+                        "category_name": card.category_name if card else None,
+                        "exact_only": card is None or card.exact_only,
+                    }
     return headers
 
 
@@ -784,7 +821,7 @@ def fetch_catalog_rows(
     if not zone_ids:
         return []
     if headers is None:
-        headers = load_product_headers(session, _requested_product_ids(items))
+        headers = load_product_headers(session, _requested_product_ids(items), items=items)
     category_ids: set[int] = set()
     canonical_ids: set[int] = set()
     product_ids: set[int] = set()
@@ -1155,6 +1192,40 @@ def _generic_entry(
     chosen = _candidates(item_rows, item, brands, None, canonical_id)
     container = _retail_container(item)
     pack = retail_format(words(item.text))
+    measured_shelf = chosen and (
+        all(row.get("canonical_leaf") == "panuelos" for row, _ in chosen)
+        or (
+            any(whole_lot_only(row) for row, _ in chosen)
+            and all(row.get("canonical_leaf") == "lima_de_unas" for row, _ in chosen)
+        )
+    )
+    if measured_shelf and item.unit is Unit.UD and pack is None:
+        # Count unsized requests and explicit retail packs by lot. An explicit
+        # tissue count needs the total sheets, even for an N x M multipack.
+        retail_lots = bool(container) or (
+            _written_count(item.text) is None
+            and _pieces_asked(item) is None
+            and not re.search(r"\b\d+\b(?!\s+capas?\b)", item.text, re.IGNORECASE)
+        )
+        if container in {"caja", "cajas"}:
+            chosen = [
+                (row, p)
+                for row, p in chosen
+                if p.pack_count == 1 or {"caja", "cajas"} & set(words(row["name"]))
+            ]
+        elif not retail_lots:
+            chosen = [(row, p) for row, p in chosen if not counts_packets(row)]
+        line = Line(
+            line_id=str(index),
+            canonical_id=canonical_id,
+            quantity=item.quantity,
+            unit=item.unit,
+            preferences=LinePreferences(private_label_ok=item.private_label_ok),
+            retail_packs=retail_lots,
+        )
+        return _generic_result(index, item, line, chosen, brands)
+    # A specific count or a mixed shelf cannot treat pockets as pieces.
+    chosen = [(row, p) for row, p in chosen if not counts_packets(row)]
     multipack = container in ("pack", "packs") and any(
         p.base_unit is not BaseUnit.UD for _, p in chosen
     )
@@ -1927,6 +1998,9 @@ def _concrete_entry(
     header: Mapping[str, Any],
     zone_ids: set[int],
 ) -> CatalogEntry:
+    if item.variety_key != header.get("variety_key"):
+        # A stale saved selection cannot silently become the whole assortment.
+        return CatalogEntry(index, item.text, None, {}, {}, {}, {}, {}, True, True)
     canonical = _canonical_of(item, header)
     if canonical is not None:
         item_rows = rows.by_canonical.get(canonical, [])
@@ -1938,12 +2012,42 @@ def _concrete_entry(
                 item_rows = [row for row in item_rows if diaper_size(row["name"]) == size_label]
     else:
         item_rows = rows.by_product.get(item.product_id, [])
+    if item.variety_key is not None:
+        # Project only this line. Neither siblings nor a generic request on the same list
+        # can see this as a separate catalog product or apply the offer a second time.
+        own = [
+            {
+                **row,
+                "name": header["name"],
+                "image_url": header["image_url"],
+                "canonical_id": header["canonical_id"],
+                "pack_count": header["pack_count"],
+            }
+            for row in rows.by_product.get(item.product_id, ())
+            if row["zone_id"] == header["variety_zone"] and row["canonical_id"] is None
+        ]
+        item_rows = own + [row for row in item_rows if row["product_id"] != item.product_id]
     canonical_id = -(index + 1)
     candidates = _candidates(item_rows, item, brands, None, canonical_id)
     quantity, unit = _concrete_quantity(item, header)
     preferences = LinePreferences(private_label_ok=item.private_label_ok)
     if canonical is not None:
-        chosen = _in_pack_unit(candidates, unit, _pack_size(header) or Decimal(1))
+        if counts_packets(header):
+            # The requested size counts pocket packets. Compare with declared
+            # multipacks by packet count, without guessing tissues per packet.
+            comparable = [
+                (row, replace(product, base_quantity=Decimal(1)))
+                for row, product in candidates
+                if product.base_unit is BaseUnit.UD
+                and product.pack_count > 1
+                and row.get("canonical_leaf") == "panuelos"
+                and not ({"caja", "cajas", "cubo", "cubos"} & set(words(row["name"])))
+            ]
+        elif header.get("canonical_leaf") in {"panuelos", "lima_de_unas"}:
+            comparable = [(row, p) for row, p in candidates if not counts_packets(row)]
+        else:
+            comparable = candidates
+        chosen = _in_pack_unit(comparable, unit, _pack_size(header) or Decimal(1))
         if not any(row["zone_id"] in zone_ids for row, _ in chosen):
             # A label such as «36 lavados, 648 ml» provides a second way to compare.
             # Use one common unit for all stores. Never infer ml per wash.
@@ -1952,7 +2056,7 @@ def _concrete_entry(
                 if unit == other or not amount or amount <= 0:
                     continue
                 alternatives = _in_pack_unit(
-                    candidates,
+                    comparable,
                     other,
                     amount,
                     from_multipack=(header.get("stated_pack_count") or 1) > 1,
@@ -2003,11 +2107,8 @@ def _matching_packs(
     """Require both the declared count and any explicitly stated weight or volume."""
     matching = []
     for row, product in products:
-        count = pieces_in_pack(
-            product.base_quantity,
-            product.base_unit.value,
-            product.pack_count,
-            row.get("stated_pieces"),
+        count = listed_pieces(
+            row, product.base_quantity, product.base_unit.value, product.pack_count
         )
         if count != pieces:
             continue
@@ -2328,6 +2429,7 @@ def _product_rows(
                 ),
                 matched as (
                     select cp.id as product_id, cp.chain_id, cp.name, cp.packaging, cp.image_url,
+                           cp.chain_sku,
                            cp.base_quantity, cp.base_unit, cp.pack_count, cp.stated_pack_count,
                            (cp.measures->>'ud')::numeric as stated_pieces,
                            case when canon_category.key is distinct from 'panales'
@@ -2368,6 +2470,7 @@ def _product_rows(
                     group by link.canonical_id
                 )
                 select m.product_id, m.chain_id, m.name, m.packaging, m.image_url,
+                       m.chain_sku, ch.code as chain_code,
                        m.base_quantity, m.base_unit, m.pack_count, m.stated_pieces,
                        m.stated_kg, m.stated_l, m.stated_pack_count,
                        m.canonical_id, m.variant_key, m.canonical_name, m.ordinary, m.unusual,
@@ -2381,6 +2484,7 @@ def _product_rows(
                        ), false) as fresh,
                        coalesce(m.frozen, false) as frozen
                 from matched m
+                join chain ch on ch.id = m.chain_id
                 left join category chosen_category on chosen_category.id = m.category_id
                 left join ancestors anc on anc.descendant_id = m.category_id
                 left join link_ancestors lanc on lanc.canonical_id = m.canonical_id

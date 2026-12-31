@@ -7651,6 +7651,14 @@
         "piparras"
        ],
        "ordinary": false
+      },
+      {
+       "key": "higo",
+       "name": "Higo",
+       "forms": [
+        "higos"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -7954,6 +7962,69 @@
        "name": "5-7 piezas",
        "forms": [
         "5 7 piezas"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "14_18_piezas",
+       "name": "14-18 piezas",
+       "forms": [
+        "14 18 piezas",
+        "14 18 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "15_20_piezas",
+       "name": "15-20 piezas",
+       "forms": [
+        "15 20 piezas",
+        "15 20 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "7_10_piezas",
+       "name": "7-10 piezas",
+       "forms": [
+        "7 10 piezas",
+        "7 10 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "12_18_piezas",
+       "name": "12-18 piezas",
+       "forms": [
+        "12 18 piezas",
+        "12 18 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "25_30_piezas",
+       "name": "25-30 piezas",
+       "forms": [
+        "25 30 piezas",
+        "25 30 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "8_piezas",
+       "name": "8 piezas",
+       "forms": [
+        "8 piezas",
+        "8 uds"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "10_piezas",
+       "name": "10 piezas",
+       "forms": [
+        "10 piezas",
+        "10 uds"
        ],
        "ordinary": false
       }
@@ -62608,6 +62679,24 @@
         "con aspartamo"
        ],
        "ordinary": false
+      },
+      {
+       "key": "aspartamo_y_sacarina",
+       "name": "Aspartamo y sacarina",
+       "forms": [
+        "aspartamo y sacarina",
+        "aspartamo con sacarina"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "ciclamato_sacarina_y_sucralosa",
+       "name": "Ciclamato, sacarina y sucralosa",
+       "forms": [
+        "ciclamato sacarina y sucralosa",
+        "ciclamato sodico sacarina sodica y sucralosa"
+       ],
+       "ordinary": false
       }
      ],
      "silent": "sin_especificar"
@@ -78343,6 +78432,15 @@
        "name": "Almendra y chocolate blanco",
        "forms": [
         "almendra y chocolate blanco"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "arandanos",
+       "name": "Arándanos",
+       "forms": [
+        "arandanos",
+        "con arandanos"
        ],
        "ordinary": false
       }
@@ -94208,6 +94306,17 @@
        "name": "Pez y reptil",
        "forms": [
         "pez y reptil"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "perro_y_gato",
+       "name": "Perro y gato",
+       "forms": [
+        "perros y gatos",
+        "gatos y perros",
+        "perro y gato",
+        "gato y perro"
        ],
        "ordinary": false
       }
@@ -118250,6 +118359,14 @@
        "name": "Bicarbonato",
        "forms": [
         "bicarbonato"
+       ],
+       "ordinary": false
+      },
+      {
+       "key": "esencia_en_gotas",
+       "name": "Esencia dosificada en gotas",
+       "forms": [
+        "esencia en gotas"
        ],
        "ordinary": false
       }

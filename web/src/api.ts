@@ -144,7 +144,17 @@ export interface Product {
   on_promo?: boolean;
 }
 
+export interface VarietyChoice {
+  key: string;
+  label: string;
+  name: string;
+  image_url: string | null;
+  canonical: CanonicalProduct | null;
+}
+
 export interface ProductDetail extends Product {
+  /** Reviewed choices are independent of the gallery and share the offer's product id. */
+  variety_choices?: VarietyChoice[];
   /** Photos of alternative varieties in the same offer. */
   variant_photos?: { label: string; image_url: string }[];
   /** One advertised package in the ECI flyer, separate from the zone price. */
@@ -399,6 +409,7 @@ export interface RecommendationItemRequest {
   text: string;
   category_key?: string | null;
   product_id?: number | null;
+  variety_key?: string;
   accept?: Accept;
   /** Variant keys (e.g. "sin_lactosa"); when absent the server reads them from `text`. */
   variants?: string[] | null;
@@ -456,6 +467,8 @@ export interface PackDetail {
 }
 
 export interface BasketLine {
+  /** Present when this purchase uses the selected offer itself. */
+  variety_key?: string | null;
   /** Shared catalog category of the packs. Older plans have no breakdown. */
   category_name?: string | null;
   product_ids?: number[];

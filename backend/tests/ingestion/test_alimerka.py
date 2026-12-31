@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from smart_basket.ingestion.alimerka import (
     AlimerkaAdapter,
@@ -13,6 +14,9 @@ from smart_basket.ingestion.alimerka import (
     parse_alimerka_grid,
 )
 from smart_basket.ingestion.base import collect
+from smart_basket.ingestion.sizes import LOOSE_PACKAGING
+from smart_basket.ingestion.store import _quality_checked
+from smart_basket.ingestion.verified_sizes import observed_measures
 
 SAMPLE_HOME = """
 <nav>
@@ -33,6 +37,60 @@ SAMPLE_GRID = """
   <span class="unit-price-per-unit">(14,95 &#8364;/kg)</span>
 </div>
 """
+
+
+@pytest.mark.parametrize(
+    ("name", "sales"),
+    [
+        ("UVA BOLSA 800 G. APROX.", "4,99 &euro;/kg"),
+        ("ESCALOPÍN 400 G. APROX., EL KILO", "4,99 &#8364; / KG"),
+        ("COLA DE RAPE, DE 300 A 500 G. EL KILO", "4,99 €/kg"),
+        ("LOMO BAJO AÑOJO 2 UDS", "4,99&nbsp;&euro;/kg"),
+        ("POLLO ENTERO LA BANDEJA", "4,99 €/kg"),
+    ],
+)
+def test_sale_per_kilo_is_not_a_piece_or_approximate_pack_price(name, sales):
+    grid = f"""
+    <div data-pid="123">
+      <div class="pdp-link"><a href="/123">{name}</a></div>
+      <span class="strike-through list"><span class="value" content="5.45">5,45 €/kg</span></span>
+      <span class="sales"><span class="value" content="4.99">
+        {sales}
+      </span></span>
+    </div>
+    """
+    (product,) = parse_alimerka_grid(grid, category_code="x")
+    for p in (product, _quality_checked(product, chain_code="alimerka")):
+        assert p.packaging == LOOSE_PACKAGING
+        assert (p.base_quantity, p.base_unit, p.pack_count) == (1, "kg", 1)
+        assert p.price == p.price_per_unit == Decimal("4.99")
+        assert p.regular_price == Decimal("5.45")
+        assert observed_measures("alimerka", p) == {"kg": Decimal(1)}
+
+
+@pytest.mark.parametrize(
+    ("sales", "comparison"),
+    [
+        ("5,00 €", "(20,00 €/kg)"),
+        ("5,00 €", ""),
+        ("5,50 €/kg", ""),
+        ("5,00 €/kg", "(20,00 €/kg)"),
+        ("5,00 €/kg aprox.", ""),
+    ],
+)
+def test_only_a_matching_unambiguous_sale_per_kilo_overrides_a_fixed_pack(sales, comparison):
+    grid = f"""
+    <div data-pid="124">
+      <div class="pdp-link"><a href="/124">JAMÓN LONCHAS 250 G.</a></div>
+      <span class="strike-through list"><span class="value" content="6.00">6,00 €/kg</span></span>
+      <span class="sales"><span class="value" content="5.00">{sales}</span></span>
+      <span class="unit-price-per-unit">{comparison}</span>
+    </div>
+    """
+    (p,) = parse_alimerka_grid(grid, category_code="x")
+    assert p.packaging is None
+    assert (p.base_quantity, p.base_unit, p.pack_count) == (Decimal("0.25"), "kg", 1)
+    assert (p.price, p.price_per_unit) == (Decimal("5.00"), Decimal("20.00"))
 
 
 def test_capsules_per_box_use_the_complete_pack_for_the_unit_price():
@@ -173,6 +231,46 @@ def test_a_size_before_the_pack_is_per_unit_when_the_printed_unit_price_says_so(
         4,
     )
     assert product.price_per_unit == Decimal("2.1800")
+
+
+def test_contradictory_nail_file_count_can_only_be_bought_as_a_whole_pack():
+    grid = _tile("8000609", "LIMA PARA MANICURA 120UDS.", "1.10", "0,11 &#8364;/ud.")
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert product.name == "Limas para manicura Alimerka, envase completo"
+    assert product.packaging == "Envase de limas"
+    assert product.price == product.price_per_unit == Decimal("1.10")
+    assert (product.base_quantity, product.base_unit, product.pack_count) == (1, "ud", 1)
+    assert _quality_checked(product, chain_code="alimerka") == product
+
+
+@pytest.mark.parametrize(
+    ("sku", "title", "price", "rate", "quantity"),
+    [
+        ("8000609", "LIMA PARA MANICURA 120UDS.", "1.11", "0,11 €/ud.", 120),
+        ("8000609", "LIMA PARA MANICURA 120UDS.", "1.10", "0,09 €/ud.", 120),
+        ("8000609", "LIMA PARA MANICURA 120UDS.", "1.10", "0,11 €/kg", 120),
+        ("8000609", "LIMA PARA MANICURA 120UDS.", "1.10", None, 120),
+        ("8000609", "LIMA PARA MANICURA 12UDS.", "1.10", "0,11 €/ud.", 12),
+        ("8000610", "LIMA PARA MANICURA 120UDS.", "1.10", "0,11 €/ud.", 120),
+    ],
+)
+def test_whole_pack_exception_needs_the_same_tile(sku, title, price, rate, quantity):
+    grid = _tile(sku, title, price, rate)
+    (product,) = parse_alimerka_grid(grid, category_code="10101")
+    assert product.packaging is None
+    assert product.base_quantity == quantity
+    assert product.price == Decimal(price)
+
+
+def test_dotted_rate_does_not_infer_fractions_or_round_known_piece_prices():
+    grid = _tile("1", "PLACAS DE LASAÑA", "1.65", "0,09 €/ud.") + _tile(
+        "2", "CANELA EN RAMA 3 UDS", "0.95", "0,32 €/ud."
+    )
+    unknown, known = parse_alimerka_grid(grid, category_code="10101")
+    assert unknown.base_quantity is None
+    assert unknown.price_per_unit is None
+    assert known.base_quantity == 3
+    assert known.price_per_unit == Decimal("0.3167")
 
 
 def test_a_size_before_the_pack_stays_the_total_when_the_printed_unit_price_says_so():

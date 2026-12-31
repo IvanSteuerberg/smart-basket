@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import os
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -18,8 +19,15 @@ from alembic import command
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from smart_basket.agent.watcher_agent import WatcherObservationKind, WatcherSeverity
+from smart_basket.agent.core import ScriptedPolicy
+from smart_basket.agent.watcher_agent import (
+    WatcherActionKind,
+    WatcherObservationKind,
+    WatcherSeverity,
+    forbidden_watcher_actions,
+)
 from smart_basket.agent.watcher_detector import (
+    _SHRINKFLATION_SQL,
     _normal_in_its_segment,
     _title_net_content,
     _unit_eur,
@@ -29,7 +37,9 @@ from smart_basket.agent.watcher_detector import (
     detect_promo_anomalies,
     detect_shrinkflation,
     detect_unit_price_outliers,
+    measurement_review_fields,
 )
+from smart_basket.agent.watcher_executors import _review_batch, run_watcher_agent
 from smart_basket.config import Settings
 from smart_basket.db.migrate import alembic_config
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
@@ -842,11 +852,14 @@ def test_previous_seen_days_dates_and_lowered_severity(session):
     observation = observations[0]
     assert observation.details["previous_seen_days"] == 10
     assert observation.severity is WatcherSeverity.LOW
-    previous_date = (NOW - timedelta(days=10)).strftime("%d/%m/%Y")
+    assert observation.details["previous_catalog_date"] == "2026-11-20"
+    assert "current_price_seen_on" not in observation.details
+    previous_date = (NOW - timedelta(days=3)).strftime("%d/%m/%Y")
     current_date = (NOW - timedelta(hours=2)).strftime("%d/%m/%Y")
     assert observation.summary == (
-        f"Subida de +45,00 % del producto {target} en dia entre las lecturas de catálogo "
-        f"del {previous_date} y del {current_date} (8,00 € → 11,60 €)."
+        f"Subida de +45,00 % del producto {target} en dia con precio anterior registrado "
+        f"desde el {previous_date} y nuevo precio registrado desde el {current_date} "
+        "(8,00 € → 11,60 €)."
     )
 
 
@@ -874,9 +887,58 @@ def test_jump_uses_the_capture_that_closed_history_even_if_imported_later(sessio
     )
     [result] = detect_price_jumps(session, settings(), now=NOW)
     assert result.details["previous_seen_days"] == 3
-    previous = (NOW - timedelta(days=4)).strftime("%d/%m/%Y")
-    assert f"del {previous} y del {observed:%d/%m/%Y}" in result.summary
+    assert result.details["previous_catalog_date"] == (NOW - timedelta(days=4)).date().isoformat()
+    assert result.details["current_price_seen_on"] == observed.date().isoformat()
+    assert f"nuevo precio observado el {observed:%d/%m/%Y}" in result.summary
     assert result.details["backing"] == []
+
+
+@pytest.mark.parametrize("earlier_catalog", [False, True])
+def test_a_same_day_catalog_does_not_date_the_previous_price_of_a_returning_sku(
+    session, earlier_catalog
+):
+    shop, area, _, target = _jump_world(session, previous="4.99", current="6.99")
+    if earlier_catalog:
+        ingest(session, shop, area, started=NOW - timedelta(hours=5), products_seen=100)
+    closing = ingest(session, shop, area, started=NOW - timedelta(hours=1), products_seen=101)
+    run(
+        session,
+        "update price_history set valid_from = :start, run_id = :closing "
+        "where chain_product_id = :target",
+        start=NOW - timedelta(days=29),
+        closing=closing,
+        target=target,
+    )
+    [result] = detect_price_jumps(session, settings(), now=NOW)
+    assert result.details["previous_price_from"] == "2026-11-01"
+    assert result.details["current_price_seen_on"] == "2026-11-30"
+    assert result.details.get("previous_seen_days") == (0 if earlier_catalog else None)
+    assert result.severity is WatcherSeverity.MEDIUM
+    assert result.details["backing"] == []
+    assert "registrado desde el 01/11/2026 y nuevo precio observado el 30/11/2026" in result.summary
+
+
+def test_expiry_copying_the_last_run_id_does_not_prove_a_reading_at_midnight(session):
+    shop, area, _, target = _jump_world(session, previous="8.00", current="11.60")
+    ingest(session, shop, area, started=NOW - timedelta(days=2), products_seen=100)
+    old_run = ingest(session, shop, area, started=NOW - timedelta(days=1), products_seen=100)
+    midnight = NOW - timedelta(hours=13)
+    run(
+        session,
+        "update price_history set valid_to = :stamp, run_id = :old where chain_product_id = :pid",
+        stamp=midnight,
+        old=old_run,
+        pid=target,
+    )
+    run(
+        session,
+        "update price_current set valid_from = :stamp where chain_product_id = :pid",
+        stamp=midnight,
+        pid=target,
+    )
+    [result] = detect_price_jumps(session, settings(), now=NOW)
+    assert "current_price_seen_on" not in result.details
+    assert "sin intervalo de lectura confirmado" in result.summary
 
 
 def test_two_older_catalogs_cannot_date_a_later_jump_without_a_closing_run(session):
@@ -887,6 +949,7 @@ def test_two_older_catalogs_cannot_date_a_later_jump_without_a_closing_run(sessi
     [result] = detect_price_jumps(session, settings(), now=NOW)
 
     assert "previous_seen_days" not in result.details
+    assert "current_price_seen_on" not in result.details
     assert "sin intervalo de lectura confirmado" in result.summary
     assert result.details["backing"] == []
 
@@ -913,7 +976,10 @@ def test_a_catalog_crossing_midnight_uses_the_madrid_date_of_the_price(session):
     [result] = detect_price_jumps(session, settings(), now=NOW)
 
     assert result.details["previous_seen_days"] == 2
-    assert "del 28/11/2026 y del 30/11/2026" in result.summary
+    assert result.details["previous_catalog_date"] == "2026-11-28"
+    assert result.details["current_price_from"] == "2026-11-30"
+    assert "current_price_seen_on" not in result.details
+    assert "nuevo precio registrado desde el 30/11/2026" in result.summary
 
 
 # -- unit price outliers ------------------------------------------------------------------
@@ -969,6 +1035,28 @@ def _chains(session: Session) -> dict[str, int]:
     ids["z_carrefour"] = zone(session, ids["carrefour"])
     ids["z_lidl"] = zone(session, ids["lidl"])
     return ids
+
+
+def test_pocket_price_is_not_compared_with_individual_tissues(session):
+    pid = _unit_group(
+        session,
+        _chains(session),
+        cat_key="panuelos",
+        canonical_name="Pañuelos de papel 4 capas",
+        unit="ud",
+        target_name="Pañuelos de bolsillo 4 capas SCOTTEX 15 paquetes",
+        target_ppu="0.1700",
+        target_qty="15",
+        peer_name="Caja de pañuelos 4 capas",
+        peer_ppu="0.0200",
+        peer_qty="90",
+    )
+    assert [o.product_id for o in detect_unit_price_outliers(session, settings())] == [pid]
+    session.execute(
+        text("update chain_product set base_quantity=1, pack_count=15 where id=:pid"),
+        {"pid": pid},
+    )
+    assert detect_unit_price_outliers(session, settings()) == []
 
 
 @pytest.mark.parametrize("reason", ["restored", "unavailable"])
@@ -1204,6 +1292,161 @@ def test_unit_price_outlier_segment_markers(session):
 
 
 # -- shrinkflation ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "sku", "name", "quantity", "packs", "old_price", "old_rate", "new_rate", "basis"),
+    [
+        (
+            "carrefour",
+            "caramelos-sabor-fresa-smint-pack-de-2-paquetes-de-50-ud-carrefour",
+            "Caramelos sabor fresa Smint pack de 2 paquetes de 50 ud.",
+            "0.035",
+            2,
+            "4.55",
+            "0.0910",
+            "65",
+            "reviewed_input",
+        ),
+        (
+            "alcampo",
+            "cut",
+            "Chorizo ibérico - Loncha fina 1 mm",
+            "0.150",
+            1,
+            "2.54",
+            "2.54",
+            "16.90",
+            "counter_portion",
+        ),
+        (
+            "dia",
+            "infusion",
+            "Té 20 bolsitas 35 g",
+            "0.035",
+            1,
+            "3.13",
+            "0.1565",
+            "89.4286",
+            "secondary_count",
+        ),
+        # The same package title does not explain an unrelated historical rate.
+        (
+            "carrefour",
+            "panuelo-hot-dog-1-ud-carrefour",
+            "Pañuelo Hot Dog 1 ud.",
+            "0.1",
+            1,
+            "1.85",
+            "9.25",
+            "18.5",
+            None,
+        ),
+        ("alcampo", "packet", "Lonchas de jamón 150 g", "0.150", 1, "2.54", "2.54", "16.90", None),
+        ("dia", "ambiguous", "Té 20 bolsitas 35 g", "0.035", 1, "3.13", "0.1565", "82", None),
+    ],
+)
+def test_content_comparison_retains_signal_but_distinguishes_units(
+    session, code, sku, name, quantity, packs, old_price, old_rate, new_rate, basis
+):
+    shop = chain(session, code)
+    z = zone(session, shop)
+    can = canonical(session, category(session, "units"), "Producto", "kg")
+    target = product(session, shop, can, sku, name, quantity, "kg", pack=packs)
+    if code == "dia":
+        run(
+            session,
+            "update chain_product set measures=cast(:m as jsonb) where id=:p",
+            p=target,
+            m='{"ud":"20.0000","kg":"0.0350"}',
+        )
+    history(
+        session, target, z, old_price, old_rate, NOW - timedelta(days=3), NOW - timedelta(hours=1)
+    )
+    price(session, target, z, old_price, new_rate)
+    (signal,) = detect_shrinkflation(session, settings())
+    assert signal.details.get("measurement_basis") == basis
+    assert (signal.delta_pct is None) is (basis is not None)
+    if basis:
+        assert "Posible cambio de medida" in signal.summary
+        assert "50 kg" not in signal.summary
+        assert "20 kg" not in signal.summary
+        assert signal.baseline_value is not None
+        assert WatcherActionKind.REGISTRAR_ALERTA in forbidden_watcher_actions(signal)
+        assert WatcherActionKind.MARCAR_ERROR_DATO not in forbidden_watcher_actions(signal)
+    else:
+        assert WatcherActionKind.REGISTRAR_ALERTA not in forbidden_watcher_actions(signal)
+
+
+def test_different_measure_does_not_hide_an_actual_price_increase(session):
+    shop = chain(session, "carrefour")
+    z = zone(session, shop)
+    can = canonical(session, category(session, "dough"), "Pañuelo", "kg")
+    target = product(
+        session, shop, can, "panuelo-hot-dog-1-ud-carrefour", "Pañuelo Hot Dog 1 ud.", "0.1", "kg"
+    )
+    history(session, target, z, "0.95", "0.95", NOW - timedelta(days=3), NOW - timedelta(hours=1))
+    price(session, target, z, "1.85", "18.50")
+    (jump,) = detect_price_jumps(session, settings(), now=NOW)
+    assert jump.kind is WatcherObservationKind.PRICE_SPIKE
+    assert jump.delta_pct == Decimal("94.74")
+    assert jump.details["measurement_basis"] == "reviewed_input"
+    assert jump.details["possible_previous_unit"] == "ud"
+    assert jump.details["backing"] == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "update price_current set price_per_unit = 3.1482",
+        "update price_history set price_per_unit = 2.8332",
+        "update price_current set valid_from = valid_from + interval '1 minute'",
+        "update chain_product set packaging = 'Botella nueva'",
+        "update chain_product set pack_count = 2",
+        "update price_anomaly set status = 'resolved', resolved_at = now()",
+        "update price_anomaly set classification = 'needs_review'",
+    ],
+)
+def test_checked_measurement_applies_only_to_the_original_tariff_pair(session, change):
+    shop = chain(session, "dia")
+    z = zone(session, shop)
+    can = canonical(session, category(session, "tinned"), "Aceite", "l")
+    target = product(session, shop, can, "review", "Aceite 1.35 l", "1.35", "l")
+    history(session, target, z, "4.25", "2.8333", NOW - timedelta(days=3), NOW - timedelta(hours=1))
+    price(session, target, z, "4.25", "3.1481")
+    (signal,) = detect_shrinkflation(session, settings())
+    row = (
+        session.execute(text(_SHRINKFLATION_SQL), {"min_drop_pct": 5, "chain_code": None})
+        .mappings()
+        .one()
+    )
+    with pytest.raises(ValueError, match="SHA-256"):
+        measurement_review_fields(row, "article title")
+    review = measurement_review_fields(row, "a" * 64)
+    recorded = replace(signal, details={**signal.details, **review}, delta_pct=None)
+    summary = run_watcher_agent(
+        session,
+        policy=ScriptedPolicy(["marcar_error_dato"]),
+        observations=[recorded],
+        settings=settings(),
+    )
+    assert summary["written"] == 1
+    run(session, "update price_current set last_seen_at = last_seen_at + interval '1 hour'")
+    (replayed,) = detect_shrinkflation(session, settings())
+    assert replayed.details == recorded.details
+    assert replayed.delta_pct is None
+    assert "Tarifas no comparables" in replayed.summary
+    assert WatcherActionKind.REGISTRAR_ALERTA in forbidden_watcher_actions(replayed)
+    for rules in (True, False):
+        assert _review_batch(session, [replayed], 1, rules_only=rules) == []
+
+    run(session, change)
+    (fresh,) = detect_shrinkflation(session, settings())
+    assert fresh.delta_pct is not None
+    assert "measurement_evidence" not in fresh.details
+    assert WatcherActionKind.REGISTRAR_ALERTA not in forbidden_watcher_actions(fresh)
+    for rules in (True, False):
+        assert _review_batch(session, [fresh], 1, rules_only=rules) == [fresh]
 
 
 def test_shrinkflation_compares_implied_content(session):
@@ -1793,6 +2036,46 @@ def test_collect_returns_nothing_for_an_empty_catalog(session):
 
 
 # -- review corrections -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("quantity", "packs", "old_price", "old_rate", "new_price", "new_rate", "contents"),
+    [
+        ("0.9", 1, "4.99", "5.5400", "6.99", "7.7700", None),
+        ("1.7988", 1, "1.60", "0.8900", "3.04", "1.6900", None),
+        ("0.3", 2, "1.75", "2.9200", "1.02", "1.7000", None),
+        ("0.45", 2, "4.99", "5.5444", "6.99", "7.7700", None),
+        # A current 900 g pack cannot explain a historical kilo.
+        ("0.45", 2, "4.99", "4.9900", "6.99", "7.7700", ("1", "0.8996")),
+        # Even a close rate must match exactly at one of the two published precisions.
+        ("0.9", 1, "4.99", "5.5400", "6.99", "7.7701", ("0.9007", "0.8996")),
+    ],
+)
+def test_price_jump_omits_content_change_only_when_both_rates_fit_the_pack(
+    session, quantity, packs, old_price, old_rate, new_price, new_rate, contents
+):
+    shop = chain(session, "shop")
+    z = zone(session, shop)
+    can = canonical(session, category(session, "baking"), "Bizcocho", "kg")
+    target = product(session, shop, can, "cake", "Bizcocho", quantity, "kg", pack=packs)
+    history(
+        session, target, z, old_price, old_rate, NOW - timedelta(days=3), NOW - timedelta(hours=1)
+    )
+    price(session, target, z, new_price, new_rate)
+
+    (jump,) = detect_price_jumps(session, settings(), now=NOW)
+    assert jump.baseline_value == Decimal(old_price)
+    assert jump.observed_value == Decimal(new_price)
+    if contents is None:
+        assert "previous_net_content" not in jump.details
+        assert "current_net_content" not in jump.details
+    else:
+        assert jump.details["previous_net_content"] == contents[0]
+        assert jump.details["current_net_content"] == contents[1]
+        assert jump.details["base_unit"] == "kg"
+    if old_rate == "4.9900":
+        (reduction,) = detect_shrinkflation(session, settings())
+        assert reduction.product_id == target
 
 
 def test_price_jump_compares_the_total_content_in_the_same_unit(session):

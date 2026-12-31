@@ -78,6 +78,27 @@ def test_parse_gadis_products_extracts_spanish_text_decimal_and_image():
     assert p.image_url == "https://storage.gadisline.com/catalog/thumb"
 
 
+def test_zero_unit_price_is_recomputed_only_from_a_known_sale_quantity():
+    def item(name, price, ppu):
+        raw = {
+            "product_code": 123,
+            "commercial_description": [{"language": "ES", "value": name}],
+            "price": price,
+            "price_kilo_litre": ppu,
+        }
+        (product,) = parse_gadis_products({"elements": [raw]}, category_code="test")
+        return product
+
+    tablets = item("Edulcorante dispensador 850 comprimidos", 1.15, 0)
+    assert (tablets.base_quantity, tablets.base_unit) == (Decimal(850), "ud")
+    assert tablets.price_per_unit == Decimal("0.0014")
+    assert item("Yogur 6x100 g", 1.50, "0,00").price_per_unit == Decimal("2.5000")
+    assert item("Edulcorante", 1.15, 0).price_per_unit is None
+    assert item("Fruta (peso pieza 250 g) kilo", 4.49, 0).price_per_unit is None
+    assert item("Yogur 6x100 g", 1.50, 2.49).price_per_unit == Decimal("2.4900")
+    assert item("Yogur 6x100 g", 0, 0).price_per_unit == Decimal(0)
+
+
 def test_only_the_known_stale_thumbnail_uses_the_matching_bag():
     thumb = "https://storage.gadisline.com/catalog/526ae9af-edd4-4931-b501-d18d0a8d1d52"
     full = "https://storage.gadisline.com/catalog/9a6debb3-b257-46e0-baa3-7f60eccfcc57"

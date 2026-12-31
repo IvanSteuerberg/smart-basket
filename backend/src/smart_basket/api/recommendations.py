@@ -50,6 +50,7 @@ class ItemRequest(BaseModel):
     #: Exactly one of a generic `category_key` and a concrete `product_id`.
     category_key: StorableText | None = Field(default=None, min_length=1)
     product_id: RowId | None = None
+    variety_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     #: The canonical of the catalog card a generic line was added from: any product of it.
     canonical_id: RowId | None = None
     accept: Literal["exact", "equivalent", "any"] = "equivalent"
@@ -69,6 +70,8 @@ class ItemRequest(BaseModel):
     def _check_line(self) -> ItemRequest:
         if (self.category_key is None) == (self.product_id is None):
             raise ValueError("exactly one of category_key and product_id is required")
+        if self.variety_key is not None and self.product_id is None:
+            raise ValueError("a variety belongs to a concrete product")
         if self.category_key is not None and self.accept == "exact":
             raise ValueError("a generic category line only accepts equivalent products")
         if self.product_id is not None and self.accept == "any":
@@ -154,6 +157,16 @@ class RecommendationRequest(BaseModel):
 
     @model_validator(mode="after")
     def _check_replacement(self) -> RecommendationRequest:
+        # A flyer quotes one pack. Splitting it over lines could apply the same promotion twice.
+        selected: dict[int, str | None] = {}
+        for item in self.items:
+            if item.product_id is None:
+                continue
+            if item.product_id in selected and (
+                item.variety_key is not None or selected[item.product_id] is not None
+            ):
+                raise ValueError("Cada oferta con variedad debe ir en una sola línea.")
+            selected[item.product_id] = item.variety_key
         if any(index < 0 or index >= len(self.items) for index in self.required_line_ids):
             raise ValueError("Las líneas que se conservan deben pertenecer a la lista.")
         change = self.replacement
@@ -216,6 +229,7 @@ def create_recommendation(
                 text=item.text,
                 category_key=item.category_key,
                 product_id=item.product_id,
+                variety_key=item.variety_key,
                 canonical_id=item.canonical_id,
                 accept=item.accept,
                 variants=tuple(item.variants) if item.variants is not None else None,

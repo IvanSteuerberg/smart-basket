@@ -9,14 +9,75 @@ from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.sizes import comparable_size
 from smart_basket.ingestion.store import _quality_checked
 from smart_basket.ingestion.verified_sizes import (
+    _ADDITIONAL,
     _NAMES,
     _PIECES,
     _VERIFIED,
     measures_for_sku,
     observed_measures,
+    reviewed_input_size,
     verified_name,
     verified_size,
 )
+from smart_basket.matching.comparable import comparable_unit
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "label", "count"),
+    [
+        ("alimerka", "10016664", "Papel de horno 20 hojas Alimerka", 20),
+        ("alimerka", "10016880", "Papel de horno antiadherente 20 hojas Fliss", 20),
+        ("gadis", "2610288", "Papel horno IFA SABE 20 hojas", 20),
+        ("lupa", "703034", "Papel Horno Selex 30 Hojas", 30),
+        ("alimerka", "10025879", "Lavavajillas quantum essential 50 cápuslas Finish", 50),
+    ],
+)
+def test_reviewed_count_before_the_unsized_pack_fallback(chain, sku, label, count):
+    # These listings reach the store without a parsed quantity. The generic
+    # one-package fallback happens later and cannot be used as evidence.
+    original = ProductObservation(
+        sku=sku,
+        name=label,
+        packaging=None,
+        url=None,
+        category_code="",
+        base_quantity=None,
+        base_unit=None,
+        pack_count=1,
+        price=Decimal("1.50"),
+        price_per_unit=None,
+    )
+    fixed = _quality_checked(original, chain_code=chain)
+    assert (fixed.base_quantity, fixed.base_unit, fixed.pack_count) == (count, "ud", 1)
+    assert observed_measures(chain, fixed)["ud"] == count
+    stated = replace(original, base_quantity=Decimal(1), base_unit="ud")
+    assert verified_size(chain, stated) is None
+
+
+def test_pozo_size_before_the_unsized_pack_fallback():
+    from smart_basket.ingestion.gadis import parse_gadis_products
+
+    titles = {
+        6295901: "Aroma gusto vainilla POZO blister frasco 12 cc",
+        6212901: "Aroma gusto anís (esencia) POZO blister frasco 12 cc",
+    }
+    for sku, name in titles.items():
+        raw = {
+            "product_code": sku,
+            "commercial_description": [{"language": "ES", "value": name}],
+            "price": 1.50,
+            "price_kilo_litre": 1.50,
+            "price_kilo_litre_suffix": None,
+            "weight": "U",
+        }
+        (original,) = parse_gadis_products({"elements": [raw]}, category_code="flavour")
+        fixed = _quality_checked(original, chain_code="gadis")
+        assert fixed.base_quantity == Decimal("0.012")
+        assert fixed.base_unit == "l"
+        assert fixed.price_per_unit == Decimal("125")
+        assert observed_measures("gadis", fixed) == {"l": Decimal("0.012")}
+        assert verified_size("gadis", replace(original, name=name + " mini")) is None
+        assert verified_size("gadis", replace(original, base_unit="ud", base_quantity=1)) is None
 
 
 @pytest.mark.parametrize(
@@ -232,6 +293,9 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
 @pytest.mark.parametrize(
     ("chain", "sku", "unit", "total", "packs"),
     [
+        ("elcorteingles", "B001020616200232", "l", "1.692", 9),
+        ("elcorteingles", "B001020616201289", "l", "0.752", 4),
+        ("alcampo", "aquarel-agua-mineral-botella-3300-ml-pack-6-uds-alcampo", "l", "1.98", 6),
         ("alcampo", "aneto-caldo-pollo-4-uds-1-l-alcampo", "l", "4", 4),
         (
             "alcampo",
@@ -426,7 +490,6 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("elcorteingles", "B001013301501261", "kg", "0.1300", 1),
         ("elcorteingles", "B001055760721005", "l", "0.0800", 1),
         ("elcorteingles", "B001055760721526", "l", "0.1200", 1),
-        ("aldi", "703600", "ud", "24", 1),
         ("dia", "302570", "kg", "0.0640", 1),
         ("froiz", "7594", "kg", "0.0640", 1),
         ("alcampo", "helios-tomate-untar-2-uds-140-g-alcampo", "kg", "0.2800", 2),
@@ -442,7 +505,6 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("alcampo", "barrita-candeal-90g-panalia-alcampo", "kg", "0.1100", 1),
         ("alcampo", "carmencita-comino-molido-carmencita-45-g-alcampo", "kg", "0.2050", 1),
         ("alcampo", "gvtarra-macedonia-verduras-400-g-alcampo", "kg", "0.4500", 1),
-        ("alcampo", "calidad-extra-chirimoyas-peso-750g-alcampo", "kg", "1.0000", 1),
         (
             "alcampo",
             "tierra-sabor-cochinillo-fresco-por-medios-especial-asados-horno-1875g-alcampo",
@@ -452,6 +514,11 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ),
         ("gadis", "5450103", "kg", "0.0560", 4),
         ("gadis", "6295901", "l", "0.0120", 1),
+        ("gadis", "6212901", "l", "0.0120", 1),
+        ("alimerka", "10005820", "kg", "0.0275", 5),
+        ("froiz", "5540", "kg", "0.0275", 5),
+        ("froiz", "40861", "kg", "0.0184", 4),
+        ("lupa", "168004", "kg", "0.0600", 4),
         ("lupa", "767040", "l", "0.7500", 1),
         ("lupa", "772002", "ud", "144.0000", 18),
         ("lupa", "772000", "ud", "96.0000", 12),
@@ -485,7 +552,45 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("elcorteingles", "B001028025300154", "ud", "400", 10),
         ("froiz", "23469", "ud", "300", 3),
         ("elcorteingles", "B001018014100400", "kg", "0.032", 1),
+        ("carrefour", "cava-codorniu-benjamin-seco-de-20-cl-codorniu-carrefour", "l", "0.6000", 3),
+        (
+            "alcampo",
+            "cacaolat-batido-cacao-uht-cacaolat-original-8-x-200-g-alcampo",
+            "l",
+            "1.6000",
+            8,
+        ),
+        ("elcorteingles", "B001020607104336", "l", "0.5000", 1),
+        ("elcorteingles", "B001013317600271", "kg", "0.1750", 1),
+        ("elcorteingles", "B001013300500025", "kg", "8.0000", 1),
+        ("elcorteingles", "B001013315200132", "kg", "0.2600", 1),
+        ("elcorteingles", "B001018022300224", "kg", "0.1800", 1),
+        ("elcorteingles", "B001049513700689", "ud", "3.0000", 1),
         ("elcorteingles", "B001028010310234", "ud", "25", 1),
+        ("elcorteingles", "B001020607500111", "kg", "0.090", 90),
+        ("alcampo", "natreen-granulado-sobres-50-gr-alcampo", "kg", "0.090", 90),
+        ("gadis", "5412671", "kg", "0.102", 1),
+        (
+            "alcampo",
+            "royal-preparado-polvo-gasificantes-hornear-pan-27-5-g-alcampo",
+            "kg",
+            "0.0275",
+            5,
+        ),
+        (
+            "alcampo",
+            "habla-no-34-vino-tinto-d-vino-tierra-extremadura-botella-75-cl-alcampo",
+            "l",
+            "0.750",
+            1,
+        ),
+        (
+            "alcampo",
+            "habla-tierra-vino-tinto-crianza-tierra-extremadura-habla-tierra-botella-75-cl-alcampo",
+            "l",
+            "0.750",
+            1,
+        ),
     ],
 )
 def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total, packs):
@@ -512,6 +617,16 @@ def test_checked_package_totals_and_exact_reading_guards(chain, sku, unit, total
     )
     assert observed_measures(chain, fixed)[unit] == Decimal(total)
     assert fixed.name == _NAMES.get((chain, sku), product.name)
+    if chain == "froiz" and sku in {"4366", "4367", "4368"}:
+        assert fixed.name == name.removesuffix("12 cl") + "12 ml"
+    if sku in {"10005820", "5540", "40861", "168004"}:
+        assert observed_measures(chain, fixed)["ud"] == packs
+    if sku == "royal-preparado-polvo-gasificantes-hornear-pan-27-5-g-alcampo":
+        assert "Levadura de panadería" in fixed.name
+        assert observed_measures(chain, fixed)["ud"] == Decimal(5)
+    if sku.startswith("habla-"):
+        assert "crianza" not in fixed.name.casefold()
+        assert "D. O." not in fixed.name
     different = replace(product, name=name + " mini")
     assert verified_name(chain, different) == different.name
     assert verified_name(chain, replace(product, pack_count=count + 1)) == name
@@ -567,6 +682,30 @@ def test_eci_pieces_preserve_weight(sku, name, packaging, weight, pieces):
     assert observed_measures("elcorteingles", changed).get("ud") != pieces
 
 
+@pytest.mark.parametrize(
+    ("chain", "sku", "name", "unit", "former", "current"),
+    [
+        ("aldi", "703600", "Papel higiénico  XXL ESSELT", "ud", "1", "24"),
+        (
+            "alcampo",
+            "calidad-extra-chirimoyas-peso-750g-alcampo",
+            "CALIDAD EXTRA Chirimoyas al peso.",
+            "kg",
+            "0.75",
+            "1",
+        ),
+    ],
+)
+def test_retired_inputs_only_explain_historical_rates(chain, sku, name, unit, former, current):
+    assert (chain, sku) not in _VERIFIED
+    before = Decimal(former), unit, 1
+    today = Decimal(current), unit, 1
+    assert reviewed_input_size(chain, sku, name, None, today, None) == before
+    assert reviewed_input_size(chain, sku, name, None, before, None) is None
+    assert reviewed_input_size(chain, sku, name + " nuevo", None, today, None) is None
+    assert reviewed_input_size(chain, sku, name, "Bolsa", today, None) is None
+
+
 def test_capsules_are_comparable_without_replacing_the_declared_weight():
     product = ProductObservation(
         sku="10009720",
@@ -600,6 +739,7 @@ def test_capsules_are_comparable_without_replacing_the_declared_weight():
     ("sku", "unit", "amount"),
     [
         ("B001018014100244", "ud", "24.0000"),
+        ("B001049513700689", "l", "0.0048"),
         ("B001049513700697", "l", "0.0024"),
         ("B001049513700705", "l", "0.0108"),
         ("B001049513700713", "l", "0.0141"),
@@ -636,6 +776,12 @@ def test_reviewed_count_or_weight_is_kept_only_for_the_same_pack(chain, sku, sec
     [
         ("elcorteingles", "B001020631000104", "0.0140", 10),
         ("dia", "302570", "0.0640", 46),
+        ("dia", "167940", "0.0275", 5),
+        ("dia", "164944", "0.0280", 5),
+        ("dia", "142625", "0.0960", 6),
+        ("alimerka", "10011103", "0.0900", 6),
+        ("alcampo", "dr-oetker-levadura-panaderia-dr-oetker-35-g-alcampo", "0.0350", 5),
+        ("carrefour", "levadura-en-polvo-molino-real-sin-gluten-90-g-carrefour", "0.0900", 6),
         ("froiz", "7594", "0.0640", 46),
         ("elcorteingles", "B001020631000849", "0.0560", 40),
         ("froiz", "10498", "0.0560", 40),
@@ -644,6 +790,7 @@ def test_reviewed_count_or_weight_is_kept_only_for_the_same_pack(chain, sku, sec
         ("carrefour", "panuelo-hot-dog-1-ud-carrefour", "0.100", 1),
         ("mercadona", "42385", "0.3900", 30),
         ("mercadona", "17815", "0.3880", 25),
+        ("gadis", "5412671", "0.1020", 102),
     ],
 )
 def test_pieces_require_matching_mass_and_label(chain, sku, weight, pieces):
@@ -652,6 +799,106 @@ def test_pieces_require_matching_mass_and_label(chain, sku, weight, pieces):
     assert result == {"kg": Decimal(weight), "ud": Decimal(pieces)}
     other = measures_for_sku(chain, sku, "Other", None, Decimal(weight), "kg", 1)
     assert other.get("ud") != pieces
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "unit", "amount"),
+    [
+        ("alimerka", "10014020", "l", "0.4600"),
+        ("aldi", "600878000", "ud", "18.0000"),
+        ("gadis", "7610910", "l", "0.4600"),
+        ("aldi", "380000", "kg", "0.0720"),
+        ("froiz", "56790", "kg", "0.0720"),
+        (
+            "carrefour",
+            "edulcorante-climatos-y-sacarinas-en-polvo-carrefour-60-ud-carrefour",
+            "kg",
+            "0.0600",
+        ),
+    ],
+)
+def test_a_second_measure_is_local_to_the_exact_pack(chain, sku, unit, amount):
+    name, packaging, (quantity, primary, count), _, _ = _ADDITIONAL[chain, sku]
+    measured = measures_for_sku(chain, sku, name, packaging, quantity, primary, count)
+    assert measured[primary] == quantity * count
+    assert measured[unit] == Decimal(amount)
+    for code, label, pack, n in [
+        ("other", name, packaging, count),
+        (sku, name + " Mini", packaging, count),
+        (sku, name, "different", count),
+        (sku, name, packaging, count + 1),
+    ]:
+        found = measures_for_sku(chain, code, label, pack, quantity, primary, n)
+        assert found.get(unit) != Decimal(amount)
+        if unit == "ud" and n > 1:
+            assert found[unit] == n
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "price", "ppu", "sachets"),
+    [
+        ("elcorteingles", "B001020607500111", "4.19", "46.5556", 90),
+        ("alcampo", "natreen-granulado-sobres-50-gr-alcampo", "3.39", "37.6667", 90),
+        ("gadis", "5412671", "1.79", "17.5490", 102),
+    ],
+)
+def test_sweetener_boxes_keep_both_sachet_count_and_total_weight(chain, sku, price, ppu, sachets):
+    name, packaging, (quantity, unit, count), _ = _VERIFIED[chain, sku]
+    original = ProductObservation(
+        sku=sku,
+        name=name,
+        packaging=packaging,
+        url=None,
+        category_code="",
+        base_quantity=quantity,
+        base_unit=unit,
+        pack_count=count,
+        price=Decimal(price),
+        price_per_unit=None,
+    )
+    fixed = _quality_checked(original, chain_code=chain)
+    assert fixed.price_per_unit == Decimal(ppu)
+    assert observed_measures(chain, fixed) == {"ud": sachets, "kg": Decimal(sachets) / 1000}
+    if chain == "elcorteingles":
+        assert fixed.packaging == "Estuche | 90 Sobres de 1 g"
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "price", "ppu", "bottles", "litres"),
+    [
+        ("elcorteingles", "B001020616200232", "7.20", "4.2553", 9, "1.692"),
+        ("elcorteingles", "B001020616201289", "2.93", "3.8963", 4, "0.752"),
+        (
+            "alcampo",
+            "aquarel-agua-mineral-botella-3300-ml-pack-6-uds-alcampo",
+            "3",
+            "1.5152",
+            6,
+            "1.98",
+        ),
+    ],
+)
+def test_bottle_packs_keep_count_and_total_volume(chain, sku, price, ppu, bottles, litres):
+    name, packaging, (quantity, unit, count), _ = _VERIFIED[chain, sku]
+    original = ProductObservation(
+        sku=sku,
+        name=name,
+        packaging=packaging,
+        url=None,
+        category_code="",
+        base_quantity=quantity,
+        base_unit=unit,
+        pack_count=count,
+        price=Decimal(price),
+        price_per_unit=None,
+    )
+    fixed = _quality_checked(original, chain_code=chain)
+    assert fixed.price_per_unit == Decimal(ppu)
+    assert observed_measures(chain, fixed) == {"ud": bottles, "l": Decimal(litres)}
+    if chain == "elcorteingles":
+        assert fixed.packaging == f"Botellas | {bottles} x 188 ml"
+    else:
+        assert fixed.name == "AQUAREL Agua mineral pack de 6 botellas de 330 ml."
 
 
 def test_saffron_uses_the_full_declared_pack_for_the_small_package_check():
@@ -673,3 +920,156 @@ def test_saffron_uses_the_full_declared_pack_for_the_small_package_check():
     assert observed_measures("elcorteingles", fixed)["kg"] == Decimal("0.0008")
     assert _quality_checked(fixed, chain_code="elcorteingles") == fixed
     assert verified_size("elcorteingles", replace(product, pack_count=1)) is None
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "price", "ppu", "pieces", "litres"),
+    [
+        ("dia", "49397", "7.99", "0.2663", 30, None),
+        ("lupa", "772053", "1.85", "0.0185", 100, None),
+        ("elcorteingles", "B001018045400662", "3.17", "31.7000", 5, "0.100"),
+        (
+            "carrefour",
+            "aceite-de-oliva-virgen-extra-capricho-andaluz-pack-de-10-porciones-de-10-ml-carrefour",
+            "2.49",
+            "24.9000",
+            10,
+            "0.100",
+        ),
+        (
+            "alcampo",
+            "olivo-cambil-aceite-oliva-virgen-extra-25-ml-3-uds-alcampo",
+            "3.76",
+            "50.1333",
+            3,
+            "0.075",
+        ),
+    ],
+)
+def test_count_washes_tissues_and_oil_portions_once(chain, sku, price, ppu, pieces, litres):
+    name, packaging, (quantity, unit, count), _ = _VERIFIED[chain, sku]
+    original = ProductObservation(
+        sku=sku,
+        name=name,
+        packaging=packaging,
+        url=None,
+        category_code="",
+        base_quantity=quantity,
+        base_unit=unit,
+        pack_count=count,
+        price=Decimal(price),
+        price_per_unit=None,
+    )
+    fixed = _quality_checked(original, chain_code=chain)
+    assert fixed.price_per_unit == Decimal(ppu)
+    measures = {"ud": Decimal(pieces)}
+    if litres:
+        measures["l"] = Decimal(litres)
+        assert fixed.pack_count == pieces
+    assert observed_measures(chain, fixed) == measures
+    assert _quality_checked(fixed, chain_code=chain) == fixed
+    assert verified_size(chain, replace(original, base_quantity=quantity * 2)) is None
+    if chain == "dia":
+        assert (quantity, unit, count) == (5, "l", 1)
+        assert fixed.name.endswith("25 + 5 lavados")
+    if chain == "elcorteingles":
+        assert fixed.packaging == "Botellas | 5 x 20 ml"
+
+
+def test_dulzina_uses_the_volume_on_the_bottle_before_the_single_unit_fallback():
+    original = ProductObservation(
+        sku="B001020753100369",
+        name="Dulzina sucralosa líquida SANTIVERI",
+        packaging="Envase | 90 Cc",
+        url=None,
+        category_code="nutricion-y-bienestar/general",
+        base_quantity=None,
+        base_unit=None,
+        pack_count=1,
+        price=Decimal("5.12"),
+        price_per_unit=None,
+    )
+    fixed = _quality_checked(original, chain_code="elcorteingles")
+    assert (fixed.base_quantity, fixed.base_unit, fixed.pack_count) == (Decimal("0.090"), "l", 1)
+    assert fixed.price_per_unit == Decimal("56.8889")
+    assert observed_measures("elcorteingles", fixed) == {"l": Decimal("0.0900")}
+    assert fixed.packaging == original.packaging
+    assert _quality_checked(fixed, chain_code="elcorteingles") == fixed
+    assert verified_size("elcorteingles", replace(original, packaging="Envase | 100 Cc")) is None
+    assert verified_size("elcorteingles", replace(original, pack_count=2)) is None
+    assert verified_size("elcorteingles", fixed) is None
+
+
+@pytest.mark.parametrize(
+    ("sku", "price", "ppu", "pieces", "weight"),
+    [
+        ("B001028024101488", "1.50", "0.2500", 6, None),
+        ("B001028010310663", "13.15", "0.3554", 37, None),
+        ("B001028010310689", "18.80", "0.3481", 54, None),
+        ("B001020604605517", "4.79", "92.1154", 10, "0.052"),
+        ("B001049516100093", "12.75", "127.5000", 10, "0.100"),
+    ],
+)
+def test_eci_piece_count_is_not_the_weight_or_volume_in_thousandths(
+    sku, price, ppu, pieces, weight
+):
+    name, packaging, (quantity, unit, count), _ = _VERIFIED["elcorteingles", sku]
+    original = ProductObservation(
+        sku=sku,
+        name=name,
+        packaging=packaging,
+        url=None,
+        category_code="",
+        base_quantity=quantity,
+        base_unit=unit,
+        pack_count=count,
+        price=Decimal(price),
+        price_per_unit=None,
+    )
+    assert quantity == Decimal(pieces) / 1000
+    fixed = _quality_checked(original, chain_code="elcorteingles")
+    assert fixed.price_per_unit == Decimal(ppu)
+    measures = {"ud": Decimal(pieces)}
+    if weight:
+        measures["kg"] = Decimal(weight)
+        assert fixed.base_unit == "kg"
+    else:
+        assert fixed.base_unit == "ud"
+    assert observed_measures("elcorteingles", fixed) == measures
+    assert _quality_checked(fixed, chain_code="elcorteingles") == fixed
+    assert verified_size("elcorteingles", replace(original, packaging=None)) is None
+
+
+def test_hazelnut_capsules_compare_by_count_across_both_shops():
+    original = ProductObservation(
+        sku="5680901",
+        name="Café caps L'OR Expresso avellana 10 unidades 126 g",
+        packaging=None,
+        url=None,
+        category_code="",
+        base_quantity=Decimal("0.126"),
+        base_unit="kg",
+        pack_count=1,
+        price=Decimal("4.29"),
+        price_per_unit=Decimal("34.05"),
+    )
+    fixed = _quality_checked(original, chain_code="gadis")
+    assert fixed.name == "Café caps L'OR Expresso avellana 10 unidades"
+    assert fixed.price_per_unit == Decimal("0.4290")
+    gadis = observed_measures("gadis", fixed)
+    assert gadis == {"ud": 10}
+    assert _quality_checked(fixed, chain_code="gadis") == fixed
+    assert verified_size("gadis", replace(original, base_quantity=Decimal("0.052"))) is None
+    eci = measures_for_sku(
+        "elcorteingles",
+        "B001020604605517",
+        "Café Flavour Collection de avellana compatibles con máquinas Nespresso L'OR",
+        "Estuche | 10 Cápsulas",
+        Decimal("0.052"),
+        "kg",
+        1,
+    )
+    assert eci == {"ud": 10, "kg": Decimal("0.052")}
+    for current in ("kg", "ud"):
+        unit = comparable_unit([(gadis, "ud"), (eci, "kg")], leaf_unit="kg", current=current)
+        assert unit == "ud"

@@ -8,6 +8,7 @@ scrolls, including a refresh at the current storefront address.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Browser, Route, sync_playwright
@@ -41,6 +42,19 @@ const grid = document.querySelector('.food-plp-main-content-grid');
 const slug = location.pathname.split('/')[2];
 const offset = _OFFSET_;
 const issue = "_ISSUE_";
+const heading = document.querySelector('.food-delivery__header__wrapper__title');
+if (issue === 'missing') heading.remove();
+if (issue === 'ambiguous') heading.after(heading.cloneNode(true));
+if (issue === 'responsive' && slug === 'frescos') {
+    const duplicate = heading.cloneNode(true);
+    duplicate.hidden = true;
+    heading.after(duplicate);
+    document.querySelector('[hidden] h1').textContent = 'Previous section';
+}
+if (issue === 'pending' && slug === 'alimentacion-general') {
+    heading.remove();
+    setTimeout(() => document.body.prepend(heading), 380);
+}
 function add(i) {
     const cell = document.createElement('li');
     cell.className = "card";
@@ -51,6 +65,31 @@ function add(i) {
         (offset+i) + '-lejia/?extra=test">Lejía</a>' +
         (i === 4 ? '<span class="food-product-preview-responsive__status_flow">' +
             'Agotado temporalmente</span>' : '<button>Añadir</button>');
+    if (issue === 'responsive') {
+        cell.insertAdjacentHTML('afterbegin',
+            '<div class="food-prices" hidden>9,99 €</div>' +
+            '<span class="food-product-preview-responsive__sale_type" hidden>50 l</span>' +
+            '<div class="food-prices__measurement-unit" hidden>0,20 € / Litro</div>');
+        if (i === 4) {
+            cell.innerHTML += '<button hidden>Añadir</button>';
+        } else {
+            const button = cell.querySelector('button');
+            button.innerHTML = '<span aria-hidden="true">Añadir</span>';
+            button.style.opacity = '0';
+            button.onmouseenter = () => button.style.opacity = '1';
+            cell.insertAdjacentHTML('beforeend',
+                '<span class="food-product-preview-responsive__status_flow" ' +
+                'style="visibility:hidden">Agotado temporalmente</span>');
+        }
+    }
+    if (issue === 'ambiguous-price' && i === 1) {
+        cell.insertAdjacentHTML('afterbegin', '<div class="food-prices">9,99 €</div>');
+    }
+    if (issue === 'concealed' && i === 4) {
+        cell.querySelector('span.food-product-preview-responsive__status_flow').remove();
+        cell.innerHTML += '<button style="display:none">Añadir</button>' +
+            '<div aria-hidden="true"><button>Añadir</button></div>';
+    }
     grid.append(cell);
 }
 let n = location.pathname.endsWith('/2/') ? 3 : 2;
@@ -74,14 +113,40 @@ addEventListener('scroll', () => {
         if (issue === 'late' && n === 3) {
             add(77);
             const link = grid.lastElementChild.querySelector('a');
-            setTimeout(() => link.href = link.href.replace('B'+(offset+77)+'-', 'B'+(offset+3)+'-'), 95);
+            setTimeout(() => {
+                link.href = link.href.replace('B'+(offset+77)+'-', 'B'+(offset+3)+'-');
+            }, 95);
         } else add(n);
+        if (issue === 'cookies' && slug === 'alimentacion-general' && n === 4) {
+            const banner = document.createElement('div');
+            banner.style = 'position:fixed;inset:0;z-index:99;background:white';
+            banner.innerHTML = '<button>Aceptar todas</button><button>Configurar cookies</button>' +
+                '<button>Rechazar todas</button>';
+            banner.lastElementChild.onclick = () => banner.remove();
+            document.body.appendChild(banner);
+        }
         if (issue === 'overflow' && n === 4) add(77);
         if (issue === 'busy' && n === 3) setTimeout(() => busy = false, 350);
         else busy = false;
     }, 60);
 });
 </script>"""
+
+
+class PendingMenu(GridTransport):
+    """Reproduce a refusal while Playwright waits for a menu link to be clickable."""
+
+    def decline_optional_cookies(self, *, listing_url: str = INITIAL_URL) -> bool:
+        ready = super().decline_optional_cookies(listing_url=listing_url)
+        if listing_url.endswith("/alimentacion-general/3/"):
+            self._page.evaluate("""() => {
+                const layer = document.createElement('div');
+                layer.style = 'position:fixed;inset:0;z-index:90;background:white';
+                document.body.appendChild(layer);
+                setTimeout(() => fetch(location.pathname + '?omitted=yes'), 250);
+                setTimeout(() => layer.remove(), 850);
+            }""")
+        return ready
 
 
 def check(browser: Browser, issue: str) -> None:
@@ -105,7 +170,7 @@ def check(browser: Browser, issue: str) -> None:
             return
         slug = parts[2]
         requests.append(path)
-        if issue == "denied" and route.request.resource_type == "fetch":
+        if issue in {"denied", "pending-menu"} and route.request.resource_type == "fetch":
             route.fulfill(status=403, body="Access Denied")
         elif issue == "menu" and slug == "frescos":
             route.fulfill(
@@ -123,7 +188,8 @@ def check(browser: Browser, issue: str) -> None:
             route.fulfill(content_type="text/html; charset=utf-8", body=body)
 
     context.route("**/*", respond)
-    grid = GridTransport(delay_seconds=0.1)
+    factory = PendingMenu if issue == "pending-menu" else GridTransport
+    grid = factory(delay_seconds=0.1)
     adapter = EciGridAdapter(transport=grid)
     try:
         grid._context = context
@@ -135,34 +201,52 @@ def check(browser: Browser, issue: str) -> None:
         grid._initial = RawResponse(INITIAL_URL, response.status, response.body())
         result = collect(adapter, "24001")
         assert not errors, errors
-        if issue in {"", "late", "busy"}:
+        if issue in {"", "late", "busy", "cookies", "pending", "responsive"}:
             assert result.complete, result.errors
             assert {p.sku for p in result.products} == {
                 f"B{10 * j + i}" for j in range(len(SECTIONS)) for i in range(1, 5)
             }
             assert sum(p.price_is_current for p in result.products) == 33
+            assert all(p.price == Decimal("1.85") for p in result.products)
+            assert all(
+                row[2:5] == ["Botella | 1 l", "1,85 €", "0,19 € / 100ml"]
+                for raw in result.raw[1:]
+                for row in json.loads(raw.body)["rows"]
+            )
             assert len(requests) == len(set(requests)) == (11 if issue == "busy" else 22)
             assert all(p.url.startswith(BASE_URL) and "?" not in p.url for p in result.products)
             assert all(json.loads(r.body)["zone"] == "28224" for r in result.raw[1:])
         else:
-            assert result.status == "failed" and not result.products and not result.categories, (
-                issue,
-                requests,
-            )
+            assert result.status == "failed", (issue, requests)
+            assert not result.products
+            assert not result.categories
             [error] = result.errors
             if issue == "overflow":
                 assert "exceeds" in error.error, error
             elif issue == "gap":
                 assert "overlapping" in error.error, error
+            elif issue in {"concealed", "ambiguous-price"}:
+                assert "explicit stock" in error.error
+            elif issue in {"missing", "ambiguous"}:
+                assert error.error == "Unverified delivery postcode in ECI grid"
             else:
-                assert error.error == "HTTP 403" and "omitted" not in repr(error)
+                assert error.error == "HTTP 403"
+                assert "omitted" not in repr(error)
                 if issue == "menu":
                     assert "support reference" in error.request_context
                     assert "#test" not in repr(error)
-                assert (
-                    "section menu" if issue == "menu" else "grid scroll"
-                ) in error.request_context
-            assert len(requests) == (3 if issue == "menu" else 2), requests
+                if issue == "pending-menu":
+                    assert not any("/frescos/" in path for path in requests), requests
+                stage = "grid scroll" if issue == "denied" else "section menu"
+                assert stage in error.request_context
+            expected = {
+                "menu": 3,
+                "missing": 1,
+                "ambiguous": 1,
+                "ambiguous-price": 1,
+                "pending-menu": 3,
+            }
+            assert len(requests) == expected.get(issue, 2), requests
         print("OK", issue or "complete", len(requests), len(result.products), flush=True)
     finally:
         adapter.close()
@@ -174,6 +258,9 @@ if __name__ == "__main__":
     eci_grid._WAIT = 3500
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        for case in ("", "denied", "menu", "gap", "overflow", "late", "busy"):
+        cases = ("", "denied", "menu", "gap", "overflow", "late", "busy")
+        cases += ("cookies", "pending", "missing", "ambiguous", "responsive", "concealed")
+        cases += ("ambiguous-price", "pending-menu")
+        for case in cases:
             check(browser, case)
         browser.close()

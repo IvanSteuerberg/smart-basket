@@ -12,6 +12,7 @@ a printed unit price, so a misread block is dropped instead of selling a wrong p
 
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 import re
@@ -23,6 +24,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from pypdf import PdfReader
 
 PRICE_STEP = Decimal("0.01")
+
+_DECEMBER_28_PDF = "805caa89f1bd0abc19336d4affca9954b74d85c4a1bcb888040234980196c8d3"
+_CHRISTMAS_2026_PDF = "d59560b5e367ada8f88cbfa99533e8077f6b2f540822cc1353ab67d762154b67"
 
 _UNIT_PRICE_RE = re.compile(
     r"(\d+,\d{2}) ?€ ?/ ?(kg|l|ud)\b(?: ?/ ?(\d+,\d{2}) ?€ ?/ ?(kg|l|ud)\b)?", re.IGNORECASE
@@ -95,6 +99,44 @@ class _Line:
     y: float
     height: float
     text: str
+    before_badge: str | None = None
+
+
+def _reviewed_pack(item: LidlPdfItem, digest: str) -> LidlPdfItem:
+    """Keep the text-layer SKU for two packs verified on these exact printed pages."""
+    if (
+        digest == _DECEMBER_28_PDF
+        and item.page == 43
+        and item.name == "DANONE Activia natural"
+        and item.size_text == "8 x 120 g"
+        and item.regular_price == Decimal("3.99")
+        and item.price == Decimal("3.10")
+        and item.printed_price is None
+        and not item.loyalty
+    ):
+        # /XO10 shows zero fat. The pack box reads 3.29 (-17% from 3.99).
+        # Only the small unit price (3.23 per kg) yields the inferred 3.10.
+        return replace(
+            item,
+            name="DANONE Activia natural desnatado",
+            original_name=item.name,
+            price=Decimal("3.29"),
+            printed_price="3.29",
+        )
+    if (
+        digest == _CHRISTMAS_2026_PDF
+        and item.page == 25
+        and item.name == "Redondo de cerdo relleno pasas, orejones, piñones y ciruelas"
+        and item.size_text == "900 g"
+        and item.price == Decimal("8.99")
+    ):
+        # The package in /Im7 specifies both meats and the same filling.
+        return replace(
+            item,
+            name=item.name.replace("de cerdo", "de cerdo y vacuno"),
+            original_name=item.name,
+        )
+    return item
 
 
 def read_lidl_pdf(content: bytes, *, around: date | None = None) -> list[LidlPdfItem]:
@@ -103,6 +145,7 @@ def read_lidl_pdf(content: bytes, *, around: date | None = None) -> list[LidlPdf
     Each block takes the dates its page prints, in the year that puts them nearest to `around`
     (the flyer's start; today when not given). A product seen on the cover, whose dates are
     mixed, keeps the dates of the inner page that shows it again."""
+    digest = hashlib.sha256(content).hexdigest()
     reader = PdfReader(io.BytesIO(content))
     around = around or date.today()
     items: list[LidlPdfItem] = []
@@ -112,6 +155,7 @@ def read_lidl_pdf(content: bytes, *, around: date | None = None) -> list[LidlPdf
         dates = page_dates(lines, around=around)
         found = products_of_lines(lines, page=number) + products_sold_by_weight(lines, page=number)
         for item in found:
+            item = _reviewed_pack(item, digest)
             if dates is not None:
                 item = replace(item, valid_from=dates[0], valid_until=dates[1])
             key = (item.name.casefold(), item.size_text.casefold())
@@ -188,14 +232,24 @@ def products_of_lines(lines: Sequence[_Line], *, page: int) -> list[LidlPdfItem]
         quantity, size_unit, count, size_text = size
         if size_unit != unit:
             continue
-        original_name = None
+        printed_name = name
+        if _SIZE_RE.search(name):
+            # A larger badge from a neighbouring block can share the title's
+            # baseline. Keep the old slug, even when the heading is recovered.
+            _, heading = _size_and_name(lines, anchor, omit_badges=True)
+            if heading:
+                name = heading
         if unit == "l" and name.casefold().startswith("de cuerpo "):
             # A long tasting note can push the heading above the normal window.
             # Only follow the same uninterrupted block past its grape label.
             _, heading = _size_and_name(lines, anchor, wine=True)
             if not heading or heading == name:
                 continue
-            original_name, name = name, heading
+            name = heading
+        # A small price sticker can share a baseline with the heading. Strip
+        # only the complete promotional phrase, keeping both sides of the name.
+        name = re.sub(r" Bajada permanente(?= |$)", "", name)
+        original_name = printed_name if printed_name != name else None
         total = quantity * count
         matched = _match_prices(pack_prices, anchor, total, unit_prices)
         if not matched:
@@ -242,7 +296,7 @@ def _needs_loyalty(lines: Sequence[_Line], price_lines: Sequence[_Line]) -> bool
 
 
 def _size_and_name(
-    lines: Sequence[_Line], anchor: _Line, *, wine: bool = False
+    lines: Sequence[_Line], anchor: _Line, *, wine: bool = False, omit_badges: bool = False
 ) -> tuple[tuple[Decimal, str, int, str] | None, str]:
     """Climb the anchor's column: the first size line, then the name lines above it.
 
@@ -282,6 +336,15 @@ def _size_and_name(
         if line.text.strip().casefold() == size[3].casefold():
             break
         last_y = line.y
+        if omit_badges and line.before_badge:
+            suffix = line.text.removeprefix(line.before_badge).strip()
+            if _SIZE_RE.fullmatch(suffix) and any(
+                other.text == suffix
+                and not _same_column(other, anchor)
+                and abs(other.y - anchor.y) < _COLUMN_REACH
+                for other in lines
+            ):
+                line = replace(line, text=line.before_badge)
         collected.append(line)
     if wine:
         for index, line in enumerate(collected):
@@ -473,6 +536,10 @@ def _lines(spans: Sequence[_Span]) -> list[_Line]:
                 current = _Line(span.x, span.x + span.width, span.y, span.height, span.text)
             else:
                 gap = span.x - current.x1
+                # The wider font can push the join threshold across a column
+                # boundary (10 pt title, 12.5 pt weight badge, 13 pt apart).
+                if gap > 1.2 * current.height and span.text.strip()[0].isdigit():
+                    current.before_badge = " ".join(current.text.split())
                 joint = " " if space or span.text[0] == " " or gap > 0.6 * span.height else ""
                 current.text += joint + span.text
                 current.x1 = max(current.x1, span.x + span.width)

@@ -120,6 +120,10 @@ def _ingest_zone(
                 stop_reason,
             )
             return None
+        # ECI rejects the whole snapshot on a coverage shortfall. No prices were
+        # published and another read of the same catalogue cannot confirm them.
+        if chain_code == "elcorteingles" and summary.status == "partial":
+            return None
         return summary.status != "failed"
     except Exception:
         log.exception(

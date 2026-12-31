@@ -76,6 +76,17 @@ _SIZE_TEXT_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([^\d\s]+)\s*$")
 _PRICE_TEXT_RE = re.compile(r"(\d+(?:\.\d{3})*(?:,\d+)?)")
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
+_HOME_CANONICAL_RE = re.compile(
+    r"""<link\b(?=[^>]*\brel=["']canonical["'])[^>]*\bhref=["']https://radarsuper\.com/?["']""",
+    re.IGNORECASE,
+)
+
+
+def _is_radar_home(html: str) -> bool:
+    """Some advertised category pages return the cross-chain homepage with HTTP 200."""
+    return ('id="hero-title"' in html or 'id="t-ofertas"' in html) and bool(
+        _HOME_CANONICAL_RE.search(html)
+    )
 
 
 def parse_radarsuper_category_links(html: str, chain_slug: str) -> list[tuple[str, str]]:
@@ -200,6 +211,8 @@ def _item_path(item: Mapping[str, Any]) -> str:
 
 def parse_radarsuper_items(html: str, chain_slug: str) -> list[dict[str, Any]]:
     """Prefer visible cards, retaining products available only in the RSC payload."""
+    if _is_radar_home(html):
+        return []
     cards = parse_radarsuper_card_items(html, chain_slug)
     structured = parse_radarsuper_rsc_items(html, chain_slug)
     if not structured:
@@ -341,6 +354,7 @@ def parse_radarsuper_product(
         # A structured denominator is not a second, independent weight.
         unit_qty = fraction_instead_of_denominator(name, base_unit, unit_qty) or unit_qty
     printed = _printed_rate(raw)
+    unit_price: Decimal | None = None
     if printed is not None:
         unit, rate = printed
         if raw.get("size") is None or copied_endpoint:
@@ -378,9 +392,21 @@ def parse_radarsuper_product(
             # independently confirms the bonus pack, even if the title stays.
             unit_qty = Decimal("0.090")
         elif base_unit == unit and pack_count == 1 and unit_qty:
-            unit_qty = _confirmed_label_quantity(name, unit, unit_qty, price, rate)
-    unit_price: Decimal | None = None
-    if unit_qty is not None and unit_qty * pack_count > 0:
+            portion = None
+            if (
+                chain_slug == "alcampo"
+                and not raw.get("stale")
+                and unit == "kg"
+                and raw.get("unit") in ("kg", "g")
+            ):
+                portion = _counter_portion(name, unit_qty, price, rate)
+            if portion is not None:
+                # The amount paid is rounded to cents. Dividing it back by the
+                # portion would turn the printed 8.99/kg into 9.00/kg.
+                unit_qty, unit_price = portion, rate
+            else:
+                unit_qty = _confirmed_label_quantity(name, unit, unit_qty, price, rate)
+    if unit_price is None and unit_qty is not None and unit_qty * pack_count > 0:
         unit_price = (price / (unit_qty * pack_count)).quantize(
             PER_UNIT_STEP, rounding=ROUND_HALF_UP
         )
@@ -408,6 +434,45 @@ def parse_radarsuper_product(
 
 #: How far a size may be from the weight the printed price per kilo implies and still agree.
 WEIGHED_SLACK = Decimal("0.05")
+
+
+_COUNTER_SALE = re.compile(
+    r"\b(?:al peso|al corte|mostrador)\b|"
+    r" - (?:loncha (?:fina|normal|gruesa)|tapeo) \d+(?: a \d+)? mm\.?$",
+    re.IGNORECASE,
+)
+_PACK_OR_SIZE = re.compile(
+    r"\b(?:packs?|lotes?|bolsas?|cajas?|envases?|escurrid[oa]s?|unidad(?:es)?|uds?|piezas?)\b|"
+    r"\d\s*(?:kgs?|g|grs?|gramos?|kilos?|kilogramos?|ml|cl|l|uds?|unidad(?:es)?|piezas?)\b|"
+    r"\d\s*[x×]|[x×]\s*\d|\+",
+    re.IGNORECASE,
+)
+
+
+def is_counter_sale(name: str) -> bool:
+    """Identify loose or sliced products without a fixed pack or a weight range."""
+    return bool(
+        _COUNTER_SALE.search(name) and not _PACK_OR_SIZE.search(name) and not has_weight_range(name)
+    )
+
+
+def _counter_portion(name: str, quantity: Decimal, price: Decimal, rate: Decimal) -> Decimal | None:
+    """Confirm an Alcampo counter portion against both the amount and the size field.
+
+    For example, 112.5 g is the lower endpoint shown for 150 g of sliced
+    pastrami at 27.50/kg and 4.13 per order. Only accept a portion in whole
+    tens of grams independently implied by the price and the printed rate.
+    """
+    if not is_counter_sale(name):
+        return None
+    portion = (price / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if (
+        portion > 0
+        and quantity == portion * Decimal("0.75")
+        and (portion * rate).quantize(PRICE_STEP, rounding=ROUND_HALF_UP) == price
+    ):
+        return portion
+    return None
 
 
 def _printed_rate(raw: Mapping[str, Any]) -> tuple[str, Decimal] | None:
@@ -568,6 +633,11 @@ class RadarSuperAdapter:
                     break
                 # Keep the source of every price and size, including a partial last page.
                 yield RawResponse(url=url, status_code=p_status, body=html.encode("utf-8"))
+                # Keep the original, but never let homepage deals win SKU deduplication
+                # before the real category is visited. Continue with the next category.
+                if _is_radar_home(html):
+                    yield CrawlError(url=url, error="category replaced by RadarSuper homepage")
+                    break
                 if page == 1:
                     cat_name = parse_category_title(html, cat_code)
                     yield CategoryObservation(code=cat_code, name=cat_name, parent_code=None)

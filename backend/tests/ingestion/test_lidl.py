@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 
 import httpx
 
+from smart_basket.ingestion import lidl_pdf
 from smart_basket.ingestion.base import collect
 from smart_basket.ingestion.http import Fetcher
 from smart_basket.ingestion.lidl import (
@@ -232,6 +234,116 @@ def test_large_duplicate_weight_badge_does_not_replace_the_product_name():
     assert item.name == "Gamba cocida"
     assert item.size_text == "250 g"
     assert read_lidl_pdf(flyer_pdf(GAMBA[2:] + badge)) == []
+
+
+def test_adjacent_sugar_badge_does_not_change_tortilla_weight_or_sku():
+    tortilla = [
+        (14, 352, 10, "TASTINO"),
+        (14, 341, 10, "Tortilla de trigo"),
+        (112, 342, 12.5, "2 kg"),
+        (14, 329, 10, "integral"),
+        (14, 318, 8, "740 g"),
+        (14, 308, 8, "4,03 €/kg / 2,69 €/kg"),
+        (65, 280, 10, "2.98"),
+        (14, 234, 50, "1.99"),
+    ]
+    sugar = [
+        (243, 336, 10, "BELBAKE"),
+        (243, 325, 10, "Azúcar blanco"),
+        (243, 314, 8, "2 kg"),
+        (243, 304, 8, "0,83 €/kg / 0,75 €/kg"),
+        (293, 280, 10, "1.66"),
+        (243, 234, 50, "1.49"),
+    ]
+    items = read_lidl_pdf(flyer_pdf(tortilla + sugar))
+    _, (wraps, other) = parse_lidl_flyer({}, pdf_items=items)
+    assert wraps.name == "TASTINO Tortilla de trigo integral 740 g"
+    assert wraps.sku == "lidl-tastino-tortilla-de-trigo-2-kg-integral-740-g"
+    assert (wraps.base_quantity, wraps.pack_count) == (D("0.740"), 1)
+    assert (wraps.price, wraps.regular_price) == (D("1.99"), D("2.98"))
+    assert other.name == "BELBAKE Azúcar blanco 2 kg"
+    assert (other.price, other.regular_price) == (D("1.49"), D("1.66"))
+    # Neither a lone quantity nor one set in the title itself is a detached badge.
+    (alone,) = read_lidl_pdf(flyer_pdf(tortilla))
+    assert alone.name == "TASTINO Tortilla de trigo 2 kg integral"
+    tortilla[2] = (105, 341, 10, "2 kg")
+    assert read_lidl_pdf(flyer_pdf(tortilla + sugar))[0].name == alone.name
+
+
+def test_price_drop_sticker_keeps_the_papaya_pack_prices_and_existing_sku():
+    rows = [
+        (14, 477, 10, "MILBONA"),
+        (14, 466, 10, "Rulo queso"),
+        (70, 465, 7.2, "Bajada permanente"),
+        (14, 455, 10, "fresco con"),
+        (14, 443, 10, "papaya"),
+        (14, 432, 8, "150 g"),
+        (14, 422, 8, "15,27 €/kg /"),
+        (14, 412, 8, "9,93 €/kg"),
+        (110, 434, 8, "2.29"),
+        (105, 407, 30, "1.49"),
+    ]
+    (item,) = read_lidl_pdf(flyer_pdf(rows))
+    _, (product,) = parse_lidl_flyer({}, pdf_items=[item])
+    assert product.name == "MILBONA Rulo queso fresco con papaya 150 g"
+    assert product.sku == "lidl-milbona-rulo-queso-bajada-permanente-fresco-con-papaya-150-g"
+    assert (product.base_quantity, product.pack_count) == (D("0.150"), 1)
+    assert (product.price, product.regular_price) == (D("1.49"), D("2.29"))
+    assert product.price_per_unit == D("9.9333")
+
+
+def test_reviewed_activia_box_overrides_only_the_inferred_price_in_its_issue(monkeypatch):
+    rows = [
+        (16, 765, 10, "Desde el sábado 2/1 hasta el 3/1"),
+        (14, 268, 10, "DANONE"),
+        (14, 256, 10, "Activia natural"),
+        (14, 245, 8, "8 x 120 g"),
+        (14, 235, 8, "4,16 €/kg / 3,23 €/kg"),
+        (155, 277, 10, "-17%"),
+        (200, 280, 10, "3.99"),
+        (152, 234, 40, "3.29"),
+    ]
+    pdf = flyer_pdf(*([[]] * 42), rows)
+    monkeypatch.setattr(lidl_pdf, "_DECEMBER_28_PDF", hashlib.sha256(pdf).hexdigest())
+    (other,) = read_lidl_pdf(pdf + b"\n", around=date(2026, 12, 28))
+    assert other.name == "DANONE Activia natural"
+    assert other.price == D("3.10")
+    (item,) = read_lidl_pdf(pdf, around=date(2026, 12, 28))
+    assert item.name == "DANONE Activia natural desnatado"
+    assert item.original_name == other.name
+    assert item.price == D("3.29")
+    assert item.regular_price == D("3.99")
+    _, (before,) = parse_lidl_flyer({}, pdf_items=[item], today=date(2027, 1, 1))
+    assert before.sku == "lidl-danone-activia-natural-8-x-120-g"
+    assert before.price == D("3.99")
+    (offer,) = before.offers
+    assert (offer.promo_price, offer.requires_loyalty) == (D("3.29"), False)
+    assert (offer.valid_from, offer.valid_until) == ("2027-01-02", "2027-01-03")
+    _, (during,) = parse_lidl_flyer({}, pdf_items=[item], today=date(2027, 1, 2))
+    assert (during.price, during.price_per_unit, during.flyer_price_text) == (
+        D("3.29"),
+        D("3.4271"),
+        "3.29",
+    )
+    assert parse_lidl_flyer({}, pdf_items=[item], today=date(2027, 1, 4))[1] == []
+
+
+def test_reviewed_roast_names_both_meats_only_for_the_identified_pack(monkeypatch):
+    rows = [
+        (14, 270, 10, "Redondo de cerdo relleno pasas,"),
+        (14, 258, 10, "orejones, piñones y ciruelas"),
+        (14, 246, 8, "900 g"),
+        (14, 236, 8, "9,99 €/kg"),
+        (155, 234, 40, "8.99"),
+    ]
+    pdf = flyer_pdf(*([[]] * 24), rows)
+    monkeypatch.setattr(lidl_pdf, "_CHRISTMAS_2026_PDF", hashlib.sha256(pdf).hexdigest())
+    _, (original,) = parse_lidl_flyer({}, pdf_items=read_lidl_pdf(pdf + b"\n"))
+    _, (product,) = parse_lidl_flyer({}, pdf_items=read_lidl_pdf(pdf))
+    assert product.name == (
+        "Redondo de cerdo y vacuno relleno pasas, orejones, piñones y ciruelas 900 g"
+    )
+    assert product == replace(original, name=product.name)
 
 
 def test_a_pdf_block_without_its_offer_amount_takes_it_from_the_unit_price():

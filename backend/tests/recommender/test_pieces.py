@@ -14,6 +14,7 @@ from smart_basket.preprocessor.text import words
 from smart_basket.recommender.catalog import (
     Item,
     _by_the_piece,
+    _matching_packs,
     _piece_weight,
     _usual_weights,
     _written_count,
@@ -96,6 +97,33 @@ def test_a_word_for_the_piece_counts_it_on_any_shelf() -> None:
 def test_a_much_smaller_piece_is_another_thing() -> None:
     rows = shelf((4, "0.125"), (4, "0.125"), (6, "0.050"))
     assert counted("4 yogures", 4, rows) == [(1, 4), (2, 4)]
+
+
+def test_checked_tins_match_the_number_of_sweets_and_the_total_weight():
+    _, mints = shelf((2, "0.035"))[0]
+    row = {
+        "chain_code": "elcorteingles",
+        "chain_sku": "B001020630701934",
+        "name": "Caramelo duros sin gluten y sin azúcar sabor fresa pack 2 SMINT",
+        "packaging": "Unidades | 35 G",
+        "stated_pieces": Decimal(100),
+    }
+    one_hundred = Decimal(100)
+    total = Decimal("0.070")
+    assert _matching_packs([(row, mints)], one_hundred, BaseUnit.KG, total) == [(row, mints)]
+    assert not _matching_packs([(row, mints)], Decimal(2), BaseUnit.KG, total)
+    assert not _matching_packs([(row, mints)], one_hundred, BaseUnit.KG, Decimal("0.035"))
+    [(_, counted_mints)] = _matching_packs([(row, mints)], one_hundred, BaseUnit.UD, one_hundred)
+    assert counted_mints.net_quantity == one_hundred
+    for changed in (
+        {"chain_sku": "other"},
+        {"chain_code": "alcampo"},
+        {"name": "Otro sabor"},
+        {"packaging": None},
+        {"stated_pieces": Decimal(98)},
+    ):
+        updated = row | changed
+        assert not _matching_packs([(updated, mints)], updated["stated_pieces"], BaseUnit.KG, total)
 
 
 def test_a_line_by_weight_is_never_counted() -> None:

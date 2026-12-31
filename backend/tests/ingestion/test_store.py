@@ -38,6 +38,7 @@ from smart_basket.ingestion.alcampo import AlcampoAdapter
 from smart_basket.ingestion.base import OfferObservation
 from smart_basket.ingestion.dia import parse_dia_products
 from smart_basket.ingestion.gadis import parse_gadis_products
+from smart_basket.photos import USABLE_PHOTO_SQL, photo_path
 from smart_basket.price_quality import ECI_ZONE_CHECK_START
 from smart_basket.worker import jobs
 
@@ -617,6 +618,27 @@ def test_reviewed_local_photo_only_fills_a_gap_for_the_same_pack(db, tmp_path, c
         )
     run(db, (*CATEGORIES, replace(item, **change)), T2, tmp_path)
     assert photo(db) == (url if kept else change.get("image_url"))
+
+
+def test_rotating_photo_preserves_review_until_a_real_revision(db, tmp_path, monkeypatch):
+    monkeypatch.setattr("smart_basket.config.get_settings", lambda: Settings(photos_dir=tmp_path))
+    base = "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/default/"
+    old = base + "v1798543270767/principal/0/10030300.000.png"
+    revised = old.replace("v1798543270767", "dw0101abcd")
+    local = "/api/photos/ab/" + "ab" * 16 + ".webp"
+    for url in (old, old.replace("0/10030300", "8/10032768"), revised, local, None):
+        query = f"select {USABLE_PHOTO_SQL} from (select cast(:url as text) as image_url) cp"
+        assert scalar(db, query, url=url) == bool(photo_path(url))
+    item = product("100", "1.00")
+    run(db, (*CATEGORIES, item), T1, tmp_path)
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("update chain_product set image_url=:u where chain_sku='100'"), {"u": local}
+        )
+    run(db, (*CATEGORIES, replace(item, image_url=old)), T2, tmp_path)
+    assert photo(db) == local
+    run(db, (*CATEGORIES, replace(item, image_url=revised)), T3, tmp_path)
+    assert photo(db) == revised
 
 
 def test_product_photo_is_stored_updated_and_cleared(db, tmp_path):

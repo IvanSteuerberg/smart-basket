@@ -96,14 +96,48 @@ _WHITE_ASSETS = frozenset(
         "default/dw65cd11df/principal/5/00760695.000.png",
     }
 )
-# A 20-dose laundry box for 30 dishwasher doses, and ink remover for grease.
+# Two missing files moved together through 16 timestamp prefixes. This is
+# not evidence of new artwork. Leave other paths, including dw revisions,
+# eligible for normal loading. Share the anchored pattern with PostgreSQL.
+_ALIMERKA_BASE = "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/default/"
+_ROTATING = re.compile(
+    "^" + _ALIMERKA_BASE.replace(".", "[.]") + "v[0-9]{13}/principal/"
+    "(0/10030300|8/10032768)[.]000[.]png$"
+)
+# Unreadable PNGs and confirmed 404s at these exact addresses.
+_UNREADABLE = frozenset(
+    {
+        _ALIMERKA_BASE + "v1798630844164/principal/0/10030300.000.png",
+        _ALIMERKA_BASE + "v1798630844164/principal/8/10032768.000.png",
+        _ALIMERKA_BASE + "dw483c6b50/principal/2/00765152.000.png",
+        _ALIMERKA_BASE + "dwfc519902/principal/8/10001868.000.png",
+    }
+)
+
+# Laundry pods for dishwasher tablets, marinated pork belly for a cut of beef,
+# mayo for chicken sauce, classic for senior, regular toast for unsalted,
+# and ink remover for grease. The correct variants use different image URLs.
 # Match only the reviewed revisions so a new product photo becomes eligible.
 _WRONG_PACKS = frozenset(
     {
+        # The two 45 g Mads thumbnails in revision 5 show each other's flavour.
+        "https://radarsuper.com/img/p/chupa-chups-caramelo-mads-berries-45-g-alcampo?v=5",
+        "https://radarsuper.com/img/p/chupa-chups-caramelo-mads-fruits-45-g-alcampo?v=5",
         "https://www.lupaonline.com/media/catalog/product/cache/"
         "981da5780e3a100e798e576c90a12135/7/2/722160_3.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/4/14223_5.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/6/160027_4.jpg",
+        "https://www.lupaonline.com/media/catalog/product/cache/"
+        "981da5780e3a100e798e576c90a12135/1/5/153305_3.jpg",
+        "https://www.alimerkaonline.es/on/demandware.static/-/Sites-base-catalog/"
+        "default/dwf99070f3/principal/1/00760221.000.png",
         "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
         "202612/21/00128011300101____4__325x325.jpg",
+        # Portomar in brine on the pickled 8/12 listing. Verified in nine captures.
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202003/09/00118015100714____3__325x325.jpg",
     }
 )
 _ECI_CAMERA = (
@@ -114,10 +148,11 @@ _ECI_CAMERA = (
 # Use the same reviewed constants before ranking photos in PostgreSQL. Filtering
 # after LIMIT 1 would discard a real photo ranked just below a placeholder.
 _EXCLUDED = ", ".join(
-    f"'{url}'" for url in sorted(_WHITE_ASSETS | _WRONG_PACKS | {_ECI_CAMERA, ""})
+    f"'{url}'" for url in sorted(_WHITE_ASSETS | _WRONG_PACKS | _UNREADABLE | {_ECI_CAMERA, ""})
 )
 USABLE_PHOTO_SQL = (
     f"(cp.image_url is not null and cp.image_url not in ({_EXCLUDED}) "
+    f"and cp.image_url !~ '{_ROTATING.pattern}' "
     f"and not starts_with(cp.image_url, '{_ECI_CAMERA}?'))"
 )
 
@@ -127,9 +162,30 @@ def placeholder(url: str) -> bool:
     return (
         url in _WHITE_ASSETS
         or url in _WRONG_PACKS
+        or url in _UNREADABLE
+        or _ROTATING.fullmatch(url) is not None
         or url == _ECI_CAMERA
         or url.startswith(_ECI_CAMERA + "?")
     )
+
+
+def listing_photo(url: str | None) -> str | None:
+    """Use a verified local copy if a rotating address ever yields a real photo."""
+    if not url or not _ROTATING.fullmatch(url) or url in _UNREADABLE:
+        return url
+    from smart_basket.config import get_settings
+
+    key = photo_key(url)
+    path = PhotoStore(get_settings().photos_dir).file(key)
+    try:
+        with Image.open(path) as image:
+            _validate_thumbnail(image)
+    except FileNotFoundError:
+        return url
+    except OSError, ValueError, SyntaxError, Image.DecompressionBombError:
+        log.warning("Ignoring invalid cached photo %s", key)
+        return url
+    return f"{PATH_PREFIX}/{key[:2]}/{key}.webp"
 
 
 def photo_key(url: str) -> str:
@@ -295,6 +351,13 @@ class PhotoRefused(ValueError):
         self.status = status
 
 
+def _validate_thumbnail(image: Image.Image) -> None:
+    if image.format != "WEBP" or max(image.size) > SIDE or image.n_frames != 1:
+        raise ValueError("expected one small WebP photo")
+    if image.mode != "RGB" or image.getextrema() == ((255, 255),) * 3:
+        raise ValueError("expected a nonblank RGB photo")
+
+
 class PhotoStore:
     """The copies on disk, one file per photo address."""
 
@@ -318,10 +381,7 @@ class PhotoStore:
         if not content or len(content) > MAX_BYTES:
             raise ValueError("invalid photo size")
         with Image.open(io.BytesIO(content)) as image:
-            if image.format != "WEBP" or max(image.size) > SIDE or image.n_frames != 1:
-                raise ValueError("expected one small WebP photo")
-            if image.mode != "RGB" or image.getextrema() == ((255, 255),) * 3:
-                raise ValueError("expected a nonblank RGB photo")
+            _validate_thumbnail(image)
         key = hashlib.sha256(content).hexdigest()[:32]
         path = self.file(key)
         if path.exists():

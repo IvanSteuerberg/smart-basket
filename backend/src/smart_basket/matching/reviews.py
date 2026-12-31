@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from smart_basket.agent.catalog_entry import RETRY_DAYS
 from smart_basket.matching.catalog import SplitRoutes, split_routes
+from smart_basket.offer_choices import grouped_offers
 
 # The entry agent records a decision even when it did not win the conditional assignment.
 # Only a successful assignment leaves the corresponding product_match in that transaction.
@@ -252,8 +253,14 @@ def review_report(session: Session, *, ids: list[int] | None = None) -> ReviewRe
                     **_pack(ref),
                 }
             )
+        groups = grouped_offers(session)
         for product_id, item in unassigned.items():
             item["same_label_references"] = references[product_id]
+            if offer := groups.get(product_id):
+                # Keep the null parent visible and distinguish it from a pending single item.
+                item["entry_status"] = "reviewed options"
+                item["possible_alternatives"] = True
+                item["reviewed_options"] = [option.label for option in offer.options]
     return ReviewReport(
         counts, tuple(eligible), digest.hexdigest(), tuple(manual), tuple(unassigned.values())
     )

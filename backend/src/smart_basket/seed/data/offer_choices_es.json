@@ -1,0 +1,1861 @@
+[
+  {
+    "chain": "aldi",
+    "sku": "602061700",
+    "zone": "all",
+    "title": "Truck MATTEL",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "6.99",
+    "start": "2026-10-23",
+    "end": "2027-01-09",
+    "source": "web",
+    "url": "https://www.aldi.es/productos/truck-602061700.html",
+    "options": [
+      {
+        "label": "Hot Wheels XL 1:43",
+        "name": "Vehículo Mattel Hot Wheels XL 1:43",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6020617_51-2026_mattel-vehicle_hot-wheels-xl.png"
+      },
+      {
+        "label": "Hot Wheels Monster Trucks Big Rigs",
+        "name": "Vehículo Mattel Hot Wheels Monster Trucks Big Rigs",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6020617_51-2026_mattel-vehicle_hot-wheels-monster-trucks-big-rigs-sortiment.png"
+      },
+      {
+        "label": "Hot Wheels Monster Trucks 1:64 Attack Pack",
+        "name": "Vehículo Mattel Hot Wheels Monster Trucks 1:64 Attack Pack"
+      }
+    ],
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6020617_51-2026_mattel-vehicle-1_hot-wheels-monster-trucks.png"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-deluxe-tarrina-de-helado-250-g",
+    "zone": "all",
+    "title": "DELUXE Tarrina de helado 250 g",
+    "unit": "kg",
+    "quantity": "0.2500",
+    "count": 1,
+    "price": "4.99",
+    "start": "2026-11-02",
+    "end": "2027-01-07",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Stracciatella",
+        "name": "Helado Deluxe Stracciatella 250 g"
+      },
+      {
+        "label": "Amarena",
+        "name": "Helado Deluxe Amarena 250 g"
+      },
+      {
+        "label": "Chocolate",
+        "name": "Helado Deluxe Chocolate 250 g",
+        "card": [
+          "Helado de chocolate en tarrina",
+          "helado",
+          "chocolate|formato:peso"
+        ]
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/revista-navidad-navidad-2026-1ad594/view/flyer/page/41"
+  },
+  {
+    "chain": "aldi",
+    "sku": "601631900",
+    "zone": "all",
+    "title": "Consola de juegos TOYLINO",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "11.99",
+    "start": "2026-12-09",
+    "end": "2027-01-09",
+    "source": "catalog",
+    "url": "https://www.aldi.es/productos/consola-de-juegos-601631900.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016319_50-2026_game-box-ae_green_5.png",
+    "options": [
+      {
+        "label": "Consola verde · 240 juegos",
+        "name": "Consola Toylino verde de 240 juegos",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016319_50-2026_game-box-ae_green_5.png"
+      },
+      {
+        "label": "Consola negra · 240 juegos",
+        "name": "Consola Toylino negra de 240 juegos",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016319_50-2026_game-box-ae_black_5.png"
+      },
+      {
+        "label": "Caja de juegos · 200 juegos",
+        "name": "Caja de juegos Toylino de 200 juegos arcade"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "593200",
+    "zone": "all",
+    "title": "Juego electrónico CRANE",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "24.99",
+    "start": "2026-12-23",
+    "end": "2027-01-09",
+    "source": "catalog",
+    "url": "https://www.aldi.es/productos/juego-electronico-593200.html",
+    "cover": "https://prd.an-pcm.com/dam/products/17_outdoorleisure/17-34_sport-camping-leisure/17-34-01_sporting-goods-indoor/es/59320000/0/5932.png",
+    "options": [
+      {
+        "label": "Pinball de mesa",
+        "name": "Pinball electrónico de mesa Crane"
+      },
+      {
+        "label": "Diana electrónica",
+        "name": "Diana electrónica Crane",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_34/5932_45-2026_electronic-games-dartboard-set-pinball-1_electronic-dartboard.png"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "600276900",
+    "zone": "all",
+    "title": "Figuras HASBRO",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "7.99",
+    "start": "2026-12-23",
+    "end": "2027-01-06",
+    "source": "web",
+    "url": "https://www.aldi.es/productos/figuras-600276900.html",
+    "options": [
+      {
+        "label": "Capitán América",
+        "name": "Figura Hasbro Capitán América",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures_captain-america.png"
+      },
+      {
+        "label": "Darth Vader",
+        "name": "Figura Hasbro Darth Vader",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures-2_darth-vader.png"
+      },
+      {
+        "label": "Iron Man",
+        "name": "Figura Hasbro Iron Man",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures_iron-man.png"
+      },
+      {
+        "label": "Mandaloriano",
+        "name": "Figura Hasbro Mandaloriano",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures-2_mandalorian.png"
+      },
+      {
+        "label": "Lobezno",
+        "name": "Figura Hasbro Lobezno",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures_wolverine.png"
+      },
+      {
+        "label": "Miles Morales",
+        "name": "Figura Hasbro Miles Morales",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures_miles-morales.png"
+      },
+      {
+        "label": "Soldado imperial",
+        "name": "Figura Hasbro Soldado imperial",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures-4_stormtrooper.png"
+      },
+      {
+        "label": "Spider-Man",
+        "name": "Figura Hasbro Spider-Man",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6002769_50-2026_hasbro-disney-figures-1_spiderman.png"
+      }
+    ],
+    "cover": "https://prd.an-pcm.com/dam/products/17_outdoorleisure/17-32_toys/17-32-01_toy-figures/es/60027690000/0/6002769.png"
+  },
+  {
+    "chain": "aldi",
+    "sku": "601966800",
+    "zone": "all",
+    "title": "Juegos de cartas LUDUM",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "2.99",
+    "start": "2026-12-23",
+    "end": "2027-01-06",
+    "source": "web",
+    "url": "https://www.aldi.es/productos/juegos-de-cartas-601966800.html",
+    "options": [
+      {
+        "label": "Animales",
+        "name": "Juego de cartas Ludum Animales"
+      },
+      {
+        "label": "Depredadores",
+        "name": "Juego de cartas Ludum Depredadores"
+      },
+      {
+        "label": "Criaturas del Mar",
+        "name": "Juego de cartas Ludum Criaturas del Mar"
+      },
+      {
+        "label": "Perros",
+        "name": "Juego de cartas Ludum Perros"
+      },
+      {
+        "label": "Gatos",
+        "name": "Juego de cartas Ludum Gatos"
+      },
+      {
+        "label": "Dinosaurios",
+        "name": "Juego de cartas Ludum Dinosaurios"
+      },
+      {
+        "label": "Vikingos",
+        "name": "Juego de cartas Ludum Vikingos",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019668_04_LJL023.png"
+      },
+      {
+        "label": "Robots",
+        "name": "Juego de cartas Ludum Robots"
+      },
+      {
+        "label": "Bacterium",
+        "name": "Juego de cartas Ludum Bacterium",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019668_02_LJL019.png"
+      },
+      {
+        "label": "Plaga",
+        "name": "Juego de cartas Ludum Plaga",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019668_03_LJL020.png"
+      },
+      {
+        "label": "Abracadabra",
+        "name": "Juego de cartas Ludum Abracadabra",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019668_05_LJL024.png"
+      },
+      {
+        "label": "Atrapa Palabra",
+        "name": "Juego de cartas Ludum Atrapa Palabra"
+      },
+      {
+        "label": "Busca",
+        "name": "Juego de cartas Ludum Busca"
+      },
+      {
+        "label": "Family Food",
+        "name": "Juego de cartas Ludum Family Food"
+      },
+      {
+        "label": "Boom Wow",
+        "name": "Juego de cartas Ludum Boom Wow"
+      }
+    ],
+    "cover": "https://prd.an-pcm.com/dam/products/17_outdoorleisure/17-32_toys/17-32-05_games-puzzles-creativity-toys/es/60196680000/0/6019668.png"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-deluxe-yogur-cremoso-2-x-125-g",
+    "zone": "all",
+    "title": "DELUXE Yogur cremoso 2 x 125 g",
+    "unit": "kg",
+    "quantity": "0.1250",
+    "count": 2,
+    "price": "1.99",
+    "start": "2026-12-28",
+    "end": "2027-01-04",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Caramelo salado",
+        "name": "Yogur cremoso Deluxe Caramelo salado 2 x 125 g"
+      },
+      {
+        "label": "Pera caramelizada",
+        "name": "Yogur cremoso Deluxe Pera caramelizada 2 x 125 g"
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-28-12-28-12-26-3-1-27-2d6fc3/view/flyer/page/11"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-favorina-mini-turrones-180-g",
+    "zone": "all",
+    "title": "FAVORINA Mini turrones 180 g",
+    "unit": "kg",
+    "quantity": "0.1800",
+    "count": 1,
+    "price": "2.19",
+    "start": "2026-12-28",
+    "end": "2027-01-04",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Blando",
+        "name": "Mini turrones Favorina Blando 180 g"
+      },
+      {
+        "label": "Yema tostada",
+        "name": "Mini turrones Favorina Yema tostada 180 g"
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-28-12-28-12-26-3-1-27-2d6fc3/view/flyer/page/52"
+  },
+  {
+    "chain": "aldi",
+    "sku": "601956200",
+    "zone": "all",
+    "title": "Bomba / Slime de baño SIMBA TOYS",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "3.99",
+    "start": "2026-12-30",
+    "end": "2027-01-04",
+    "source": "web",
+    "options": [
+      {
+        "label": "Milagrosa",
+        "name": "Bomba de baño con sorpresa Simba Toys Milagrosa",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-miraculous-surprise.png"
+      },
+      {
+        "label": "Care Bears",
+        "name": "Bomba de baño con sorpresa Simba Toys Care Bears",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-care-bears-surprise.png"
+      },
+      {
+        "label": "Peanuts",
+        "name": "Bomba de baño con sorpresa Simba Toys Peanuts",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-peanuts-surprise.png"
+      },
+      {
+        "label": "Unicornio",
+        "name": "Bomba de baño con sorpresa Simba Toys Unicornio",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-unicorn-surprise.png"
+      },
+      {
+        "label": "Dino",
+        "name": "Bomba de baño con sorpresa Simba Toys Dino",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-dino-surprise.png"
+      },
+      {
+        "label": "CupCakeCats",
+        "name": "Bomba de baño con sorpresa Simba Toys CupCakeCats",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_baff-bombz-cupcake-cats.png"
+      },
+      {
+        "label": "Slime brillante de unicornio",
+        "name": "Simba Toys Slime Baff brillante de unicornio"
+      },
+      {
+        "label": "Slime que cambia de color",
+        "name": "Simba Toys Slime Baff que cambia de color",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6019562_52-2026_glibbi-bath-fun-display-ae_slime-baff-color-change-slime.png"
+      },
+      {
+        "label": "Slime verde",
+        "name": "Simba Toys Slime Baff verde"
+      }
+    ],
+    "url": "https://www.aldi.es/productos/bomba-slime-de-bano-601956200.html",
+    "cover": "https://prd.an-pcm.com/dam/products/17_outdoorleisure/17-32_toys/17-32-06_pool-water-toys/es/60195620000/0/6019562.png"
+  },
+  {
+    "chain": "aldi",
+    "sku": "722700",
+    "zone": "all",
+    "title": "Recipientes herméticos CROFTON",
+    "unit": "ud",
+    "quantity": "3.0000",
+    "count": 1,
+    "price": "6.99",
+    "start": "2026-12-30",
+    "end": "2027-01-04",
+    "source": "web",
+    "options": [
+      {
+        "label": "Redondos",
+        "name": "Recipientes herméticos Crofton Redondos 3 ud",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/7227_13-2026_food-storage-glass-box-medium_ai-2_3pcs-round.png"
+      },
+      {
+        "label": "Rectangulares",
+        "name": "Recipientes herméticos Crofton Rectangulares 3 ud"
+      },
+      {
+        "label": "Cuadrados",
+        "name": "Recipientes herméticos Crofton Cuadrados 3 ud",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/7227_13-2026_food-storage-glass-box-medium_ai-2_3pcs-square.png"
+      }
+    ],
+    "url": "https://www.aldi.es/productos/recipientes-hermeticos-722700.html",
+    "cover": "https://prd.an-pcm.com/dam/products/15_home-improvement/15-25_housewares/15-25-03_cooking-kitchen-accessories/es/72270001/0/7227.png"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-barritas-krissia-original-0-m-g-protein-o-con-magnesio-y-omega-3-pack-20-barritas-300-g",
+    "zone": "all",
+    "title": "BARRITAS “KRISSIA”. Original, 0% m.g, protein+ o con magnesio y omega 3. Pack 20 barritas. 300 g",
+    "unit": "kg",
+    "quantity": "0.3000",
+    "count": 1,
+    "price": "4.65",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Original",
+        "name": "Barritas Krissia Original 20 barritas 300 g",
+        "card": [
+          "Barritas de surimi sin gluten y sin lactosa",
+          "surimi",
+          "sin_gluten|sin_lactosa"
+        ]
+      },
+      {
+        "label": "0% m.g.",
+        "name": "Barritas Krissia 0% m.g. 20 barritas 300 g",
+        "card": [
+          "Barritas de surimi 0% materia grasa sin gluten y sin lactosa",
+          "surimi",
+          "sin_gluten|sin_grasa|sin_lactosa"
+        ]
+      },
+      {
+        "label": "Protein+",
+        "name": "Barritas Krissia Protein+ 20 barritas 300 g",
+        "card": [
+          "Barritas de surimi con proteína sin gluten y sin lactosa",
+          "surimi",
+          "regroup:3:27688"
+        ]
+      },
+      {
+        "label": "Magnesio y omega 3",
+        "name": "Barritas Krissia Magnesio y omega 3 20 barritas 300 g"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=5"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-batido-eliges-sabor-fresa-vainilla-o-al-cacao-pack-6-x-200-ml",
+    "zone": "all",
+    "title": "BATIDO “ELIGES”. Sabor fresa, vainilla o al cacao. Pack 6 x 200 ml",
+    "unit": "l",
+    "quantity": "0.2000",
+    "count": 6,
+    "price": "1.55",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Fresa",
+        "name": "Batido Eliges Fresa 6 x 200 ml",
+        "card": [
+          "Batido de fresa",
+          "batido",
+          "fresa"
+        ]
+      },
+      {
+        "label": "Vainilla",
+        "name": "Batido Eliges Vainilla 6 x 200 ml",
+        "card": [
+          "Batido de vainilla",
+          "batido",
+          "vainilla"
+        ]
+      },
+      {
+        "label": "Cacao",
+        "name": "Batido Eliges Cacao 6 x 200 ml",
+        "card": [
+          "Batido de chocolate",
+          "batido",
+          "chocolate"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=14"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-cafe-en-capsulas-platinium-fortaleza-distintas-variedades-20-capsulas-104-g",
+    "zone": "all",
+    "title": "CAFÉ EN CÁPSULAS PLATINIUM “FORTALEZA”. Distintas variedades.** 20 cápsulas. 104 g",
+    "unit": "kg",
+    "quantity": "0.1040",
+    "count": 1,
+    "price": "6.95",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Vainilla de Madagascar",
+        "name": "Café en cápsulas Platinium Fortaleza Vainilla de Madagascar 20 cápsulas 104 g",
+        "photo": "Vainilla"
+      },
+      {
+        "label": "Natural",
+        "name": "Café en cápsulas Platinium Fortaleza Natural 20 cápsulas 104 g"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=17"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-cafe-molido-eliges-mezcla-o-natural-250-g",
+    "zone": "all",
+    "title": "CAFÉ MOLIDO “ELIGES”. Mezcla o natural. 250 g",
+    "unit": "kg",
+    "quantity": "0.2500",
+    "count": 1,
+    "price": "2.35",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Mezcla",
+        "name": "Café molido Eliges Mezcla 250 g",
+        "card": [
+          "Café molido mezcla",
+          "cafe",
+          "mezcla"
+        ]
+      },
+      {
+        "label": "Natural",
+        "name": "Café molido Eliges Natural 250 g",
+        "card": [
+          "Café molido natural",
+          "cafe",
+          ""
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=17"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-cava-bach-brut-nature-extrisimo-brut-o-brut-rosado-75-cl",
+    "zone": "all",
+    "title": "CAVA “BACH”. Brut nature, extrísimo brut o brut rosado. 75 cl",
+    "unit": "l",
+    "quantity": "0.7500",
+    "count": 1,
+    "price": "5.59",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Brut nature",
+        "name": "Cava Bach Brut nature 75 cl",
+        "card": [
+          "Cava brut nature",
+          "cava",
+          "brut_nature"
+        ]
+      },
+      {
+        "label": "Extrísimo brut",
+        "name": "Cava Bach Extrísimo brut 75 cl",
+        "photo": "Brut",
+        "card": [
+          "Cava brut",
+          "cava",
+          ""
+        ]
+      },
+      {
+        "label": "Brut rosado",
+        "name": "Cava Bach Brut rosado 75 cl",
+        "card": [
+          "Cava brut rosado",
+          "cava",
+          ""
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=24"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-cava-bellisco-brut-nature-brut-rosado-brut-o-semiseco-origen-extremadura-75-cl",
+    "zone": "all",
+    "title": "CAVA “BELLISCO”. Brut nature, Brut, rosado brut o semiseco. Origen Extremadura. 75 cl",
+    "unit": "l",
+    "quantity": "0.7500",
+    "count": 1,
+    "price": "4.29",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Brut nature",
+        "name": "Cava Bellisco Brut nature Extremadura 75 cl"
+      },
+      {
+        "label": "Brut",
+        "name": "Cava Bellisco Brut Extremadura 75 cl",
+        "card": [
+          "Cava brut Extremadura",
+          "cava",
+          "regroup:203:13"
+        ]
+      },
+      {
+        "label": "Brut rosado",
+        "name": "Cava Bellisco Brut rosado Extremadura 75 cl"
+      },
+      {
+        "label": "Semiseco",
+        "name": "Cava Bellisco Semiseco Extremadura 75 cl",
+        "card": [
+          "Cava semiseco Extremadura",
+          "cava",
+          "regroup:203:30"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=24"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-chaskis-loop-facundo-quesonic-o-tijuasonic-75-g",
+    "zone": "all",
+    "title": "CHASKIS LOOP “FACUNDO”. Quesonic o tijuasonic. 75 g",
+    "unit": "kg",
+    "quantity": "0.0750",
+    "count": 1,
+    "price": "1.25",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Quesonic",
+        "name": "Chaskis Loop Facundo Quesonic 75 g",
+        "card": [
+          "Snack de maíz y patata sabor queso",
+          "snacks_de_maiz",
+          "regroup:3:6937"
+        ]
+      },
+      {
+        "label": "Tijuasonic",
+        "name": "Chaskis Loop Facundo Tijuasonic 75 g",
+        "card": [
+          "Aros de maíz horneados sabor tijuana sin gluten",
+          "snacks_de_maiz",
+          "regroup:3:7013"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=20"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-chorizo-de-leon-extra-rodriguez-dulce-o-picante-360-g",
+    "zone": "all",
+    "title": "CHORIZO DE LEÓN EXTRA “RODRIGUEZ”. Dulce o picante. 360 g",
+    "unit": "kg",
+    "quantity": "0.3600",
+    "count": 1,
+    "price": "4.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Dulce",
+        "name": "Chorizo de León extra Rodríguez Dulce 360 g",
+        "card": [
+          "Chorizo extra dulce de León en sarta",
+          "chorizo",
+          "regroup:102:14"
+        ]
+      },
+      {
+        "label": "Picante",
+        "name": "Chorizo de León extra Rodríguez Picante 360 g",
+        "card": [
+          "Chorizo extra picante de León en sarta",
+          "chorizo",
+          "picante"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=8"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-coca-cola-cherry-zero-limon-zero-lima-zero-o-vainilla-zero-33-cl",
+    "zone": "all",
+    "title": "“COCA-COLA”. Cherry zero, limón zero, lima zero o vainilla zero. 33 cl",
+    "unit": "l",
+    "quantity": "0.3300",
+    "count": 1,
+    "price": "0.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Cherry Zero",
+        "name": "Coca-Cola Cherry Zero 33 cl",
+        "card": [
+          "Refresco de cola con cereza sin azúcar",
+          "refresco",
+          "sin_azucar"
+        ]
+      },
+      {
+        "label": "Limón Zero",
+        "name": "Coca-Cola Limón Zero 33 cl",
+        "card": [
+          "Refresco de cola con limón sin azúcar",
+          "refresco",
+          ""
+        ]
+      },
+      {
+        "label": "Lima Zero",
+        "name": "Coca-Cola Lima Zero 33 cl",
+        "card": [
+          "Refresco de cola con lima sin azúcar",
+          "refresco",
+          "lima|zero"
+        ]
+      },
+      {
+        "label": "Vainilla Zero",
+        "name": "Coca-Cola Vainilla Zero 33 cl",
+        "card": [
+          "Refresco de cola con vainilla sin azúcar",
+          "refresco",
+          "vainilla|zero"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=22"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-croquetas-caseras-maheso-pollo-bacalao-o-jamon-500-g",
+    "zone": "all",
+    "title": "CROQUETAS CASERAS “MAHESO” Pollo, bacalao o jamón, 500 g",
+    "unit": "kg",
+    "quantity": "0.5000",
+    "count": 1,
+    "price": "3.19",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Pollo",
+        "name": "Croquetas caseras Maheso Pollo 500 g"
+      },
+      {
+        "label": "Bacalao",
+        "name": "Croquetas caseras Maheso Bacalao 500 g",
+        "card": [
+          "Croquetas caseras de bacalao",
+          "croquetas_2",
+          "bacalao"
+        ]
+      },
+      {
+        "label": "Jamón",
+        "name": "Croquetas caseras Maheso Jamón 500 g",
+        "card": [
+          "Croquetas de jamón serrano",
+          "croquetas_2",
+          "jamon"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=9"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-delicias-la-lechera-nestle-galleta-maria-trufa-toffee-o-turron-de-jijona-pack-2-x-125-g",
+    "zone": "all",
+    "title": "DELICIAS LA LECHERA “NESTLÉ”. Galleta María, trufa, toffee o turrón de Jijona. Pack 2 x 125 g",
+    "unit": "kg",
+    "quantity": "0.1250",
+    "count": 2,
+    "price": "1.69",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Galleta María",
+        "name": "Delicias La Lechera Nestlé Galleta María 2 x 125 g",
+        "card": [
+          "Postre lácteo con galleta María",
+          "postre_postres",
+          "galleta"
+        ]
+      },
+      {
+        "label": "Trufa",
+        "name": "Delicias La Lechera Nestlé Trufa 2 x 125 g",
+        "card": [
+          "Postre lácteo de trufa",
+          "postre_postres",
+          "trufa"
+        ]
+      },
+      {
+        "label": "Toffee",
+        "name": "Delicias La Lechera Nestlé Toffee 2 x 125 g",
+        "card": [
+          "Postre lácteo de toffee",
+          "postre_postres",
+          "toffee"
+        ]
+      },
+      {
+        "label": "Turrón de Jijona",
+        "name": "Delicias La Lechera Nestlé Turrón de Jijona 2 x 125 g",
+        "card": [
+          "Postre lácteo de turrón de Jijona",
+          "postre_postres",
+          "turron"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=13"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-empanada-rectangular-elaborada-en-galicia-atun-o-carne-425-g",
+    "zone": "all",
+    "title": "EMPANADA RECTANGULAR ELABORADA EN GALICIA. Atún o carne. 425 g",
+    "unit": "kg",
+    "quantity": "0.4250",
+    "count": 1,
+    "price": "2.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Atún",
+        "name": "Empanada rectangular elaborada en Galicia de Atún 425 g",
+        "card": [
+          "Empanada de atún",
+          "empanada",
+          "atun"
+        ]
+      },
+      {
+        "label": "Carne",
+        "name": "Empanada rectangular elaborada en Galicia de Carne 425 g",
+        "card": [
+          "Empanada de carne",
+          "empanada",
+          "carne"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-fanta-naranja-o-limon-pack-9-x-33-cl",
+    "zone": "all",
+    "title": "“FANTA”. Naranja o limón. Pack 9 x 33 cl",
+    "unit": "l",
+    "quantity": "0.3300",
+    "count": 9,
+    "price": "7.38",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Naranja",
+        "name": "Fanta Naranja pack 9 x 33 cl",
+        "card": [
+          "Refresco de naranja",
+          "refresco",
+          ""
+        ]
+      },
+      {
+        "label": "Limón",
+        "name": "Fanta Limón pack 9 x 33 cl",
+        "card": [
+          "Refresco de limón",
+          "refresco",
+          "regroup:564:661"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=22"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-galletas-saladas-cuetara-krititas-o-piscis-350-g",
+    "zone": "all",
+    "title": "GALLETAS SALADAS “CUÉTARA”. Krititas o piscis. 350 g",
+    "unit": "kg",
+    "quantity": "0.3500",
+    "count": 1,
+    "price": "3.79",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Krititas",
+        "name": "Galletas saladas Cuétara Krititas 350 g",
+        "card": [
+          "Galletas saladas",
+          "galletas_saladas_y_crackers",
+          "regroup:560:153"
+        ]
+      },
+      {
+        "label": "Piscis",
+        "name": "Galletas saladas Cuétara Piscis 350 g",
+        "card": [
+          "Galletas saladas con forma de pez",
+          "galletas_saladas_y_crackers",
+          "regroup:3:3192"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=16"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-gel-de-bano-unnia-distintas-variedades-750-ml",
+    "zone": "all",
+    "title": "GEL DE BAÑO “UNNIA”. Distintas variedades.** 750 ml",
+    "unit": "l",
+    "quantity": "0.7500",
+    "count": 1,
+    "price": "1.60",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Multicereales",
+        "name": "Gel de baño IFA Unnia Multicereales 750 ml"
+      },
+      {
+        "label": "Sales termales",
+        "name": "Gel de baño IFA Unnia Sales termales 750 ml"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=32"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-langostino-vannamei-pescanova-15-20-piezas-envase-cocido-o-crudo-500-g",
+    "zone": "all",
+    "title": "LANGOSTINO VANNAMEI “PESCANOVA”. 15/20 piezas/envase. Cocido o crudo. 500 g",
+    "unit": "kg",
+    "quantity": "0.5000",
+    "count": 1,
+    "price": "9.95",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Cocido",
+        "name": "Langostino vannamei Pescanova Cocido 15/20 piezas 500 g",
+        "card": [
+          "Langostino vannamei cocido 15/20",
+          "langostino_2",
+          "regroup:3:27921"
+        ]
+      },
+      {
+        "label": "Crudo",
+        "name": "Langostino vannamei Pescanova Crudo 15/20 piezas 500 g"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=11"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-lasana-la-cocinera-distintas-variedades-280-g",
+    "zone": "all",
+    "title": "CANELONES O LASAÑA “LA COCINERA”. Distintas variedades.** 280 g",
+    "unit": "kg",
+    "quantity": "0.2800",
+    "count": 1,
+    "price": "2.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Lasaña boloñesa",
+        "name": "Lasaña boloñesa La Cocinera 280 g",
+        "card": [
+          "Lasaña boloñesa congelada",
+          "lasana_congelados",
+          ""
+        ]
+      },
+      {
+        "label": "Canelones de atún",
+        "name": "Canelones de atún La Cocinera 280 g",
+        "card": [
+          "Canelones de atún congelados",
+          "canelones_preparados",
+          "regroup:193:21"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=9"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-limpiahogar-don-limpio-bano-o-superficies-delicadas-3-litros",
+    "zone": "all",
+    "title": "LIMPIAHOGAR “DON LIMPIO”. Baño o superficies delicadas. 3 litros",
+    "unit": "l",
+    "quantity": "3.0000",
+    "count": 1,
+    "price": "6.95",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Baño",
+        "name": "Limpiahogar Don Limpio Baño 3 l",
+        "photo": "/api/photos/ee/ee9909373e39876e9f9f3a31bc872c2d.webp",
+        "card": [
+          "Limpiador de baño",
+          "limpia_bano",
+          "formato:volumen"
+        ]
+      },
+      {
+        "label": "Superficies delicadas",
+        "name": "Limpiahogar Don Limpio Superficies delicadas 3 l"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=29"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-limpiahogar-sabe-distintas-variedades-1-5-litros",
+    "zone": "all",
+    "title": "LIMPIAHOGAR “SABE”. Distintas variedades.** 1,5 litros",
+    "unit": "l",
+    "quantity": "1.5000",
+    "count": 1,
+    "price": "1.59",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Baño",
+        "name": "Limpiahogar IFA Sabe Baño 1,5 l",
+        "card": [
+          "Limpiador de baño",
+          "limpia_bano",
+          "formato:volumen"
+        ]
+      },
+      {
+        "label": "Jabonoso",
+        "name": "Limpiahogar IFA Sabe Jabonoso 1,5 l",
+        "card": [
+          "Limpiador multiusos jabonoso",
+          "limpiahogar",
+          "jabon_natural"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=29"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-nectar-granini-distintas-variedades-33-cl",
+    "zone": "all",
+    "title": "NÉCTAR “GRANINI”. Distintas variedades.** 33 cl",
+    "unit": "l",
+    "quantity": "0.3300",
+    "count": 1,
+    "price": "1.45",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Néctar de naranja",
+        "name": "Granini Néctar de naranja 33 cl",
+        "photo": "Naranja",
+        "card": [
+          "Néctar de naranja",
+          "zumo_naranja",
+          ""
+        ]
+      },
+      {
+        "label": "Naranja y zanahoria",
+        "name": "Granini Naranja y zanahoria 33 cl"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=22"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-pan-de-molde-oroweat-12-cereales-pipas-y-semillas-100-integral-o-centeno-550-g",
+    "zone": "all",
+    "title": "PAN DE MOLDE “OROWEAT”. 12 cereales, pipas y semillas, 100% integral o centeno. 550 g",
+    "unit": "kg",
+    "quantity": "0.5500",
+    "count": 1,
+    "price": "2.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "12 cereales",
+        "name": "Pan de molde Oroweat 12 cereales 550 g",
+        "card": [
+          "Pan de molde con 12 cereales y semillas",
+          "pan_molde",
+          ""
+        ]
+      },
+      {
+        "label": "Pipas y semillas",
+        "name": "Pan de molde Oroweat Pipas y semillas 550 g",
+        "card": [
+          "Pan de molde con pipas de girasol y calabaza",
+          "pan_molde",
+          "pipas|semillas"
+        ]
+      },
+      {
+        "label": "100% integral",
+        "name": "Pan de molde Oroweat 100% integral 550 g",
+        "card": [
+          "Pan de molde integral con sésamo y lino",
+          "pan_molde",
+          "integral|lino|sesamo"
+        ]
+      },
+      {
+        "label": "Centeno",
+        "name": "Pan de molde Oroweat Centeno 550 g",
+        "card": [
+          "Pan de molde con centeno",
+          "pan_molde",
+          ""
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=15"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-pienso-para-gatos-adultos-amigo-carne-y-vegetales-o-pescado-y-vegetales-2-kg",
+    "zone": "all",
+    "title": "PIENSO PARA GATOS ADULTOS “AMIGO”. Carne y vegetales o pescado y vegetales. 2 kg",
+    "unit": "kg",
+    "quantity": "2.0000",
+    "count": 1,
+    "price": "2.89",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Carne y vegetales",
+        "name": "Pienso para gatos adultos Amigo Carne y vegetales 2 kg",
+        "card": [
+          "Pienso de carne y verduras para gato",
+          "gato_seco",
+          "regroup:3:27321"
+        ]
+      },
+      {
+        "label": "Pescado y vegetales",
+        "name": "Pienso para gatos adultos Amigo Pescado y vegetales 2 kg",
+        "card": [
+          "Pienso de pescado y verduras para gato adulto",
+          "gato_seco",
+          ""
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=36"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-producto-ecologico-vino-blanco-pata-negra-verdejo-sauvignon-blanc-o-sauvignon-blanc-verdejo-75-cl",
+    "zone": "all",
+    "title": "VINO BLANCO “PATA NEGRA”. Verdejo, Sauvignon blanc o Sauvignon blanc-verdejo. 75 cl",
+    "unit": "l",
+    "quantity": "0.7500",
+    "count": 1,
+    "price": "4.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Verdejo",
+        "name": "Vino blanco Pata Negra Verdejo 75 cl",
+        "card": [
+          "Vino blanco verdejo Rueda",
+          "vino_2",
+          ""
+        ]
+      },
+      {
+        "label": "Sauvignon blanc",
+        "name": "Vino blanco Pata Negra Sauvignon blanc 75 cl",
+        "card": [
+          "Vino blanco sauvignon blanc Rueda",
+          "vino_2",
+          "sauvignon_blanc"
+        ]
+      },
+      {
+        "label": "Sauvignon blanc-verdejo",
+        "name": "Vino blanco Pata Negra Sauvignon blanc-verdejo 75 cl"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=24"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-racion-la-gula-del-norte-salteada-al-ajillo-al-ajillo-picante-con-gambas-o-con-setas-al-ajillo-130-g",
+    "zone": "all",
+    "title": "RACIÓN “LA GULA DEL NORTE”. Salteada al ajillo, al ajillo picante, con gambas o con setas al ajillo. 130 g",
+    "unit": "kg",
+    "quantity": "0.1300",
+    "count": 1,
+    "price": "3.99",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Salteada al ajillo",
+        "name": "Ración La Gula del Norte Salteada al ajillo 130 g",
+        "card": [
+          "Sucedáneo de angula al ajillo",
+          "gulas_3",
+          "al_ajillo"
+        ]
+      },
+      {
+        "label": "Al ajillo picante",
+        "name": "Ración La Gula del Norte Al ajillo picante 130 g",
+        "card": [
+          "Sucedáneo de angulas al ajillo picante",
+          "gulas_3",
+          "al_ajillo|picante"
+        ]
+      },
+      {
+        "label": "Con gambas al ajillo",
+        "name": "Ración La Gula del Norte Con gambas al ajillo 130 g",
+        "card": [
+          "Sucedáneo de angula con gambas al ajillo",
+          "gulas_3",
+          ""
+        ]
+      },
+      {
+        "label": "Con setas al ajillo",
+        "name": "Ración La Gula del Norte Con setas al ajillo 130 g",
+        "card": [
+          "Sucedáneo de angulas con setas al ajillo",
+          "gulas_3",
+          "al_ajillo|setas"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=5"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-raviolis-eliges-ricota-y-espinacas-quesos-carne-o-jamon-250-g",
+    "zone": "all",
+    "title": "RAVIOLIS “ELIGES”. Ricota y espinacas, quesos, carne o jamón. 250 g",
+    "unit": "kg",
+    "quantity": "0.2500",
+    "count": 1,
+    "price": "1.95",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Ricota y espinacas",
+        "name": "Raviolis Eliges Ricota y espinacas 250 g",
+        "card": [
+          "Ravioli frescos de ricotta y espinacas",
+          "pasta_rellena",
+          ""
+        ]
+      },
+      {
+        "label": "Quesos",
+        "name": "Raviolis Eliges Quesos 250 g",
+        "card": [
+          "Raviolis frescos rellenos de queso",
+          "pasta_rellena",
+          "relleno:queso"
+        ]
+      },
+      {
+        "label": "Carne",
+        "name": "Raviolis Eliges Carne 250 g",
+        "card": [
+          "Ravioli frescos de carne",
+          "pasta_rellena",
+          "carne"
+        ]
+      },
+      {
+        "label": "Jamón",
+        "name": "Raviolis Eliges Jamón 250 g"
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=9"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-refresco-eliges-naranja-o-limon-33-cl",
+    "zone": "all",
+    "title": "REFRESCO “ELIGES”. Naranja o limón. 33 cl",
+    "unit": "l",
+    "quantity": "0.3300",
+    "count": 1,
+    "price": "0.35",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Naranja",
+        "name": "Refresco Eliges Naranja 33 cl",
+        "card": [
+          "Refresco de naranja",
+          "refresco",
+          ""
+        ]
+      },
+      {
+        "label": "Limón",
+        "name": "Refresco Eliges Limón 33 cl",
+        "card": [
+          "Refresco de limón",
+          "refresco",
+          "regroup:564:661"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=22"
+  },
+  {
+    "chain": "eleclerc",
+    "sku": "eleclerc-tenders-fripozo-barbacoa-y-miel-o-cajun-250-g",
+    "zone": "all",
+    "title": "TENDERS “FRIPOZO”. Barbacoa y miel o cajún, 250 g",
+    "unit": "kg",
+    "quantity": "0.2500",
+    "count": 1,
+    "price": "3.19",
+    "start": "2026-12-31",
+    "end": "2027-01-06",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Barbacoa y miel",
+        "name": "Tenders Fripozo Barbacoa y miel 250 g",
+        "card": [
+          "Tiras de pollo empanadas sabor barbacoa y miel",
+          "pollo",
+          "regroup:162:173"
+        ]
+      },
+      {
+        "label": "Cajún",
+        "name": "Tenders Fripozo Cajún 250 g",
+        "card": [
+          "Tiras de pollo empanadas al estilo cajún",
+          "nuggets",
+          "sabor:cajun"
+        ]
+      }
+    ],
+    "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=9"
+  },
+  {
+    "chain": "aldi",
+    "sku": "507400",
+    "zone": "all",
+    "title": "Plantillas de aluminio o lana UP2FASHION",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "1.99",
+    "start": "2027-01-02",
+    "end": "2027-01-06",
+    "source": "web",
+    "options": [
+      {
+        "label": "Aluminio",
+        "name": "Plantillas UP2FASHION Aluminio",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/13/13_36/5074_53-2026_l-m-c-alu-and-lamb-wool-insole_style-1-unisex-alu_1.png"
+      },
+      {
+        "label": "Lana",
+        "name": "Plantillas UP2FASHION Lana",
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/13/13_36/5074_53-2026_l-m-c-alu-and-lamb-wool-insole_style-2-unisex-lambswool_1.png"
+      }
+    ],
+    "url": "https://www.aldi.es/productos/plantillas-de-aluminio-o-lana-507400.html",
+    "cover": "https://prd.an-pcm.com/dam/products/13_fashion/13-36_shoes/13-36-07_accessories/es/50740002/0/5074.png"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-favorina-mini-stollen-200-g",
+    "zone": "all",
+    "title": "FAVORINA Mini stollen 200 g",
+    "unit": "kg",
+    "quantity": "0.2000",
+    "count": 1,
+    "price": "1.99",
+    "start": "2027-01-04",
+    "end": "2027-01-11",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Semillas de amapola",
+        "name": "Mini stollen Favorina Semillas de amapola 200 g"
+      },
+      {
+        "label": "Chocolate",
+        "name": "Mini stollen Favorina Chocolate 200 g"
+      },
+      {
+        "label": "Avellana",
+        "name": "Mini stollen Favorina Avellana 200 g"
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-4-1-4-1-27-10-1-27-43743e/view/flyer/page/15",
+    "advertised_price": "1.69"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-danone-activia-cremoso-4-x-115-g",
+    "zone": "all",
+    "title": "DANONE Activia cremoso 4 x 115 g",
+    "unit": "kg",
+    "quantity": "0.1150",
+    "count": 4,
+    "price": "2.89",
+    "start": "2027-01-08",
+    "end": "2027-01-11",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Fresa",
+        "name": "Danone Activia cremoso Fresa 4 x 115 g",
+        "card": [
+          "Yogur bífidus de fresa",
+          "yogur_yogures",
+          "fresa"
+        ]
+      },
+      {
+        "label": "Lima y limón",
+        "name": "Danone Activia cremoso Lima y limón 4 x 115 g",
+        "card": [
+          "Yogur bífidus de lima y limón",
+          "yogur_yogures",
+          "bifidus|cremoso|lima_limon"
+        ]
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-4-1-4-1-27-10-1-27-43743e/view/flyer/page/30",
+    "advertised_price": "2.49"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-doussy-suavizante-1-l",
+    "zone": "all",
+    "title": "DOUSSY Suavizante 1 l",
+    "unit": "l",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "1.79",
+    "start": "2027-01-08",
+    "end": "2027-01-11",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Floral",
+        "name": "Suavizante Doussy Floral 1 l"
+      },
+      {
+        "label": "Frescor puro",
+        "name": "Suavizante Doussy Frescor puro 1 l"
+      },
+      {
+        "label": "Orquídea dorada",
+        "name": "Suavizante Doussy Orquídea dorada 1 l"
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-4-1-4-1-27-10-1-27-43743e/view/flyer/page/29",
+    "advertised_price": "1.39"
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-trattoria-alfredo-picco-pizzi-24-x-30-g",
+    "zone": "all",
+    "title": "TRATTORIA ALFREDO Picco Pizzi 24 x 30 g",
+    "unit": "kg",
+    "quantity": "0.0300",
+    "count": 24,
+    "price": "7.38",
+    "start": "2027-01-08",
+    "end": "2027-01-11",
+    "source": "flyer",
+    "options": [
+      {
+        "label": "Salami",
+        "name": "Picco Pizzi Trattoria Alfredo Salami 24 x 30 g",
+        "card": [
+          "Minipizza de salami",
+          "pizza",
+          "salami"
+        ]
+      },
+      {
+        "label": "Tres quesos",
+        "name": "Picco Pizzi Trattoria Alfredo Tres quesos 24 x 30 g",
+        "card": [
+          "Mini pizza de tres quesos",
+          "pizza",
+          "tres_quesos"
+        ]
+      }
+    ],
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-4-1-4-1-27-10-1-27-43743e/view/flyer/page/23",
+    "advertised_price": "5.49"
+  },
+  {
+    "chain": "aldi",
+    "sku": "601532100",
+    "zone": "all",
+    "title": "Complementos alimenticios XXL MULTINORM",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "7.99",
+    "start": "2027-01-09",
+    "end": "2027-01-13",
+    "source": "web",
+    "options": [
+      {
+        "label": "Melatonina · 90 cápsulas",
+        "name": "Melatonina Multinorm XXL 90 cápsulas",
+        "pack_count": 90
+      },
+      {
+        "label": "Triptófano con ashwagandha · 90 comprimidos",
+        "name": "Ashwagandha con L-triptófano Multinorm XXL 90 comprimidos",
+        "pack_count": 90
+      },
+      {
+        "label": "Bisglicinato de magnesio · 180 cápsulas",
+        "name": "Bisglicinato de magnesio Multinorm XXL 180 cápsulas vegetales",
+        "pack_count": 180
+      }
+    ],
+    "url": "https://www.aldi.es/productos/complementos-alimenticios-xxl-601532100.html"
+  },
+  {
+    "chain": "aldi",
+    "sku": "601623400",
+    "zone": "all",
+    "title": "Juguete arcoíris TOYLINO",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "9.99",
+    "start": "2026-11-04",
+    "end": "2027-01-09",
+    "source": "catalog",
+    "url": "https://www.aldi.es/productos/juguete-arcoiris-601623400.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_rainbow_2.png",
+    "options": [
+      {
+        "label": "Minifiguras · 12 piezas",
+        "name": "Minifiguras de madera Toylino, 12 piezas",
+        "pack_count": 12,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_mini-figures.png"
+      },
+      {
+        "label": "Rueda arcoíris · 73 piezas",
+        "name": "Rueda arcoíris de madera Toylino, 73 piezas",
+        "pack_count": 73,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_rainbow-wheel_1.png"
+      },
+      {
+        "label": "Arcoíris · 8 piezas",
+        "name": "Arcoíris de madera Toylino, 8 piezas",
+        "pack_count": 8,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_rainbow.png"
+      },
+      {
+        "label": "Bloques apilables · 20 piezas",
+        "name": "Bloques apilables de madera Toylino, 20 piezas",
+        "pack_count": 20,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_stacking-stones-new_1.png"
+      },
+      {
+        "label": "Árbol musical · 30 piezas",
+        "name": "Árbol musical de madera Toylino, 30 piezas",
+        "pack_count": 30,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016234_44-2026_montessori-assortment_wooden-musical-tree_3.png"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "600738700",
+    "zone": "all",
+    "title": "Bandejas de clasificación / Herramientas minimundo TOYLINO",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "7.99",
+    "start": "2026-11-04",
+    "end": "2027-01-09",
+    "source": "catalog",
+    "url": "https://www.aldi.es/productos/bandejas-de-clasificacion-herramientas-minimundo-600738700.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6007387.png",
+    "options": [
+      {
+        "label": "Herramientas minimundos · 6 piezas",
+        "name": "Herramientas minimundos Toylino, 6 piezas",
+        "pack_count": 6,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6007387_HERRAMIENTAS.png"
+      },
+      {
+        "label": "Bandeja redonda · Ø 25 cm aprox.",
+        "name": "Bandeja redonda Toylino de 25 cm de diámetro aprox.",
+        "pack_count": 1
+      },
+      {
+        "label": "Bandeja de 10 compartimentos",
+        "name": "Bandeja Toylino de 10 compartimentos, 30 × 20 cm aprox.",
+        "pack_count": 1
+      },
+      {
+        "label": "Bandeja con espejo",
+        "name": "Bandeja con espejo Toylino, 20 × 30 cm aprox.",
+        "pack_count": 1,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6007387_BANDEJA_ESPEJO.png"
+      },
+      {
+        "label": "Bandeja de clasificación · 7 piezas",
+        "name": "Bandeja de clasificación Toylino, 7 piezas",
+        "pack_count": 7,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6007387_BANDEJA_CLASIFICACION_.png"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "601610100",
+    "zone": "all",
+    "title": "Puzle infantil RAVENSBURGER",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "3.99",
+    "start": "2026-12-02",
+    "end": "2027-01-09",
+    "source": "catalog",
+    "url": "https://www.aldi.es/productos/puzle-infantil-601610100.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_bluey-3x20.png",
+    "options": [
+      {
+        "label": "Spider-Man · 2 puzles de 112 piezas",
+        "name": "Puzles Ravensburger Spider-Man, 2 × 112 piezas",
+        "pack_count": 2,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_spider-man-2x112.png"
+      },
+      {
+        "label": "Animales · 4 puzles de 2 a 8 piezas",
+        "name": "Puzles Ravensburger Animales, 4 puzles de 2 a 8 piezas",
+        "pack_count": 4,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_animals-2-4-6-8.png"
+      },
+      {
+        "label": "Bluey · 3 puzles de 20 piezas",
+        "name": "Puzles Ravensburger Bluey, 3 × 20 piezas",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_bluey-3x20.png"
+      },
+      {
+        "label": "Patrulla Canina · 3 puzles de 20 piezas",
+        "name": "Puzles Ravensburger Patrulla Canina, 3 × 20 piezas",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_paw-patrol-3x20.png"
+      },
+      {
+        "label": "Peppa Pig · 3 puzles de 35 piezas",
+        "name": "Puzles Ravensburger Peppa Pig, 3 × 35 piezas",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_peppa-pig-3x35.png"
+      },
+      {
+        "label": "Princesas · 3 puzles de 63 piezas",
+        "name": "Puzles Ravensburger Princesas, 3 × 63 piezas",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_disney-princess-3x63.png"
+      },
+      {
+        "label": "Minion · 3 puzles de 63 piezas",
+        "name": "Puzles Ravensburger Minion, 3 × 63 piezas",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_minions-3x63.png"
+      },
+      {
+        "label": "Unicornios · 2 puzles de 112 piezas",
+        "name": "Puzles Ravensburger Unicornios, 2 × 112 piezas",
+        "pack_count": 2,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/17/17_32/6016101_42-2026_kids-licence-puzzles_unicorn-2x112.png"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "601295100",
+    "zone": "all",
+    "title": "Cajas de almacenaje HOME CREATION",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "9.99",
+    "start": "2026-12-30",
+    "end": "2027-01-04",
+    "source": "web",
+    "url": "https://www.aldi.es/productos/cajas-de-almacenaje-601295100.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6012951_53-2026_storage-box-clear-storage-boxes-incl-lid-2pcs-3pcs-or-4pcs-set_variety-2-set-5-l-4pcs.png",
+    "options": [
+      {
+        "label": "2 cajas · 40 × 17 × 34 cm",
+        "name": "Cajas de almacenaje Home Creation, 2 de 40 × 17 × 34 cm",
+        "pack_count": 2,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6012951_53-2026_storage-box-clear-storage-boxes-incl-lid-2pcs-3pcs-or-4pcs-set_variety-3-set-18-l-2pcs.png"
+      },
+      {
+        "label": "3 cajas · 10 l cada una",
+        "name": "Cajas de almacenaje Home Creation, 3 × 10 l",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6012951_53-2026_storage-box-clear-storage-boxes-incl-lid-2pcs-3pcs-or-4pcs-set_variety-1-set-10-l-3pcs.png"
+      },
+      {
+        "label": "4 cajas · 5 l cada una",
+        "name": "Cajas de almacenaje Home Creation, 4 × 5 l",
+        "pack_count": 4,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6012951_53-2026_storage-box-clear-storage-boxes-incl-lid-2pcs-3pcs-or-4pcs-set_variety-2-set-5-l-4pcs.png"
+      }
+    ]
+  },
+  {
+    "chain": "aldi",
+    "sku": "602034000",
+    "zone": "all",
+    "title": "Cepillo para fregadero/ recambio de esponjas HOME CREATION",
+    "unit": "ud",
+    "quantity": "1.0000",
+    "count": 1,
+    "price": "1.99",
+    "start": "2026-12-30",
+    "end": "2027-01-04",
+    "source": "web",
+    "url": "https://www.aldi.es/productos/cepillo-para-fregadero-recambio-de-esponjas-602034000.html",
+    "cover": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6020340_53-2026_cleaning-accessories-dishmatic-set_handle-with-sponge.png",
+    "options": [
+      {
+        "label": "Cepillo con esponja",
+        "name": "Cepillo para fregadero Home Creation con esponja",
+        "pack_count": 1,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6020340_53-2026_cleaning-accessories-dishmatic-set_handle-with-sponge.png"
+      },
+      {
+        "label": "Recambio de 3 esponjas",
+        "name": "Recambio de 3 esponjas para cepillo de fregadero Home Creation",
+        "pack_count": 3,
+        "aldi_asset": "https://prd.an-pcm.com/dam/asset-migration/IMA/products/15/15_25/6020340_53-2026_cleaning-accessories-dishmatic-set_refill-set-of-3.png"
+      }
+    ]
+  },
+  {
+    "chain": "lidl",
+    "sku": "lidl-danone-actimel-natural-12-x-100-g",
+    "zone": "all",
+    "title": "DANONE Actimel natural 12 x 100 g",
+    "unit": "kg",
+    "quantity": "0.1000",
+    "count": 12,
+    "price": "5.99",
+    "start": "2027-01-02",
+    "end": "2027-01-04",
+    "source": "flyer",
+    "url": "https://www.lidl.es/l/folletos/folleto-alimentacion-28-12-28-12-26-3-1-27-2d6fc3/view/flyer/page/43",
+    "options": [
+      {
+        "label": "Natural",
+        "name": "DANONE Actimel natural 12 x 100 g",
+        "card": [
+          "Leche fermentada natural",
+          "leche_fermentada",
+          ""
+        ]
+      },
+      {
+        "label": "Natural 0% 0%",
+        "name": "DANONE Actimel natural 0% 0% 12 x 100 g",
+        "card": [
+          "Leche fermentada desnatada natural",
+          "leche_fermentada",
+          "desnatada"
+        ]
+      }
+    ],
+    "advertised_price": "4.99"
+  }
+]

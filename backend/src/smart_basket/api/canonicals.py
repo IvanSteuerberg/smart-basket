@@ -79,6 +79,7 @@ from smart_basket.navigation.service import (
     section_counts,
 )
 from smart_basket.navigation.service import select as select_nav_rows
+from smart_basket.packet_counts import PACKETS_SQL, counts_packets
 from smart_basket.photos import PhotoUrl, copied, large_photo, photo_key, placeholder
 from smart_basket.recommender.explanation import decimal_text
 
@@ -198,8 +199,8 @@ _CANONICAL_DETAIL_SQL = (
 select
     cp.id, cp.name, cp.packaging, cp.image_url, cp.base_quantity, cp.base_unit,
     cp.pack_count, cp.dietary_tags, (cp.measures->>'ud')::numeric as stated_pieces,
-    cp.chain_id, ch.code as chain_code, ch.name as chain_name, pc.price, pc.last_seen_at,
-    cp.canonical_id, canon.name as canonical_name,
+    cp.chain_id, cp.chain_sku, ch.code as chain_code, ch.name as chain_name,
+    pc.price, pc.last_seen_at, cp.canonical_id, canon.name as canonical_name,
     ec.id as category_id, ec.key as category_key, ec.name as category_name,
     ec.exact_only,
     {VERIFIED_ZONE_SQL} as verified,
@@ -461,6 +462,7 @@ active_products as (
     select
         cp.canonical_id,
         cp.image_url as own_image_url,
+        {PACKETS_SQL} as packets_only,
         cp.base_unit,
         cp.base_quantity,
         cp.pack_count,
@@ -505,6 +507,7 @@ select
     cheap.base_quantity as best_quantity,
     cheap.base_unit as best_unit,
     cheap.pack_count as best_pack_count,
+    cheap.packets_only,
     cheap.product_count,
     cheap.from_price,
     cheap.on_promo,
@@ -789,7 +792,7 @@ def canonicals(
             continue
         local_price = row["from_price"]
         unit_price = None
-        if local_price is not None:
+        if local_price is not None and not row["packets_only"]:
             unit_price = unit_price_text(
                 row["best_price"], row["best_quantity"], row["best_unit"], row["best_pack_count"]
             )
@@ -859,7 +862,7 @@ def canonical(canonical_id: int, session: SessionDep) -> CanonicalDetail:
         image_url=image,
         image_from_alternative=bool(image and image != best["image_url"]),
         from_price=decimal_text(local_price) if local_price is not None else None,
-        from_unit_price=unit_price if best["verified"] else None,
+        from_unit_price=unit_price if best["verified"] and not counts_packets(best) else None,
         price_seen_at=best["last_seen_at"],
         price_chain=best["chain_code"],
         base_unit=best["base_unit"],
