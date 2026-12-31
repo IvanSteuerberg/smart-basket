@@ -202,6 +202,30 @@ def test_a_pdf_block_is_kept_when_its_prices_give_the_printed_unit_price():
     assert (burger.price, burger.regular_price) == (D("2.29"), D("2.79"))
 
 
+def test_long_wine_note_uses_the_heading_without_changing_the_existing_sku():
+    heading = [(14, 220, 10, "BODEGA"), (14, 208, 10, "Cava brut")]
+    grapes = [(14, 197, 8, "Uva: Macabeo")]
+    note = [
+        (14, 187, 8, "Notas de pera"),
+        (14, 167, 8, "y manzana."),
+        (14, 147, 8, "De cuerpo medio"),
+        (14, 127, 8, "y final largo."),
+        (14, 107, 8, "Con aromas"),
+        (14, 87, 8, "de fruta."),
+        (14, 77, 8, "75 cl"),
+        (14, 67, 8, "9,32 €/l"),
+        (120, 80, 30, "6.99"),
+    ]
+    (item,) = read_lidl_pdf(flyer_pdf(heading + grapes + note))
+    assert item.name == "BODEGA Cava brut"
+    assert item.original_name == "De cuerpo medio y final largo. Con aromas de fruta."
+    _, (product,) = parse_lidl_flyer({}, pdf_items=[item])
+    assert product.name == "BODEGA Cava brut 75 cl"
+    assert product.sku == "lidl-de-cuerpo-medio-y-final-largo-con-aromas-de-fruta-75-cl"
+    assert not read_lidl_pdf(flyer_pdf(heading + note))
+    assert not read_lidl_pdf(flyer_pdf(heading + grapes + [(14, 175, 8, "3,99 €/l")] + note))
+
+
 def test_large_duplicate_weight_badge_does_not_replace_the_product_name():
     badge = [(14, 320, 12, "250 g")]
     (item,) = read_lidl_pdf(flyer_pdf(GAMBA + badge))

@@ -288,10 +288,10 @@ def _operation_pattern(path: str) -> str | None:
     return _FOOD_API + "/".join(safe)
 
 
-def _report_refusal_document(raw: RawResponse) -> None:
+def _report_refusal_document(raw: RawResponse, stage: str) -> str | None:
     """Distinguish a server denial page from a failed postcode check without logging bodies."""
     if raw.status_code not in _DENIALS:
-        return
+        return None
     body = raw.body[:16384].lower()
     denied = b"access denied" in body and b"you don't have permission" in body
     url = f"{BASE_URL}{raw.url}" if raw.url.startswith("/") else raw.url
@@ -302,6 +302,12 @@ def _report_refusal_document(raw: RawResponse) -> None:
         denied,
         denied and b"reference" in body,
     )
+    context = f"GET during {stage} (document)"
+    if denied:
+        context += " access denied"
+        if b"reference" in body:
+            context += " with support reference"
+    return context
 
 
 class _RequestRefused(RuntimeError):
@@ -1287,8 +1293,12 @@ class ElCorteInglesAdapter:
         initial = self._transport.open_listing()
         yield initial
         if initial.status_code != 200:
-            _report_refusal_document(initial)
-            yield CrawlError(initial.url, f"Initial navigation HTTP {initial.status_code}")
+            context = _report_refusal_document(initial, "opening page")
+            yield CrawlError(
+                initial.url,
+                f"Initial navigation HTTP {initial.status_code}",
+                request_context=context,
+            )
             return
         self._transport.check_opening()
         initial_html = initial.body.decode("utf-8", errors="replace")
@@ -1323,9 +1333,9 @@ class ElCorteInglesAdapter:
                 listing = RawResponse(page_path, status, body)
                 yield listing
                 if status != 200:
-                    _report_refusal_document(listing)
+                    context = _report_refusal_document(listing, "catalog listing")
                     incomplete = True
-                    yield CrawlError(url=page_path, error=f"HTTP {status}")
+                    yield CrawlError(url=page_path, error=f"HTTP {status}", request_context=context)
                     if status in _DENIALS:
                         return
                     break

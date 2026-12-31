@@ -765,6 +765,159 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
         (None, None, 1),
         (Decimal("0.0140"), "kg", 1),
     ),
+    ("carrefour", "pilas-alcalinas-carrefour-itech-aaa-lr03-paquete-32-carrefour"): (
+        "Pilas Alcalinas Carrefour Itech AAA/LR03, paquete 32",
+        None,
+        (None, None, 1),
+        (Decimal("32.0000"), "ud", 1),
+    ),
+    ("gadis", "3170166"): (
+        "Papel cocina gigante SCOTTEX pack 2=6 unidades",
+        None,
+        (Decimal("6.0000"), "ud", 1),
+        (Decimal("2.0000"), "ud", 1),
+    ),
+    ("elcorteingles", "B001049511601400"): (
+        "Recambio bolsas higiénicas biodegradables para perros aroma lavanda 8 EARTH RATED",
+        "Rollo | 15 Unidades",
+        (Decimal("15.0000"), "ud", 1),
+        (Decimal("15.0000"), "ud", 8),
+    ),
+    ("elcorteingles", "B001049511603182"): (
+        "Bolsas higiénicas biodegradables perfumadas lavanda 33x22 cm 20 unidades FRED&RITA",
+        "Caja | 20 Rollos",
+        (Decimal("20.0000"), "ud", 1),
+        (Decimal("20.0000"), "ud", 20),
+    ),
+    ("elcorteingles", "B001021911600043"): (
+        "Bolsas higiénicas para perros pack 4 VITAKRAFT",
+        "Envases | 20 Unidades",
+        (Decimal("20.0000"), "ud", 1),
+        (Decimal("20.0000"), "ud", 4),
+    ),
+    ("elcorteingles", "B001020631000104"): (
+        "Chicles con sabor a hierbabuena sin azúcar ORBIT",
+        None,
+        (None, None, 1),
+        (Decimal("0.0140"), "kg", 1),
+    ),
+    ("elcorteingles", "B001018014101002"): (
+        "Azafrán molido pack 4 POTE",
+        "Envases | 0,2 G",
+        (Decimal("0.0002"), "kg", 4),
+        (Decimal("0.0002"), "kg", 4),
+    ),
+    ("elcorteingles", "B001028030201199"): (
+        "Estropajo con esponja salvauñas Delicate limpia rápido sin rayar + 1 gratis SCOTCH BRITE",
+        "Paquete | 2 Unidades",
+        (Decimal("2.0000"), "ud", 1),
+        (Decimal("3.0000"), "ud", 1),
+    ),
+    ("elcorteingles", "B001028030201181"): (
+        "Estropajo con esponja salvauñas Delicate no raya + 1 gratis SCOTCH BRITE",
+        "Paquete | 2 Unidades",
+        (Decimal("2.0000"), "ud", 1),
+        (Decimal("3.0000"), "ud", 1),
+    ),
+    ("elcorteingles", "B001013333702770"): (
+        "Tomillo CLUB DEL GOURMET",
+        "Tarro | 25 G",
+        (Decimal("0.0180"), "kg", 1),
+        (Decimal("0.0250"), "kg", 1),
+    ),
+    ("elcorteingles", "B001013301501261"): (
+        "Crema de queso de cabra PAYOYO",
+        "Tarro | 130 G",
+        (Decimal("0.170"), "kg", 1),
+        (Decimal("0.1300"), "kg", 1),
+    ),
+    ("elcorteingles", "B001055760721005"): (
+        "Beso estuche con eau de toilette natural femenina + eau de toilette natural 30 ml "
+        "AGATHA RUIZ DE LA PRADA",
+        "Spray | 50 Ml",
+        (Decimal("0.0300"), "l", 1),
+        (Decimal("0.0800"), "l", 1),
+    ),
+    ("elcorteingles", "B001055760721526"): (
+        "Alba Jazmine Blanco estuche con eau de toilette femenina + vaporizador 20ml "
+        "VICKY MARTIN BERROCAL",
+        None,
+        (Decimal("0.0200"), "l", 1),
+        (Decimal("0.1200"), "l", 1),
+    ),
+    ("aldi", "703600"): (
+        "Papel higiénico  XXL ESSELT",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("24"), "ud", 1),
+    ),
+    ("dia", "302570"): (
+        "Chicles sabor hierbabuena sin azúcar Orbit 46 unidades",
+        None,
+        (Decimal("46.0000"), "ud", 1),
+        (Decimal("0.0640"), "kg", 1),
+    ),
+    ("froiz", "7594"): (
+        "Chicle Orbit sin azúcar Hierbabuena bote 46 u",
+        None,
+        (Decimal("46.0000"), "ud", 1),
+        (Decimal("0.0640"), "kg", 1),
+    ),
+    ("alcampo", "helios-tomate-untar-2-uds-140-g-alcampo"): (
+        "HELIOS Tomate para untar 2 uds. 140 g.",
+        None,
+        (Decimal("0.1400"), "kg", 1),
+        (Decimal("0.1400"), "kg", 2),
+    ),
+    ("alimerka", "10016664"): (
+        "Papel de horno 20 hojas Alimerka",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("20.0000"), "ud", 1),
+    ),
+    ("alimerka", "10016880"): (
+        "Papel de horno antiadherente 20 hojas Fliss",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("20.0000"), "ud", 1),
+    ),
+    ("gadis", "2610288"): (
+        "Papel horno IFA SABE 20 hojas",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("20.0000"), "ud", 1),
+    ),
+    ("lupa", "703034"): (
+        "Papel Horno Selex 30 Hojas",
+        None,
+        (Decimal("1.0000"), "ud", 1),
+        (Decimal("30.0000"), "ud", 1),
+    ),
+    ("elcorteingles", "B001020631000849"): (
+        "Chicles de hierbabuena sin azúcar pack 4 ORBIT",
+        "Envases | 56 G",
+        (Decimal("0.0560"), "kg", 4),
+        (Decimal("0.0560"), "kg", 1),
+    ),
+    ("froiz", "10498"): (
+        "Chicle Orbit hierbabuena 4x10 grageas",
+        None,
+        (Decimal("40.0000"), "ud", 1),
+        (Decimal("0.0560"), "kg", 1),
+    ),
+    ("elcorteingles", "B001020620100246"): (
+        "Teddy Sweet mini cono de dulces (Modelos surtidos. "
+        "Se venden por separado y se surten según existencias) MIGUELAÑEZ",
+        "Envase | 35 G",
+        (Decimal("0.0350"), "kg", 1),
+        (Decimal("1.0000"), "ud", 1),
+    ),
+    ("alcampo", "codan-rooly-bollitos-rellenos-cacao-4-uds-x-152-g-alcampo"): (
+        "CODAN Rooly Bollitos rellenos de cacao 4 uds x 152 g.",
+        None,
+        (Decimal("0.1520"), "kg", 4),
+        (Decimal("0.038"), "kg", 4),
+    ),
     # Lupa quotes the unit price per drained kilogram (2.99 / 0.45).
     ("lupa", "177003"): (
         "Salchicha Alteza Cocktail Tarro 650 Gr., 450 Gr., P.e.",
@@ -834,6 +987,7 @@ _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
 # Show a corrected label only together with the verified size. Otherwise the
 # next crawl could reintroduce a false secondary mass or capacity.
 _LABELS = {
+    "B001018014101002": "4 x 0,2 g",
     "B001018010300178": "Botella | 300 Ml",
     "B001020616300966": "Brik | 250 Ml",
     "B001028025400434": "Caja | 5 Sobres",
@@ -861,6 +1015,48 @@ def verified_size(chain: str, product: ProductObservation) -> Size | None:
 
 # The photos give the total pieces in each weighed package, across all inner boxes.
 _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
+    ("elcorteingles", "B001020631000104"): (
+        "Chicles con sabor a hierbabuena sin azúcar ORBIT",
+        None,
+        (Decimal("0.0140"), "kg", 1),
+        Decimal("10.0000"),
+    ),
+    ("dia", "302570"): (
+        "Chicles sabor hierbabuena sin azúcar Orbit 46 unidades",
+        None,
+        (Decimal("0.0640"), "kg", 1),
+        Decimal("46.0000"),
+    ),
+    ("froiz", "7594"): (
+        "Chicle Orbit sin azúcar Hierbabuena bote 46 u",
+        None,
+        (Decimal("0.0640"), "kg", 1),
+        Decimal("46.0000"),
+    ),
+    ("elcorteingles", "B001020631000849"): (
+        "Chicles de hierbabuena sin azúcar pack 4 ORBIT",
+        "Envases | 56 G",
+        (Decimal("0.0560"), "kg", 1),
+        Decimal("40.0000"),
+    ),
+    ("froiz", "10498"): (
+        "Chicle Orbit hierbabuena 4x10 grageas",
+        None,
+        (Decimal("0.0560"), "kg", 1),
+        Decimal("40.0000"),
+    ),
+    ("lupa", "37489"): (
+        "Chicle Orbit Hierbabuena 10 Grageas 14 Grs Und",
+        None,
+        (Decimal("0.0140"), "kg", 1),
+        Decimal("10.0000"),
+    ),
+    ("lupa", "12815"): (
+        "Chicle Orbit Hierbabuena 10 Grageas Pack-4 56 Grs",
+        None,
+        (Decimal("0.0560"), "kg", 1),
+        Decimal("40.0000"),
+    ),
     ("alimerka", "10002265"): (
         "Chicles de hierbabuena 4 uds Orbit",
         None,
@@ -902,6 +1098,7 @@ _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
 
 # Keep the secondary measure for these packages when the primary unit changes.
 _ECI_SECONDARY: dict[str, tuple[str, Decimal]] = {
+    "B001020620100246": ("kg", Decimal("0.0350")),
     "B001028010310234": ("l", Decimal("1.1970")),
     "B001018823401270": ("kg", Decimal("0.8000")),
     "B001018823400652": ("kg", Decimal("0.8000")),

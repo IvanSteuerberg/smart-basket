@@ -10,6 +10,12 @@ El lector diario utiliza el destino mostrado al abrir el catálogo cuando es uno
 
 La fecha de cambio del lector deja de decidir qué precios pueden entrar en mínimos, ordenación, ofertas, avisos de bajada, previsiones, comparaciones del agente, alternativas, ahorro y compras guardadas. Se conservan las comprobaciones generales de disponibilidad, cantidad, vigencia de las ofertas y antigüedad de cada precio. El esquema sigue en 0045. No se han modificado los agregados históricos de BI.
 
+## Diagnóstico de la lectura 338 del 31 de diciembre
+
+El proceso diario abrió `/supermercado/alimentacion-general/` con HTTP 200 y destino 28224. A las 05:22:57 de Madrid, la navegación `GET https://www.elcorteingles.es/supermercado/frescos/` devolvió HTTP 403. El cuerpo contenía una página de denegación con referencia de soporte. La navegación falló antes de enviar 24001. Un POST de medición había recibido otro 403, que el lector ignoró correctamente.
+
+El servidor no indica qué condición motivó el rechazo. La captura completa 316 del 29 sigue disponible y los precios conservan sus fechas. El proceso termina ante la denegación. Para futuras lecturas se guarda junto al error del documento el método, la fase y la presencia de una referencia de soporte, sin copiar el cuerpo ni identificadores de sesión. El perfil y la entrega pasaron los ensayos aislados. La descarga autónoma completa sigue pendiente.
+
 ## Diagnóstico de la lectura 326 del 30 de diciembre
 
 La única respuesta archivada es el documento inicial, con HTTP 200 y destino 28224. La sección de alimentación general anuncia 3.565 artículos en 149 páginas. El lector acepta ese destino para el piloto sin enviar 24001. El 403 posterior interrumpió la lectura. El registro antiguo no identifica la petición concreta ni permite deducir el motivo del rechazo.
@@ -25,13 +31,13 @@ El proceso diario conserva ahora en el registro de ingesta la etapa, el método,
 - En otras tres pruebas con las ocho fichas juntas, ECI aportó seis líneas. La primera repartió 15,10 € en ECI y 2,74 € en Carrefour, en total 17,84 € frente a 18,31 € en una sola tienda. Al duplicar las cantidades el ahorro fue de 0,94 €. Al cuadruplicarlas se combinaron ECI y Mercadona con 3,03 € de ahorro. No faltó ninguna línea.
 - Antes del cambio, [la prueba de compra](../../scripts/check_shopping_trip.py) con `--preload --runs 20 --mode walk --priority time` dio 0,331 s de mediana y 0,558 s en el percentil 95. Con `--large --mode car --priority savings`, la mediana fue de 1,765 s y el percentil 95 de 2,372 s. En las 40 ejecuciones se resolvieron todas las líneas con reglas locales.
 
-## Catálogo y operación
+## Catálogo y operación del 29 de diciembre
 
 El cribado de 1.207 referencias sin equivalencia produjo 46 coincidencias nominales y 22 asignaciones comprobadas contra fichas activas, unidades, envase y precio. El lote `348f6a20-3694-42b2-a523-0a5fd21b5ed1` contiene 20 de ECI, una de Aldi y una de DIA. Quedan 1.185 sin equivalencia, 1.080 de ECI. La copia coincide con 105.049 asignaciones y 961.773 valores de características. El proceso de clasificación en producción continúa en modo de reglas a la espera de la clave de OpenAI.
 
 El generador del panel de agentes distingue los 37.666 grupos tratados en 553 ejecuciones de reagrupación de los pasos registrados por los agentes. Los demás tipos coincidieron con el recuento de pasos. El lector compartido respeta fechas HTTP y segundos en `Retry-After`. Si el plazo supera el tiempo de espera del proceso, conserva el límite para ese servidor y puede continuar con los demás. No se atribuye una actualización a Alcampo a partir de una prueba simulada.
 
-## Despliegue local
+## Despliegue local del 29 de diciembre
 
 Se desplegaron la web, la API y el proceso diario de la revisión `cb2ecf3`. Coincidieron los 240 archivos Python de cada imagen con las fuentes. La tarjeta 56 de Metabase separa las medias de grupos y pasos de decisión. El histórico de ECI conservó las 95.679 filas de categorías de precios y las 673.166 observaciones de producto y día. La comprobación de la API devolvió las 18.784 referencias disponibles de ECI. Las tres cestas mixtas reprodujeron los mismos importes después del despliegue. El perfil se abrió sin conexión y el siguiente trabajo quedó programado a las 05:07 de Madrid.
 

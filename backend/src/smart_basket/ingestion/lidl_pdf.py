@@ -75,6 +75,8 @@ class LidlPdfItem:
     valid_from: date | None = None
     valid_until: date | None = None
     printed_price: str | None = None
+    # Preserve the identity of an existing listing when recovering its heading.
+    original_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -186,6 +188,14 @@ def products_of_lines(lines: Sequence[_Line], *, page: int) -> list[LidlPdfItem]
         quantity, size_unit, count, size_text = size
         if size_unit != unit:
             continue
+        original_name = None
+        if unit == "l" and name.casefold().startswith("de cuerpo "):
+            # A long tasting note can push the heading above the normal window.
+            # Only follow the same uninterrupted block past its grape label.
+            _, heading = _size_and_name(lines, anchor, wine=True)
+            if not heading or heading == name:
+                continue
+            original_name, name = name, heading
         total = quantity * count
         matched = _match_prices(pack_prices, anchor, total, unit_prices)
         if not matched:
@@ -206,6 +216,7 @@ def products_of_lines(lines: Sequence[_Line], *, page: int) -> list[LidlPdfItem]
             LidlPdfItem(
                 page=page,
                 name=name,
+                original_name=original_name,
                 base_quantity=quantity,
                 base_unit=unit,
                 pack_count=count,
@@ -231,7 +242,7 @@ def _needs_loyalty(lines: Sequence[_Line], price_lines: Sequence[_Line]) -> bool
 
 
 def _size_and_name(
-    lines: Sequence[_Line], anchor: _Line
+    lines: Sequence[_Line], anchor: _Line, *, wine: bool = False
 ) -> tuple[tuple[Decimal, str, int, str] | None, str]:
     """Climb the anchor's column: the first size line, then the name lines above it.
 
@@ -242,7 +253,7 @@ def _size_and_name(
             line
             for line in lines
             if line is not anchor
-            and 0 < line.y - anchor.y < _COLUMN_REACH
+            and 0 < line.y - anchor.y < _COLUMN_REACH * (2 if wine else 1)
             and _same_column(line, anchor)
         ),
         key=lambda line: line.y,
@@ -272,6 +283,14 @@ def _size_and_name(
             break
         last_y = line.y
         collected.append(line)
+    if wine:
+        for index, line in enumerate(collected):
+            if line.text.casefold().startswith(("uva:", "uvas:")):
+                heading = collected[index + 1 :]
+                if heading and all(part.height > line.height for part in heading):
+                    return size, _name_of(heading)
+                break
+        return size, ""
     return size, _name_of(collected)
 
 

@@ -9,6 +9,7 @@ from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.sizes import comparable_size
 from smart_basket.ingestion.store import _quality_checked
 from smart_basket.ingestion.verified_sizes import (
+    _PIECES,
     _VERIFIED,
     measures_for_sku,
     observed_measures,
@@ -405,6 +406,36 @@ def test_verified_size_and_price(chain, sku, name, packaging, before, after):
         ("elcorteingles", "B001049511603638", "ud", "1", 1),
         ("dia", "273674", "ud", "300", 3),
         ("mercadona", "49116", "ud", "300", 3),
+        (
+            "carrefour",
+            "pilas-alcalinas-carrefour-itech-aaa-lr03-paquete-32-carrefour",
+            "ud",
+            "32.0000",
+            1,
+        ),
+        ("gadis", "3170166", "ud", "2.0000", 1),
+        ("elcorteingles", "B001049511601400", "ud", "120.0000", 8),
+        ("elcorteingles", "B001049511603182", "ud", "400.0000", 20),
+        ("elcorteingles", "B001021911600043", "ud", "80.0000", 4),
+        ("elcorteingles", "B001020631000104", "kg", "0.0140", 1),
+        ("elcorteingles", "B001028030201199", "ud", "3.0000", 1),
+        ("elcorteingles", "B001028030201181", "ud", "3.0000", 1),
+        ("elcorteingles", "B001013333702770", "kg", "0.0250", 1),
+        ("elcorteingles", "B001013301501261", "kg", "0.1300", 1),
+        ("elcorteingles", "B001055760721005", "l", "0.0800", 1),
+        ("elcorteingles", "B001055760721526", "l", "0.1200", 1),
+        ("aldi", "703600", "ud", "24", 1),
+        ("dia", "302570", "kg", "0.0640", 1),
+        ("froiz", "7594", "kg", "0.0640", 1),
+        ("alcampo", "helios-tomate-untar-2-uds-140-g-alcampo", "kg", "0.2800", 2),
+        ("alimerka", "10016664", "ud", "20.0000", 1),
+        ("alimerka", "10016880", "ud", "20.0000", 1),
+        ("gadis", "2610288", "ud", "20.0000", 1),
+        ("lupa", "703034", "ud", "30.0000", 1),
+        ("elcorteingles", "B001020631000849", "kg", "0.0560", 1),
+        ("froiz", "10498", "kg", "0.0560", 1),
+        ("elcorteingles", "B001020620100246", "ud", "1.0000", 1),
+        ("alcampo", "codan-rooly-bollitos-rellenos-cacao-4-uds-x-152-g-alcampo", "kg", "0.152", 4),
         ("lupa", "177003", "kg", "0.450", 1),
         ("froiz", "4366", "l", "0.012", 1),
         ("froiz", "4367", "l", "0.012", 1),
@@ -539,6 +570,7 @@ def test_secondary_measure_requires_the_verified_format(sku, unit, amount):
 @pytest.mark.parametrize(
     ("chain", "sku", "secondary", "total"),
     [
+        ("elcorteingles", "B001020620100246", "kg", "0.0350"),
         ("elcorteingles", "B001028010310234", "l", "1.1970"),
         ("elcorteingles", "B001018823401270", "kg", "0.8"),
         ("elcorteingles", "B001018823400652", "kg", "0.8"),
@@ -552,3 +584,44 @@ def test_reviewed_count_or_weight_is_kept_only_for_the_same_pack(chain, sku, sec
     assert measures_for_sku(chain, sku, name + " reformulated", "New", *size).get(
         secondary
     ) != Decimal(total)
+
+
+@pytest.mark.parametrize(
+    ("chain", "sku", "weight", "pieces"),
+    [
+        ("elcorteingles", "B001020631000104", "0.0140", 10),
+        ("dia", "302570", "0.0640", 46),
+        ("froiz", "7594", "0.0640", 46),
+        ("elcorteingles", "B001020631000849", "0.0560", 40),
+        ("froiz", "10498", "0.0560", 40),
+        ("lupa", "37489", "0.0140", 10),
+        ("lupa", "12815", "0.0560", 40),
+    ],
+)
+def test_orbit_pieces_require_matching_mass_and_label(chain, sku, weight, pieces):
+    label, packaging, _, _ = _PIECES[chain, sku]
+    result = measures_for_sku(chain, sku, label, packaging, Decimal(weight), "kg", 1)
+    assert result == {"kg": Decimal(weight), "ud": Decimal(pieces)}
+    other = measures_for_sku(chain, sku, "Other", None, Decimal(weight), "kg", 1)
+    assert other.get("ud") != pieces
+
+
+def test_saffron_uses_the_full_declared_pack_for_the_small_package_check():
+    product = ProductObservation(
+        sku="B001018014101002",
+        name="Azafrán molido pack 4 POTE",
+        packaging="Envases | 0,2 G",
+        url=None,
+        category_code="",
+        base_quantity=Decimal("0.0002"),
+        base_unit="kg",
+        pack_count=4,
+        price=Decimal("5.65"),
+        price_per_unit=Decimal("7062.50"),
+    )
+    fixed = _quality_checked(product, chain_code="elcorteingles")
+    assert fixed.packaging == "4 x 0,2 g"
+    assert fixed.price_per_unit == Decimal("7062.50")
+    assert observed_measures("elcorteingles", fixed)["kg"] == Decimal("0.0008")
+    assert _quality_checked(fixed, chain_code="elcorteingles") == fixed
+    assert verified_size("elcorteingles", replace(product, pack_count=1)) is None

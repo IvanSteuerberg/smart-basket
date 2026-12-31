@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-31
+
+* **Distinguish refused documents from background requests.** ECI run 338 opened with delivery 28224. The fresh food document returned HTTP 403 before any postcode submission. Keep the method, stage and presence of a support reference on document errors. The last successful catalog still participates in all three mixed baskets.
+* **Verify package totals and flyer identity.** Preserve Lidl product identity when extracting a wine heading above tasting notes. Verify 27 formats, including four Codan rolls weighing 152 g in total. Record 49 assignments, 23 reassignments and 52 photos, and distinguish incoming cases from the previous review cohort in the I30 tracker. Of 250 alerts awaiting review, 146 received decisions and 34 disappeared on recheck.
+
 ## 2026-12-30
 
 * **Record the stage of the first ECI refusal.** Run 326 archived an initial HTTP 200 page labelled 28224. Its later HTTP 403 lacked the request context needed to identify the resource. Persist a sanitized operation, method and stage for later runs, and verify profile reuse and delivery with isolated Chromium.

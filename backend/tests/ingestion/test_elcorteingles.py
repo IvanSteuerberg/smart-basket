@@ -328,6 +328,9 @@ def test_access_denied_document_is_identified_without_logging_its_contents(caplo
     assert f"GET {INITIAL_URL} HTTP 403" in caplog.text
     assert "access_denied_page=True, support_reference=True" in caplog.text
     assert "private-value" not in caplog.text
+    assert result.errors[0].as_record()["request_context"] == (
+        "GET during opening page (document) access denied with support reference"
+    )
     assert not transport.requested
 
 
@@ -729,6 +732,24 @@ def test_late_denial_stops_the_crawl_without_refreshing_earlier_products(denied,
     assert not result.categories
     assert result.raw[-1] == RawResponse(denied, status, b"Access Denied")
     assert result.errors == (CrawlError(denied, f"HTTP {status}"),)
+    assert result.errors[0].request_context == "GET during catalog listing (document)"
+
+
+def test_listing_denial_keeps_public_route_and_never_stores_reference_in_error():
+    path = "/supermercado/frescos/"
+    transport = FakeElCorteInglesTransport(
+        {path: (403, "Access Denied. You don't have permission. Reference #private-value")},
+        (200, _shipping("28224")),
+    )
+    result = collect(ElCorteInglesAdapter(transport=transport), "24001")
+    assert transport.requested == [path]
+    assert result.errors[0].as_record() == {
+        "url": path,
+        "error": "HTTP 403",
+        "request_context": (
+            "GET during catalog listing (document) access denied with support reference"
+        ),
+    }
 
 
 @pytest.mark.parametrize("wrapper", ["<!--{}-->", "<script>{}</script>", "<template>{}</template>"])

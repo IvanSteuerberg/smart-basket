@@ -333,6 +333,7 @@ def _pdf_observation(
     a printed regular price such a block cannot be sold yet, and an offer already over is
     left out."""
     name = f"{item.name} {item.size_text}"
+    sku_label = f"{item.original_name or item.name} {item.size_text}"
     total = item.base_quantity * item.pack_count
     first, last = _iso_date(valid_from), _iso_date(valid_until)
     if today is not None and last is not None and last < today:
@@ -356,7 +357,7 @@ def _pdf_observation(
         )
         price, regular = regular, None
     return ProductObservation(
-        sku=f"lidl-{_slug(name)}",
+        sku=f"lidl-{_slug(sku_label)}",
         name=name,
         packaging=None,
         url=flyer_url,

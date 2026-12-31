@@ -267,7 +267,9 @@ def _quality_checked(product: ProductObservation, *, chain_code: str = "") -> Pr
     """
     size = (product.base_quantity, product.base_unit, product.pack_count)
     whole = verified_size(chain_code, product) or whole_pack_size(product.name, size)
-    if whole is not None and whole != size:
+    if whole is not None and (
+        whole != size or verified_label(chain_code, product) != product.packaging
+    ):
         quantity, unit, pack_count = whole
         product = replace(
             product,
