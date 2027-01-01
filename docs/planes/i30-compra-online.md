@@ -20,9 +20,20 @@ La respuesta acredita un rechazo de paginación con 28224. No permite identifica
 
 ### Contraste por referencia y envase
 
-El 29 de diciembre la captura de entrada 36457 de la lectura 311 (28224, 10:08 de Madrid) contenía 28 referencias que también aparecían en la lectura completa de León 316 de esa tarde. Al cruzar por SKU y normalizar las mayúsculas de los envases coincidieron los 28 formatos y 27 precios. La garrafa de cinco litros El Nuestro de Maestros de Hojiblanca (`B001018045901891`) figuraba a 28,99 € en la primera captura y a 33,60 € en la segunda. Ninguna indicaba promoción. Las horas difieren y la muestra procede de una sola página. No se ha aislado el efecto del destino.
+Las capturas de entrada 32711 y 36457 de los días 27 y 29 de diciembre (28224) se cruzaron por SKU, nombre y envase con las lecturas completas de León 291 y 316 de esas mismas fechas. Son los mismos 28 productos de una página en ambos días. En cada cruce coincidieron los 28 formatos y 27 precios. La garrafa de cinco litros El Nuestro de Maestros de Hojiblanca (`B001018045901891`) figuraba a 28,99 € en 28224 y a 33,60 € en 24001 ambos días, sin una promoción indicada. Las capturas se hicieron a horas distintas. Esta muestra no permite estimar la proporción de precios iguales en el catálogo entero.
+
+Las 863 páginas de la lectura completa 229 del 23 de diciembre indicaban 28224. Se cruzaron con las dos lecturas completas de 24001. Se exigió la misma referencia, el mismo nombre, envase, cantidad, unidad y número de paquetes. Se usaron solo productos con precio en las tres lecturas y con disponibilidad confirmada el 29. La captura del 27 aún no distinguía agotados.
+
+| Intervalo | Referencias comparables | Cambios de precio | Variaciones de al menos el 10 % |
+| --- | ---: | ---: | ---: |
+| 23 a 27 de diciembre, distinto destino | 13.769 | 2.182 | 329 |
+| 27 a 29 de diciembre, mismo destino | 13.769 | 51 | 33 |
+
+De los 2.182 cambios del primer intervalo, 2.173 mantenían el nuevo importe el día 29. El primer intervalo es más largo, abarca Navidad y cambia también el lector. Los datos no permiten atribuir el cambio a una sola causa. Entre los 18.784 artículos disponibles en León el día 29 había 4.966 SKU ausentes del catálogo del 23. La aceptación de 28224 para comparar la compra online no demuestra que los surtidos sean intercambiables.
 
 El 1 de enero los 24 precios visibles de la captura 43830 coincidieron con los de esas mismas referencias en el documento de entrada 43829. La garrafa seguía a 28,99 €. Esto distingue la lectura de las tarjetas de un fallo de paginación. Los 28 productos que extrae el analizador del documento incluyen tarjetas ajenas a las 24 del listado. La comparación solo sirve de diagnóstico. No se publicaron precios parciales ni se cambiaron las fechas de la lectura del 29.
+
+En las lecturas 123, 160, 248, 260, 272, 277 y 290 se verificaron las huellas de las 67 respuestas HTTP 403 archivadas. Todas contenían una denegación de acceso y una referencia de soporte. Esa evidencia corresponde a los documentos de aquellas lecturas. El diagnóstico de la petición XHR de la 363 solo acredita su ruta, método, fase y estado. En `data/i30/pairsJan` quedan los cruces reproducibles sobre los archivos privados.
 
 ## Lectura diaria por secciones del 31 de diciembre
 

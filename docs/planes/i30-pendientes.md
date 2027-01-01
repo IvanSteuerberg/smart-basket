@@ -33,7 +33,9 @@ El catálogo contiene 89.305 productos activos y disponibles. La copia del repos
 | 70 alertas | 37 resueltas, siete falsos positivos, dos eventos de mercado, un error de datos y 23 pendientes de contraste. |
 | Corte previo de 255 fotos y 84 alertas | 216 fotos comprobadas, cuatro bajas sin imagen y 35 pendientes. De las 84 señales, 55 se resolvieron, 13 se descartaron y 16 siguen en revisión. |
 
-Las 41 altas individuales revisadas hoy están asignadas. Las 31 referencias de la cola de la ingesta son parte de esas altas. La repetición de ese lote no propone ninguna tarea. Hay 1.140 revisiones antiguas de artículos inactivos o sin existencias, conservadas con su historial.
+Las 41 altas individuales revisadas hoy están asignadas. Las 31 referencias de la cola de la ingesta son parte de esas altas. La repetición de ese lote no propone ninguna tarea. El cruce de las seis referencias exactas y las 33 opciones sin alternativa del lote inicial con las nuevas altas y otras ofertas no aportó equivalencias adicionales. Hay 1.140 revisiones antiguas de artículos inactivos o sin existencias, conservadas con su historial.
+
+Se contrastaron las 23 señales que siguen en revisión del lote de 70. Para 19 se localizaron ambas capturas con la misma base de comparación. Aún falta corroboración independiente para atribuir el cambio a un evento del mercado. En las otras cuatro, las referencias 101876, 101318, 98800 y 148541 de Alcampo, falta el artículo en la captura anterior. El peso histórico inferido del cochinillo no permite decidir si cambió el formato. Las pruebas se conservan en `data/i30/alertJan/pairs-report.json`.
 
 El optimizador recupera el producto exacto en las 162 opciones y las seis referencias individuales. Hay 73 opciones con alternativas compatibles, 67 de las 145 vigentes. En conjunto ofrecen 1.127 referencias alternativas distintas. El helado de Lidl conserva la selección de sabor. Se rechazó asociar la tarrina completa a un solo sabor. Las decisiones históricas sobre productos retirados se conservan.
 
