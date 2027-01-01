@@ -24,13 +24,17 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +124,9 @@ _UNREADABLE = frozenset(
 # Match only the reviewed revisions so a new product photo becomes eligible.
 _WRONG_PACKS = frozenset(
     {
+        # Chispas 250 ml with refillable atomizer. This revision shows the 100 ml bottle.
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202501/16/00155760501456____1__325x325.jpg",
         # The two 45 g Mads thumbnails in revision 5 show each other's flavour.
         "https://radarsuper.com/img/p/chupa-chups-caramelo-mads-berries-45-g-alcampo?v=5",
         "https://radarsuper.com/img/p/chupa-chups-caramelo-mads-fruits-45-g-alcampo?v=5",
@@ -145,20 +152,46 @@ _ECI_CAMERA = (
     "stylesheets/public/images/no-data-image-medium.jpg"
 )
 
+# Alimerka Castilla y León, flyer 3684 p.41. The bonus pack is pictured only
+# for this campaign. Never retire a replacement provided by a later listing.
+_CAMPAIGN_END = {
+    "/api/photos/0f/0f3e70d6881509108c5a38d56992f9af.webp": date(2027, 1, 6),
+}
+
+
+def expire_campaign_photos(session: Session, today: date) -> None:
+    """Release reviewed covers after their last day, keeping the archived image."""
+    for url, end in _CAMPAIGN_END.items():
+        if today > end:
+            session.execute(
+                text("update chain_product set image_url=null where image_url=:url"),
+                {"url": url},
+            )
+
+
 # Use the same reviewed constants before ranking photos in PostgreSQL. Filtering
 # after LIMIT 1 would discard a real photo ranked just below a placeholder.
 _EXCLUDED = ", ".join(
     f"'{url}'" for url in sorted(_WHITE_ASSETS | _WRONG_PACKS | _UNREADABLE | {_ECI_CAMERA, ""})
 )
+_CURRENT_COVER = (
+    " and ".join(
+        f"(cp.image_url <> '{url}' or (now() at time zone 'Europe/Madrid')::date <= date '{end}')"
+        for url, end in _CAMPAIGN_END.items()
+    )
+    or "true"
+)
 USABLE_PHOTO_SQL = (
     f"(cp.image_url is not null and cp.image_url not in ({_EXCLUDED}) "
     f"and cp.image_url !~ '{_ROTATING.pattern}' "
-    f"and not starts_with(cp.image_url, '{_ECI_CAMERA}?'))"
+    f"and not starts_with(cp.image_url, '{_ECI_CAMERA}?') and {_CURRENT_COVER})"
 )
 
 
 def placeholder(url: str) -> bool:
     """A known unusable asset. Only the generic camera icon may have a version query."""
+    if end := _CAMPAIGN_END.get(url):
+        return datetime.now(ZoneInfo("Europe/Madrid")).date() > end
     return (
         url in _WHITE_ASSETS
         or url in _WRONG_PACKS

@@ -7,6 +7,7 @@ from typing import Any
 from smart_basket.ingestion.base import ProductObservation
 from smart_basket.ingestion.sizes import pieces_in_pack, product_measures, size_text
 from smart_basket.ingestion.verified_beverages import ECI_BEVERAGES
+from smart_basket.ingestion.verified_listings import LISTINGS
 from smart_basket.ingestion.verified_packs import ALCAMPO_PACKS
 from smart_basket.ingestion.verified_preserves import ECI_PRESERVES
 from smart_basket.packet_counts import POCKET_PACKS
@@ -19,6 +20,7 @@ _ECI_FORMATS = {**ECI_PRESERVES, **ECI_BEVERAGES}
 # (Chain, SKU) -> exact label, packaging, misread size and verified sale format.
 # A different observation must go through the ordinary parser without an override.
 _VERIFIED: dict[tuple[str, str], tuple[str, str | None, Reading, Size]] = {
+    **{key: (row.title, row.label, row.parsed, row.verified) for key, row in LISTINGS.items()},
     # Bottle labels, nutrient amounts and multi-bottle boxes reviewed on the matching SKUs.
     ("alimerka", "10029787"): (
         "Cerveza la milnueve y red vintage 33 cl. pack 4 + 2 y copa 1906",
@@ -1872,6 +1874,11 @@ _HISTORICAL_INPUTS: dict[tuple[str, str], tuple[str, str | None, Reading, Size]]
 # next crawl could reintroduce a false secondary mass or capacity.
 _LABELS = {
     **{
+        sku: item.packaging
+        for (code, sku), item in LISTINGS.items()
+        if code == "elcorteingles" and item.packaging is not None
+    },
+    **{
         sku: pack.corrected_label
         for sku, pack in _ECI_FORMATS.items()
         if pack.corrected_label is not None
@@ -1898,6 +1905,10 @@ _LABELS = {
 # Some shelf titles carry a stale weight even though the same shelf gives
 # the current package size and price per kilo. Apply both corrections together.
 _NAMES: dict[tuple[str, str], str] = {
+    **{key: row.name for key, row in LISTINGS.items() if row.name is not None},
+    # The Jan 1 shelf now states both packs explicitly. Use its wording for
+    # the older, ambiguous listing too. Keep the original parsing guard.
+    ("alimerka", "10032799"): "Uvas de la suerte 120 g. pack 2 Mocitos",
     ("alimerka", "10029787"): "Estuche 1906 con 4 La Milnueve y 2 Red Vintage de 33 cl y una copa",
     ("lupa", "140002"): "Bebida de soja Vivesoy Omega 3, 1 l",
     ("alcampo", "starbucks-bebida-cafe-proteina-20-g-sabor-avellana-caramelo-33-cl-alcampo"): (
@@ -2029,11 +2040,26 @@ def verified_label(chain: str, product: ProductObservation) -> str | None:
     return product.packaging
 
 
-def _same_edition(chain: str, sku: str, image_url: str | None) -> bool:
+def expected_photo(chain: str, sku: str) -> str | None:
+    """Identify the pictured edition when the shelf text alone is ambiguous."""
+    if item := LISTINGS.get((chain, sku)):
+        return item.photo
     pack = _ECI_FORMATS.get(sku) if chain == "elcorteingles" else None
-    if pack and pack.photo:
-        return (image_url or "").rsplit("/", 1)[-1] == pack.photo
-    return True
+    return pack.photo if pack else None
+
+
+def photo_edition(image_url: str | None) -> str | None:
+    if not image_url:
+        return None
+    # In a Froiz image URL the asset identifier precedes the public rendition.
+    if image_url.endswith("/public"):
+        return "/".join(image_url.rsplit("/", 2)[-2:])
+    return image_url.rsplit("/", 1)[-1]
+
+
+def _same_edition(chain: str, sku: str, image_url: str | None) -> bool:
+    photo = expected_photo(chain, sku)
+    return photo is None or photo_edition(image_url) == photo
 
 
 def reviewed_input_size(
@@ -2083,6 +2109,11 @@ def verified_size(chain: str, product: ProductObservation) -> Size | None:
 
 # The photos give the total pieces in each weighed package, across all inner boxes.
 _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
+    **{
+        key: (row.name or row.title, row.packaging or row.label, row.verified, row.extra[1])
+        for key, row in LISTINGS.items()
+        if row.extra and row.extra[0] == "ud"
+    },
     (
         "carrefour",
         "estuche-de-2-botellas-de-vino-tinto-crianza-75-cl-1-botella-de-"
@@ -2428,6 +2459,11 @@ _PIECES: dict[tuple[str, str], tuple[str, str | None, Size, Decimal]] = {
 # Both amounts are stated on these exact packs. They do not imply a general density
 # for ice cream, or a common tablet weight across sweeteners.
 _ADDITIONAL: dict[tuple[str, str], tuple[str, str | None, Size, str, Decimal]] = {
+    **{
+        key: (row.name or row.title, row.packaging or row.label, row.verified, *row.extra)
+        for key, row in LISTINGS.items()
+        if row.extra and row.extra[0] != "ud"
+    },
     ("gadis", "5903567"): (
         "Infusión vientre plano Cellislim JUVAMINE 20 unidades",
         None,
@@ -2503,7 +2539,15 @@ _ECI_SECONDARY: dict[str, tuple[str, Decimal]] = {
 }
 
 
-_MIXED_LOTS = frozenset({"10033394", "10033431", "10033392", "10029952"})
+_MIXED_LOTS = frozenset(
+    {
+        ("alimerka", "10033394"),
+        ("alimerka", "10033431"),
+        ("alimerka", "10033392"),
+        ("alimerka", "10029952"),
+        ("froiz", "9515"),
+    }
+)
 
 
 def listed_pieces(
@@ -2537,6 +2581,7 @@ def observed_measures(chain: str, product: ProductObservation) -> dict[str, Deci
         product.base_quantity,
         product.base_unit,
         product.pack_count,
+        image_url=product.image_url,
     )
 
 
@@ -2548,15 +2593,31 @@ def measures_for_sku(
     quantity: Decimal | None,
     unit: str | None,
     packs: int,
+    *,
+    image_url: str | None = None,
 ) -> dict[str, Decimal]:
     """Use the same verified counts at ingestion and when rebuilding comparable sizes."""
     size = quantity, unit, packs
-    if chain == "alimerka" and sku in _MIXED_LOTS:
+    if (chain, sku) in _MIXED_LOTS and _same_edition(chain, sku, image_url):
         label, pack, _, verified = _VERIFIED[chain, sku]
         if (name, packaging, size) == (label, pack, verified):
             # A jar and a bottle in one lot do not sell by either kg or litre.
             return {"ud": Decimal("1.0000")}
     measures = product_measures(*size, size_text(chain, name, packaging), packaging)
+    item = LISTINGS.get((chain, sku))
+    if item and not _same_edition(chain, sku, image_url):
+        return measures
+    if (
+        item
+        and item.exclude
+        and (name, packaging, size)
+        == (
+            item.name or item.title,
+            item.packaging or item.label,
+            item.verified,
+        )
+    ):
+        measures.pop(item.exclude, None)
     rule = _PIECES.get((chain, sku))
     if rule and (name, packaging, size) == rule[:3]:
         measures["ud"] = rule[3]

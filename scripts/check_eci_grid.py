@@ -103,6 +103,12 @@ addEventListener('scroll', () => {
         fetch('/supermercado/' + slug + '/2/?omitted=yes');
         return;
     }
+    if (issue === 'denied-xhr') {
+        const request = new XMLHttpRequest();
+        request.open('GET', '/supermercado/' + slug + '/2/?omitted=yes');
+        request.send();
+        return;
+    }
     setTimeout(() => {
         n++;
         const publish = () => history.replaceState(
@@ -170,7 +176,14 @@ def check(browser: Browser, issue: str) -> None:
             return
         slug = parts[2]
         requests.append(path)
-        if issue in {"denied", "pending-menu"} and route.request.resource_type == "fetch":
+        if issue == "denied-xhr" and route.request.resource_type == "xhr":
+            route.fulfill(
+                status=403,
+                content_type="text/html; charset=utf-8",
+                headers={"Retry-After": "123456"},
+                body="Access Denied. You don't have permission. Reference #test",
+            )
+        elif issue in {"denied", "pending-menu"} and route.request.resource_type == "fetch":
             route.fulfill(status=403, body="Access Denied")
         elif issue == "menu" and slug == "frescos":
             route.fulfill(
@@ -237,7 +250,13 @@ def check(browser: Browser, issue: str) -> None:
                     assert "#test" not in repr(error)
                 if issue == "pending-menu":
                     assert not any("/frescos/" in path for path in requests), requests
-                stage = "grid scroll" if issue == "denied" else "section menu"
+                if issue == "denied-xhr":
+                    assert "(xhr) response=html retry-after present" in error.request_context
+                    assert "123456" not in repr(error)
+                    assert "#test" not in repr(error)
+                    assert error.url == INITIAL_URL + "2/"
+                    assert len(result.raw) == 2
+                stage = "grid scroll" if issue in {"denied", "denied-xhr"} else "section menu"
                 assert stage in error.request_context
             expected = {
                 "menu": 3,
@@ -260,7 +279,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(headless=True)
         cases = ("", "denied", "menu", "gap", "overflow", "late", "busy")
         cases += ("cookies", "pending", "missing", "ambiguous", "responsive", "concealed")
-        cases += ("ambiguous-price", "pending-menu")
+        cases += ("ambiguous-price", "pending-menu", "denied-xhr")
         for case in cases:
             check(browser, case)
         browser.close()

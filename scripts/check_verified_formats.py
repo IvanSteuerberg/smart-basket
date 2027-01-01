@@ -118,9 +118,8 @@ def review(chain, p):
     checked = _quality_checked(p, chain_code=chain)
     guards = {}
     before = p.name, p.packaging, reading(p)
-    pack = rules._ECI_FORMATS.get(p.sku) if chain == ECI else None
-    expected_photo = pack.photo if pack else None
-    actual_photo = (p.image_url or "").rsplit("/", 1)[-1] or None
+    expected_photo = rules.expected_photo(chain, p.sku)
+    actual_photo = rules.photo_edition(p.image_url)
     edition = "not_guarded"
     if expected_photo:
         edition = "matches" if actual_photo == expected_photo else "changed"
@@ -168,10 +167,12 @@ def review(chain, p):
         input_state = "changed_title_or_label"
     else:
         input_state = "changed_size"
-    format_ok = final == goal and secondary.items() <= measures.items()
+    exclusion = rules.LISTINGS[key].exclude if key in rules.LISTINGS else None
+    excluded = not exclusion or exclusion not in measures
+    format_ok = final == goal and secondary.items() <= measures.items() and excluded
     if not format_ok:
         status = "still_incorrect"
-    elif before == goal and secondary.items() <= ordinary.items():
+    elif before == goal and secondary.items() <= ordinary.items() and exclusion not in ordinary:
         status = "already_correct"
     elif all(guards.values()):
         status = "correction_applicable"

@@ -45,7 +45,13 @@
     "options": [
       {
         "label": "Stracciatella",
-        "name": "Helado Deluxe Stracciatella 250 g"
+        "name": "Helado Deluxe Stracciatella 250 g",
+        "card": [
+          "Helado de stracciatella",
+          "helado",
+          "stracciatella"
+        ],
+        "card_unit": "l"
       },
       {
         "label": "Amarena",
@@ -297,7 +303,12 @@
     "options": [
       {
         "label": "Blando",
-        "name": "Mini turrones Favorina Blando 180 g"
+        "name": "Mini turrones Favorina Blando 180 g",
+        "card": [
+          "Turrón blando en porciones",
+          "turron_3",
+          "regroup:236:5"
+        ]
       },
       {
         "label": "Yema tostada",
@@ -439,7 +450,12 @@
       },
       {
         "label": "Magnesio y omega 3",
-        "name": "Barritas Krissia Magnesio y omega 3 20 barritas 300 g"
+        "name": "Barritas Krissia Magnesio y omega 3 20 barritas 300 g",
+        "card": [
+          "Barritas de surimi con magnesio y omega 3 sin gluten y sin lactosa",
+          "surimi",
+          "regroup:3:27687"
+        ]
       }
     ],
     "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=5"
@@ -503,7 +519,13 @@
       {
         "label": "Vainilla de Madagascar",
         "name": "Café en cápsulas Platinium Fortaleza Vainilla de Madagascar 20 cápsulas 104 g",
-        "photo": "Vainilla"
+        "photo": "Vainilla",
+        "card": [
+          "Café en cápsulas sabor vainilla Nespresso",
+          "cafe",
+          "regroup:161:145"
+        ],
+        "card_unit": "ud"
       },
       {
         "label": "Natural",
@@ -767,7 +789,12 @@
     "options": [
       {
         "label": "Pollo",
-        "name": "Croquetas caseras Maheso Pollo 500 g"
+        "name": "Croquetas caseras Maheso Pollo 500 g",
+        "card": [
+          "Croquetas de pollo",
+          "croquetas_2",
+          ""
+        ]
       },
       {
         "label": "Bacalao",
@@ -992,7 +1019,12 @@
       },
       {
         "label": "Crudo",
-        "name": "Langostino vannamei Pescanova Crudo 15/20 piezas 500 g"
+        "name": "Langostino vannamei Pescanova Crudo 15/20 piezas 500 g",
+        "card": [
+          "Langostino vannamei crudo 30/40",
+          "langostino_2",
+          "crudo"
+        ]
       }
     ],
     "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=11"
@@ -1244,7 +1276,12 @@
       },
       {
         "label": "Sauvignon blanc-verdejo",
-        "name": "Vino blanco Pata Negra Sauvignon blanc-verdejo 75 cl"
+        "name": "Vino blanco Pata Negra Sauvignon blanc-verdejo 75 cl",
+        "card": [
+          "Vino blanco verdejo sauvignon blanc Rueda",
+          "vino_2",
+          ""
+        ]
       }
     ],
     "url": "https://folletos.e-leclerc.es/eleclerc-spain/2026/nacional/multiofertas/felices_precios_leon/?page=24"

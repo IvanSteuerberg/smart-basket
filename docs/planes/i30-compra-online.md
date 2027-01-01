@@ -4,11 +4,25 @@ La I30 permanece abierta. El [seguimiento de pendientes](i30-pendientes.md) dist
 
 ## Criterio de producto del 29 de diciembre
 
-Por indicación del autor se considera que la compra online de El Corte Inglés tiene los mismos precios para 24001 y 28224. Es una hipótesis del proyecto. No se ha medido una igualdad de precios entre ambos destinos ni se presupone que los precios de tienda física sean idénticos.
+Por indicación del autor se admiten 24001 y 28224 como destinos equivalentes para comparar la compra online de El Corte Inglés. Es una hipótesis operativa del proyecto. Hay una diferencia de precio en la muestra contrastada. Se mantiene la procedencia de las observaciones y se conserva la distinción con los precios de tienda física.
 
 El lector diario utiliza el destino mostrado al abrir el catálogo cuando es uno de esos dos. No necesita cambiar la dirección en ese caso. Conserva las páginas originales y exige que todas las secciones mantengan una misma etiqueta. Un tercer destino no se acepta como equivalente. Las capturas de invitado también conservan su código de origen y deben incluir existencias explícitas. Se siguen comprobando la fecha, los recuentos, los agotados y la integridad del lote. Un rechazo HTTP sigue interrumpiendo la lectura sin reemplazar precios.
 
 La fecha de cambio del lector deja de decidir qué precios pueden entrar en mínimos, ordenación, ofertas, avisos de bajada, previsiones, comparaciones del agente, alternativas, ahorro y compras guardadas. Se conservan las comprobaciones generales de disponibilidad, cantidad, vigencia de las ofertas y antigüedad de cada precio. El esquema sigue en 0045. No se han modificado los agregados históricos de BI.
+
+## Lectura 363 y contraste con Chrome del 1 de enero de 2027
+
+El equipo reanudó el proceso diario a las 12:49 de Madrid. A las 13:07 el navegador de invitado del worker abrió Alimentación General con 28224. El documento 43829 llegó con HTTP 200. La captura 43830 contiene 24 referencias distintas de un total anunciado de 3.572. Las dos huellas coinciden con el archivo. A las 13:07:05 la propia tienda solicitó la segunda página al desplazarse. El servidor respondió HTTP 403 a `GET /supermercado/alimentacion-general/2/` (XHR). Se descartó la lectura parcial. Dos POST de publicidad y medición habían recibido también 403 y se distinguieron del fallo del listado. No se envió 24001.
+
+En Chrome de escritorio, el menú de Alimentación General abrió Frescos con destino 28224 y un total anunciado de 2.688 artículos. La lista pasó de 36 a 62 elementos de página al desplazarse y la dirección cambió a `/supermercado/frescos/2/`. Esos elementos incluyen contenido distinto de las fichas. Se comprobó el precio del plátano de Canarias y la zanahoria de un kilo. La prueba confirma el paso de sección que falló el 31. No compara dos respuestas de la misma petición del día 1. Los dos navegadores usan perfiles distintos. El del worker es Chromium con interfaz en Linux y un perfil de invitado exclusivo.
+
+La respuesta acredita un rechazo de paginación con 28224. No permite identificar la condición del servidor que lo causó. El lector conserva la última lectura completa y no reintenta una denegación. La prueba aislada `denied-xhr` reproduce la secuencia del día 1. Para las siguientes lecturas se distingue HTML, JSON y texto y se indica si hay una instrucción de espera, sin guardar cabeceras, parámetros ni cuerpos de error.
+
+### Contraste por referencia y envase
+
+El 29 de diciembre la captura de entrada 36457 de la lectura 311 (28224, 10:08 de Madrid) contenía 28 referencias que también aparecían en la lectura completa de León 316 de esa tarde. Al cruzar por SKU y normalizar las mayúsculas de los envases coincidieron los 28 formatos y 27 precios. La garrafa de cinco litros El Nuestro de Maestros de Hojiblanca (`B001018045901891`) figuraba a 28,99 € en la primera captura y a 33,60 € en la segunda. Ninguna indicaba promoción. Las horas difieren y la muestra procede de una sola página. No se ha aislado el efecto del destino.
+
+El 1 de enero los 24 precios visibles de la captura 43830 coincidieron con los de esas mismas referencias en el documento de entrada 43829. La garrafa seguía a 28,99 €. Esto distingue la lectura de las tarjetas de un fallo de paginación. Los 28 productos que extrae el analizador del documento incluyen tarjetas ajenas a las 24 del listado. La comparación solo sirve de diagnóstico. No se publicaron precios parciales ni se cambiaron las fechas de la lectura del 29.
 
 ## Lectura diaria por secciones del 31 de diciembre
 
@@ -22,7 +36,7 @@ En otra reproducción de la lectura 316 se recuperaron las 20.771 referencias, 1
 
 El comprobador de formatos acepta `--eci-html-run 229` para los documentos históricos y `--grid-dir <directorio>` para los grupos de tarjetas de la lectura 316. Ambos modos se eligen expresamente. No se utiliza una fuente como sustituto silencioso de otra. De las 228 referencias con reglas en el corte de esta revisión, la lectura 229 confirma 143, carece de 81 y registra diferencias en Oro Bailén, Yosoy, Smint y unos pañuelos. Esas cuatro diferencias mantienen la salida de error. La lectura 316 confirma 227 y no incluye MAGIC. La referencia de MAGIC aparece en el documento 23438 de la 229 con diez cajas de cuarenta fósforos.
 
-La lectura en vivo de este cambio sigue pendiente. La última completa sigue siendo la 316 del 29. El nuevo lector no permite deducir la causa del 403 anterior.
+La primera ejecución en vivo se documenta arriba. La última completa sigue siendo la 316 del 29.
 
 ## Diagnóstico de la lectura 338 del 31 de diciembre
 

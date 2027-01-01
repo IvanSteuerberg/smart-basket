@@ -99,6 +99,29 @@ def test_a_clock_jump_past_the_morning_slot_runs_the_job_once(monkeypatch):
         scheduler.shutdown()
 
 
+def test_offer_expiry_catches_up_once_after_several_missed_midnights(monkeypatch):
+    from apscheduler.executors.debug import DebugExecutor
+
+    calls = []
+    monkeypatch.setattr(jobs, "end_offers", lambda: calls.append("today"))
+    scheduler = build_scheduler()
+    scheduler.add_executor(DebugExecutor(), alias="default")
+    for job in scheduler.get_jobs():
+        if job.id != "end_offers":
+            scheduler.remove_job(job.id)
+    # Start with a real overdue time so the executor also checks the grace period.
+    missed = datetime.now(ZoneInfo("Europe/Madrid")) - timedelta(days=3)
+    scheduler.modify_job("end_offers", next_run_time=missed.replace(hour=0, minute=5))
+    monkeypatch.setattr(scheduler, "_main_loop", lambda: None)
+    scheduler.start()
+    try:
+        scheduler._process_jobs()
+        scheduler._process_jobs()
+        assert calls == ["today"]
+    finally:
+        scheduler.shutdown()
+
+
 def test_worker_schedules_the_daily_jobs():
     ids = {job.id for job in build_scheduler().get_jobs()}
     assert ids == {

@@ -53,8 +53,14 @@ def build_scheduler(*, catch_up: bool = False) -> BlockingScheduler:
         id="daily_pipeline",
         **first,
     )
+    # Expiry reconciles with today's calendar, including after a long suspension.
+    # Coalescing runs it once, even when the host missed several midnights.
     scheduler.add_job(
-        jobs.end_offers, CronTrigger(hour=0, minute=5, timezone=tz), id="end_offers", **first
+        jobs.end_offers,
+        CronTrigger(hour=0, minute=5, timezone=tz),
+        id="end_offers",
+        misfire_grace_time=None,
+        **first,
     )
     scheduler.add_job(
         jobs.ensure_price_history_partitions,

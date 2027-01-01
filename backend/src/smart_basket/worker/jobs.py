@@ -47,7 +47,7 @@ from smart_basket.matching.embeddings import (
     embed_missing_products,
     refresh_centroids,
 )
-from smart_basket.photos import PhotoStore, warm
+from smart_basket.photos import PhotoStore, expire_campaign_photos, warm
 from smart_basket.photos_cli import shown_photos
 from smart_basket.stores.directory import run_directory_sync
 from smart_basket.worker.catalog_sources import (
@@ -323,6 +323,7 @@ def end_offers() -> None:
         today = datetime.now(ZoneInfo(settings.timezone)).date()
         with session_scope(settings.database_url) as session:
             started, ended = sync_flyer_products(session, today)
+            expire_campaign_photos(session, today)
         log.info("end_offers: flyer products on sale %d, off sale %d", started, ended)
     except Exception:
         log.exception("end_offers failed; other jobs keep running")

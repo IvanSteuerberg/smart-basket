@@ -106,7 +106,7 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
     only = "" if products is None else "where p.id = any(:products) "
     rows = session.execute(
         text(
-            "select p.id, p.chain_sku, p.name, p.packaging, ch.code as chain, "
+            "select p.id, p.chain_sku, p.name, p.packaging, p.image_url, ch.code as chain, "
             "  p.canonical_id, p.is_active, "
             "  coalesce(p.stated_quantity, p.base_quantity) as stated_quantity, "
             "  coalesce(p.stated_unit, p.base_unit) as stated_unit, "
@@ -132,6 +132,7 @@ def sync_comparable_sizes(session: Session, *, products: Sequence[int] | None = 
             row.stated_quantity,
             row.stated_unit,
             row.stated_pack_count,
+            image_url=row.image_url,
         )
         measures_of[row.id] = measures
         stored = {unit: format(quantity, "f") for unit, quantity in measures.items()}

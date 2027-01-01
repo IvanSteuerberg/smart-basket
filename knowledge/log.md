@@ -1,5 +1,13 @@
 # Log
 
+## 2027-01-01
+
+* **Check the online price assumption on overlapping listings.** On December 29 the default 28224 page and the later 24001 catalog agreed on all 28 pack descriptions and 27 prices. The five-litre Maestros de Hojiblanca oil differed by EUR 4.61. Different observation times preclude attributing the difference to location. Keep original provenance and dates.
+* **Verify offer choices at checkout.** Check all 162 choices for exact purchase. Link alternatives only for the selected flavour, size or variety. Restore the Rueda blend on the current Carrefour flyer, retaining its original line, validity and price.
+* **Compare like portions and expire bonus photos.** Three dressing bags each provide five portions. Preserve Lupa's declared 100 ml as well. Require the reviewed product and image revision to reapply a conversion. Bind the Alimerka bonus pack photo to the end of its campaign, even if the worker sleeps through midnight.
+* **Separate an ECI scroll refusal from delivery selection.** Run 363 opened 28224 and recorded 24 distinct items. The first scroll received a 403 on the second general grocery listing. Desktop Chrome reached the second fresh-food listing. These are different requests. The server-side condition remains unknown. Replay both the XHR and navigation failure modes without network access.
+* **Reconcile expiry after long suspensions.** A wake-up 12 hours and 44 minutes after the scheduled job left 126 expired flyer entries available. Coalesce missed expirations into one reconciliation against the current calendar, independent of the catalog job's grace period.
+
 ## 2026-12-31
 
 * **Carry reviewed varieties from a product into a repeat order.** A priced assortment can have multiple choices but a single selected variety per basket line. Keep its saved identity tied to the advertised offer. Check every source, window, zone and pack on the server. Of 162 options on 49 offers, 66 have validated equivalents. Leave the remaining options available for exact purchases.

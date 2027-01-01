@@ -6,6 +6,7 @@ import io
 import os
 import sys
 import time
+from datetime import date
 from unittest.mock import Mock
 
 import httpx
@@ -25,6 +26,7 @@ from smart_basket.photos import (
     PhotoUrl,
     VariantPhoto,
     copied,
+    expire_campaign_photos,
     large_photo,
     listing_photo,
     photo_key,
@@ -197,6 +199,40 @@ def test_answers_name_the_copy_only_where_the_app_keeps_one():
     assert photo_path("https://radarsuper.com.evil.test/x") == "https://radarsuper.com.evil.test/x"
 
 
+def test_campaign_cover_expires_only_after_the_last_day(session, monkeypatch):
+    from smart_basket import photos
+
+    url = "/api/photos/0f/0f3e70d6881509108c5a38d56992f9af.webp"
+    session.execute(
+        text(
+            "insert into chain_product (chain_id, chain_sku, name, image_url) "
+            "select id, 'promo', 'Finish', :url from chain where code='alimerka'"
+        ),
+        {"url": url},
+    )
+    query = text("select image_url from chain_product where chain_sku='promo'")
+    clock = Mock()
+    monkeypatch.setattr(photos, "datetime", clock)
+    for day, expected in ((6, url), (7, None)):
+        today = date(2027, 1, day)
+        clock.now.return_value.date.return_value = today
+        assert photo_path(url) == large_photo(url) == expected
+        predicate = photos.USABLE_PHOTO_SQL.replace(
+            "(now() at time zone 'Europe/Madrid')::date", "cast(:today as date)"
+        )
+        assert session.scalar(
+            text(f"select {predicate} from chain_product cp where chain_sku='promo'"),
+            {"today": today},
+        ) == bool(expected)
+        expire_campaign_photos(session, today)
+        assert session.scalar(query) == expected
+    session.execute(
+        text("update chain_product set image_url=:url where chain_sku='promo'"), {"url": RADAR}
+    )
+    expire_campaign_photos(session, date(2027, 1, 8))
+    assert session.scalar(query) == RADAR
+
+
 def test_verified_placeholders_are_neither_shown_nor_requested(tmp_path):
     urls = [CAMERA, CAMERA + "?new", WHITE]
     store = PhotoStore(tmp_path)
@@ -292,6 +328,8 @@ def test_only_the_mismatched_pack_revision_is_hidden():
         "default/dwf99070f3/principal/1/00760221.000.png",
         "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
         "202612/21/00128011300101____4__325x325.jpg",
+        "https://cdn.grupoelcorteingles.es/SGFM/dctm/MEDIA03/"
+        "202501/16/00155760501456____1__325x325.jpg",
     ):
         assert photo_path(url) is None
         assert large_photo(url) is None

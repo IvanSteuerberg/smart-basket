@@ -48,6 +48,22 @@ def test_primary_guard_checks_unmodified_size_and_reports_misses(monkeypatch):
     assert not wrong["format_ok"]
 
 
+def test_reworded_twin_pack_is_correct_but_still_reports_the_old_guard_miss():
+    grapes = replace(
+        product((Decimal("0.12"), "kg", 2)),
+        sku="10032799",
+        name="Uvas de la suerte 120 g. pack 2 Mocitos",
+        price=Decimal("1.75"),
+        price_per_unit=Decimal("7.29"),
+    )
+    reviewed = audit["review"]("alimerka", grapes)
+    assert reviewed["status"] == "already_correct"
+    assert not reviewed["guards"]["size"]
+    assert reviewed["measures"]["kg"] == Decimal("0.24")
+    single = audit["review"]("alimerka", replace(grapes, pack_count=1))
+    assert single["status"] == "still_incorrect"
+
+
 def test_title_only_correction_requires_identical_input_label(monkeypatch):
     monkeypatch.setitem(rules._VERIFIED, KEY, ("Sample", None, ONE, ONE))
     monkeypatch.setitem(rules._NAMES, KEY, "Correct title")

@@ -10,17 +10,36 @@
 - La prueba móvil con cinco participantes reales es opcional. El autor no ha decidido realizarla. Hay cero observaciones y las pruebas automáticas de navegación no cuentan como participantes.
 - Mantener el registro de actividad. La memoria final, la presentación y el vídeo quedan fuera de este trabajo. No trasladar automáticamente pendientes a otra iteración.
 
-## Pendientes comprobables · 31 de diciembre de 2026
+## Pendientes comprobables · 1 de enero de 2027
+
+El catálogo contiene 89.305 productos activos y disponibles. La copia del repositorio reproduce 106.316 asignaciones y 961.818 valores de características. Se auditan por separado los pendientes de cada corte y las altas posteriores. Los identificadores y las pruebas de cada cambio se conservan en los registros privados de `data/i30`.
 
 | Área | Última evidencia | Condición de cierre |
 | --- | --- | --- |
-| Ingesta autónoma de ECI | La lectura 338 recibió un 403 en frescos antes de enviar 24001. Se mantienen 18.784 referencias disponibles del 29. El lector desplegado recorre las secciones en el navegador. | Verificar una vuelta completa del proceso diario. Los ensayos locales no confirman acceso en vivo. |
-| Agentes y recomendador | Las tres cestas mixtas incluyen ECI y no tienen líneas ausentes. La API y el proceso diario usan reglas. | Con la clave disponible, comprobar en vivo las decisiones, la latencia, el gasto y la respuesta a fallos. |
-| Vigilante | De 857 señales abiertas, 791 están clasificadas como errores de datos, 36 como eventos de mercado y 30 siguen en revisión. De las 84 del día 30 quedan 19. | Contrastar 20 subidas y siete bajadas sin respaldo, dos tarifas extremas y un cambio de formato contradictorio. Corregir también los formatos mal leídos en el origen de las señales ya clasificadas. |
-| Equivalencias | Las 56 referencias sin ficha única se reparten entre 49 ofertas con variedades revisadas y siete artículos de compra exacta. La conciliación manual está al día. | Incorporar una equivalencia individual solo si se confirma el formato y supera las comprobaciones de compatibilidad. Verificar los cambios de oferta en enero. |
-| Fotos | Hay 44 productos sin foto acreditada, 15 de Alimerka, 12 de Lupa, 11 de Froiz, tres de ECI, dos de E.Leclerc y uno de Lidl. Además falta foto propia para 25 de las 162 opciones. | Repetir la verificación tras una nueva lectura que aporte el envase o modelo exacto. |
-| Ofertas | La lectura 343 de Aldi recuperó las 130 categorías y 2.606 referencias, 93 más. Carrefour actualizó 10.453 referencias. Su consulta de promociones de frescos recibió un 403. Alcampo completó 15.078. | Verificar por separado las ofertas y el índice de folletos. Revisar la sección estacional de Mercadona después del cambio de campaña. |
-| Previsiones | Se comprobaron las 14 que terminaban el 30. Once precios de Froiz se mantuvieron y subieron dos de Gadis y uno de Aldi. Quedan 1.457 sin vencer y ninguna vencida sin resultado. | Repetir con una lectura posterior al fin de cada promoción. El 6 de enero terminan 794 de Froiz. Contrastar el día 7. |
+| Ingesta autónoma de ECI | La lectura 363 recibió un 403 en la segunda página de Alimentación General con 28224. Siguen disponibles 18.784 referencias del 29. Chrome avanzó a la segunda página de Frescos. | Verificar una lectura íntegra autorizada desde el proceso diario. El motivo del rechazo no consta en la respuesta. |
+| Agentes y recomendador | Las tres cestas de prueba incluyen ECI sin líneas ausentes. La API y el proceso diario usan reglas. | Con la clave disponible, comprobar en vivo las decisiones, la latencia, el gasto y la respuesta a fallos. |
+| Vigilante | Hay 620 señales abiertas, 549 clasificadas como errores de datos, 37 como eventos de mercado y 34 en revisión. El motor ha procesado todas las observaciones nuevas. | Contrastar 22 subidas, siete bajadas, cuatro tarifas extremas y un cambio de formato contradictorio con fuentes independientes. |
+| Equivalencias | No quedan revisiones pendientes de productos disponibles. Las 55 referencias sin ficha única se reparten entre 49 ofertas con variedades y seis artículos de compra exacta. | Contrastar cuatro vinos y licores fuera del margen de precio y dos camas para perro sin dimensiones. Evitar equivalencias basadas solo en la etiqueta general. |
+| Fotos | Hay 38 productos sin foto acreditada, diez de Alimerka, 12 de Lupa, diez de Froiz, tres de ECI, dos de E.Leclerc y uno de Lidl. Además falta foto propia para 25 de las 162 opciones. | Verificar el envase o modelo exacto al aparecer material nuevo. La foto promocional de Finish caduca el 6 de enero. |
+| Ingesta y ofertas | Ocho cadenas completas y tres parciales. DIA no encontró turrones, Carrefour recibió un 403 en las ofertas y hubo páginas incompletas de Carrefour y Alcampo en RadarSuper. Se conciliaron 126 bajas de folleto. | Comprobar esas secciones con una lectura completa antes de deducir bajas. |
+| Previsiones | Se contrastaron las 24 vencidas, todas con subida posterior. Se añadieron 735. Quedan 2.168 sin vencer y ninguna vencida sin resultado. | Repetir con una lectura posterior al fin de cada promoción. El 6 de enero terminan 794 de Froiz. Contrastar el día 7. |
+
+### Seguimiento de los lotes solicitados
+
+| Lote | Resultado verificado por identificador |
+| --- | --- |
+| 53 equivalencias | 12 asignaciones directas, 35 ofertas con 99 opciones y seis referencias exactas. De las 99 opciones, 66 tienen alternativas compatibles. |
+| 210 fotos | 173 imágenes WebP comprobadas, 108 de productos disponibles y 65 que conservan la imagen tras retirarse. Dos bajas sin imagen. Quedan 35 sin foto de ese lote y tres huecos adicionales. |
+| 70 alertas | 37 resueltas, siete falsos positivos, dos eventos de mercado, un error de datos y 23 pendientes de contraste. |
+| Corte previo de 255 fotos y 84 alertas | 216 fotos comprobadas, cuatro bajas sin imagen y 35 pendientes. De las 84 señales, 55 se resolvieron, 13 se descartaron y 16 siguen en revisión. |
+
+Las 41 altas individuales revisadas hoy están asignadas. Las 31 referencias de la cola de la ingesta son parte de esas altas. La repetición de ese lote no propone ninguna tarea. Hay 1.140 revisiones antiguas de artículos inactivos o sin existencias, conservadas con su historial.
+
+El optimizador recupera el producto exacto en las 162 opciones y las seis referencias individuales. Hay 73 opciones con alternativas compatibles, 67 de las 145 vigentes. En conjunto ofrecen 1.127 referencias alternativas distintas. El helado de Lidl conserva la selección de sabor. Se rechazó asociar la tarrina completa a un solo sabor. Las decisiones históricas sobre productos retirados se conservan.
+
+Se han comprobado 86.711 referencias con copia WebP local. Otras 2.556 de Aldi conservan el enlace externo de acuerdo con la decisión 0037. En el directorio privado de trabajo, `data/i30/revision-20270101.md` contiene los identificadores, las variedades y los avisos que permiten repetir el contraste.
+
+Se corrigieron los formatos por envase y por ración y se compararon las lecturas con sus fuentes. Las tres bolsas de aliño Capricho Andaluz contienen cinco raciones cada una. Se conserva el volumen declarado por Lupa. El aviso sobre el aliño de Froiz desapareció al corregir los tres productos con los que se comparaba. El folleto de Alcampo respaldó otras cuatro bajadas. El lote Navidul de Froiz se compara por su precio de 85 € por unidad. Los 225 g de embutido y los 250 ml de aceite describen partes del lote. Se retiraron dos medidas residuales de un paquete de seis vasos y una botella de 54 dosis de ECI. Al volver a calcular las tres referencias no se propuso ningún cambio. No se modificaron los precios de venta ni las fechas de observación.
 
 ## Variedades y alertas del 31 de diciembre
 

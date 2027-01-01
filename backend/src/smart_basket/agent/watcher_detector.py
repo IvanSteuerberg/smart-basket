@@ -940,7 +940,7 @@ with current_price as (
 candidates as (
     select cp.id as product_id, cp.chain_id, c.code as chain_code, cp.canonical_id,
            can.name as canonical_name, cp.base_unit, cp.name as product_name, cp.brand_id,
-           b.is_private_label, cp.base_quantity, cp.pack_count,
+           b.is_private_label, cp.base_quantity, cp.pack_count, cp.packaging,
            {PACKETS_SQL} as packets_only,
            current_price.zone_id, current_price.price, current_price.price_per_unit
     from chain_product cp
@@ -1304,7 +1304,12 @@ def _unit_details(
         peers = _segment_peers(item, members, markers, marker)
         details["segment_marker"] = marker
         details["segment_peer_count"] = len(peers)
-        if len(peers) >= 2:
+        # Package comparisons require corroboration from two independent chains.
+        cross_chain = (
+            marker not in {"agua en vidrio", "cepillo dental individual"}
+            or len({peer["chain_id"] for peer in peers}) >= 2
+        )
+        if len(peers) >= 2 and cross_chain:
             prices = [
                 price
                 for peer in peers
@@ -1349,8 +1354,54 @@ def _segment_peers(
             continue
         if marker == _BRAND_MARKER and peer["brand_id"] != item["brand_id"]:
             continue
+        if marker == "agua en vidrio" and _net_content(item) != _net_content(peer):
+            continue
         peers.append(peer)
     return peers
+
+
+def _pack_segment(item: dict[str, Any], tokens: set[str]) -> str | None:
+    """Compare single brushes with singles and glass mineral water with glass.
+
+    Accept only an internally consistent single pack. For water require an
+    independently printed volume in the name or the package declaration.
+    """
+    unit = item["base_unit"]
+    if (
+        unit == "l"
+        and "agua" in tokens
+        and tokens & {"vidrio", "cristal"}
+        and "mineral" in _fold(item["canonical_name"] or "")
+    ):
+        label = "agua en vidrio"
+    elif (
+        unit == "ud"
+        and "cepillo" in tokens
+        and "cepillo" in _fold(item["canonical_name"] or "")
+        and tokens & {"dental", "dientes"}
+        and not tokens & {"pack", "duo", "lote", "recambio", "electrico", "kit"}
+    ):
+        label = "cepillo dental individual"
+    else:
+        return None
+    if item["pack_count"] != 1 or item["packets_only"]:
+        return None
+    amount = _net_content(item)
+    price, rate = _dec(item["price"]), _dec(item["price_per_unit"])
+    if amount is None or amount <= 0 or price is None or rate is None or rate <= 0:
+        return None
+    if abs(price - amount * rate) > _CENT:
+        return None
+    sizes = [
+        size
+        for field in ("product_name", "packaging")
+        if (size := _title_net_content(item.get(field), unit)) is not None
+    ]
+    if any(size != amount for size in sizes):
+        return None
+    if unit == "l":
+        return label if sizes and amount < 5 else None
+    return label if amount == 1 else None
 
 
 def _segment_marker(
@@ -1367,7 +1418,7 @@ def _segment_marker(
     brand_id = item["brand_id"]
     if brand_id is not None and not item["is_private_label"] and brands.count(brand_id) >= 2:
         return _BRAND_MARKER
-    return None
+    return _pack_segment(item, tokens)
 
 
 # -- formatting helpers -------------------------------------------------------------------

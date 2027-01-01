@@ -132,6 +132,20 @@ class GridTransport(PlaywrightElCorteInglesTransport):
         if previous is not None or self._denied is None:
             return
         if response.request.resource_type in {"xhr", "fetch"}:
+            # A denied scroll is not a document navigation. Classify the response
+            # before closing the tab, without waiting for a body or storing headers.
+            if self._denied_context:
+                headers = getattr(response, "headers", {})
+                mime = headers.get("content-type", "").partition(";")[0].strip().lower()
+                kind = {
+                    "text/html": "html",
+                    "application/json": "json",
+                    "application/problem+json": "problem json",
+                    "text/plain": "text",
+                }.get(mime, "unknown")
+                self._denied_context += f" response={kind}"
+                if "retry-after" in headers:
+                    self._denied_context += " retry-after present"
             # A pending Playwright click keeps waiting for overlays to disappear.
             # Cancel it on the first refusal, before it can navigate. The opening
             # document itself must remain available for the normal archive path.

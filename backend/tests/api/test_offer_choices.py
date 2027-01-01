@@ -359,6 +359,44 @@ def test_choices_cannot_survive_a_changed_offer_or_be_forged(session, selection)
     assert _entry(session, one, zone).line is None
 
 
+@pytest.mark.parametrize("card_unit", ["l", "ud"])
+def test_reviewed_weight_requires_a_peer_with_mass(session, selection, monkeypatch, card_unit):
+    one, _, zone, peer, card, _ = selection
+    spec = next(iter(offer_choices.reviews().values()))[0].model_dump()
+    session.execute(
+        text("update canonical_product set base_unit=:u where id=:p"), {"u": card_unit, "p": card}
+    )
+    flex = replace(one, accept="equivalent")
+    # A primary unit change alone must not silently enable this substitution.
+    assert _entry(session, flex, zone).exact_only
+    spec["options"][0]["card_unit"] = card_unit
+    with pytest.raises(ValidationError):
+        ReviewedOffer.model_validate(spec)  # No issue URL.
+    url = "https://example.org/reviewed-issue"
+    session.execute(
+        text("update chain_product set url=:url where id=:p"), {"url": url, "p": one.product_id}
+    )
+    spec["url"] = url
+    updated = ReviewedOffer.model_validate(spec)
+    monkeypatch.setattr(offer_choices, "reviews", lambda: {(updated.chain, updated.sku): [updated]})
+    assert _entry(session, one, zone).product_names == {one.product_id: one.text}
+    assert peer in _entry(session, flex, zone).product_names
+    session.execute(
+        text("update chain_product set base_unit=:u, base_quantity=1, measures='{}' where id=:p"),
+        {"u": card_unit, "p": peer},
+    )
+    assert _entry(session, flex, zone).exact_only
+    session.execute(
+        text("update chain_product set measures=jsonb_build_object('kg',0.5) where id=:p"),
+        {"p": peer},
+    )
+    entry = _entry(session, flex, zone)
+    assert entry.line.unit.value == "kg"
+    assert entry.line.quantity == Decimal(2)
+    assert peer in entry.product_names
+    assert all(p.base_unit.value == "kg" for p in entry.products_by_zone[zone])
+
+
 def test_renamed_card_only_loses_substitution(session, selection):
     one, _, zone, _, card, _ = selection
     session.execute(text("update canonical_product set name='Otra' where id=:id"), {"id": card})

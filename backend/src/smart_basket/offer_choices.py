@@ -53,6 +53,9 @@ class ReviewedOption(BaseModel):
     pack_count: int | None = Field(default=None, gt=0, le=10000, strict=True)
     # Name, category key and variant key together identify a card across catalog restores.
     card: tuple[str, str, str] | None = None
+    # Opt in to a differently indexed card only for a reviewed pack sold by weight.
+    # The line still compares declared kilograms on both sides (ADR 0029).
+    card_unit: Literal["l", "ud"] | None = None
 
 
 class ReviewedOffer(BaseModel):
@@ -83,6 +86,11 @@ class ReviewedOffer(BaseModel):
         names = {option.name.casefold() for option in self.options}
         if self.end <= self.start or len(labels) != len(self.options) or len(names) != len(labels):
             raise ValueError("invalid offer window or repeated variety")
+        for option in self.options:
+            if option.card_unit and (
+                not option.card or self.unit != "kg" or self.source != "flyer" or not self.url
+            ):
+                raise ValueError("a different card unit requires a reviewed flyer pack in kg")
         assets = [o.aldi_asset for o in self.options if o.aldi_asset is not None]
         if assets:
             # Aldi names each image with the item number, without the two
@@ -199,17 +207,27 @@ def reviews() -> dict[tuple[str, str], list[ReviewedOffer]]:
     return by_sku
 
 
-def _cards(
-    session: Session, offers: Sequence[ReviewedOffer]
-) -> dict[tuple[str, str, str, str], CanonicalOut]:
+_CardKey = tuple[str, str, str, str, str | None]
+
+
+def _cards(session: Session, offers: Sequence[ReviewedOffer]) -> dict[_CardKey, CanonicalOut]:
     """Fail closed to the exact pack if a reviewed card has changed, merged or disappeared."""
     names = {o.card[0] for offer in offers for o in offer.options if o.card}
-    cards: dict[tuple[str, str, str, str], CanonicalOut] = {}
+    cards: dict[_CardKey, CanonicalOut] = {}
     if names:
         rows = session.execute(
             text("""
             select cp.id, cp.name, cp.variant_key, cp.base_unit,
-                   c.key as category_key, c.name as category_name, c.exact_only
+                   c.key as category_key, c.name as category_name, c.exact_only,
+                   cp.base_unit in ('l', 'ud') and exists (
+                       select 1 from chain_product p
+                       join chain_product_zone z on z.chain_product_id = p.id and z.is_available
+                       join price_current pc
+                         on pc.chain_product_id = p.id and pc.zone_id = z.zone_id
+                       where p.canonical_id = cp.id and p.is_active
+                         and ((p.base_unit = 'kg' and p.base_quantity > 0)
+                              or (p.measures->>'kg')::numeric > 0)
+                   ) as has_mass
             from canonical_product cp join category c on c.id = cp.category_id
             where cp.name = any(:names) and cp.merged_into is null and not c.exact_only
               and exists (select 1 from chain_product p
@@ -218,8 +236,11 @@ def _cards(
             {"names": sorted(names)},
         ).mappings()
         for row in rows:
-            key = row["name"], row["category_key"], row["variant_key"], row["base_unit"]
-            cards[key] = CanonicalOut.model_validate(row)
+            key = row["name"], row["category_key"], row["variant_key"]
+            card = CanonicalOut.model_validate(row)
+            cards[(*key, row["base_unit"], None)] = card
+            if row["has_mass"]:
+                cards[(*key, "kg", row["base_unit"])] = card
     return cards
 
 
@@ -333,7 +354,9 @@ def active_choices(
                 name=option.name,
                 image_url=photos.get(option.photo or option.label),
                 pack_count=option.pack_count,
-                canonical=cards.get((*option.card, offer.unit)) if option.card else None,
+                canonical=(
+                    cards.get((*option.card, offer.unit, option.card_unit)) if option.card else None
+                ),
             )
             for option in offer.options
         ]
